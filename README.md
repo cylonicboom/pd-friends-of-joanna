@@ -18,10 +18,20 @@ the intercom, and nothing else. `port/src/net/netapi.c` on the pd side,
 `subscribe` for events, token in `$S/api.json`, loopback only.
 
 - `--api path/to/api.json` → every line the TUI issues goes through
-  `Intercom::exec` and the reply lands in the log pane.
-- no `--api` → dry. every line is still logged, marked `(no pd)`, so the
-  map can be worked on with no game running. this is the
-  mode everything so far was built and tested in.
+  `Intercom::exec` and the reply lands in the log pane, and the map polls
+  `state` every 250 ms (`src/poll.rs`) so the chrs on it are pd's own.
+- no `--api` → dry. every line is still logged, marked `(no pd)`, and a
+  stage dump gets ten made-up chrs, so the map can be worked on with no
+  game running.
+
+pd's `Api.Allow` decides what the intercom may run. its default covers
+`state` and `list`; for the map's clicks to act, add the two that change
+things:
+
+```ini
+[Api]
+Allow=verdict,standing,state,list,teleport,order
+```
 
 **ruled:** the admin deck runs *local* on the server box. mosh+tmux is
 the remote layer; the intercom stays loopback and nothing in fojo-sock
@@ -110,30 +120,56 @@ floors-era first cut). `--focus`, `--band`, `--no-ghosts`, `--click c,r`
 (repeatable), `--select <chrnum>`, `--rclick c,r` and `--hover c,r` set
 the frame up; clicks run before the right click, the hover last.
 
-## what the pd side owes (none started)
+## the pd side
 
-the TUI issues verbs that do not exist in `netconsole.c` yet:
+built on fojo-net, `port/src/net/netconworld.c` + `port/src/chrorder.c`
+(`b3e1711a1` chrs take orders, `36067f574` the map gets hands). replies are
+lines, paged under the 4K datagram: a short page ends `more <N>` and the
+same verb `from <N>` carries on.
 
-| verb | does | notes |
-|---|---|---|
-| `teleport <anchor>` | what the bar's `!` does | the bar's verb table should move to C so imgui bar and console share it |
-| `order <chr> goto <anchor>` | a chr action, probably `chrGoToPad` | **decision open:** override-and-resume vs pull-off-ailist until `release`; and whether client orders are host-only in v1 (host owns the chrs) |
-| `list rooms\|pads\|chrs` | the catalog the fuzzy bar matches against | match in the TUI, not in pd; nucleo or a port of `imguiOverlayBarFuzzy` |
-| `state` | positions, acts, objectives, inventory | polled at 250 ms, no change events |
-| stage dump on load | rooms + tiles + pads | far over the 4K datagram cap: a file at the seam (`$S/stage.json`), like `api.json`, not the intercom |
+| verb | does |
+|---|---|
+| `state [from N]` | `stage <num> me <pn> chrs <n>`, then `c <chrnum> <x> <y> <z> <room> <act> <side>[o\|w]` per chr. side is `p<N>`, `f`, `h`, `n` against the asking player; `o` under orders, `w` holding |
+| `list rooms\|pads\|chrs [from N]` | `r <id> <x> <y> <z>` (centre) / `p <id> <room> <x> <y> <z>` / `c <chrnum> <body> <head> <team>` |
+| `teleport <anchor>` | moves the asker's own player with the bar's primitive (`modSpectateTeleport`); a remote player is force-snapped like a respawn |
+| `order <chr> goto <anchor>` | queues a step (8 max). the chr is off its ailist while it has a queue |
+| `order <chr> wait` | holds when the queue is done, until `release` |
+| `order <chr> release`, `order release all` | back to the ailist |
 
-all gated by `Api.Allow` like every other console verb.
+anchors: `pad <n>`, `chr <n>`, `room <n>` (its centre), `pos <x> <y> <z>`.
+the map sends `pos` for a click on floor (the middle of that cell's tile,
+at the layer shown), `pad` / `chr` when it hits one.
+
+**ruled (2026-11-01):** an order pulls the chr off its ailist; when the
+queue runs dry it goes back, unless a `wait` was queued. a walk that
+circles a goal it cannot reach is called arrived after 5 s within 150
+units; one that has not moved in 30 s of game time is dropped (off-screen
+chrs get their action ticked in batches, seconds apart).
+
+**ruled (2026-11-01):** a client's `order` / `teleport` goes to the host
+over the wire (`CLC_CONSOLE`, proto 96), runs there as that client under
+`Net.ClientAllow` (default `order`; `teleport` is opt-in), and the answer
+comes back as chat, which the client's intercom subscriber gets as a
+`chat` event. a client may order chrs on its own side, never a player -
+pd's placeholder for the campaign's control model, and the map's `Mine`
+mirrors it (`f` and not a player).
+
+still owed: the bar's verb table moved to C so imgui bar and console share
+it; `$S/stage.json` written on stage load (geometry is far over the 4K cap,
+so a file at the seam, like `api.json`).
 
 ## what the TUI owes
 
 - the fuzzy bar (over `list` catalogs, local matching)
-- the `state` poll feeding chr positions
-- gameplay deck: objectives / inventory / options
+- gameplay deck: objectives / inventory / options (`state` carries none yet)
 - admin deck: players, standing, `pd.log` tail (the sidecar already tails it)
-- the intercom sink has not been exercised against a running pd
+- subscribe to the intercom so a client sees the host's answers (`chat` events)
 - `intercom.rs`'s STATUS comment says the pd side is unbuilt; it is built
+
+keys on a selected chr of yours: right-click queues a goto, `w` queues a
+hold, `r` releases it. with nothing selected, right-click teleports you.
 
 ## board
 
 card `c-fojo-tui` on the Fojo Situation Board; decisions
-`d-order-vs-ailists`, `d-order-host-only`.
+`d-order-vs-ailists` and `d-order-host-only` are ruled (above).

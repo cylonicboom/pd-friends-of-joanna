@@ -102,6 +102,9 @@ pub struct Chr {
     pub room: u16,
     pub act: Act,
     pub side: Side,
+    /// pd's order state for this chr: `o` running orders, `w` holding.
+    #[serde(default)]
+    pub order: Option<char>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -144,6 +147,7 @@ impl Stage {
                     room: p.room,
                     act: act.clone(),
                     side: *side,
+                    order: None,
                 });
             }
         }
@@ -224,6 +228,7 @@ pub fn fake_stage() -> Stage {
         room,
         act,
         side,
+        order: None,
     };
     let chrs = vec![
         c(0x00, "player 1", 120.0, 0.0, 90.0, 0x01, Act::Stand, Side::Me),

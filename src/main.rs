@@ -12,6 +12,7 @@
 mod app;
 mod height;
 mod map;
+mod poll;
 mod stage;
 
 use std::io::Write as _;
@@ -103,6 +104,7 @@ fn load(cli: &Cli) -> anyhow::Result<Stage> {
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let stage = load(&cli)?;
+    let live = cli.api.is_some();
     let sink: Box<dyn Sink> = match &cli.api {
         Some(p) => {
             let info = sockcore::intercom::ApiInfo::load(p)?;
@@ -113,6 +115,15 @@ fn main() -> anyhow::Result<()> {
         None => Box::new(DryRun),
     };
     let mut app = App::new(cli.deck, stage, sink);
+    app.live = live;
+    if live {
+        // pd's chrs, not the made-up ones a stage dump gets
+        app.stage.chrs.clear();
+        app.poll_state();
+        if let Some(me) = app.stage.chrs.iter().find(|c| c.side == stage::Side::Me) {
+            app.view.focus_y = me.pos.y;
+        }
+    }
 
     if let Some(Cmd::Snapshot { size, html, focus, band, no_ghosts, click, hover, select, rclick }) = cli.cmd {
         let (w, h) = size
@@ -169,8 +180,11 @@ fn main() -> anyhow::Result<()> {
 
 fn run(term: &mut Terminal<CrosstermBackend<std::io::Stdout>>, app: &mut App) -> anyhow::Result<()> {
     loop {
+        if app.poll_due() {
+            app.poll_state();
+        }
         term.draw(|f| app.draw(f))?;
-        if event::poll(Duration::from_millis(250))? {
+        if event::poll(Duration::from_millis(50))? {
             app.handle(event::read()?);
         }
         if app.quit {

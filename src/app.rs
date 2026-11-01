@@ -12,6 +12,7 @@ use ratatui::Frame;
 
 use crate::height::{self, Elevator, HeightMap, Raster, BAND};
 use crate::map::{self, chr_glyph, describe, side_style, Hit, MapView};
+use crate::poll::parse_state;
 use crate::stage::{Side, Stage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -49,6 +50,10 @@ impl Sink for DryRun {
 pub const NUDGE: f32 = 25.0;
 /// Mouse wheel moves the focus this far.
 pub const SCRUB: f32 = 50.0;
+/// How often the map asks pd where everyone is.
+pub const POLL: std::time::Duration = std::time::Duration::from_millis(250);
+/// A `state` reply can page; never chase more than this many pages a poll.
+const POLL_PAGES: usize = 16;
 
 pub struct App {
     pub deck: Deck,
@@ -64,6 +69,13 @@ pub struct App {
     pub last_click: Option<(u16, u16)>,
     pub quit: bool,
     pub sink: Box<dyn Sink>,
+    /// A real pd is behind the sink: poll it for `state`.
+    pub live: bool,
+    pub last_poll: Option<std::time::Instant>,
+    /// pd's stage number, from the poll.
+    pub stagenum: Option<i32>,
+    /// The last poll failed with this; logged once until it recovers.
+    pub poll_err: Option<String>,
 }
 
 impl App {
@@ -94,6 +106,10 @@ impl App {
             last_click: None,
             quit: false,
             sink,
+            live: false,
+            last_poll: None,
+            stagenum: None,
+            poll_err: None,
         };
         app.note(format!(
             "stage {}: {} rooms, {} pads",
@@ -102,6 +118,80 @@ impl App {
             app.stage.pads.len()
         ));
         app
+    }
+
+    /// Ask pd where everyone is and put them on the map. Pages until the
+    /// reply stops saying `more`. The chrs are replaced wholesale: pd is the
+    /// truth, and a chr that is gone from the reply is gone.
+    pub fn poll_state(&mut self) {
+        self.last_poll = Some(std::time::Instant::now());
+        let mut chrs = Vec::new();
+        let mut from = 0usize;
+        let mut header = None;
+        for _ in 0..POLL_PAGES {
+            let line = if from == 0 { "state".to_string() } else { format!("state from {from}") };
+            match self.sink.send(&line) {
+                Ok(text) => {
+                    if self.poll_err.take().is_some() {
+                        self.note("state: pd is answering again");
+                    }
+                    let page = parse_state(&text);
+                    if page.stagenum.is_none() && page.chrs.is_empty() {
+                        // not in a stage, or not allowed: say it once
+                        let why = text.lines().next().unwrap_or("no answer").to_string();
+                        if self.poll_err.as_deref() != Some(why.as_str()) {
+                            self.note(format!("state: {why}"));
+                            self.poll_err = Some(why);
+                        }
+                        return;
+                    }
+                    if header.is_none() {
+                        header = Some((page.stagenum, page.count));
+                    }
+                    chrs.extend(page.chrs);
+                    match page.more {
+                        Some(n) if n > from => from = n,
+                        _ => break,
+                    }
+                }
+                Err(e) => {
+                    if self.poll_err.as_deref() != Some(e.as_str()) {
+                        self.note(format!("state: {e}"));
+                        self.poll_err = Some(e);
+                    }
+                    return;
+                }
+            }
+        }
+        if let Some((stagenum, count)) = header {
+            if stagenum != self.stagenum {
+                self.note(format!(
+                    "state: pd is on stage {} with {} chrs",
+                    stagenum.map(|n| format!("0x{n:02x}")).unwrap_or("?".into()),
+                    count.unwrap_or(chrs.len())
+                ));
+                self.stagenum = stagenum;
+            }
+        }
+        self.stage.chrs = chrs;
+    }
+
+    /// Time for another poll?
+    pub fn poll_due(&self) -> bool {
+        self.live && self.last_poll.is_none_or(|t| t.elapsed() >= POLL)
+    }
+
+    /// The selected chr, if it is one the map may order.
+    fn selected_pawn(&self) -> Option<u16> {
+        match self.view.selected {
+            Some(Hit::Chr(n)) => self
+                .stage
+                .chrs
+                .iter()
+                .find(|c| c.chrnum == n && c.side == Side::Mine)
+                .map(|c| c.chrnum),
+            _ => None,
+        }
     }
 
     fn note(&mut self, s: impl Into<String>) {
@@ -160,6 +250,14 @@ impl App {
             KeyCode::Char('-') => v.band = (v.band - NUDGE).max(NUDGE),
             KeyCode::Tab => self.step_layer(true),
             KeyCode::BackTab => self.step_layer(false),
+            KeyCode::Char('w') => match self.selected_pawn() {
+                Some(n) => self.exec(format!("order 0x{n:02x} wait")),
+                None => self.note("w: select one of your chrs first"),
+            },
+            KeyCode::Char('r') => match self.selected_pawn() {
+                Some(n) => self.exec(format!("order 0x{n:02x} release")),
+                None => self.note("r: select one of your chrs first"),
+            },
             KeyCode::Char('.') => {
                 if let Some(me) = self.stage.chrs.iter().find(|c| c.side == Side::Me) {
                     self.view.focus_y = me.pos.y;
@@ -233,8 +331,15 @@ impl App {
                 }
             }
             MouseEventKind::Down(MouseButton::Right) => {
-                if let Some(target) = hit {
-                    self.right_click(target);
+                // a room is somewhere on the floor: send the point clicked
+                let anchor = match hit {
+                    Some(Hit::Room(_)) => height::floor_point(&self.stage, raster, &self.view, m.column, m.row)
+                        .map(|(x, y, z)| format!("pos {x:.0} {y:.0} {z:.0}")),
+                    Some(h) => Some(h.anchor()),
+                    None => None,
+                };
+                if let Some(anchor) = anchor {
+                    self.right_click(&anchor);
                 }
             }
             MouseEventKind::ScrollUp if on_map || strip_y.is_some() => self.view.focus_y += SCRUB,
@@ -247,21 +352,21 @@ impl App {
     /// Right click: with one of my pawns selected, send it there; with
     /// nothing (or myself) selected, teleport there. The verbs are the
     /// proposed console grammar; the pd side does not have them yet.
-    fn right_click(&mut self, target: Hit) {
+    fn right_click(&mut self, anchor: &str) {
         let sel_chr = match self.view.selected {
             Some(Hit::Chr(n)) => self.stage.chrs.iter().find(|c| c.chrnum == n),
             _ => None,
         };
         match sel_chr.map(|c| (c.chrnum, c.side)) {
             Some((n, Side::Mine)) => {
-                let line = format!("order 0x{n:02x} goto {}", target.anchor());
+                let line = format!("order 0x{n:02x} goto {anchor}");
                 self.exec(line);
             }
             Some((n, side)) => {
                 self.note(format!("chr 0x{n:02x} is {side:?}, not mine; no order"));
             }
             None => {
-                let line = format!("teleport {}", target.anchor());
+                let line = format!("teleport {anchor}");
                 self.exec(line);
             }
         }
@@ -322,6 +427,7 @@ impl App {
             k("+ -"), t(" zone "),
             k("."), t(" me "),
             k("R"), t(" order/teleport "),
+            k("w r"), t(" hold/release "),
             k("g"), t(" ghosts "),
             k("q"), t(" quit"),
         ]))
@@ -350,9 +456,18 @@ impl App {
                     )));
                     lines.push(Line::from(""));
                     if c.side == Side::Mine {
+                        let st = match c.order {
+                            Some('o') => "under orders",
+                            Some('w') => "holding",
+                            _ => "on its ailist",
+                        };
                         lines.push(Line::from(Span::styled(
-                            "right-click the map to send",
+                            format!("{st}: right-click queues a goto"),
                             Style::default().fg(Color::Green),
+                        )));
+                        lines.push(Line::from(Span::styled(
+                            "w hold when done · r release",
+                            Style::default().fg(Color::DarkGray),
                         )));
                     }
                 }

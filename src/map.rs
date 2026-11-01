@@ -101,10 +101,15 @@ pub fn describe(stage: &Stage, h: Hit) -> String {
             .find(|c| c.chrnum == id)
             .map(|c| {
                 format!(
-                    "chr 0x{:02x} {}  {}  room 0x{:02x}",
+                    "chr 0x{:02x} {}  {}{}  room 0x{:02x}",
                     c.chrnum,
                     c.name,
                     c.act.label(),
+                    match c.order {
+                        Some('o') => ", under orders",
+                        Some('w') => ", holding",
+                        _ => "",
+                    },
                     c.room
                 )
             })

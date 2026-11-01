@@ -41,6 +41,10 @@ pub struct Layer {
     pub mask: u8,
     /// The room with the most dots in this layer.
     pub room: u16,
+    /// The middle of this layer's dots, in world x/z: a point that is on
+    /// the floor, where the cell's own centre may not be.
+    pub x: f32,
+    pub z: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -73,14 +77,16 @@ impl Raster {
                 (z - z0) / (z1 - z0) * dh as f32,
             )
         };
-        // samples per cell: (y, bit, room)
-        let mut samples: Vec<Vec<(f32, u8, u16)>> = vec![Vec::new(); w * h];
+        // samples per cell: (y, bit, room, world x, world z)
+        let mut samples: Vec<Vec<Sample>> = vec![Vec::new(); w * h];
         let mut put = |dx: i64, dy: i64, y: f32, room: u16| {
             if dx < 0 || dy < 0 || dx as usize >= dw || dy as usize >= dh {
                 return;
             }
             let (dx, dy) = (dx as usize, dy as usize);
-            samples[(dy / 4) * w + dx / 2].push((y, bit(dx % 2, dy % 4), room));
+            let wx = x0 + (dx as f32 + 0.5) / dw as f32 * (x1 - x0);
+            let wz = z0 + (dy as f32 + 0.5) / dh as f32 * (z1 - z0);
+            samples[(dy / 4) * w + dx / 2].push((y, bit(dx % 2, dy % 4), room, wx, wz));
         };
         let mut ys: Vec<f32> = Vec::new();
         for r in &stage.rooms {
@@ -122,8 +128,10 @@ pub fn inner_h(area: Rect) -> u16 {
     inner(area).height
 }
 
+type Sample = (f32, u8, u16, f32, f32);
+
 /// Group one cell's samples into layers by height.
-fn layers_of(mut s: Vec<(f32, u8, u16)>) -> Vec<Layer> {
+fn layers_of(mut s: Vec<Sample>) -> Vec<Layer> {
     if s.is_empty() {
         return Vec::new();
     }
@@ -144,7 +152,10 @@ fn layers_of(mut s: Vec<(f32, u8, u16)>) -> Vec<Layer> {
                 }
             }
             let room = counts.iter().max_by_key(|c| c.1).map(|c| c.0).unwrap_or(0);
-            out.push(Layer { y, mask, room });
+            let n = group.len() as f32;
+            let x = group.iter().map(|g| g.3).sum::<f32>() / n;
+            let z = group.iter().map(|g| g.4).sum::<f32>() / n;
+            out.push(Layer { y, mask, room, x, z });
             start = i;
         }
     }
@@ -289,6 +300,20 @@ pub fn hit(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row: u16) -
     view.primary(stack)
         .filter(|l| visible(l.y))
         .map(|l| Hit::Room(l.room))
+}
+
+/// Where a click on the floor lands, in world units: the middle of the dots
+/// of the layer the cell is showing, at that layer's height. What a right-click
+/// on a room sends, so a teleport or a goto lands where you clicked rather
+/// than at the room's centre (which for a tall room is nowhere near).
+pub fn floor_point(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row: u16) -> Option<(f32, f32, f32)> {
+    let a = raster.area;
+    if col < a.x || row < a.y || col >= a.x + a.width || row >= a.y + a.height {
+        return None;
+    }
+    let _ = stage;
+    let layer = view.primary(raster.at(col, row))?;
+    Some((layer.x, layer.y, layer.z))
 }
 
 /// The y of a hit, for centring the focus on it.
