@@ -1,6 +1,6 @@
-//! The app: state, layout, input. One binary, decks chosen by role; today
-//! only the map, the height strip and the line log exist, and they are the
-//! same on every deck.
+//! The app: state, layout, input. One binary, decks chosen by role. A tab
+//! bar across the top picks the view: the squad (squad.rs) or the map, its
+//! height strip and the line log. Only the tab on screen polls pd.
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
@@ -13,7 +13,11 @@ use ratatui::Frame;
 use crate::height::{self, Elevator, HeightMap, Raster, BAND};
 use crate::map::{self, chr_glyph, describe, side_style, Hit, MapView};
 use crate::poll::parse_state;
+use crate::roster::Roster;
+use crate::squad::{parse_squad, parse_weapons, Squad, SquadGrid};
 use crate::stage::{Side, Stage};
+
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Deck {
@@ -22,7 +26,35 @@ pub enum Deck {
     Admin,
 }
 
+/// The views the tab bar switches between, in bar order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Tab {
+    Squad,
+    Map,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 2] = [Tab::Squad, Tab::Map];
+
+    fn label(self, narrow: bool) -> &'static str {
+        match (self, narrow) {
+            (Tab::Squad, false) => "squad",
+            (Tab::Map, false) => "map",
+            (Tab::Squad, true) => "sq",
+            (Tab::Map, true) => "map",
+        }
+    }
+}
+
 impl Deck {
+    /// The tab a deck opens on.
+    pub fn first_tab(self) -> Tab {
+        match self {
+            Deck::Gameplay => Tab::Squad,
+            Deck::Dev | Deck::Admin => Tab::Map,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Deck::Gameplay => "fojo",
@@ -76,10 +108,26 @@ pub struct App {
     pub stagenum: Option<i32>,
     /// The last poll failed with this; logged once until it recovers.
     pub poll_err: Option<String>,
+    pub tab: Tab,
+    /// Where each tab's label sits on the bar, for clicks.
+    pub tab_hits: Vec<(Tab, u16, u16)>,
+    pub squad: Squad,
+    /// pd's weapon names by weaponnum, from `list weapons`.
+    pub weapons: HashMap<i32, String>,
+    pub roster: Roster,
+    /// The last `squad` poll failed with this.
+    pub squad_err: Option<String>,
 }
 
 impl App {
+    #[cfg(test)]
     pub fn new(deck: Deck, stage: Stage, sink: Box<dyn Sink>) -> App {
+        Self::with_roster(deck, stage, sink, Roster::default())
+    }
+
+    pub fn with_roster(deck: Deck, stage: Stage, sink: Box<dyn Sink>, roster: Roster) -> App {
+        // dry: a made-up squad, like the made-up chrs a stage dump gets
+        let (squad, weapons) = crate::squad::fake_squad();
         // start the zone on me, else halfway up the stage
         let focus_y = stage
             .chrs
@@ -110,6 +158,12 @@ impl App {
             last_poll: None,
             stagenum: None,
             poll_err: None,
+            tab: deck.first_tab(),
+            tab_hits: Vec::new(),
+            squad,
+            weapons,
+            roster,
+            squad_err: None,
         };
         app.note(format!(
             "stage {}: {} rooms, {} pads",
@@ -181,6 +235,69 @@ impl App {
         self.live && self.last_poll.is_none_or(|t| t.elapsed() >= POLL)
     }
 
+    /// Poll for the tab on screen, and only that tab: a hidden tab costs pd
+    /// nothing.
+    pub fn poll(&mut self) {
+        match self.tab {
+            Tab::Map => self.poll_state(),
+            Tab::Squad => self.poll_squad(),
+        }
+    }
+
+    /// Going live: forget the made-up squad and fetch pd's weapon names.
+    pub fn go_live(&mut self) {
+        self.live = true;
+        self.stage.chrs.clear();
+        self.squad = Squad::default();
+        self.weapons.clear();
+        let mut from = 0usize;
+        for _ in 0..POLL_PAGES {
+            let line = if from == 0 { "list weapons".to_string() } else { format!("list weapons from {from}") };
+            match self.sink.send(&line) {
+                Ok(text) => match parse_weapons(&text, &mut self.weapons) {
+                    Some(n) if n > from => from = n,
+                    _ => break,
+                },
+                Err(e) => {
+                    self.note(format!("list weapons: {e}"));
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Ask pd for my side. One page, one frame. A reply that is not a squad
+    /// (not in a stage, not allowed) keeps the last squad and says why once.
+    pub fn poll_squad(&mut self) {
+        self.last_poll = Some(std::time::Instant::now());
+        let res = self.sink.send("squad");
+        let why = match res {
+            Ok(text) => match parse_squad(&text) {
+                Some(sq) => {
+                    if self.squad_err.take().is_some() {
+                        self.note("squad: pd is answering again");
+                    }
+                    self.squad = sq;
+                    return;
+                }
+                None => text.lines().next().unwrap_or("no answer").to_string(),
+            },
+            Err(e) => e,
+        };
+        if self.squad_err.as_deref() != Some(why.as_str()) {
+            self.note(format!("squad: {why}"));
+            self.squad_err = Some(why);
+        }
+    }
+
+    pub fn set_tab(&mut self, tab: Tab) {
+        if self.tab != tab {
+            self.tab = tab;
+            // the new tab polls at once rather than a beat late
+            self.last_poll = None;
+        }
+    }
+
     /// The selected chr, if it is one the map may order.
     fn selected_pawn(&self) -> Option<u16> {
         match self.view.selected {
@@ -233,6 +350,9 @@ impl App {
     fn key(&mut self, k: KeyEvent) {
         match (k.code, k.modifiers) {
             (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => self.quit = true,
+            (KeyCode::Char('1'), _) | (KeyCode::F(1), _) => self.set_tab(Tab::Squad),
+            (KeyCode::Char('2'), _) | (KeyCode::F(2), _) => self.set_tab(Tab::Map),
+            _ if self.tab != Tab::Map => {}
             (KeyCode::Char('g'), _) => self.view.ghosts = !self.view.ghosts,
             (KeyCode::Esc, _) => self.view.selected = None,
             _ => self.key_view(k),
@@ -286,6 +406,19 @@ impl App {
 
 
     fn mouse(&mut self, m: MouseEvent) {
+        if let MouseEventKind::Down(MouseButton::Left) = m.kind {
+            if let Some(&(tab, _, _)) = self
+                .tab_hits
+                .iter()
+                .find(|&&(_, x0, x1)| m.row == 0 && m.column >= x0 && m.column < x1)
+            {
+                self.set_tab(tab);
+                return;
+            }
+        }
+        if self.tab != Tab::Map {
+            return;
+        }
         let Some(raster) = self.raster.as_ref() else { return };
         let on_map = map::on_map(self.map_area, m.column, m.row);
         let strip_y = Elevator::y_at(raster, &self.view, self.strip_area, m.row)
@@ -373,7 +506,76 @@ impl App {
     }
 
     pub fn draw(&mut self, f: &mut Frame<'_>) {
-        let area = f.area();
+        let full = f.area();
+        let parts = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(1)])
+            .split(full);
+        self.draw_tabs(f, parts[0]);
+        match self.tab {
+            Tab::Squad => self.draw_squad(f, parts[1]),
+            Tab::Map => self.draw_map(f, parts[1]),
+        }
+    }
+
+    /// The bar: one label per tab, the shown one lit. Labels shorten on a
+    /// narrow terminal so the bar never wraps.
+    fn draw_tabs(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let narrow = area.width < 60;
+        let lit = Style::default().fg(Color::Black).bg(Color::Rgb(240, 200, 90)).add_modifier(Modifier::BOLD);
+        let unlit = Style::default().fg(Color::Rgb(240, 200, 90));
+        let mut spans = Vec::new();
+        let mut x = area.x;
+        self.tab_hits.clear();
+        for (i, t) in Tab::ALL.iter().enumerate() {
+            let label = format!(" {} {} ", i + 1, t.label(narrow));
+            let w = label.chars().count() as u16;
+            self.tab_hits.push((*t, x, x + w));
+            spans.push(Span::styled(label, if *t == self.tab { lit } else { unlit }));
+            spans.push(Span::raw(" "));
+            x += w + 1;
+        }
+        let title = self.deck.title();
+        if !narrow && (x - area.x) as usize + title.len() + 1 < area.width as usize {
+            let pad = area.width as usize - (x - area.x) as usize - title.len() - 1;
+            spans.push(Span::raw(" ".repeat(pad)));
+            spans.push(Span::styled(title, Style::default().fg(Color::DarkGray)));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), area);
+    }
+
+    fn draw_squad(&mut self, f: &mut Frame<'_>, area: Rect) {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Min(1), Constraint::Length(1)])
+            .split(area);
+        let empty = if self.live { "no squad yet: waiting on pd" } else { "no squad" };
+        f.render_widget(
+            SquadGrid {
+                squad: &self.squad,
+                roster: &self.roster,
+                weapons: &self.weapons,
+                empty,
+            },
+            rows[0],
+        );
+        let mut status = vec![];
+        let dim = Style::default().fg(Color::DarkGray);
+        match (&self.squad_err, self.live) {
+            (Some(e), _) => status.push(Span::styled(format!("squad: {e}"), Style::default().fg(Color::Yellow))),
+            (None, false) => status.push(Span::styled("dry: a made-up squad", dim)),
+            (None, true) => status.push(Span::styled(
+                format!("frame {}", self.squad.frame.map(|n| n.to_string()).unwrap_or("-".into())),
+                dim,
+            )),
+        }
+        if self.roster.source.is_none() && rows[1].width > 70 {
+            status.push(Span::styled("  · no roster.ini, default colours", dim));
+        }
+        f.render_widget(Paragraph::new(Line::from(status)), rows[1]);
+    }
+
+    fn draw_map(&mut self, f: &mut Frame<'_>, area: Rect) {
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([Constraint::Percentage(72), Constraint::Percentage(28)])

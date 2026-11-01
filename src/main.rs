@@ -5,14 +5,16 @@
 //! dry — every line logged, nothing sent — when not, so the map and the
 //! can be worked on with no game behind it.
 //!
-//! STATUS: the map, the height strip and the line log. The pd verbs the map
-//! issues (`order`, `teleport`, `list`, `state`) are proposed, not built;
-//! until they are, `--stage` loads a dump made by tools/stage-from-assets.py.
+//! STATUS: two tabs. The squad (cards for your side, from pd's `squad`) and
+//! the map (the height map, its strip and the line log, from `state`).
+//! Stage geometry still comes from a dump, tools/stage-from-assets.py.
 
 mod app;
 mod height;
 mod map;
 mod poll;
+mod roster;
+mod squad;
 mod stage;
 
 use std::io::Write as _;
@@ -26,7 +28,7 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScree
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
-use app::{App, Deck, DryRun, Sink};
+use app::{App, Deck, DryRun, Sink, Tab};
 use stage::Stage;
 
 #[derive(Parser)]
@@ -41,6 +43,12 @@ struct Cli {
     /// pd's api.json; without it the TUI runs dry.
     #[arg(long)]
     api: Option<PathBuf>,
+    /// The tab to open on (default: squad for the gameplay deck, else map).
+    #[arg(long, value_enum)]
+    tab: Option<Tab>,
+    /// Card colours and labels; default ~/.config/fojo-tui/roster.ini.
+    #[arg(long)]
+    roster: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -114,14 +122,20 @@ fn main() -> anyhow::Result<()> {
         }
         None => Box::new(DryRun),
     };
-    let mut app = App::new(cli.deck, stage, sink);
-    app.live = live;
+    let roster = roster::Roster::load(cli.roster.as_deref())?;
+    let mut app = App::with_roster(cli.deck, stage, sink, roster);
+    if let Some(t) = cli.tab {
+        app.tab = t;
+    }
     if live {
-        // pd's chrs, not the made-up ones a stage dump gets
-        app.stage.chrs.clear();
+        // pd's chrs and squad, not the made-up ones
+        app.go_live();
         app.poll_state();
         if let Some(me) = app.stage.chrs.iter().find(|c| c.side == stage::Side::Me) {
             app.view.focus_y = me.pos.y;
+        }
+        if app.tab == Tab::Squad {
+            app.poll_squad();
         }
     }
 
@@ -181,7 +195,7 @@ fn main() -> anyhow::Result<()> {
 fn run(term: &mut Terminal<CrosstermBackend<std::io::Stdout>>, app: &mut App) -> anyhow::Result<()> {
     loop {
         if app.poll_due() {
-            app.poll_state();
+            app.poll();
         }
         term.draw(|f| app.draw(f))?;
         if event::poll(Duration::from_millis(50))? {

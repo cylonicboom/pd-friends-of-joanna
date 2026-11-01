@@ -8,8 +8,10 @@ the terminal dashboards. one binary, a deck per role:
 | `dev` | catherine, next to her client | gameplay + the knobs: teleport, flip objectives, orders (map pane built) |
 | `admin` | the dedicated box, in a tmux window | players, standing, diary tail (not built) |
 
-today every deck is the same three panes: the map, the height strip, the
-intercom log. the deck only changes the title.
+a tab bar across the top switches the view: `1` / `F1` the squad, `2` /
+`F2` the map (its height strip and the intercom log), or click a label.
+the gameplay deck opens on the squad, the others on the map; `--tab`
+overrides. only the tab on screen polls pd.
 
 ## how it talks to pd
 
@@ -25,12 +27,13 @@ the intercom, and nothing else. `port/src/net/netapi.c` on the pd side,
   game running.
 
 pd's `Api.Allow` decides what the intercom may run. its default covers
-`state` and `list`; for the map's clicks to act, add the two that change
-things:
+`state`, `list` and `squad`; for the map's clicks to act, add the two that
+change things. pd writes this key back to pd.ini, so a pd.ini from before
+`squad` existed still has the old list and needs it added:
 
 ```ini
 [Api]
-Allow=verdict,standing,state,list,teleport,order
+Allow=verdict,standing,state,list,squad,teleport,order
 ```
 
 **ruled:** the admin deck runs *local* on the server box. mosh+tmux is
@@ -84,6 +87,62 @@ every tile on the stage draws at once.
 set is beyond `goto`, is the campaign's control model and is not decided
 in this crate.
 
+## the squad
+
+`src/squad.rs`. **the feature where the squad reports in.** one card per
+member of your side, polled from pd's `squad` every 250 ms while the tab
+shows. pd decides the side: an anti sees the antis, anyone else the
+operative, the coops and the ai buddies. weapon names come from `list
+weapons`, fetched once when the TUI goes live.
+
+a full card is the notebook sketch:
+
+- left rail: left hand's rounds, filled from the bottom; the divider on
+  the right: the right hand's
+- across the top: health (`█`, red under 25%); across the bottom: shield
+  (`▄`, lower half so it never reads as a second health bar)
+- a chip row per hand, one glyph per round (scaled when the clip is wider
+  than the card)
+- the right column: the right hand's gun and `loaded/clip`, the left
+  hand's below it, health % at the foot
+- buddies have no chips: pd does not track a chr's rounds. their card
+  says `ammo untracked` and shows the gun in hand
+- your own card has a thick border and a filled title
+
+the grid follows the terminal (`squad::layout`): up to 3 columns while a
+full card (30 wide) fits, then the tallest form that fits every card with
+no scrolling: full (8 to 11 rows; taller only adds empty space), compact
+(a bordered card, bars and guns on one line, chips on a second), or one
+line per member. so 3×2 on a landscape terminal, 2×3 at middling width,
+1×6 down a strip beside the game.
+
+### roster.ini
+
+a card's colour and label come from an ini that lives with the player,
+not in this repo: `--roster <path>`, else
+`$XDG_CONFIG_HOME/fojo-tui/roster.ini`, else
+`~/.config/fojo-tui/roster.ini`. without one, slots take the default
+palette (the sketch's six pens, in slot order) and buddies are grey.
+
+```ini
+chips = ticks          # dots | ticks | squares | blocks
+
+[head N]               # most specific: the head a member wears
+colour = #rrggbb
+name = ...             # optional; replaces P1 / chr 0x2a in the title
+
+[body N]
+colour = #rrggbb
+
+[slot N]               # a player slot (playernum), 0-based
+colour = #rrggbb
+```
+
+a member takes the first of head, body, slot the file names. dark
+colours are lifted toward white for glyphs on a dark terminal
+(`squad::lift`), and the title ink on a filled title follows the fill's
+luminance (`squad::ink_on`).
+
 ## stage data
 
 `src/stage.rs` is the shape the TUI reads: rooms (bbox + tiles), pads
@@ -112,7 +171,11 @@ mockups are made, so a mockup is always the widget's actual output:
 ```
 fojo-tui --stage stages/a51.json snapshot --size 132x38 \
     --focus -650 --click 57,18 --click 57,18 --hover 57,18 --html
+fojo-tui --tab squad snapshot --size 48x80     # the squad, beside a game
 ```
+
+with no `--api` the squad tab draws a made-up squad (four players, two
+buddies), so its layouts can be looked at with no pd.
 
 `--html` emits a `<pre>` with one span per style run; the artifact
 *Fojo Height Map* is these pasted into a page (*Fojo Map Pane* is the
@@ -123,14 +186,15 @@ the frame up; clicks run before the right click, the hover last.
 ## the pd side
 
 built on fojo-net, `port/src/net/netconworld.c` + `port/src/chrorder.c`
-(`b3e1711a1` chrs take orders, `36067f574` the map gets hands). replies are
+(`b3e1711a1` chrs take orders, `36067f574` the map gets hands, `56df477e3` the squad reports in). replies are
 lines, paged under the 4K datagram: a short page ends `more <N>` and the
 same verb `from <N>` carries on.
 
 | verb | does |
 |---|---|
 | `state [from N]` | `stage <num> me <pn> chrs <n>`, then `c <chrnum> <x> <y> <z> <room> <act> <side>[o\|w]` per chr. side is `p<N>`, `f`, `h`, `n` against the asking player; `o` under orders, `w` holding |
-| `list rooms\|pads\|chrs [from N]` | `r <id> <x> <y> <z>` (centre) / `p <id> <room> <x> <y> <z>` / `c <chrnum> <body> <head> <team>` |
+| `list rooms\|pads\|chrs\|weapons [from N]` | `r <id> <x> <y> <z>` (centre) / `p <id> <room> <x> <y> <z>` / `c <chrnum> <body> <head> <team>` / `w <num> <name>` |
+| `squad` | `squad <frame> me <pn> side <c\|a\|->`, then `s <pn\|-> <chrnum> <role> <body> <head> <wR> <wL> <aR> <aL> <cR> <cL> <health> <shield>` per member. role `b`/`c`/`a`/`u` (buddy); `-` where pd tracks no rounds; health and shield per mille. never paged: one datagram, one frame |
 | `teleport <anchor>` | moves the asker's own player with the bar's primitive (`modSpectateTeleport`); a remote player is force-snapped like a respawn |
 | `order <chr> goto <anchor>` | queues a step (8 max). the chr is off its ailist while it has a queue |
 | `order <chr> wait` | holds when the queue is done, until `release` |
@@ -161,7 +225,8 @@ so a file at the seam, like `api.json`).
 ## what the TUI owes
 
 - the fuzzy bar (over `list` catalogs, local matching)
-- gameplay deck: objectives / inventory / options (`state` carries none yet)
+- gameplay deck: objectives / inventory / options (`state` carries none yet);
+  the squad tab is its first piece
 - admin deck: players, standing, `pd.log` tail (the sidecar already tails it)
 - subscribe to the intercom so a client sees the host's answers (`chat` events)
 - `intercom.rs`'s STATUS comment says the pd side is unbuilt; it is built
