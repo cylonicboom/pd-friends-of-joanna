@@ -36,15 +36,30 @@ impl Hit {
     }
 }
 
+/// How the map decides what is lit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub enum Mode {
+    /// Every tile, coloured by height, a y zone in focus (`height.rs`).
+    #[default]
+    Height,
+    /// One floor of `floors.ini` at a time, the first cut.
+    Floors,
+}
+
 /// View state the app owns and the widget reads.
 #[derive(Debug, Clone, Default)]
 pub struct MapView {
+    pub mode: Mode,
+    /// Height mode: the y the zone is centred on, and its half-height.
+    pub focus_y: f32,
+    pub band: f32,
     pub floor: usize,
     /// Last mouse cell inside the pane, if any.
     pub cursor: Option<(u16, u16)>,
     pub hover: Option<Hit>,
     pub selected: Option<Hit>,
-    /// Draw rooms from other floors faintly, for context.
+    /// Draw rooms from other floors (height mode: outside the zone)
+    /// faintly, for context.
     pub ghosts: bool,
 }
 
@@ -56,7 +71,7 @@ pub struct MapWidget<'a> {
 }
 
 /// World-plane bounds the canvas maps onto: (minx, minz, maxx, maxz), padded.
-fn bounds(stage: &Stage) -> (f32, f32, f32, f32) {
+pub fn bounds(stage: &Stage) -> (f32, f32, f32, f32) {
     let (x0, z0, x1, z1) = stage.extent();
     let pad = ((x1 - x0).max(z1 - z0) * 0.04).max(1.0);
     (x0 - pad, z0 - pad, x1 + pad, z1 + pad)

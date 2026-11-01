@@ -11,6 +11,7 @@
 
 mod app;
 mod floors;
+mod height;
 mod map;
 mod stage;
 
@@ -56,9 +57,24 @@ enum Cmd {
         size: String,
         #[arg(long)]
         html: bool,
-        /// Floor index to show (0 = lowest).
+        /// Floor index to show (0 = lowest); implies floors mode.
         #[arg(long)]
         floor: Option<usize>,
+        /// Which map: height (the default) or floors.
+        #[arg(long, value_enum)]
+        mode: Option<map::Mode>,
+        /// Centre the height zone on this y.
+        #[arg(long, allow_hyphen_values = true)]
+        focus: Option<f32>,
+        /// Half-height of the zone.
+        #[arg(long)]
+        band: Option<f32>,
+        /// Hide what is outside the zone (or off the floor).
+        #[arg(long)]
+        no_ghosts: bool,
+        /// Left-click these cells in order, "col,row" (repeatable).
+        #[arg(long)]
+        click: Vec<String>,
         /// Pretend the mouse is over this cell, "col,row".
         #[arg(long)]
         hover: Option<String>,
@@ -111,13 +127,26 @@ fn main() -> anyhow::Result<()> {
     };
     let mut app = App::new(cli.deck, stage, floors, cli.floors.clone(), sink);
 
-    if let Some(Cmd::Snapshot { size, html, floor, hover, select, rclick }) = cli.cmd {
+    if let Some(Cmd::Snapshot { size, html, floor, mode, focus, band, no_ghosts, click, hover, select, rclick }) = cli.cmd {
         let (w, h) = size
             .split_once('x')
             .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
             .context("--size WxH")?;
         if let Some(f) = floor {
             app.view.floor = f.min(app.floors.floors.len().saturating_sub(1));
+            app.view.mode = map::Mode::Floors;
+        }
+        if let Some(m) = mode {
+            app.view.mode = m;
+        }
+        if let Some(y) = focus {
+            app.view.focus_y = y;
+        }
+        if let Some(b) = band {
+            app.view.band = b;
+        }
+        if no_ghosts {
+            app.view.ghosts = false;
         }
         if let Some(n) = select {
             app.view.selected = Some(map::Hit::Chr(n));
@@ -136,6 +165,9 @@ fn main() -> anyhow::Result<()> {
             }
             Ok(())
         };
+        for c in click {
+            mouse(Some(c), event::MouseEventKind::Down(event::MouseButton::Left))?;
+        }
         mouse(rclick, event::MouseEventKind::Down(event::MouseButton::Right))?;
         mouse(hover, event::MouseEventKind::Moved)?;
         let buf = app::render_to_buffer(&mut app, w, h);

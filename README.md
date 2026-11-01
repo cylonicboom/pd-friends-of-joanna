@@ -8,8 +8,8 @@ the terminal dashboards. one binary, a deck per role:
 | `dev` | catherine, next to her client | gameplay + the knobs: teleport, flip objectives, orders (map pane built) |
 | `admin` | the dedicated box, in a tmux window | players, standing, diary tail (not built) |
 
-today every deck is the same three panes: the map, the floors, the
-intercom log. the deck only changes the title.
+today every deck is the same three panes: the map, the height strip (or
+the floors, in floors mode), the intercom log. the deck only changes the title.
 
 ## how it talks to pd
 
@@ -55,7 +55,34 @@ is what floors bucket on.
 set is beyond `goto`, is the campaign's control model and is not decided
 in this crate.
 
-## floors
+## height mode (the default)
+
+`src/height.rs`. **the feature where the map reads height as colour.**
+every tile on the stage draws at once; nothing is bucketed.
+
+- hue is height, one ramp for the whole stage (1st–99th percentile of
+  tile y): blue low → cyan → green → yellow → orange → pink high.
+- brightness is distance from the *zone*: `focus_y ± band` (band 150).
+  full inside, fading to 20% over 2.5 band-heights outside.
+- `Raster` buckets each cell's braille dots into *layers* (samples more
+  than `LAYER_GAP` = 100 apart in y). built once per pane size; the zone
+  moves without a rebuild.
+- overlap: the layer nearest the zone is the dots, every other layer in
+  the cell is mixed into the cell background at its own brightness × 0.45.
+  a tinted background means something above or below.
+- left click selects and centres the zone on what was hit; the same cell
+  again steps one layer down its stack (wrapping). `Tab`/`Shift-Tab` step
+  the stack under the mouse. wheel/`↑↓` scrub by 50, `PgUp/PgDn` by a
+  zone, `+ -` resize the zone, `.` centres on me, `g` hides what is
+  outside the zone.
+- the height strip (right pane) is the stage's y range in ramp colours,
+  the zone bracketed, the stack under the mouse listed at its heights;
+  click a row to centre there.
+- `f` flips to floors mode. the snapshot takes `--mode`, `--focus`,
+  `--band`, `--no-ghosts`, `--click c,r` (repeatable).
+
+## floors (floors mode, `f`)
+
 
 `src/floors.rs`. pd has no floor concept (the overlay's "Go to floor 1–4"
 are imgui workspaces). floors are the TUI's own y ranges per stage,
