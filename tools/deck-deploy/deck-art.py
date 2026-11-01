@@ -34,9 +34,11 @@ def hexc(h): return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 def mix(c, t): return tuple(round(a * t + b * (1 - t)) for a, b in zip(c, bg))
 
 # --- the fojo poster ---------------------------------------------------------
-FRIENDS = [("WILLOW", "ff4fd8", "fojo"), ("CALICO", "8fd3ff", "fojo"), ("POPLIN", "ff9a3c", "fojo"),
-           ("MIKADO", "ff8fb8", "fojo"), ("VELVET", "b9a6ff", None)]
-GREEN = "7ee08a"
+# Their favourite colours: the Operative colours in fojo-net
+# basedir/data/mods/mod_fojo-characters-fojo/modconfig.txt (the hud tints), alpha dropped.
+FRIENDS = [("WILLOW", "8e96c8", "fojo"), ("CALICO", "a6e6bc", "fojo"), ("POPLIN", "fb9c8d", "fojo"),
+           ("MIKADO", "ffd0a6", "fojo"), ("VELVET", "e0a6c4", None)]
+GREEN = "7ee0e6"   # Joanna's
 PARTS = [("+campaign", "b9a6ff", "fojo-campaign"), ("+fojo", "8fd3ff", "fojo"), ("+AIO", "ff8fb8", "aio")]
 LIT, DIM = 1.0, 0.22
 
@@ -50,7 +52,7 @@ def poster_lines():
         on = needs is None or needs in mods
         L.append(([("+" + name, mix(hexc(col), LIT if on else DIM))], 1.0, False))
     g = hexc(GREEN)
-    L.append(([("Friends of ", mix(g, 0.8)), ("JOANNA", g)], 0.62, True))
+    L.append(([("Friends of", mix(g, 0.8)), ("JOANNA", g)], 1.0, True))
     row = []
     for i, (txt, col, part) in enumerate(PARTS):
         row.append(((" " if i else "") + txt, mix(hexc(col), LIT if part in mods else DIM)))
@@ -62,9 +64,21 @@ def draw_block(d, lines, x, y, unit, lead=0.12, gaps=None):
     for i, (runs, sc, bold) in enumerate(lines):
         if gaps and i in gaps: y += unit * gaps[i]
         cx = x
+        if bold:   # the name line: "Friends" / "of" fill the plus sign's cell, JOANNA lines up with the names
+            plus = MB(round(unit * sc)).getlength("+")
+            t0, c0 = runs[0]; words = t0.split()
+            fs = MR(10); size = 10 * plus / max(fs.getlength(w) for w in words)
+            fs = MR(max(1, int(size)))
+            cap = MB(round(unit * sc)).getbbox("J")
+            top, bot = y + cap[1], y + cap[3]
+            step = (bot - top) / len(words)
+            for k, w in enumerate(words):
+                bb = fs.getbbox(w)
+                d.text((cx + plus - fs.getlength(w), top + step * k + (step - (bb[3] - bb[1])) / 2 - bb[1]), w, font=fs, fill=c0)
+            cx += plus
+            runs = runs[1:]
         for j, (t, c) in enumerate(runs):
-            # on the name line "Friends of " is regular and JOANNA bold
-            f = (MR if bold and j == 0 else MB)(round(unit * sc))
+            f = MB(round(unit * sc))
             d.text((cx, y), t, font=f, fill=c)
             cx += d.textlength(t, font=f)
         y += unit * sc * (1 + lead)
@@ -72,10 +86,11 @@ def draw_block(d, lines, x, y, unit, lead=0.12, gaps=None):
 
 def block_size(d, lines, unit, lead=0.12, gaps=None):
     w = h = 0
-    for i, (runs, sc, _) in enumerate(lines):
+    for i, (runs, sc, b) in enumerate(lines):
         if gaps and i in gaps: h += unit * gaps[i]
         f = MB(max(1, round(unit * sc)))
-        w = max(w, sum(d.textlength(t, font=f) for t, _ in runs)); h += unit * sc * (1 + lead)
+        rw = sum(d.textlength(t, font=f) for t, _ in (runs[1:] if b else runs)) + (f.getlength("+") if b else 0)
+        w = max(w, rw); h += unit * sc * (1 + lead)
     return w, h
 
 def fit(d, lines, maxw, maxh, gaps=None, start=400):
@@ -95,24 +110,25 @@ def poster(w, h, fn, transparent=False, stack=True):
         u, bw, bh = fit(d, line, w * 0.90, h * 0.30)
         draw_block(d, line, (w - bw) / 2, h * 0.14, u)
     elif stack and h >= w:   # portrait: everything stacked, centred as one left-aligned block
-        gaps = {5: 0.35, 6: 0.55}
+        gaps = {5: 0.10, 6: 0.55}
         u, bw, bh = fit(d, lines, w * 0.84, h * 0.80, gaps)
         x, y = (w - bw) / 2, (h - bh) / 2 - h * 0.03
         draw_block(d, lines, x, y, u, gaps=gaps)
         fs = R(max(12, round(h * 0.024))); sb = d.textbbox((0, 0), sub, font=fs)
         d.text(((w - (sb[2] - sb[0])) / 2, h - h * 0.05 - (sb[3] - sb[1])), sub, font=fs, fill=dim)
-    elif stack:            # landscape: friends on the left, the name and the modlist on the right
-        pad = h * 0.10
-        lu, lw, lh = fit(d, friends, w * 0.26, h - 2 * pad)
-        right = [(r, s / 0.62, b) for r, s, b in [joanna, row]]
-        ru, rw, rh = fit(d, right, w * 0.62 - pad, h * 0.5, {1: 0.4})
-        gx = (w - lw - rw - w * 0.06) / 2
-        draw_block(d, friends, gx, (h - lh) / 2, lu)
-        ry = (h - rh) / 2 - h * 0.04
-        draw_block(d, right, gx + lw + w * 0.06, ry, ru, gaps={1: 0.4})
-        fs = R(max(12, round(h * 0.06))); d.text((gx + lw + w * 0.06, ry + rh + h * 0.05), sub, font=fs, fill=dim)
+    elif stack:            # landscape: the friends over JOANNA on the left, the modlist on the right
+        pad = h * 0.09
+        left = lines[:6]; lg = {5: 0.10}
+        lu, lw, lh = fit(d, left, w * 0.34, h - 2 * pad, lg)
+        rl = [(row[0], 1.0, False)]
+        ru, rw, rh = fit(d, rl, w * 0.52, h * 0.22)
+        gap = w * 0.07; gx = (w - lw - rw - gap) / 2
+        draw_block(d, left, gx, (h - lh) / 2, lu, gaps=lg)
+        ry = (h - rh) / 2
+        draw_block(d, rl, gx + lw + gap, ry, ru)
+        fs = R(max(12, round(h * 0.055))); d.text((gx + lw + gap, ry + rh + h * 0.04), sub, font=fs, fill=dim)
     else:                  # logo: the name and the modlist only
-        right = [(r, s / 0.62, b) for r, s, b in [joanna, row]]
+        right = [joanna, row]
         u, bw, bh = fit(d, right, w * 0.94, h * 0.90, {1: 0.3})
         draw_block(d, right, (w - bw) / 2, (h - bh) / 2, u, gaps={1: 0.3})
     im.save(os.path.join(out, fn))
