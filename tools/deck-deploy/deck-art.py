@@ -52,37 +52,43 @@ def poster_lines():
         on = needs is None or needs in mods
         L.append(([("+" + name, mix(hexc(col), LIT if on else DIM))], 1.0, False))
     g = hexc(GREEN)
-    L.append(([("Friends of ", mix(g, 0.8)), ("JOANNA", g)], 0.62, True))
+    # JOANNA at the friends' size, so she lines up under them; "Friends of" smaller, before her
+    L.append(([("Friends of ", mix(g, 0.8), 0.5), ("JOANNA", g, 1.0)], 1.0, True))
     row = []
     for i, (txt, col, part) in enumerate(PARTS):
         row.append(((" " if i else "") + txt, mix(hexc(col), LIT if part in mods else DIM)))
     L.append((row, 0.52, False))
     return L
 
+def runs_of(runs, sc):
+    """(text, rgb[, scale]) runs -> (text, rgb, scale, regular). A run's own scale means the name line."""
+    return [(r[0], r[1], r[2], True) if len(r) > 2 and r[2] < 1 else (r[0], r[1], r[2] if len(r) > 2 else sc, False) for r in runs]
+
 def line_width(d, runs, unit, sc):
-    return sum(d.textlength(t, font=MB(max(1, round(unit * sc)))) for t, _ in runs)
+    return sum(d.textlength(t, font=(MR if reg else MB)(max(1, round(unit * s)))) for t, _, s, reg in runs_of(runs, sc))
 
 def draw_block(d, lines, x, y, unit, lead=0.12, gaps=None):
-    """Monospace block at (x, y). The friends are right-aligned to the block's
-    right edge, so their names end where JOANNA ends; the rest is left-aligned.
-    On the name line "Friends of " is regular and JOANNA bold."""
+    """Monospace block at (x, y), every line right-aligned: the names are all
+    one size and end in one column, JOANNA under the friends. Runs on a line
+    share its baseline."""
     bw = block_size(d, lines, unit, lead, gaps)[0]
-    for i, (runs, sc, bold) in enumerate(lines):
+    for i, (runs, sc, _) in enumerate(lines):
         if gaps and i in gaps: y += unit * gaps[i]
-        friend = not bold and sc == 1.0
-        cx = x + bw - line_width(d, runs, unit, sc) if friend else x
-        for j, (t, c) in enumerate(runs):
-            f = (MR if bold and j == 0 else MB)(round(unit * sc))
-            d.text((cx, y), t, font=f, fill=c)
+        rs = runs_of(runs, sc); top = max(s for _, _, s, _ in rs)
+        base = y + MB(max(1, round(unit * top))).getmetrics()[0]
+        cx = x + bw - line_width(d, runs, unit, sc)
+        for t, c, s, reg in rs:
+            f = (MR if reg else MB)(max(1, round(unit * s)))
+            d.text((cx, base), t, font=f, fill=c, anchor="ls")
             cx += d.textlength(t, font=f)
-        y += unit * sc * (1 + lead)
+        y += unit * top * (1 + lead)
     return y
 
 def block_size(d, lines, unit, lead=0.12, gaps=None):
     w = h = 0
-    for i, (runs, sc, b) in enumerate(lines):
+    for i, (runs, sc, _) in enumerate(lines):
         if gaps and i in gaps: h += unit * gaps[i]
-        w = max(w, line_width(d, runs, unit, sc)); h += unit * sc * (1 + lead)
+        w = max(w, line_width(d, runs, unit, sc)); h += unit * max(s for _, _, s, _ in runs_of(runs, sc)) * (1 + lead)
     return w, h
 
 def fit(d, lines, maxw, maxh, gaps=None, start=400):
@@ -102,7 +108,7 @@ def poster(w, h, fn, transparent=False, stack=True):
         u, bw, bh = fit(d, line, w * 0.90, h * 0.30)
         draw_block(d, line, (w - bw) / 2, h * 0.14, u)
     elif stack:            # portrait or landscape: everything stacked, centred as one block
-        gaps = {5: 0.30, 6: 0.50}
+        gaps = {6: 0.45}
         portrait = h >= w
         u, bw, bh = fit(d, lines, w * 0.84, h * (0.80 if portrait else 0.78), gaps)
         x, y = (w - bw) / 2, (h - bh) / 2 - h * (0.03 if portrait else 0.04)
