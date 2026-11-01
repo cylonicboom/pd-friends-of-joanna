@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deck-deploy - push a PC-port build to a Steam Deck as a non-Steam Library app.
-#   deck-deploy [-n] [--no-shortcut] [--no-payload] [--keep-steam] PROFILE [ARCH] [HOST]
+#   deck-deploy [-n] [--no-shortcut] [--no-payload] [--keep-steam] [--art] PROFILE [ARCH] [HOST]
 # --no-payload: write only the launcher and shortcut, into an install already on the Deck
+# --art: redraw the Library art even when the cache has it (after deck-art.py changes)
 # Steam keeps shortcuts.vdf in memory and writes it back (on a game launch, on exit), so a
 # write made while it runs is lost. The shortcut step stops Steam first (steam -shutdown);
 # game mode starts it again by itself. --keep-steam skips that and warns instead.
@@ -35,11 +36,11 @@ STATE=${DECK_STATE:-$(d=$(sibling pd-fojo-collab 2>/dev/null) && [ -d "$d/tools/
 # session VM. Anywhere else (the Mac) plain ssh is used: your ~/.ssh/config, keys and agent.
 if [ -z "${DECK_SSH_CONFIG:-}" ] && [ -d "$HOME/mnt/pd-fojo-collab" ]; then DECK_SSH_CONFIG=$STATE/.ssh/config; fi
 [ -n "${DECK_SSH_CONFIG:-}" ] && [ -f "$DECK_SSH_CONFIG" ] && ssh() { command ssh -F "$DECK_SSH_CONFIG" "$@"; }
-DRY=0 SHORTCUT=1 PAYLOAD=1 KEEPSTEAM=0
+DRY=0 SHORTCUT=1 PAYLOAD=1 KEEPSTEAM=0 ART=0
 while [ $# -gt 0 ]; do case $1 in
-  -n) DRY=1; shift;; --no-shortcut) SHORTCUT=0; shift;; --no-payload) PAYLOAD=0; shift;; --keep-steam) KEEPSTEAM=1; shift;;
+  -n) DRY=1; shift;; --no-shortcut) SHORTCUT=0; shift;; --no-payload) PAYLOAD=0; shift;; --keep-steam) KEEPSTEAM=1; shift;; --art) ART=1; shift;;
   --list) for p in "$here"/profiles/*; do (set +e; . "$p" 2>/dev/null; printf '%-34s %-46s %s\n' "$(basename "$p")" "$NAME" "$ARCHES"); done; exit;;
-  -h|--help) sed -n '2,27p' "$0"; exit;; *) break;; esac; done
+  -h|--help) sed -n '2,28p' "$0"; exit;; *) break;; esac; done
 PROFILE=${1:?usage: deck-deploy [-n] [--no-shortcut] PROFILE [ARCH] [HOST]  (--list for profiles)}
 pf=$here/profiles/$PROFILE; [ -f "$pf" ] || { echo "no profile $pf" >&2; exit 1; }
 COLOR="20,18,24"; LAUNCH=launch.sh; . "$pf"
@@ -81,7 +82,7 @@ out=$(ssh "$HOST" "$STOP; python3 - '$TITLE' '$exe' '/home/deck/$DEST'" < "$here
 echo "shortcut: $out"
 while read -r uid key appid; do
   mkdir -p "$STATE/grid"
-  ls "$STATE/grid/$appid"*.png >/dev/null 2>&1 || python3 "$here/deck-art.py" "$STATE/grid" "$appid" "$NAME" "$ARCH" "$COLOR"
+  { [ $ART = 0 ] && ls "$STATE/grid/$appid"*.png >/dev/null 2>&1; } || python3 "$here/deck-art.py" "$STATE/grid" "$appid" "$NAME" "$ARCH" "$COLOR"
   for f in "$STATE/grid/$appid"*.png; do
     ssh "$HOST" "mkdir -p ~/.local/share/Steam/userdata/$uid/config/grid && cat > ~/.local/share/Steam/userdata/$uid/config/grid/$(basename "$f")" < "$f"
   done
