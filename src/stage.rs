@@ -33,8 +33,8 @@ pub struct Tile {
     pub v: Vec<[f32; 2]>,
 }
 
-/// One room: `g_Rooms[n]` bbox plus its tiles. pd has no floor concept;
-/// floors are the TUI's bucket of these by y (see `floors.rs`).
+/// One room: `g_Rooms[n]` bbox plus its tiles. pd has no floor concept and
+/// neither does the TUI: the map colours tiles by height (see `height.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Room {
     pub id: u16,
@@ -172,7 +172,7 @@ impl Stage {
 }
 
 /// A stage that looks enough like a two-storey building with a stairwell to
-/// exercise floors, straddling rooms, pads and a handful of chrs. Nothing
+/// exercise stacked layers, a tall room, pads and a handful of chrs. Nothing
 /// here is a real stage's geometry; the numbers are made up.
 pub fn fake_stage() -> Stage {
     let r = |id: u16, x0: f32, z0: f32, x1: f32, z1: f32, y0: f32, y1: f32| Room {

@@ -8,8 +8,8 @@ the terminal dashboards. one binary, a deck per role:
 | `dev` | catherine, next to her client | gameplay + the knobs: teleport, flip objectives, orders (map pane built) |
 | `admin` | the dedicated box, in a tmux window | players, standing, diary tail (not built) |
 
-today every deck is the same three panes: the map, the height strip (or
-the floors, in floors mode), the intercom log. the deck only changes the title.
+today every deck is the same three panes: the map, the height strip, the
+intercom log. the deck only changes the title.
 
 ## how it talks to pd
 
@@ -20,7 +20,7 @@ the intercom, and nothing else. `port/src/net/netapi.c` on the pd side,
 - `--api path/to/api.json` → every line the TUI issues goes through
   `Intercom::exec` and the reply lands in the log pane.
 - no `--api` → dry. every line is still logged, marked `(no pd)`, so the
-  map and the floors can be worked on with no game running. this is the
+  map can be worked on with no game running. this is the
   mode everything so far was built and tested in.
 
 **ruled:** the admin deck runs *local* on the server box. mosh+tmux is
@@ -32,33 +32,13 @@ where sidecar or helper already runs, fan-out to TUIs belongs inside
 *that* process (a unix socket, same JSON frames); where neither runs the
 TUI opens the intercom itself. no new resident daemon.
 
-## the map pane
+## the map
 
-`src/map.rs`. a top-down plot of one floor on a ratatui `Canvas` with
-braille markers (2×4 dots per cell). x across, z down; pd's y is up and
-is what floors bucket on.
-
-- rooms' tiles are filled (scanline on the dot grid, `FilledPoly`);
-  rooms from other floors draw as dim outlines (`g` toggles).
-- pads are dots; the hovered/selected pad gets a `pad NN` label.
-- chrs are glyphs by side: `@` me, `●` mine, `○` friend, `▲` hostile,
-  `·` neutral, `x` dead.
-- mouse: cell → world in `world_at`; `hit` finds the nearest chr, then
-  pad, within about a cell, else the room whose *drawn tile* contains the
-  point (tile-based, so a ramp room is hittable where it shows).
-- left click selects. right click:
-  - with one of my pawns (`Side::Mine`) selected → `order 0x<chr> goto <anchor>`
-  - otherwise → `teleport <anchor>`
-  - `<anchor>` is the bar's spelling: `pad 0x..`, `chr 0x..`, `room 0x..`
-
-`Side::Mine` is a hook. which chrs a player commands, and what the order
-set is beyond `goto`, is the campaign's control model and is not decided
-in this crate.
-
-## height mode (the default)
-
-`src/height.rs`. **the feature where the map reads height as colour.**
-every tile on the stage draws at once; nothing is bucketed.
+`src/height.rs`, with the shared bits (hit type, view state, glyphs) in
+`src/map.rs`. a top-down plot on braille cells (2×4 dots each), x across,
+z down. pd's y is up and is shown as colour. **the feature where the map
+reads height as colour**; there are no floors (dropped 2026-11-01).
+every tile on the stage draws at once.
 
 - hue is height, one ramp for the whole stage (1st–99th percentile of
   tile y): blue low → cyan → green → yellow → orange → pink high.
@@ -78,38 +58,21 @@ every tile on the stage draws at once; nothing is bucketed.
 - the height strip (right pane) is the stage's y range in ramp colours,
   the zone bracketed, the stack under the mouse listed at its heights;
   click a row to centre there.
-- `f` flips to floors mode. the snapshot takes `--mode`, `--focus`,
-  `--band`, `--no-ghosts`, `--click c,r` (repeatable).
+- pads show only inside the zone, as an extra dot on their tile; the
+  hovered/selected pad gets a `pad NN` label.
+- chrs are glyphs by side: `@` me, `●` mine, `○` friend, `▲` hostile,
+  `·` neutral, `x` dead; outside the zone they draw dim with `▴`/`▾`.
+- hit test (`height::hit`): the nearest chr within about a cell (in-zone
+  ones win), then the nearest in-zone pad, else the room of the layer
+  the cell is showing.
+- right click:
+  - with one of my pawns (`Side::Mine`) selected → `order 0x<chr> goto <anchor>`
+  - otherwise → `teleport <anchor>`
+  - `<anchor>` is the bar's spelling: `pad 0x..`, `chr 0x..`, `room 0x..`
 
-## floors (floors mode, `f`)
-
-
-`src/floors.rs`. pd has no floor concept (the overlay's "Go to floor 1–4"
-are imgui workspaces). floors are the TUI's own y ranges per stage,
-in `floors.ini`:
-
-```ini
-[a51]
-floor.f1 = -2333:-1477
-floor.f2 = -1477:-1035
-floor.f3 = -1035:
-room.0x06 = f1,f2        ; a stairwell shows on both
-```
-
-- `Floors::guess` seeds a stage with no section: rooms bucketed on
-  mid-height, a new floor at every gap wider than `GAP` (150), tall rooms
-  (> 2×GAP) excluded from clustering and then pinned to every floor they
-  cross.
-- a tile draws on floor *n* if its own height is in range (so a ramp room
-  shows the part of itself that is on this floor); a pinned room's tiles
-  all follow the pin.
-- `[` `]` nudge this floor's lower bound by 25, `{` `}` the upper; the
-  neighbour's bound moves with it so ranges stay contiguous. `s` writes
-  the `[stage]` section (replacing it if present).
-- the heuristic is the seed, not the authority. on A51 it gives 7 floors
-  and gets the sloped bits wrong; that is the dial-in case by design.
-
-pd never learns floors. the map filters before drawing.
+`Side::Mine` is a hook. which chrs a player commands, and what the order
+set is beyond `goto`, is the campaign's control model and is not decided
+in this crate.
 
 ## stage data
 
@@ -137,12 +100,15 @@ two-storey `fake_stage()` the tests run on.
 mockups are made, so a mockup is always the widget's actual output:
 
 ```
-fojo-tui --stage stages/a51.json --floors /tmp/f.ini snapshot \
-    --size 132x38 --floor 5 --select 2 --rclick 53,29 --hover 55,29 --html
+fojo-tui --stage stages/a51.json snapshot --size 132x38 \
+    --focus -650 --click 57,18 --click 57,18 --hover 57,18 --html
 ```
 
 `--html` emits a `<pre>` with one span per style run; the artifact
-*Fojo Map Pane* is two of these pasted into a page.
+*Fojo Height Map* is these pasted into a page (*Fojo Map Pane* is the
+floors-era first cut). `--focus`, `--band`, `--no-ghosts`, `--click c,r`
+(repeatable), `--select <chrnum>`, `--rclick c,r` and `--hover c,r` set
+the frame up; clicks run before the right click, the hover last.
 
 ## what the pd side owes (none started)
 

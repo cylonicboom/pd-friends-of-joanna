@@ -1,20 +1,17 @@
 //! The app: state, layout, input. One binary, decks chosen by role; today
-//! only the map pane, the floors pane and the line log exist, and they are
-//! the same on every deck.
-
-use std::path::PathBuf;
+//! only the map, the height strip and the line log exist, and they are the
+//! same on every deck.
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::Frame;
 
-use crate::floors::Floors;
 use crate::height::{self, Elevator, HeightMap, Raster, BAND};
-use crate::map::{self, chr_glyph, describe, side_style, Hit, MapView, MapWidget, Mode};
+use crate::map::{self, chr_glyph, describe, side_style, Hit, MapView};
 use crate::stage::{Side, Stage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -48,6 +45,7 @@ impl Sink for DryRun {
     }
 }
 
+/// `+` / `-` resize the zone by this much.
 pub const NUDGE: f32 = 25.0;
 /// Mouse wheel moves the focus this far.
 pub const SCRUB: f32 = 50.0;
@@ -55,13 +53,11 @@ pub const SCRUB: f32 = 50.0;
 pub struct App {
     pub deck: Deck,
     pub stage: Stage,
-    pub floors: Floors,
     pub view: MapView,
     pub log: Vec<Line<'static>>,
-    pub floors_ini: PathBuf,
     pub map_area: Rect,
     pub strip_area: Rect,
-    /// Height mode's per-cell layer stacks, rebuilt when the pane resizes.
+    /// The map's per-cell layer stacks, rebuilt when the pane resizes.
     pub raster: Option<Raster>,
     /// The cell last left-clicked: clicking it again steps down its stack,
     /// and the elevator shows its stack when the mouse is elsewhere.
@@ -71,7 +67,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(deck: Deck, stage: Stage, floors: Floors, floors_ini: PathBuf, sink: Box<dyn Sink>) -> App {
+    pub fn new(deck: Deck, stage: Stage, sink: Box<dyn Sink>) -> App {
         // start the zone on me, else halfway up the stage
         let focus_y = stage
             .chrs
@@ -85,7 +81,6 @@ impl App {
         let mut app = App {
             deck,
             stage,
-            floors,
             view: MapView {
                 ghosts: true,
                 focus_y,
@@ -93,7 +88,6 @@ impl App {
                 ..Default::default()
             },
             log: Vec::new(),
-            floors_ini,
             map_area: Rect::default(),
             strip_area: Rect::default(),
             raster: None,
@@ -102,11 +96,10 @@ impl App {
             sink,
         };
         app.note(format!(
-            "stage {}: {} rooms, {} pads, {} floors",
+            "stage {}: {} rooms, {} pads",
             app.stage.name,
             app.stage.rooms.len(),
-            app.stage.pads.len(),
-            app.floors.floors.len()
+            app.stage.pads.len()
         ));
         app
     }
@@ -150,22 +143,13 @@ impl App {
     fn key(&mut self, k: KeyEvent) {
         match (k.code, k.modifiers) {
             (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => self.quit = true,
-            (KeyCode::Char('f'), _) => {
-                self.view.mode = match self.view.mode {
-                    Mode::Height => Mode::Floors,
-                    Mode::Floors => Mode::Height,
-                };
-            }
             (KeyCode::Char('g'), _) => self.view.ghosts = !self.view.ghosts,
             (KeyCode::Esc, _) => self.view.selected = None,
-            _ => match self.view.mode {
-                Mode::Height => self.key_height(k),
-                Mode::Floors => self.key_floors(k),
-            },
+            _ => self.key_view(k),
         }
     }
 
-    fn key_height(&mut self, k: KeyEvent) {
+    fn key_view(&mut self, k: KeyEvent) {
         let v = &mut self.view;
         match k.code {
             KeyCode::PageUp => v.focus_y += v.band * 2.0,
@@ -202,65 +186,12 @@ impl App {
         }
     }
 
-    fn key_floors(&mut self, k: KeyEvent) {
-        let nfloors = self.floors.floors.len().max(1);
-        match (k.code, k.modifiers) {
-            (KeyCode::PageUp, _) | (KeyCode::Char('+'), _) | (KeyCode::Char('='), _) => {
-                self.view.floor = (self.view.floor + 1).min(nfloors - 1);
-            }
-            (KeyCode::PageDown, _) | (KeyCode::Char('-'), _) => {
-                self.view.floor = self.view.floor.saturating_sub(1);
-            }
-            (KeyCode::Char('['), _) => self.nudge(false, -NUDGE),
-            (KeyCode::Char(']'), _) => self.nudge(false, NUDGE),
-            (KeyCode::Char('{'), _) => self.nudge(true, -NUDGE),
-            (KeyCode::Char('}'), _) => self.nudge(true, NUDGE),
-            (KeyCode::Char('s'), _) => self.save_floors(),
-            _ => {}
-        }
-    }
-
-    fn nudge(&mut self, hi: bool, dy: f32) {
-        let f = self.view.floor;
-        if hi {
-            self.floors.nudge_hi(f, dy);
-        } else {
-            self.floors.nudge_lo(f, dy);
-        }
-        if let Some(fl) = self.floors.floors.get(f) {
-            let lo = fl.lo;
-            let hi = fl.hi;
-            self.note(format!(
-                "floor {} now {}..{}",
-                fl.name,
-                fmt_y(lo),
-                hi.map(fmt_y).unwrap_or_else(|| "".into())
-            ));
-        }
-    }
-
-    fn save_floors(&mut self) {
-        let section = self.floors.to_ini_section(&self.stage.name);
-        let existing = std::fs::read_to_string(&self.floors_ini).unwrap_or_default();
-        let merged = replace_section(&existing, &self.stage.name, &section);
-        match std::fs::write(&self.floors_ini, merged) {
-            Ok(()) => self.note(format!("wrote [{}] to {}", self.stage.name, self.floors_ini.display())),
-            Err(e) => self.note(format!("could not write {}: {e}", self.floors_ini.display())),
-        }
-    }
 
     fn mouse(&mut self, m: MouseEvent) {
-        match self.view.mode {
-            Mode::Height => self.mouse_height(m),
-            Mode::Floors => self.mouse_floors(m),
-        }
-    }
-
-    fn mouse_height(&mut self, m: MouseEvent) {
         let Some(raster) = self.raster.as_ref() else { return };
-        let on_map = map::world_at(&self.stage, self.map_area, m.column, m.row).is_some();
+        let on_map = map::on_map(self.map_area, m.column, m.row);
         let strip_y = Elevator::y_at(raster, &self.view, self.strip_area, m.row)
-            .filter(|_| contains(self.strip_area, m.column, m.row));
+            .filter(|_| map::on_map(self.strip_area, m.column, m.row));
         let cell = (m.column, m.row);
         let hit = on_map
             .then(|| height::hit(&self.stage, raster, &self.view, m.column, m.row))
@@ -312,34 +243,6 @@ impl App {
         }
     }
 
-    fn mouse_floors(&mut self, m: MouseEvent) {
-        let area = self.map_area;
-        let world = map::world_at(&self.stage, area, m.column, m.row);
-        let hit = world.and_then(|(x, z)| map::hit(&self.stage, &self.floors, self.view.floor, area, x, z));
-        match m.kind {
-            MouseEventKind::Moved => {
-                self.view.cursor = world.map(|_| (m.column, m.row));
-                self.view.hover = hit;
-            }
-            MouseEventKind::Down(MouseButton::Left) => {
-                if world.is_some() {
-                    self.view.selected = hit;
-                }
-            }
-            MouseEventKind::Down(MouseButton::Right) => {
-                if let Some(target) = hit {
-                    self.right_click(target);
-                }
-            }
-            MouseEventKind::ScrollUp => {
-                self.view.floor = (self.view.floor + 1).min(self.floors.floors.len().saturating_sub(1));
-            }
-            MouseEventKind::ScrollDown => {
-                self.view.floor = self.view.floor.saturating_sub(1);
-            }
-            _ => {}
-        }
-    }
 
     /// Right click: with one of my pawns selected, send it there; with
     /// nothing (or myself) selected, teleport there. The verbs are the
@@ -375,55 +278,35 @@ impl App {
             .constraints([Constraint::Min(5), Constraint::Length(1)])
             .split(cols[0]);
         self.map_area = rows[0];
-        let top = match self.view.mode {
-            Mode::Height => Constraint::Percentage(48),
-            Mode::Floors => Constraint::Length(self.floors.floors.len() as u16 + 2),
-        };
         let side = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([top, Constraint::Length(8), Constraint::Min(4)])
+            .constraints([Constraint::Percentage(48), Constraint::Length(8), Constraint::Min(4)])
             .split(cols[1]);
         self.strip_area = side[0];
         if self.raster.as_ref().map(|r| r.area) != Some(map::inner(rows[0])) {
             self.raster = Some(Raster::build(&self.stage, rows[0]));
         }
 
-        match self.view.mode {
-            Mode::Height => {
-                let raster = self.raster.as_ref().unwrap();
-                let stack = self.inspected().map(|(c, r)| raster.at(c, r)).unwrap_or(&[]);
-                f.render_widget(
-                    HeightMap {
-                        stage: &self.stage,
-                        raster,
-                        view: &self.view,
-                        title: self.deck.title(),
-                    },
-                    rows[0],
-                );
-                f.render_widget(
-                    Elevator {
-                        stage: &self.stage,
-                        raster,
-                        view: &self.view,
-                        stack,
-                    },
-                    side[0],
-                );
-            }
-            Mode::Floors => {
-                f.render_widget(
-                    MapWidget {
-                        stage: &self.stage,
-                        floors: &self.floors,
-                        view: &self.view,
-                        title: self.deck.title(),
-                    },
-                    rows[0],
-                );
-                f.render_widget(self.floors_pane(), side[0]);
-            }
-        }
+        let raster = self.raster.as_ref().unwrap();
+        let stack = self.inspected().map(|(c, r)| raster.at(c, r)).unwrap_or(&[]);
+        f.render_widget(
+            HeightMap {
+                stage: &self.stage,
+                raster,
+                view: &self.view,
+                title: self.deck.title(),
+            },
+            rows[0],
+        );
+        f.render_widget(
+            Elevator {
+                stage: &self.stage,
+                raster,
+                view: &self.view,
+                stack,
+            },
+            side[0],
+        );
         f.render_widget(self.help_line(), rows[1]);
         f.render_widget(self.selection_pane(), side[1]);
         f.render_widget(self.log_pane(side[2]), side[2]);
@@ -432,63 +315,18 @@ impl App {
     fn help_line(&self) -> Paragraph<'_> {
         let k = |s: &'static str| Span::styled(s, Style::default().fg(Color::Black).bg(Color::Gray));
         let t = |s: &'static str| Span::raw(s);
-        if self.view.mode == Mode::Height {
-            return Paragraph::new(Line::from(vec![
-                k("L"), t(" centre "),
-                k("L again/Tab"), t(" next layer "),
-                k("wheel ↑↓"), t(" scrub "),
-                k("+ -"), t(" zone "),
-                k("."), t(" me "),
-                k("R"), t(" order/teleport "),
-                k("g"), t(" ghosts "),
-                k("f"), t(" floors "),
-                k("q"), t(" quit"),
-            ]));
-        }
         Paragraph::new(Line::from(vec![
-            k("PgUp/Dn"), t(" floor "),
-            k("[ ]"), t(" floor lo "),
-            k("{ }"), t(" floor hi "),
-            k("L"), t(" select "),
+            k("L"), t(" centre "),
+            k("L again/Tab"), t(" next layer "),
+            k("wheel ↑↓"), t(" scrub "),
+            k("+ -"), t(" zone "),
+            k("."), t(" me "),
             k("R"), t(" order/teleport "),
             k("g"), t(" ghosts "),
-            k("s"), t(" save "),
-            k("f"), t(" height "),
             k("q"), t(" quit"),
         ]))
     }
 
-    fn floors_pane(&self) -> List<'_> {
-        let items: Vec<ListItem> = self
-            .floors
-            .floors
-            .iter()
-            .enumerate()
-            .rev()
-            .map(|(i, fl)| {
-                let rooms = self
-                    .stage
-                    .rooms
-                    .iter()
-                    .filter(|r| self.floors.on_floor(r, i))
-                    .count();
-                let text = format!(
-                    "{:<8} {:>6}..{:<6} {:>3} rooms",
-                    fl.name,
-                    fmt_y(fl.lo),
-                    fl.hi.map(fmt_y).unwrap_or_default(),
-                    rooms
-                );
-                let style = if i == self.view.floor {
-                    Style::default().fg(Color::Black).bg(Color::Cyan)
-                } else {
-                    Style::default()
-                };
-                ListItem::new(text).style(style)
-            })
-            .collect();
-        List::new(items).block(Block::default().borders(Borders::ALL).title(" floors "))
-    }
 
     fn selection_pane(&self) -> Paragraph<'_> {
         let mut lines: Vec<Line> = Vec::new();
@@ -543,48 +381,7 @@ impl App {
     }
 }
 
-fn contains(a: Rect, col: u16, row: u16) -> bool {
-    col >= a.x && row >= a.y && col < a.x + a.width && row < a.y + a.height
-}
 
-fn fmt_y(y: f32) -> String {
-    if y.is_finite() {
-        format!("{}", y.round() as i64)
-    } else {
-        String::new()
-    }
-}
-
-/// Replace (or append) the `[stage]` section of an ini text.
-pub fn replace_section(existing: &str, stage: &str, section: &str) -> String {
-    let header = format!("[{stage}]");
-    let mut out = String::new();
-    let mut skipping = false;
-    let mut replaced = false;
-    for line in existing.lines() {
-        let t = line.trim();
-        if t.starts_with('[') {
-            if t == header {
-                skipping = true;
-                replaced = true;
-                out.push_str(section);
-                continue;
-            }
-            skipping = false;
-        }
-        if !skipping {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    if !replaced {
-        if !out.is_empty() && !out.ends_with("\n\n") {
-            out.push('\n');
-        }
-        out.push_str(section);
-    }
-    out
-}
 
 /// A one-shot render into a buffer: what the snapshot subcommand and the
 /// tests use.
@@ -608,13 +405,36 @@ fn _assert_widgets(p: Paragraph<'_>, area: Rect, buf: &mut Buffer) {
 mod tests {
     use super::*;
 
+    use crate::stage::fake_stage;
+    use crossterm::event::KeyModifiers;
+
+    fn click(app: &mut App, col: u16, row: u16) {
+        app.handle(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: col,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
+    }
+
     #[test]
-    fn section_replace_and_append() {
-        let a = replace_section("", "fake", "[fake]\nfloor.a = 0:\n");
-        assert!(a.starts_with("[fake]"));
-        let b = replace_section(&a, "fake", "[fake]\nfloor.b = 0:\n");
-        assert!(b.contains("floor.b") && !b.contains("floor.a"));
-        let c = replace_section(&b, "villa", "[villa]\nfloor.x = 0:\n");
-        assert!(c.contains("[fake]") && c.contains("[villa]"));
+    fn clicking_a_stacked_spot_twice_goes_down_a_layer() {
+        let mut app = App::new(Deck::Dev, fake_stage(), Box::new(DryRun));
+        let _ = render_to_buffer(&mut app, 100, 30);
+        // a cell over both storeys of the fake building
+        let raster = app.raster.as_ref().unwrap();
+        let a = raster.area;
+        let (col, row) = (a.x..a.x + a.width)
+            .flat_map(|c| (a.y..a.y + a.height).map(move |r| (c, r)))
+            .find(|&(c, r)| raster.at(c, r).len() == 2)
+            .expect("a stacked cell");
+        let (lo, hi) = (raster.at(col, row)[0].y, raster.at(col, row)[1].y);
+        app.view.focus_y = hi;
+        click(&mut app, col, row);
+        assert_eq!(app.view.focus_y, hi, "first click centres on what is shown");
+        click(&mut app, col, row);
+        assert_eq!(app.view.focus_y, lo, "second click goes down");
+        click(&mut app, col, row);
+        assert_eq!(app.view.focus_y, hi, "and wraps to the top");
     }
 }

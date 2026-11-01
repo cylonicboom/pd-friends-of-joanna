@@ -3,14 +3,13 @@
 //! One binary, a deck per role (`--deck gameplay|dev|admin`). It talks to
 //! pd over the intercom (`api.json`, see sockcore) when given one, and runs
 //! dry — every line logged, nothing sent — when not, so the map and the
-//! floors can be worked on with no game behind them.
+//! can be worked on with no game behind it.
 //!
-//! STATUS: map pane, floors pane and the line log. The pd verbs the map
+//! STATUS: the map, the height strip and the line log. The pd verbs the map
 //! issues (`order`, `teleport`, `list`, `state`) are proposed, not built;
 //! until they are, `--stage` loads a dump made by tools/stage-from-assets.py.
 
 mod app;
-mod floors;
 mod height;
 mod map;
 mod stage;
@@ -27,7 +26,6 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
 use app::{App, Deck, DryRun, Sink};
-use floors::Floors;
 use stage::Stage;
 
 #[derive(Parser)]
@@ -42,9 +40,6 @@ struct Cli {
     /// pd's api.json; without it the TUI runs dry.
     #[arg(long)]
     api: Option<PathBuf>,
-    /// Where floors are kept.
-    #[arg(long, default_value = "floors.ini")]
-    floors: PathBuf,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -57,19 +52,13 @@ enum Cmd {
         size: String,
         #[arg(long)]
         html: bool,
-        /// Floor index to show (0 = lowest); implies floors mode.
-        #[arg(long)]
-        floor: Option<usize>,
-        /// Which map: height (the default) or floors.
-        #[arg(long, value_enum)]
-        mode: Option<map::Mode>,
         /// Centre the height zone on this y.
         #[arg(long, allow_hyphen_values = true)]
         focus: Option<f32>,
         /// Half-height of the zone.
         #[arg(long)]
         band: Option<f32>,
-        /// Hide what is outside the zone (or off the floor).
+        /// Hide what is outside the zone.
         #[arg(long)]
         no_ghosts: bool,
         /// Left-click these cells in order, "col,row" (repeatable).
@@ -103,19 +92,17 @@ impl Sink for IntercomSink {
     }
 }
 
-fn load(cli: &Cli) -> anyhow::Result<(Stage, Floors)> {
+fn load(cli: &Cli) -> anyhow::Result<Stage> {
     let stage = match &cli.stage {
         Some(p) => Stage::load(p).with_context(|| format!("loading {}", p.display()))?.with_fake_chrs(),
         None => stage::fake_stage(),
     };
-    let ini = std::fs::read_to_string(&cli.floors).unwrap_or_default();
-    let floors = Floors::from_ini(&ini, &stage.name).unwrap_or_else(|| Floors::guess(&stage));
-    Ok((stage, floors))
+    Ok(stage)
 }
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let (stage, floors) = load(&cli)?;
+    let stage = load(&cli)?;
     let sink: Box<dyn Sink> = match &cli.api {
         Some(p) => {
             let info = sockcore::intercom::ApiInfo::load(p)?;
@@ -125,20 +112,13 @@ fn main() -> anyhow::Result<()> {
         }
         None => Box::new(DryRun),
     };
-    let mut app = App::new(cli.deck, stage, floors, cli.floors.clone(), sink);
+    let mut app = App::new(cli.deck, stage, sink);
 
-    if let Some(Cmd::Snapshot { size, html, floor, mode, focus, band, no_ghosts, click, hover, select, rclick }) = cli.cmd {
+    if let Some(Cmd::Snapshot { size, html, focus, band, no_ghosts, click, hover, select, rclick }) = cli.cmd {
         let (w, h) = size
             .split_once('x')
             .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
             .context("--size WxH")?;
-        if let Some(f) = floor {
-            app.view.floor = f.min(app.floors.floors.len().saturating_sub(1));
-            app.view.mode = map::Mode::Floors;
-        }
-        if let Some(m) = mode {
-            app.view.mode = m;
-        }
         if let Some(y) = focus {
             app.view.focus_y = y;
         }
