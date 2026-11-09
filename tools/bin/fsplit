@@ -19,7 +19,8 @@ uses), so adjudication happens per function, the way fdiff reads a tree.
 MAP   tsv: path <TAB> unit <TAB> bucket [<TAB> note]
       unit is `*` (whole file), a unit key from `fsplit hunks` (e.g. fn:mpInit, struct:player,
       macro:MAX_PLAYERS, top@fn:foo for a non-unit hunk following fn:foo), or `#<hunk-id>`.
-      Most specific wins: #hunk > unit key > `*`. Path may be a glob (fnmatch) for `*` rows.
+      `#<hunk-id>@<tip-line>` buckets one line of an insert-only hunk (include blocks, source lists).
+      Most specific wins: #hunk@line > #hunk > unit key > `*`. Path may be a glob (fnmatch) for `*` rows.
 STACK one bucket name per line, bottom first (e.g. ext-ini … fojo).
 Hunk ids are `<tip-start-line>` (or `d<base-start>` for pure deletions) within the path, stable
 for a fixed BASE/TIP pair.
@@ -227,10 +228,19 @@ def load_map(p):
             glob.append((path, bucket))
         else:
             exact[(path, unit)] = bucket
+            mm = re.match(r'#([^@]+)@(\d+)$', unit)
+            if mm:
+                _LINEROWS.setdefault((path, mm.group(1)), set()).add(int(mm.group(2)))
     return exact, glob
 
-def bucket_of(m, path, hid, key):
+_LINEROWS = {}
+def _line_rows(path, hid):
+    return _LINEROWS.get((path, hid))
+
+def bucket_of(m, path, hid, key, line=None):
     exact, glob = m
+    if line is not None and (path, f'#{hid}@{line}') in exact:
+        return exact[(path, f'#{hid}@{line}')]
     for k in ((path, '#' + hid), (path, key), (path, '*')):
         if k in exact:
             return exact[k]
@@ -305,6 +315,13 @@ def materialise(base, tip, outdir, want, mode_of, onto_tip=False):
                 out.extend(al[i1:i2])
                 continue
             hid, *_, key = hmap[(i1, i2, j1, j2)]
+            lines = _line_rows(path, hid)
+            if lines and i1 == i2:
+                # insert-only hunk with per-line rows: each line decides for itself
+                for j in range(j1, j2):
+                    if want(path, hid, key, line=j + 1):
+                        out.append(bl[j])
+                continue
             out.extend(bl[j1:j2] if want(path, hid, key) else al[i1:i2])
         write(outdir, path, ''.join(out).encode('utf-8', errors='surrogateescape'))
     with open(os.path.join(outdir, '.fsplit-deleted'), 'w') as f:
@@ -321,7 +338,7 @@ def main(argv):
         return cmd_check(*argv[2:6])
     if c == 'normal':
         base, tip, out = argv[2:5]
-        materialise(base, tip, out, lambda *_: True, None, onto_tip=True); return 0
+        materialise(base, tip, out, lambda *a, **k: True, None, onto_tip=True); return 0
     if c == 'apply':
         base, tip, mp, stk, layer, out = argv[2:8]
         m, stack = load_map(mp), load_stack(stk)
@@ -329,8 +346,8 @@ def main(argv):
             raise SystemExit(f'{layer} not in stack')
         rank = {b: i for i, b in enumerate(stack)}
         top = rank[layer]
-        def want(path, hid, key):
-            b = bucket_of(m, path, hid, key)
+        def want(path, hid, key, line=None):
+            b = bucket_of(m, path, hid, key, line)
             if b is None or b not in rank:
                 raise SystemExit(f'unbucketed: {path} #{hid} {key} (run fsplit check)')
             return rank[b] <= top
