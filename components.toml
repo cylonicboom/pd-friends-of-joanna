@@ -48,5 +48,7 @@ source = "kabosune"
 
 [[component]]
 name   = "fojo"
-branch = "fojo"
+# the top layer cut from the stack; old `fojo` keeps its history for archaeology.
+# point this at `fojo` once comp/fojo has been renamed over it.
+branch = "comp/fojo"
 after  = ["*"]
