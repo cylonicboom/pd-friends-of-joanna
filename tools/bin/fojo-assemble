@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""fojo-assemble — merge the components in components.toml onto pin, bottom first.
+
+  fojo-assemble [--dry-run] [--build CMD] [--config FILE] [--date YYYY-MM-DD]
+
+Real run: fresh detached worktree at pin (tools/assemble/work) -> git merge --no-ff
+each component in order -> new branch fojo-next/<date> (or <date>-<pin7>). Stops at
+the first conflict rerere cannot replay, names the pair and files, exits 1.
+--dry-run: no worktree, no refs; chains `git merge-tree --write-tree` through the
+components and predicts the same outcome, rerere replays included.
+
+Never force-moves a ref, never touches an existing ref, never pushes.
+Resolutions live in tools/rr-cache (tracked); see tools/assemble/README.md.
+"""
+import argparse, datetime, filecmp, hashlib, os, re, shutil, subprocess, sys, tempfile
+
+def git(*args, cwd=None, check=True, env=None, inp=None):
+    p = subprocess.run(["git", *args], cwd=cwd, env=env, input=inp,
+                       capture_output=True, text=True)
+    if check and p.returncode:
+        raise SystemExit(f"fojo-assemble: git {' '.join(args)} failed:\n{p.stderr.strip()}")
+    return p if not check else p.stdout.strip()
+
+def die(msg):
+    print(f"fojo-assemble: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+# --- config -------------------------------------------------------------------
+
+def parse_toml(text):
+    """Enough TOML for components.toml: key = "str" | [..] , [[component]], comments."""
+    try:
+        import tomllib
+        return tomllib.loads(text)
+    except ImportError:
+        pass
+    doc, cur = {}, None
+    for n, line in enumerate(text.splitlines(), 1):
+        line = re.sub(r'\s*#[^"]*$', "", line).strip()
+        if not line:
+            continue
+        if line == "[[component]]":
+            cur = {}
+            doc.setdefault("component", []).append(cur)
+            continue
+        m = re.fullmatch(r'([A-Za-z0-9_-]+)\s*=\s*(.+)', line)
+        if not m:
+            die(f"components.toml:{n}: cannot read {line!r}")
+        k, v = m.groups()
+        if v.startswith("["):
+            v = re.findall(r'"([^"]*)"', v)
+        elif v.startswith('"') and v.endswith('"'):
+            v = v[1:-1]
+        else:
+            die(f"components.toml:{n}: only strings and string lists, got {v!r}")
+        (cur if cur is not None else doc)[k] = v
+    return doc
+
+def ordered(comps):
+    """Topological order; ties keep file order. after=["*"] means after every other."""
+    names = [c["name"] for c in comps]
+    if len(set(names)) != len(names):
+        die("duplicate component names")
+    deps = {}
+    for c in comps:
+        a = c.get("after", [])
+        if "*" in a:
+            a = [n for n in names if n != c["name"] and "*" not in
+                 next(x for x in comps if x["name"] == n).get("after", [])]
+        bad = [x for x in a if x not in names]
+        if bad:
+            die(f"{c['name']}: after names unknown component(s): {', '.join(bad)}")
+        deps[c["name"]] = set(a)
+    out, done = [], set()
+    while len(out) < len(comps):
+        ready = [n for n in names if n not in done and deps[n] <= done]
+        if not ready:
+            left = [n for n in names if n not in done]
+            die(f"after cycle among: {', '.join(left)}")
+        done.add(ready[0])
+        out.append(next(c for c in comps if c["name"] == ready[0]))
+    return out
+
+# --- rerere -------------------------------------------------------------------
+# git keeps resolutions in <common-dir>/rr-cache, which `git gc` prunes and no clone
+# carries. tools/rr-cache is the durable copy: harvest() copies resolved entries out
+# of the common dir into it, seed() copies them back in before merging.
+
+class RR:
+    def __init__(self, top):
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=top)
+        self.live = os.path.join(common, "rr-cache")
+        self.store = os.path.join(top, "tools", "rr-cache")
+
+    @staticmethod
+    def _resolved(root):
+        if not os.path.isdir(root):
+            return []
+        return sorted(d for d in os.listdir(root)
+                      if os.path.isfile(os.path.join(root, d, "postimage")))
+
+    def _copy(self, src, dst, ids):
+        moved = []
+        for i in ids:
+            s, d = os.path.join(src, i), os.path.join(dst, i)
+            if all(os.path.isfile(os.path.join(d, f)) and
+                   filecmp.cmp(os.path.join(s, f), os.path.join(d, f), shallow=False)
+                   for f in ("preimage", "postimage")):
+                continue
+            os.makedirs(d, exist_ok=True)
+            for f in ("preimage", "postimage"):
+                shutil.copyfile(os.path.join(s, f), os.path.join(d, f))
+            moved.append(i)
+        return moved
+
+    def harvest(self):
+        return self._copy(self.live, self.store, self._resolved(self.live))
+
+    def seed(self):
+        os.makedirs(self.live, exist_ok=True)
+        return self._copy(self.store, self.live, self._resolved(self.store))
+
+    def lookup(self, rid):
+        for root in (self.store, self.live):
+            if os.path.isfile(os.path.join(root, rid, "postimage")):
+                return os.path.join(root, rid)
+        return None
+
+MARKS = ("<<<<<<<", "|||||||", "=======", ">>>>>>>")
+
+def rerere_id(text):
+    """rerere's conflict id and normalised preimage for a file with conflict markers."""
+    h, pre, state, one, two = hashlib.sha1(), [], None, [], []
+    for line in text.splitlines(keepends=True):
+        s = line.rstrip("\n")
+        mk = s[:7] if s[:7] in MARKS and (len(s) == 7 or s[7] == " ") else None
+        if mk == "<<<<<<<" and state is None:
+            state, one, two = "one", [], []
+        elif mk == "|||||||" and state == "one":
+            state = "base"
+        elif mk == "=======" and state in ("one", "base"):
+            state = "two"
+        elif mk == ">>>>>>>" and state == "two":
+            a, b = "".join(one), "".join(two)
+            if a > b:
+                a, b = b, a
+            h.update(a.encode() + b"\0" + b.encode() + b"\0")
+            pre += ["<<<<<<<\n", a, "=======\n", b, ">>>>>>>\n"]
+            state = None
+        elif state == "one":
+            one.append(line)
+        elif state == "two":
+            two.append(line)
+        elif state is None:
+            pre.append(line)
+    return h.hexdigest(), "".join(pre)
+
+# --- the run ------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--build", metavar="CMD", help="shell command run in the assembled tree")
+    ap.add_argument("--config")
+    ap.add_argument("--date", default=datetime.date.today().isoformat())
+    a = ap.parse_args()
+
+    top = git("rev-parse", "--show-toplevel")
+    if top.endswith(os.path.join("tools", "assemble", "work")):
+        die("run me from your checkout, not from the assemble worktree")
+    cfgpath = a.config or os.path.join(top, "components.toml")
+    if not os.path.isfile(cfgpath):
+        die(f"no {cfgpath}")
+    cfg = parse_toml(open(cfgpath).read())
+    for k in ("base", "pin", "component"):
+        if k not in cfg:
+            die(f"components.toml has no {k}")
+    comps = ordered(cfg["component"])
+
+    def sha(ref):
+        p = git("rev-parse", "--verify", "--quiet", ref + "^{commit}", cwd=top, check=False)
+        return p.stdout.strip() if p.returncode == 0 else None
+
+    pin, base = sha(cfg["pin"]), sha(cfg["base"])
+    if not pin:
+        die(f"pin {cfg['pin']} is not a commit here")
+    missing = [f"{c['name']} ({c['branch']})" for c in comps if not sha(c["branch"])]
+    if missing:
+        die("missing component branch(es): " + ", ".join(missing))
+    for c in comps:
+        c["sha"] = sha(c["branch"])
+        c["behind"] = int(git("rev-list", "--count", f"{c['sha']}..{pin}", cwd=top))
+        c["result"] = "-"
+
+    if a.dry_run:
+        v = tuple(int(x) for x in re.findall(r"\d+", git("version"))[:2])
+        if v < (2, 38):
+            die(f"--dry-run needs git >= 2.38 for merge-tree --write-tree (have {'.'.join(map(str, v))})")
+
+    ref = None
+    if not a.dry_run:   # pick the result ref before merging anything
+        ref = f"fojo-next/{a.date}"
+        if sha(f"refs/heads/{ref}"):
+            ref += f"-{pin[:7]}"
+        if sha(f"refs/heads/{ref}"):
+            die(f"fojo-next/{a.date} and {ref} both exist; not touching either")
+
+    rr = RR(top)
+    harvested = [] if a.dry_run else rr.harvest()
+    touched = {}
+    def touches(c):
+        if c["name"] not in touched:
+            touched[c["name"]] = set(git("diff", "--name-only", f"{pin}...{c['sha']}", cwd=top).split("\n"))
+        return touched[c["name"]]
+
+    replays, conflict, merged, tip, build, workdir = [], None, [], pin, "skipped", None
+    if a.dry_run:
+        tip, conflict = dry(top, rr, comps, pin, replays, merged, touches)
+    else:
+        rr.seed()
+        workdir, tip, conflict = real(top, comps, pin, replays, merged, touches)
+
+    if not conflict and not a.dry_run:
+        git("branch", ref, tip, cwd=top)   # a new ref only: no -f, ever
+        if a.build:
+            rc = subprocess.run(a.build, shell=True, cwd=workdir).returncode
+            build = "pass" if rc == 0 else f"FAIL (exit {rc})"
+        if build in ("pass", "skipped"):
+            git("worktree", "remove", "--force", workdir, cwd=top)
+            workdir = None
+        harvested += rr.harvest()
+    elif a.dry_run and a.build:
+        build = "not run (dry-run)"
+
+    # --- check-in ---------------------------------------------------------------
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    L = [f"fojo-assemble check-in · {now} · {'dry-run' if a.dry_run else 'real run'}"]
+    pb = int(git("rev-list", "--count", f"{pin}..{base}", cwd=top)) if base else None
+    L.append(f"pin  {pin[:9]}   base {cfg['base']} {base[:9] if base else '(missing)'}"
+             + ("" if pb is None else f"   pin behind base by {pb}"))
+    L.append("components, merge order:")
+    w = max(len(c["name"]) for c in comps)
+    wb = max(len(c["branch"]) for c in comps)
+    for c in comps:
+        src = f"  source {c['source']}" if c.get("source") else ""
+        L.append(f"  {c['name']:<{w}}  {c['branch']:<{wb}}  {c['sha'][:9]}  "
+                 f"behind pin {c['behind']:<3} {c['result']}{src}")
+    if conflict:
+        name, files = conflict
+        L.append(f"conflict: {name} vs {pair(comps, merged, name, files, touches)}")
+        L += [f"  {f}" for f in files]
+        if workdir:
+            L.append(f"  resolve in {workdir}, git commit, re-run; then commit tools/rr-cache")
+    else:
+        L.append("conflict: none")
+    L.append(f"rerere: {len(replays)} replayed" + "".join(f"\n  {n}: {f}" for n, f in replays))
+    if harvested:
+        L.append(f"  {len(harvested)} new resolution(s) copied into tools/rr-cache — commit them")
+    buildq = os.path.join(top, "tools", "buildq", "buildq")
+    if os.access(buildq, os.X_OK) and ref and not conflict:
+        build += f"   (tools/buildq/buildq can take {ref} for a real build)"
+    L.append(f"build: {build}")
+    L.append(f"result: {ref + ' ' + tip[:9] if ref and not conflict else 'none'}"
+             + (f"   would be {tip[:9]} (dry-run commit, not a ref)" if a.dry_run and not conflict else ""))
+    L.append("status: unread — this run is not finished until Catherine has read this")
+    block = "\n".join(L)
+    print(block)
+    if not a.dry_run:
+        runs = os.path.join(top, "tools", "assemble", "runs")
+        os.makedirs(runs, exist_ok=True)
+        with open(os.path.join(runs, f"{a.date}.txt"), "a") as f:
+            f.write(block + "\n\n")
+    sys.exit(1 if conflict or build.startswith("FAIL") else 0)
+
+def pair(comps, merged, name, files, touches):
+    """Which already-merged components changed the conflicting files."""
+    hit = [m for m in merged if any(f in touches(next(c for c in comps if c["name"] == m))
+                                    for f in files)]
+    return ", ".join(hit) if hit else "pin"
+
+def real(top, comps, pin, replays, merged, touches):
+    work = os.path.join(top, "tools", "assemble", "work")
+    if os.path.exists(work):
+        st = git("status", "--porcelain", "--untracked-files=no", cwd=work, check=False)
+        mh = git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=work, check=False)
+        if st.returncode or st.stdout.strip() or mh.returncode == 0:
+            die(f"{work} has an unfinished merge or changes; commit or abort it first")
+        git("worktree", "remove", "--force", work, cwd=top)
+    git("worktree", "add", "--detach", work, pin, cwd=top)
+    for c in comps:
+        p = git("-c", "rerere.enabled=true", "-c", "rerere.autoupdate=true", "merge",
+                "--no-ff", "--no-edit", "-m", f"assemble {c['name']} ({c['branch']})",
+                c["sha"], cwd=work, check=False)
+        out = p.stdout + p.stderr
+        rep = re.findall(r"(?:Resolved|Staged) '(.+?)' using previous resolution", out)
+        left = git("diff", "--name-only", "--diff-filter=U", cwd=work).split()
+        replays += [(c["name"], f) for f in dict.fromkeys(rep)]
+        if p.returncode and not left and rep:
+            git("commit", "--no-edit", cwd=work)
+        elif p.returncode:
+            c["result"] = "CONFLICT" + (f" ({len(rep)} replayed)" if rep else "")
+            return work, None, (c["name"], left or [out.strip().splitlines()[-1]])
+        c["result"] = "replayed" if rep else "clean"
+        merged.append(c["name"])
+    return work, git("rev-parse", "HEAD", cwd=work), None
+
+def dry(top, rr, comps, pin, replays, merged, touches):
+    env = dict(os.environ, GIT_AUTHOR_NAME="dry", GIT_AUTHOR_EMAIL="dry@run",
+               GIT_COMMITTER_NAME="dry", GIT_COMMITTER_EMAIL="dry@run",
+               GIT_AUTHOR_DATE="@0 +0000", GIT_COMMITTER_DATE="@0 +0000")
+    tip, first, tmp = pin, None, tempfile.mkdtemp(prefix="fojo-assemble-")
+    try:
+        for c in comps:
+            p = git("merge-tree", "--write-tree", "--name-only", tip, c["sha"], cwd=top, check=False)
+            if p.returncode > 1:
+                die(f"merge-tree failed on {c['name']}: {p.stderr.strip()}")
+            lines = p.stdout.split("\n")
+            tree, files = lines[0], [l for l in lines[1:lines.index("")]] if "" in lines else lines[1:]
+            left, fixed = [], {}
+            for f in files:
+                body = git("cat-file", "blob", f"{tree}:{f}", cwd=top, check=False)
+                rid, pre = rerere_id(body.stdout) if body.returncode == 0 else (None, None)
+                hit = rid and rr.lookup(rid)
+                if hit:
+                    cur = os.path.join(tmp, "cur")
+                    open(cur, "w").write(pre)
+                    m = subprocess.run(["git", "merge-file", "-p", cur,
+                                        os.path.join(hit, "preimage"), os.path.join(hit, "postimage")],
+                                       capture_output=True, text=True)
+                    if m.returncode == 0:
+                        fixed[f] = m.stdout
+                        continue
+                left.append(f)
+            replays += [(c["name"], f) for f in fixed]
+            if fixed:
+                idx = dict(env, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+                git("read-tree", tree, cwd=top, env=idx)
+                for f, body in fixed.items():
+                    mode = git("ls-tree", tree, "--", f, cwd=top).split()[0]
+                    blob = git("hash-object", "-w", "--stdin", cwd=top, inp=body)
+                    git("update-index", "--cacheinfo", f"{mode},{blob},{f}", cwd=top, env=idx)
+                tree = git("write-tree", cwd=top, env=idx)
+            if left:
+                c["result"] = "CONFLICT" + (f" ({len(fixed)} replayed)" if fixed else "")
+                if not first:
+                    first = (c["name"], left)
+            else:
+                c["result"] = ("replayed" if fixed else "clean") + (" (after conflict)" if first else "")
+            if not first:
+                merged.append(c["name"])
+            tip = git("commit-tree", tree, "-p", tip, "-p", c["sha"], "-m", "dry", cwd=top, env=env)
+    finally:
+        shutil.rmtree(tmp)
+    return tip, first
+
+if __name__ == "__main__":
+    main()

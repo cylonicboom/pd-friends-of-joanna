@@ -46,3 +46,7 @@ mod_**.json.bak*
 mod_gex_characters/textures
 .fojo-entrypoint.sh
 .fojo-playlist.ini
+
+# fojo-assemble: scratch worktree and per-machine run logs
+tools/assemble/work/
+tools/assemble/runs/
