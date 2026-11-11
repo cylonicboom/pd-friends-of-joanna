@@ -29,6 +29,7 @@ char *endscreenMenuTitleStageFailed(struct menuitem *item);
 char *endscreenMenuTextMissionTime(struct menuitem *item);
 struct menudialogdef *endscreenAdvance(void);
 void endscreenResetModels(void);
+u8 endscreenGetLastCompletedMission(void);
 void endscreenContinue(s32 context);
 char *endscreenMenuTextTimedCheatName(struct menuitem *item);
 char *endscreenMenuTextCompletionCheatName(struct menuitem *item);
@@ -36,7 +37,8 @@ char *endscreenMenuTextTargetTime(struct menuitem *item);
 void endscreenSetCoopCompleted(void);
 void endscreenPrepare(void);
 void endscreenPushCoop(void);
-void endscreenPushSolo(void);
+void endscreenDecideAndPushNextTeam(void);
 void endscreenPushAnti(void);
+void endscreenPushTeam(void);
 
 #endif

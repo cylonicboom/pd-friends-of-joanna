@@ -4,6 +4,7 @@
 #include "game/cheats.h"
 #include "game/game_006900.h"
 #include "game/title.h"
+#include "game/tmbuddy.h"
 #include "game/pdmode.h"
 #include "game/objectives.h"
 #include "game/bondgun.h"
@@ -36,11 +37,52 @@
 #include "types.h"
 #include "system.h"
 
+#define DEBUG_ENDSCREEN(fmt, ...) \
+	do { if (g_DebugEndscreen) printf(fmt, ##__VA_ARGS__); } while (0)
+
+// Store the last completed mission before transitioning to credits
+static u8 g_LastCompletedMission = STAGE_CITRAINING;
+
+u8 endscreenGetLastCompletedMission(void)
+{
+	return g_LastCompletedMission;
+}
+
 MenuItemHandlerResult endscreenHandleDeclineMission(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
 		menuPopDialog();
 		menuPopDialog();
+		mpSetPaused(MPPAUSEMODE_UNPAUSED);
+
+		// Reset mission config for team/MP missions
+		if (g_MissionConfig.isteam) {
+			g_Vars.mplayerisrunning = false;
+			g_MissionConfig.iscoop = false;
+			g_MissionConfig.isanti = false;
+			if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+			g_MissionConfig.isteam = false;
+			g_MissionConfig.pdmode = false;
+			g_Vars.normmplayerisrunning = false;
+			g_Vars.lvmpbotlevel = 0;
+
+			if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
+				g_BossFile.locktype = MPLOCKTYPE_NONE;
+			}
+		}
+
+		// Return to title screen
+		if (IS8MB()) {
+			titleSetNextStage(STAGE_CITRAINING);
+			setNumPlayers(1);
+			titleSetNextMode(TITLEMODE_SKIP);
+			mainChangeToStage(STAGE_CITRAINING);
+		} else {
+			titleSetNextStage(STAGE_4MBMENU);
+			setNumPlayers(1);
+			titleSetNextMode(TITLEMODE_SKIP);
+			mainChangeToStage(STAGE_4MBMENU);
+		}
 	}
 
 	return 0;
@@ -68,9 +110,32 @@ MenuDialogHandlerResult endscreenHandleRetryMission(s32 operation, struct menudi
 					if (inputs->back) {
 						menuPopDialog();
 						menuPopDialog();
+
+						if (!g_MissionConfig.isteam) {
+							mpSetPaused(MPPAUSEMODE_UNPAUSED);
+							g_Vars.mplayerisrunning = false;
+							g_MissionConfig.iscoop = false;
+							g_MissionConfig.isanti = false;
+							if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+							g_MissionConfig.isteam = false;
+							g_MissionConfig.pdmode = false;
+							g_Vars.normmplayerisrunning = false;
+							g_Vars.lvmpbotlevel = 0;
+
+							if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
+								g_BossFile.locktype = MPLOCKTYPE_NONE;
 					}
 
-					inputs->back = false;
+							// NOTE: stripped out 4MB code
+							titleSetNextStage(STAGE_CITRAINING);
+							setNumPlayers(1);
+							titleSetNextMode(TITLEMODE_SKIP);
+							mainChangeToStage(STAGE_CITRAINING);
+
+						}
+					}
+
+					// inputs->back = false;
 
 					if (inputs->start) {
 						accept = true;
@@ -318,35 +383,50 @@ char *endscreenMenuTextMissionStatus(struct menuitem *item)
 		return langGet(L_MPWEAPONS_135); // "Cheated"
 	}
 
-	if (g_Vars.coopplayernum >= 0) {
-		if (g_Vars.bond->aborted || g_Vars.coop->aborted) {
+	bool coopaborted = false;
+	bool antiaborted = false;
+
+	// HACK: need to better handle coop + bond dying
+	// for now we'll just roll with the existing
+	// behavior and fix it later when I
+	// implement the respawn logic
+	bool coopisdead = false;
+
+	// avoid wierd flickering of the status text
+	// during counter + co op endscreen scenarios
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->aborted) {
+			coopaborted = true;
+		}
+
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->isdead) {
+			coopisdead = true;
+		}
+
+		if (g_Vars.antiplayers[i] && g_Vars.antiplayers[i]->aborted) {
+			antiaborted = true;
+		}
+	}
+
+	if (g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.currentplayernum == g_Vars.bondplayernum) {
+		if (g_Vars.bond->aborted || coopaborted || antiaborted) {
 			return langGet(L_OPTIONS_295); // "Aborted"
 		}
 
-		if (g_Vars.bond->isdead && g_Vars.coop->isdead) {
+		if (g_Vars.bond->isdead && coopisdead) {
 			return langGet(L_OPTIONS_293); // "Failed"
 		}
-	} else if (g_Vars.antiplayernum >= 0) {
-		if (g_Vars.currentplayer == g_Vars.bond) {
-			if (g_Vars.bond->aborted) {
-				return langGet(L_OPTIONS_295); // "Aborted"
-			}
-
-			if (g_Vars.anti->aborted) {
+	} else if (g_Vars.antiplayers[g_Vars.currentplayernum]) {
+		if (g_Vars.bond->aborted || antiaborted || coopaborted) {
 				return langGet(L_OPTIONS_295); // "Aborted"
 			}
 
 			if (g_Vars.bond->isdead) {
 				return langGet(L_OPTIONS_293); // "Failed"
 			}
-		} else {
-			if (g_Vars.anti->aborted) {
-				return langGet(L_OPTIONS_295); // "Aborted"
-			}
 
 			if (!g_Vars.bond->aborted && !g_Vars.bond->isdead) {
 				return langGet(L_OPTIONS_293); // "Failed"
-			}
 		}
 	} else {
 		if (g_Vars.bond->aborted) {
@@ -369,6 +449,49 @@ char *endscreenMenuTextMissionStatus(struct menuitem *item)
 	return langGet(L_OPTIONS_294); // "Completed"
 }
 
+#ifndef PLATFORM_N64
+/**
+ * Whether anyone on this player's side of a team mission aborted.
+ *
+ * Sides are read from the slot arrays, which are the truth: a counter-op is a
+ * non-NULL antiplayers[slot], and everyone else - the operative and every
+ * coopplayers[slot] - is the other side. False outside team missions, where
+ * there is no side to speak of and stock's own answer stands.
+ */
+static bool endscreenIsTeamAborted(s32 playernum)
+{
+	s32 i;
+
+	if (!g_MissionConfig.isteam || playernum < 0 || playernum >= MAX_PLAYERS) {
+		return false;
+	}
+
+	if (g_Vars.antiplayers[playernum]) {
+		for (i = 0; i < MAX_PLAYERS; i++) {
+			if (g_Vars.antiplayers[i] && g_Vars.antiplayers[i]->aborted) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	if (g_Vars.bondplayernum >= 0 && g_Vars.bondplayernum < MAX_PLAYERS
+			&& g_Vars.players[g_Vars.bondplayernum]
+			&& g_Vars.players[g_Vars.bondplayernum]->aborted) {
+		return true;
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->aborted) {
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 char *endscreenMenuTextAgentStatus(struct menuitem *item)
 {
 	if (g_CheatsActiveBank0 || g_CheatsActiveBank1) {
@@ -378,6 +501,15 @@ char *endscreenMenuTextAgentStatus(struct menuitem *item)
 	if (g_Vars.currentplayer->aborted) {
 		return langGet(L_OPTIONS_292); // "Disavowed"
 	}
+
+#ifndef PLATFORM_N64
+	// In a team mission an abort is the team's: anyone on this player's side
+	// walking out disavows all of them. Mission Status above has always read
+	// it that way; Agent Status only looked at the player whose screen it is.
+	if (endscreenIsTeamAborted(g_Vars.currentplayernum)) {
+		return langGet(L_OPTIONS_292); // "Disavowed"
+	}
+#endif
 
 	if (g_Vars.currentplayer->isdead) {
 		return langGet(L_OPTIONS_290); // "Deceased"
@@ -434,21 +566,18 @@ char *endscreenMenuTextMissionTime(struct menuitem *item)
 
 struct menudialogdef *endscreenAdvance(void)
 {
-#if VERSION < VERSION_NTSC_1_0
-	if (g_MissionConfig.stagenum == STAGE_SKEDARRUINS) {
-		g_MissionConfig.stagenum = STAGE_CREDITS;
-		titleSetNextStage(g_MissionConfig.stagenum);
-		lvSetDifficulty(g_MissionConfig.difficulty);
-		titleSetNextMode(TITLEMODE_SKIP);
-		mainChangeToStage(g_MissionConfig.stagenum);
 
-		return NULL;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (!g_Vars.antiplayers[i] && g_Vars.players[i] && g_Vars.players[i]->advancedendscreen) {
+			// If any player has already advanced the endscreen, just return
+			// the next mission dialog.
+			return &g_NextMissionMenuDialog;
 	}
-#endif
+	}
 
 	g_MissionConfig.stageindex++;
-	g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
-
+	g_MissionConfig.stagenum = missionStagenum(g_MissionConfig.stageindex);
+	g_Vars.currentplayer->advancedendscreen = true;
 	return &g_NextMissionMenuDialog;
 }
 
@@ -581,10 +710,20 @@ struct menudialogdef g_2PMissionEndscreenObjectivesCompletedVMenuDialog = {
  */
 MenuItemHandlerResult endscreenHandleContinueMission(s32 operation, struct menuitem *item, union handlerdata *data)
 {
-	if (operation == MENUOP_SET) {
+	DEBUG_ENDSCREEN("endscreenHandleContinueMission: ENTER - operation=%d\n", operation);
+	DEBUG_ENDSCREEN("endscreenHandleContinueMission: menuroot=%d, bg=%d\n", g_MenuData.root, g_MenuData.bg);
+	switch (operation) {
+	case MENUOP_CHECKDISABLED:
+	case MENUOP_CHECKHIDDEN:
+		DEBUG_ENDSCREEN("endscreenHandleContinueMission: CHECK operation - returning 0\n");
+		return 0;
+	case MENUOP_SET:
+		DEBUG_ENDSCREEN("endscreenHandleContinueMission: MENUOP_SET - calling endscreenContinue(2)\n");
 		endscreenContinue(2);
+		break;
 	}
 
+	DEBUG_ENDSCREEN("endscreenHandleContinueMission: EXIT - returning 0\n");
 	return 0;
 }
 #endif
@@ -620,175 +759,325 @@ struct menudialogdef g_MissionContinueOrReplyMenuDialog = {
 };
 #endif
 
-#if VERSION >= VERSION_NTSC_1_0
 /**
  * Context is:
  *
- * 0 when closing a completed endscreen
- * 1 unsure - is invoked directly by menuTick
- * 2 when pressing continue
+ * 0 when closing a completed endscreen. This is called when the dialogbouncebacktimer reaches 0 within endScreenHandle2PCompleted's tick handler.
+ * 1 is invoked directlly by endscreenDecideAndPushNextTeam
+ * 2 when pressing continue. This is invoked by endscreenHandleContinueMission.
  */
 void endscreenContinue(s32 context)
 {
-	if (g_Vars.antiplayernum >= 0) {
+	DEBUG_ENDSCREEN("endscreenContinue: ENTER - context=%d, stagenum=%d, stageindex=%d, difficulty=%d\n",
+		context, g_Vars.stagenum, g_MissionConfig.stageindex, g_MissionConfig.difficulty);
+	DEBUG_ENDSCREEN("endscreenContinue: isteam=%d, iscoop=%d, isanti=%d, PLAYERCOUNT=%d\n",
+		g_MissionConfig.isteam, g_MissionConfig.iscoop, g_MissionConfig.isanti, PLAYERCOUNT());
+	DEBUG_ENDSCREEN("endscreenContinue: menuroot=%d, bg=%d\n", g_MenuData.root, g_MenuData.bg);
+
+	if (context == 0 || context == 1) {
+		DEBUG_ENDSCREEN("endscreenContinue: Branch context 0 or 1 (context=%d)\n", context);
+		switch (g_Vars.stagenum) {
+			case STAGE_DEEPSEA:
+			case STAGE_MBR:
+			case STAGE_WAR:
+			case STAGE_MAIANSOS:
+			case STAGE_DUEL:
+			case STAGE_SKEDARRUINS:
+				DEBUG_ENDSCREEN("endscreenContinue: Special stage case - stagenum=%d\n", g_Vars.stagenum);
+				// If we are on Deep Sea or Skedar Ruins, we need to push the continue/reply dialog
+				// so that the player can choose to continue or reply.
+				if (context == 1) {
+					DEBUG_ENDSCREEN("endscreenContinue: context==1, pushing continue/reply dialog\n");
+					menuPushRootDialog(&g_MissionContinueOrReplyMenuDialog, MENUROOT_COOPCONTINUE);
+				} else {
+					DEBUG_ENDSCREEN("endscreenContinue: context==0 on special stage, no action\n");
+				}
+				break;
+			default:
+				DEBUG_ENDSCREEN("endscreenContinue: Default stage case - stagenum=%d\n", g_Vars.stagenum);
+				// If we are not on Deep Sea or Skedar Ruins, we just pop the dialog.
+				DEBUG_ENDSCREEN("endscreenContinue: Popping dialog\n");
 		menuPopDialog();
-	} else if (g_Vars.coopplayernum >= 0 && PLAYERCOUNT() >= 2 && context == 0) {
-		menuPopDialog();
+				if (context == 1)  {
+					DEBUG_ENDSCREEN("endscreenContinue: context==1, calling endscreenAdvance\n");
+					struct menudialogdef *definition = endscreenAdvance();
+
+					if (definition) {
+						DEBUG_ENDSCREEN("endscreenContinue: endscreenAdvance returned valid definition, resetting models and pushing dialog\n");
+						endscreenResetModels();
+						menuPushRootDialog(definition, MENUROOT_COOPCONTINUE);
 	} else {
-		if (g_Vars.stagenum == STAGE_DEEPSEA || g_Vars.stagenum == STAGE_SKEDARRUINS) {
-			if (context == 2 || g_Menus[g_MpPlayerNum].endscreen.isfirstcompletion) {
-				// Pressed continue
-				if (g_Vars.stagenum == STAGE_DEEPSEA) {
+						DEBUG_ENDSCREEN("endscreenContinue: endscreenAdvance returned NULL, no dialog to push\n");
+					}
+				} else {
+					DEBUG_ENDSCREEN("endscreenContinue: context==0, dialog popped only\n");
+				}
+				break;
+		}
+	// we pressed continue. ie context is 2
+	} else {
+		DEBUG_ENDSCREEN("endscreenContinue: Branch context 2 (pressed continue) - context=%d\n", context);
+		switch (g_Vars.stagenum) {
+			case STAGE_DEEPSEA:
+				DEBUG_ENDSCREEN("endscreenContinue: STAGE_DEEPSEA case\n");
+				DEBUG_ENDSCREEN("endscreenContinue: Checking isStageDifficultyUnlocked for stageindex+1=%d, difficulty=%d\n",
+					g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty);
 					if (!isStageDifficultyUnlocked(g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty)) {
+					DEBUG_ENDSCREEN("endscreenContinue: Next stage NOT unlocked, popping dialogs twice\n");
 						menuPopDialog();
 						menuPopDialog();
 					} else {
+					DEBUG_ENDSCREEN("endscreenContinue: Next stage IS unlocked, advancing to next stage\n");
 						// Commit to starting next stage
 						g_MissionConfig.stageindex++;
-						g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
+					g_MissionConfig.stagenum = missionStagenum(g_MissionConfig.stageindex);
+					DEBUG_ENDSCREEN("endscreenContinue: NEW stageindex=%d, stagenum=%d\n",
+						g_MissionConfig.stageindex, g_MissionConfig.stagenum);
 
 						titleSetNextStage(g_MissionConfig.stagenum);
 
-						if (g_MissionConfig.iscoop) {
-							if (g_Vars.numaibuddies == 0) {
-								g_Vars.bondplayernum = 0;
-								g_Vars.coopplayernum = 1;
-								g_Vars.antiplayernum = -1;
-								setNumPlayers(2);
-							} else {
-								g_Vars.bondplayernum = 0;
-								g_Vars.coopplayernum = -1;
-								g_Vars.antiplayernum = -1;
-								setNumPlayers(1);
+					if (g_MissionConfig.isteam) {
+						DEBUG_ENDSCREEN("endscreenContinue: isteam=true, resetting team players\n");
+						playermgrResetTeamPlayers();
+						s32 teamPlayers = getNumTeamPlayerRoleAssignments();
+						DEBUG_ENDSCREEN("endscreenContinue: Setting num players to %d\n", teamPlayers);
+						setNumPlayers(teamPlayers);
+						tmBuddySettleSeats();
+						g_Vars.numaibuddies = playermgrCountBuddySeats();
 							}
-						} else {
-							g_Vars.bondplayernum = 0;
-							g_Vars.coopplayernum = -1;
-							g_Vars.antiplayernum = -1;
+					else {
+						DEBUG_ENDSCREEN("endscreenContinue: isteam=false, disabling team players, setting 1 player\n");
+						playermgrDisableTeamPlayers(false);
 							setNumPlayers(1);
 						}
 
+					DEBUG_ENDSCREEN("endscreenContinue: Starting next stage %d\n", g_MissionConfig.stagenum);
 						lvSetDifficulty(g_MissionConfig.difficulty);
 						titleSetNextMode(TITLEMODE_SKIP);
 						mainChangeToStage(g_MissionConfig.stagenum);
 						viBlack(true);
 					}
-				} else if (g_Vars.stagenum == STAGE_SKEDARRUINS) {
+				break;
+			case STAGE_SKEDARRUINS:
+				DEBUG_ENDSCREEN("endscreenContinue: STAGE_SKEDARRUINS case - starting credits\n");
+				// Save the last completed mission before transitioning to credits
+				g_LastCompletedMission = g_MissionConfig.stagenum;
 					// Commit to starting credits
 					g_MissionConfig.stagenum = STAGE_CREDITS;
+				DEBUG_ENDSCREEN("endscreenContinue: Setting stage to CREDITS (%d)\n", STAGE_CREDITS);
 					titleSetNextStage(g_MissionConfig.stagenum);
 					lvSetDifficulty(g_MissionConfig.difficulty);
 					titleSetNextMode(TITLEMODE_SKIP);
 					mainChangeToStage(g_MissionConfig.stagenum);
 					viBlack(true);
-				}
-			} else {
-				if (context == 1) {
-					menuPushRootDialog(&g_MissionContinueOrReplyMenuDialog, MENUROOT_COOPCONTINUE);
-				} else {
-					menuPushDialog(&g_MissionContinueOrReplyMenuDialog);
-				}
-			}
-		} else {
-			if (context == 2) {
+				break;
+			case STAGE_MBR:
+			case STAGE_WAR:
+			case STAGE_MAIANSOS:
+			case STAGE_DUEL:
+				DEBUG_ENDSCREEN("endscreenContinue: Team mission/Duel case - resetting to training\n");
+				viBlack(true);
+
+				while (g_Menus[g_MpPlayerNum].depth > 0) {
 				menuPopDialog();
 			}
 
+				menuUpdateCurFrame();
+
+				menuResetToTraining();
+				break;
+			default:
+				DEBUG_ENDSCREEN("endscreenContinue: DEFAULT case for stagenum=%d\n", g_Vars.stagenum);
+				DEBUG_ENDSCREEN("endscreenContinue: Popping dialog\n");
+				menuPopDialog();
+
+				s32 nextStageUnlocked = isStageDifficultyUnlocked(g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty);
+				s32 stageIdx = stageGetIndex(g_MissionConfig.stagenum);
+				DEBUG_ENDSCREEN("endscreenContinue: nextStageUnlocked=%d, stageGetIndex=%d, STAGE_CITRAINING=%d, stageindex=%d, SOLOSTAGEINDEX_MBR=%d\n",
+					nextStageUnlocked, stageIdx, STAGE_CITRAINING, g_MissionConfig.stageindex, SOLOSTAGEINDEX_MBR);
+
 			if (isStageDifficultyUnlocked(g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty) == 0) {
-				if (context == 2) {
+					DEBUG_ENDSCREEN("endscreenContinue: Next stage not unlocked, resetting to training\n");
+					while (g_Menus[g_MpPlayerNum].depth > 0) {
 					menuPopDialog();
-					menuPopDialog();
-				} else {
-					menuPushDialog(&g_MissionContinueOrReplyMenuDialog);
 				}
+					menuResetToTraining();
 			} else if (stageGetIndex(g_MissionConfig.stagenum) < 0
 						|| g_Vars.stagenum == STAGE_CITRAINING
-						|| g_MissionConfig.stageindex >= SOLOSTAGEINDEX_MBR) {
-				if (context == 2) {
+						|| g_MissionConfig.stageindex >= SOLOSTAGEINDEX_MBR
+						|| missionIsModRow(g_MissionConfig.stageindex)) {
+					// A mod mission is its own end: there is no next row to
+					// advance into, so it returns to training like the last
+					// campaign mission does.
+					DEBUG_ENDSCREEN("endscreenContinue: Invalid stage or training or past MBR, resetting to training\n");
+					while (g_Menus[g_MpPlayerNum].depth > 0) {
 					menuPopDialog();
-					menuPopDialog();
+					}
+					menuResetToTraining();
 				} else {
-					menuPushDialog(&g_MissionContinueOrReplyMenuDialog);
-				}
-			} else {
-				endscreenResetModels();
-
-				if (context == 1) {
-					menuPushRootDialog(endscreenAdvance(), MENUROOT_COOPCONTINUE);
-				} else {
+					DEBUG_ENDSCREEN("endscreenContinue: Valid progression, advancing endscreen\n");
+					endscreenResetModels();
 					menuPushDialog(endscreenAdvance());
 				}
-			}
+				break;
 		}
 	}
+	DEBUG_ENDSCREEN("endscreenContinue: EXIT\n");
 }
-#endif
 
 MenuDialogHandlerResult endscreenHandle2PCompleted(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
+	DEBUG_ENDSCREEN("endscreenHandle2PCompleted: ENTER - operation=%d, g_MpPlayerNum=%d, stagenum=%d\n",
+		operation, g_MpPlayerNum, g_Vars.stagenum);
+	DEBUG_ENDSCREEN("endscreenHandle2PCompleted: PLAYERCOUNT=%d, isteam=%d, iscoop=%d, isanti=%d\n",
+		PLAYERCOUNT(), g_MissionConfig.isteam, g_MissionConfig.iscoop, g_MissionConfig.isanti);
+	DEBUG_ENDSCREEN("endscreenHandle2PCompleted: menuroot=%d, bg=%d\n", g_MenuData.root, g_MenuData.bg);
+
 	if (operation == MENUOP_OPEN) {
-		g_Menus[g_MpPlayerNum].endscreen.unke1c = 0;
+		DEBUG_ENDSCREEN("endscreenHandle2PCompleted: MENUOP_OPEN - resetting dialogbouncebacktimer to 0\n");
+		g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer = 0;
 	}
 
 	if (operation == MENUOP_TICK) {
+		DEBUG_ENDSCREEN("endscreenHandle2PCompleted: MENUOP_TICK\n");
 		if (g_Menus[g_MpPlayerNum].curdialog) {
+			DEBUG_ENDSCREEN("endscreenHandle2PCompleted: curdialog exists\n");
 			if (g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef
 					|| (dialogdef->nextsibling && dialogdef->nextsibling == g_Menus[g_MpPlayerNum].curdialog->definition)) {
+				DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Dialog definition matches\n");
 				struct menuinputs *inputs = data->dialog2.inputs;
 
+				DEBUG_ENDSCREEN("endscreenHandle2PCompleted: inputs - select=%d, back=%d, start=%d\n",
+					inputs->select, inputs->back, inputs->start);
 				if (inputs->select || inputs->back || inputs->start) {
-					g_Menus[g_MpPlayerNum].endscreen.unke1c = VERSION >= VERSION_NTSC_1_0 ? 6 : 3;
+					s32 newTimer = VERSION >= VERSION_NTSC_1_0 ? 6 : 3;
+					DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Input detected, setting timer to %d (VERSION=%d)\n",
+						newTimer, VERSION);
+					g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer = newTimer;
 				}
 
-				if (g_Menus[g_MpPlayerNum].endscreen.unke1c) {
-					if (var8009dfc0) {
-						g_Menus[g_MpPlayerNum].endscreen.unke1c--;
+				DEBUG_ENDSCREEN("endscreenHandle2PCompleted: dialogbouncebacktimer=%d\n",
+					g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer);
+
+				if (g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer) {
+					DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Timer is active\n");
+					// decrement the timer
+					if (g_IsModalMenuMode) {
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: g_IsModalMenuMode=true, decrementing timer from %d\n",
+							g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer);
+						g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer--;
+			} else {
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: g_IsModalMenuMode=false, NOT decrementing timer\n");
 					}
 
-					if (g_Menus[g_MpPlayerNum].endscreen.unke1c == 0) {
-#if VERSION >= VERSION_NTSC_1_0
+					if (g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer == 0) {
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Timer reached 0, calling endscreenContinue(0)\n");
 						endscreenContinue(0);
-#else
-						if (g_Vars.stagenum == STAGE_DEEPSEA) {
-							if (g_Vars.antiplayernum >= 0 || (g_Vars.coopplayernum >= 0 && PLAYERCOUNT() >= 2)) {
-								menuPopDialog();
-							} else {
-								g_MissionConfig.stageindex++;
-								g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
 
-								titleSetNextStage(g_MissionConfig.stagenum);
-								lvSetDifficulty(g_MissionConfig.difficulty);
-								titleSetNextMode(TITLEMODE_SKIP);
-								mainChangeToStage(g_MissionConfig.stagenum);
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Checking antiplayer aborts\n");
+						bool antiaborted = false;
+						for (s32 i = 0; i < MAX_PLAYERS; i++) {
+							if (g_Vars.antiplayers[i]) {
+								DEBUG_ENDSCREEN("endscreenHandle2PCompleted: antiplayer[%d] exists, aborted=%d\n",
+									i, g_Vars.antiplayers[i]->aborted);
+								if (g_Vars.antiplayers[i]->aborted) {
+									antiaborted = true;
+									break;
+				}
+			}
+		}
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: antiaborted=%d\n", antiaborted);
+
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Checking coop/bond player aborts\n");
+						bool p1p2aborted = false;
+						for (s32 i = 0; i < MAX_PLAYERS; i++) {
+							if (g_Vars.coopplayers[i]) {
+								DEBUG_ENDSCREEN("endscreenHandle2PCompleted: coopplayer[%d] exists, aborted=%d\n",
+									i, g_Vars.coopplayers[i]->aborted);
+								if (g_Vars.coopplayers[i]->aborted) {
+									p1p2aborted = true;
+									break;
+	}
+}
+							if (g_Vars.bond->aborted) {
+								DEBUG_ENDSCREEN("endscreenHandle2PCompleted: bond aborted=true\n");
+								p1p2aborted = true;
+								break;
 							}
-						} else if (g_Vars.antiplayernum >= 0
-								|| (g_Vars.coopplayernum >= 0 && PLAYERCOUNT() >= 2)
-								|| (stageGetIndex(g_MissionConfig.stagenum) < 0
-									|| g_Vars.stagenum == STAGE_CITRAINING
-									|| g_MissionConfig.stageindex > SOLOSTAGEINDEX_SKEDARRUINS
-									|| ((g_CheatsActiveBank0 || g_CheatsActiveBank1)
-										&& !isStageDifficultyUnlocked(g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty)))) {
-							menuPopDialog();
-						} else {
-							endscreenResetModels();
-							menuPushDialog(endscreenAdvance());
 						}
-#endif
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: p1p2aborted=%d\n", p1p2aborted);
+
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Checking objectives complete\n");
+						bool objectivescomplete = objectiveIsAllComplete();
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: objectivescomplete=%d\n", objectivescomplete);
+
+						// special endscreen logic: don't progress if anyone aborted or objectives not complete
+						bool progress = !antiaborted && !p1p2aborted && objectivescomplete;
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: progress=%d (!antiaborted && !p1p2aborted && objectivescomplete)\n", progress);
+
+						// these stages have special endscreen logic
+						// they should show a contunue or retry dialog
+						// when completed
+						// or advance after closing the dialogs
+						// when the level was completed normally
+						// because we might be in a p1p2 dialog
+						// and anti aborted, we could have a green completed
+						// dialog without actually beating the level
+						// we need to treat it like a failed level for the purposes of
+						// endscreen flow logic
+						bool isspecialstage = g_Vars.stagenum == STAGE_DEEPSEA
+												|| g_Vars.stagenum == STAGE_DUEL
+												|| g_Vars.stagenum == STAGE_MBR
+												|| g_Vars.stagenum == STAGE_WAR
+												|| g_Vars.stagenum == STAGE_MAIANSOS
+												|| g_Vars.stagenum == STAGE_SKEDARRUINS;
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: isspecialstage=%d (stagenum=%d)\n", isspecialstage, g_Vars.stagenum);
+
+						bool isAntiPlayer = g_Vars.antiplayers[g_MpPlayerNum] != NULL;
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: isAntiPlayer=%d\n", isAntiPlayer);
+
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Evaluating final branches...\n");
+						if (!g_Vars.antiplayers[g_MpPlayerNum] && !progress && isspecialstage) {
+							DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Branch 1: NOT antiplayer, NOT progress, IS specialstage -> menuPopDialog\n");
+							menuPopDialog();
+						}
+						else if (PLAYERCOUNT() == 1 && progress && isspecialstage) {
+							DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Branch 2: PLAYERCOUNT==1, progress, IS specialstage -> push continue/reply dialog\n");
+							menuPushDialog(&g_MissionContinueOrReplyMenuDialog);
+						}
+						else if (g_Vars.antiplayers[g_MpPlayerNum]) {
+							DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Branch 3: IS antiplayer -> menuPopDialog\n");
+							menuPopDialog();
+						}
+						else {
+							DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Branch 4: DEFAULT -> reset models and pop dialog\n");
+							endscreenResetModels();
+							menuPopDialog();
+						}
+					} else {
+						DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Timer not yet 0 (timer=%d)\n",
+							g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer);
 					}
 				}
 
+				DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Clearing input flags\n");
 				inputs->select = inputs->back = inputs->start = false;
+			} else {
+				DEBUG_ENDSCREEN("endscreenHandle2PCompleted: Dialog definition does NOT match\n");
 			}
+		} else {
+			DEBUG_ENDSCREEN("endscreenHandle2PCompleted: curdialog is NULL\n");
 		}
 	}
 
+	DEBUG_ENDSCREEN("endscreenHandle2PCompleted: EXIT - returning 0\n");
 	return 0;
 }
 
 MenuDialogHandlerResult endscreenHandle2PFailed(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
 	if (operation == MENUOP_OPEN) {
-		g_Menus[g_MpPlayerNum].endscreen.unke1c = 0;
+		g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer = 0;
 	}
 
 	if (operation == MENUOP_TICK) {
@@ -798,15 +1087,17 @@ MenuDialogHandlerResult endscreenHandle2PFailed(s32 operation, struct menudialog
 				struct menuinputs *inputs = data->dialog2.inputs;
 
 				if (inputs->select || inputs->back || inputs->start) {
-					g_Menus[g_MpPlayerNum].endscreen.unke1c = VERSION >= VERSION_NTSC_1_0 ? 6 : 3;
+					g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer = VERSION >= VERSION_NTSC_1_0 ? 6 : 3;
 				}
 
-				if (g_Menus[g_MpPlayerNum].endscreen.unke1c) {
-					if (var8009dfc0) {
-						g_Menus[g_MpPlayerNum].endscreen.unke1c--;
+				if (g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer) {
+					// decrement the timer
+					if (g_IsModalMenuMode) {
+						g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer--;
 					}
 
-					if (g_Menus[g_MpPlayerNum].endscreen.unke1c == 0) {
+					// if the timer has reached zero, do the handling here
+					if (g_Menus[g_MpPlayerNum].endscreen.dialogbouncebacktimer == 0) {
 						if (g_Vars.antiplayernum >= 0
 								|| (g_Vars.coopplayernum >= 0 && PLAYERCOUNT() >= 2)
 								|| stageGetIndex(g_MissionConfig.stagenum) < 0
@@ -1595,7 +1886,6 @@ void endscreenPrepare(void)
 				}
 #endif
 
-#if VERSION >= VERSION_NTSC_1_0
 				// Recalculate thumbnail for file select screen
 				if (g_MissionConfig.stageindex <= SOLOSTAGEINDEX_SKEDARRUINS) {
 					g_GameFile.autostageindex = g_MissionConfig.stageindex + 1;
@@ -1628,18 +1918,6 @@ void endscreenPrepare(void)
 						g_Menus[g_MpPlayerNum].endscreen.cheatinfo |= 0x0800;
 					}
 				}
-#else
-				// 154
-				if (g_MissionConfig.stageindex <= SOLOSTAGEINDEX_SKEDARRUINS) {
-					g_GameFile.autostageindex = g_MissionConfig.stageindex + 1;
-
-					if (g_GameFile.autostageindex > SOLOSTAGEINDEX_SKEDARRUINS) {
-						g_GameFile.autostageindex = SOLOSTAGEINDEX_SKEDARRUINS;
-					}
-
-					g_GameFile.thumbnail = g_MissionConfig.stageindex + 1;
-				}
-#endif
 
 				challengeDetermineUnlockedFeatures();
 
@@ -1656,6 +1934,9 @@ void endscreenPrepare(void)
 		}
 
 		filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_000, 0);
+		if (g_MissionConfig.isteam) {
+			filemgrSaveMpPlayers();
+		}
 	}
 
 	if (g_MenuData.root == MENUROOT_ENDSCREEN) {
@@ -1700,165 +1981,250 @@ struct menudialogdef g_2PMissionEndscreenFailedVMenuDialog = {
 	&g_2PMissionEndscreenObjectivesFailedVMenuDialog,
 };
 
-void endscreenPushCoop(void)
-{
-	u32 prevplayernum = g_MpPlayerNum;
-
-	lvSetPaused(true);
-
-	g_MpPlayerNum = g_Vars.currentplayerstats->mpindex;
-
-#if VERSION >= VERSION_NTSC_1_0
-	g_Menus[g_MpPlayerNum].endscreen.cheatinfo = 0;
-	g_Menus[g_MpPlayerNum].endscreen.isfirstcompletion = false;
-	g_Menus[g_MpPlayerNum].endscreen.stageindex = g_MissionConfig.stageindex;
-#endif
-
-	g_Menus[g_MpPlayerNum].playernum = g_Vars.currentplayernum;
-
-#if VERSION >= VERSION_NTSC_1_0 && defined(DEBUG)
-	if (((g_Vars.bond->isdead && g_Vars.coop->isdead)
-			|| g_Vars.bond->aborted
-			|| g_Vars.coop->aborted
-			|| !objectiveIsAllComplete()) && !debugIsSetCompleteEnabled())
-#else
-	if ((g_Vars.bond->isdead && g_Vars.coop->isdead)
-			|| g_Vars.bond->aborted
-			|| g_Vars.coop->aborted
-			|| !objectiveIsAllComplete())
-#endif
-	{
-		// Failed or aborted
-		if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
+/**
+ * chooseEndScreenFailedDialog - Selects and pushes the appropriate end screen dialog
+ * when a mission is failed, based on the current player's anti status and the
+ * desired dialog orientation (vertical or horizontal).
+ *
+ * If the current player is not an anti-player, the function pushes the "failed"
+ * dialog. If the player is an anti-player, it treats the mission as completed
+ * and pushes the "completed" dialog instead.
+ *
+ * @param usevertical: If true, selects the vertical dialog; otherwise, selects the horizontal dialog.
+ */
+static void chooseEndScreenFailedDialog(bool usevertical){
+	if (usevertical) {
 			menuPushRootDialog(&g_2PMissionEndscreenFailedVMenuDialog, MENUROOT_MPENDSCREEN);
 		} else {
 			menuPushRootDialog(&g_2PMissionEndscreenFailedHMenuDialog, MENUROOT_MPENDSCREEN);
 		}
-	} else {
-		// Completed
-		if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-			menuPushRootDialog(&g_2PMissionEndscreenCompletedVMenuDialog, MENUROOT_MPENDSCREEN);
-		} else {
-			menuPushRootDialog(&g_2PMissionEndscreenCompletedHMenuDialog, MENUROOT_MPENDSCREEN);
-		}
-
-		endscreenSetCoopCompleted();
-	}
-
-	if (g_Vars.currentplayer == g_Vars.bond) {
-		filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_000, 0);
-	}
-
-	g_MpPlayerNum = prevplayernum;
 }
 
 /**
- * This function is misnamed. It pushes the menu after the endscreen
- * (ie. retry, next mission or continue), and it looks like it might be for coop
- * only but I'm not 100% sure.
+ * chooseEndScreenCompletedDialog - Selects and pushes the appropriate end screen dialog
+ * when a mission is completed, based on the current player's anti status and the
+ * desired dialog orientation (vertical or horizontal).
  *
- * This function is only called from menuTick, which is a bit weird...
+ * If the current player is not an anti-player, the function treats the mission as
+ * completed and pushes the "completed" dialog. If the player is an anti-player,
+ * it treats the mission as failed and pushes the "failed" dialog instead.
+ *
+ * @param usevertical: If true, selects the vertical dialog; otherwise, selects the horizontal dialog.
  */
-void endscreenPushSolo(void)
-{
-	u32 prevplayernum = g_MpPlayerNum;
-
-	g_MpPlayerNum = 0;
-	g_Menus[g_MpPlayerNum].playernum = 0;
-
-#if VERSION >= VERSION_NTSC_1_0 && defined(DEBUG)
-	if (((g_Vars.bond->isdead && g_Vars.coop->isdead)
-			|| g_Vars.bond->aborted
-			|| g_Vars.coop->aborted
-			|| !objectiveIsAllComplete()) && !debugIsSetCompleteEnabled())
-#else
-	if ((g_Vars.bond->isdead && g_Vars.coop->isdead)
-			|| g_Vars.bond->aborted
-			|| g_Vars.coop->aborted
-			|| !objectiveIsAllComplete())
-#endif
-	{
-		// Failed or aborted
-		endscreenResetModels();
-		menuPushRootDialog(&g_RetryMissionMenuDialog, MENUROOT_COOPCONTINUE);
-	} else {
-		// Completed
-#if VERSION >= VERSION_NTSC_1_0
-		endscreenContinue(1);
-#else
-		struct menudialogdef *definition = endscreenAdvance();
-
-		if (definition) {
-			endscreenResetModels();
-			menuPushRootDialog(definition, MENUROOT_COOPCONTINUE);
+static void chooseEndScreenCompletedDialog(bool usevertical){
+	if (usevertical) {
+				menuPushRootDialog(&g_2PMissionEndscreenCompletedVMenuDialog, MENUROOT_MPENDSCREEN);
+			} else {
+				menuPushRootDialog(&g_2PMissionEndscreenCompletedHMenuDialog, MENUROOT_MPENDSCREEN);
+			}
 		}
-#endif
-	}
 
-	g_MpPlayerNum = prevplayernum;
-}
-
-void endscreenPushAnti(void)
+/**
+ * endscreenPushTeam - Handles the logic for displaying the end screen in team-based
+ * cooperative or multiplayer missions. This function determines the mission outcome
+ * (completed, failed, or aborted) for the current player, selects the appropriate
+ * end screen dialog, and manages saving game or multiplayer player data as needed.
+ *
+ * The function consolidates the logic for both Coop and Anti missions:
+ * - Pauses the game.
+ * - Sets up end screen state for the current multiplayer player.
+ * - Checks if Bond or any coop player is dead or has aborted.
+ * - Determines if all objectives are complete.
+ * - Chooses and displays the appropriate end screen dialog (failed or completed),
+ *   handling both Coop and Anti mission types.
+ * - Saves game or multiplayer player data.
+ * - Restores the previous multiplayer player number.
+ */
+void endscreenPushTeam(void)
 {
 	u32 prevplayernum = g_MpPlayerNum;
+
+	DEBUG_ENDSCREEN("endscreenPushTeam\n");
+	DEBUG_ENDSCREEN("g_Vars.currentplayer: %p\n", g_Vars.currentplayer);
 
 	lvSetPaused(true);
 
 	g_MpPlayerNum = g_Vars.currentplayerstats->mpindex;
+	DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
 
-#if VERSION >= VERSION_NTSC_1_0
 	g_Menus[g_MpPlayerNum].endscreen.cheatinfo = 0;
 	g_Menus[g_MpPlayerNum].endscreen.isfirstcompletion = false;
 	g_Menus[g_MpPlayerNum].endscreen.stageindex = g_MissionConfig.stageindex;
-#endif
+
+	bool bondisdead = 0, coopisdead = 0, bondaborted = 0, coopaborted = 0, antiaborted = 0, allcomplete = 0;
+
+	bondisdead = g_Vars.bond->isdead;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->isdead) {
+			coopisdead = true;
+		}
+	}
+
+	bondaborted = g_Vars.bond->aborted;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->aborted) {
+			coopaborted = true;
+		}
+	}
+
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.antiplayers[i] && g_Vars.antiplayers[i]->aborted) {
+			antiaborted = true;
+		}
+	}
+
+	allcomplete = objectiveIsAllComplete();
 
 	g_Menus[g_MpPlayerNum].playernum = g_Vars.currentplayernum;
 
-	if (g_Vars.currentplayer == g_Vars.bond) {
-#if VERSION >= VERSION_NTSC_1_0 && defined(DEBUG)
-		if (!g_Vars.anti->aborted && (g_Vars.bond->isdead || g_Vars.bond->aborted || !objectiveIsAllComplete()) && !debugIsSetCompleteEnabled())
-#else
-		if (!g_Vars.anti->aborted && (g_Vars.bond->isdead || g_Vars.bond->aborted || !objectiveIsAllComplete()))
-#endif
-		{
-			// Bond - failed or aborted
-			if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-				menuPushRootDialog(&g_2PMissionEndscreenFailedVMenuDialog, MENUROOT_MPENDSCREEN);
-			} else {
-				menuPushRootDialog(&g_2PMissionEndscreenFailedHMenuDialog, MENUROOT_MPENDSCREEN);
-			}
-		} else {
-			// Bond - completed
-			if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-				menuPushRootDialog(&g_2PMissionEndscreenCompletedVMenuDialog, MENUROOT_MPENDSCREEN);
-			} else {
-				menuPushRootDialog(&g_2PMissionEndscreenCompletedHMenuDialog, MENUROOT_MPENDSCREEN);
-			}
+	bool usevertical = optionsGetScreenSplit() == SCREENSPLIT_VERTICAL
+		|| PLAYERCOUNT() >= 3;
+
+
+	if (antiaborted && g_Vars.antiplayers[g_Vars.currentplayernum]) {
+		DEBUG_ENDSCREEN("anti aborted and currently anti\n");
+		DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+		DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+		chooseEndScreenFailedDialog(usevertical);
+	}
+	else if (antiaborted && g_Vars.players[g_Vars.currentplayernum]) {
+		// anti aborted: bond or coop
+		DEBUG_ENDSCREEN("anti aborted and currently bond or coop\n");
+		DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+		DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+		chooseEndScreenCompletedDialog(usevertical);
+	}
+	else if (g_Vars.antiplayers[g_Vars.currentplayernum]){
+		// currentplayer: is currently anti
+		//
+		// bond or coop dead, failed or aborted
+		bool p1p2failed = false;
+		if (bondaborted || coopaborted) {
+			DEBUG_ENDSCREEN("bond or coop aborted and currently anti\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenCompletedDialog(usevertical);
+			p1p2failed = true;
+		}
+		if (bondisdead && coopisdead) {
+			DEBUG_ENDSCREEN("bond and coop dead and currently anti\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenCompletedDialog(usevertical);
+			p1p2failed = true;
+		}
+		if (!allcomplete && !antiaborted) {
+			DEBUG_ENDSCREEN("not all objectives complete and currently anti\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenCompletedDialog(usevertical);
+			p1p2failed = true;
 		}
 
+		if (!p1p2failed) {
+			DEBUG_ENDSCREEN("anti did not fail, showing failed dialog\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenFailedDialog(usevertical);
+		}
+
+	} else if (!g_Vars.antiplayers[g_Vars.currentplayernum] && g_Vars.players[g_Vars.currentplayernum]) {
+		// currentplayer: is currently bond or coop and p1p2 failed
+		bool p1p2failed = false;
+		if (bondaborted || coopaborted) {
+			DEBUG_ENDSCREEN("bond or coop aborted and currently bond/coop\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenFailedDialog(usevertical);
+			p1p2failed = true;
+		}
+		if (bondisdead && coopisdead) {
+			DEBUG_ENDSCREEN("bond and coop dead and currently bond/coop\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenFailedDialog(usevertical);
+			p1p2failed = true;
+		}
+		if (!allcomplete && !antiaborted) {
+			DEBUG_ENDSCREEN("not all objectives complete and currently bond/coop\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenFailedDialog(usevertical);
+			p1p2failed = true;
+		}
+		if (!p1p2failed) {
+			DEBUG_ENDSCREEN("bond/coop did not fail, showing completed dialog\n");
+			DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
+			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
+			chooseEndScreenCompletedDialog(usevertical);
+			endscreenSetCoopCompleted();
+		}
+	}
+
+	if (g_Vars.currentplayer == g_Vars.bond) {
 		filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_000, 0);
-	} else {
-#if VERSION >= VERSION_NTSC_1_0 && defined(DEBUG)
-		if (!g_Vars.anti->aborted && (g_Vars.bond->isdead || g_Vars.bond->aborted || !objectiveIsAllComplete()) && !debugIsSetCompleteEnabled())
-#else
-		if (!g_Vars.anti->aborted && (g_Vars.bond->isdead || g_Vars.bond->aborted || !objectiveIsAllComplete()))
-#endif
-		{
-			// Anti - completed
-			if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-				menuPushRootDialog(&g_2PMissionEndscreenCompletedVMenuDialog, MENUROOT_MPENDSCREEN);
-			} else {
-				menuPushRootDialog(&g_2PMissionEndscreenCompletedHMenuDialog, MENUROOT_MPENDSCREEN);
-			}
-		} else {
-			// Anti - failed or aborted
-			if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-				menuPushRootDialog(&g_2PMissionEndscreenFailedVMenuDialog, MENUROOT_MPENDSCREEN);
-			} else {
-				menuPushRootDialog(&g_2PMissionEndscreenFailedHMenuDialog, MENUROOT_MPENDSCREEN);
-			}
+		if (g_MissionConfig.isteam) {
+			filemgrSaveMpPlayers();
 		}
 	}
 
 	g_MpPlayerNum = prevplayernum;
 }
+
+/* This funciton pushes the menu after the endscreen
+ * (ie. retry, next mission or continue), for team missions only
+ *
+ * This function is only called from menuTick, which is a bit weird...
+ */
+void endscreenDecideAndPushNextTeam(void)
+{
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: ENTER - stagenum=%d, isteam=%d, iscoop=%d\n",
+		g_Vars.stagenum, g_MissionConfig.isteam, g_MissionConfig.iscoop);
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: menuroot=%d, bg=%d\n", g_MenuData.root, g_MenuData.bg);
+
+	u32 prevplayernum = g_MpPlayerNum;
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: Saving prevplayernum=%d, setting g_MpPlayerNum to 0\n", prevplayernum);
+
+	g_MpPlayerNum = 0;
+	g_Menus[g_MpPlayerNum].playernum = 0;
+
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: Checking coop player status...\n");
+	bool coopisdead = false, coopaborted = false;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i]) {
+			DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: coopplayer[%d] exists - isdead=%d, aborted=%d\n",
+				i, g_Vars.coopplayers[i]->isdead, g_Vars.coopplayers[i]->aborted);
+			if (g_Vars.coopplayers[i]->isdead) {
+				coopisdead = true;
+			}
+			if (g_Vars.coopplayers[i]->aborted) {
+				coopaborted = true;
+			}
+		}
+	}
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: coopisdead=%d, coopaborted=%d\n", coopisdead, coopaborted);
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: bond->isdead=%d, bond->aborted=%d\n",
+		g_Vars.bond->isdead, g_Vars.bond->aborted);
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: objectiveIsAllComplete=%d\n", objectiveIsAllComplete());
+
+	if ((g_Vars.bond->isdead && coopisdead)
+			|| g_Vars.bond->aborted
+			|| coopaborted
+			|| !objectiveIsAllComplete())
+	{
+		DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: Level failed or aborted - coopaborted=%d, objectives=%d\n",
+			coopaborted, objectiveIsAllComplete());
+		// Failed or aborted
+		endscreenResetModels();
+		menuPushRootDialog(&g_RetryMissionMenuDialog, MENUROOT_COOPCONTINUE);
+	} else {
+		DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: Level completed successfully - calling endscreenContinue(1)\n");
+		// Completed
+		endscreenContinue(1);
+	}
+
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: Restoring g_MpPlayerNum to %d\n", prevplayernum);
+	g_MpPlayerNum = prevplayernum;
+	DEBUG_ENDSCREEN("endscreenDecideAndPushNextTeam: EXIT\n");
+}
+

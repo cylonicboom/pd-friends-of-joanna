@@ -511,15 +511,66 @@ bool aiIfStopped(void)
 	return false;
 }
 
+struct player** getPlayerPool(u32 chrId) {
+	struct player** playerpool = 0;
+	switch (chrId){
+		case CHR_ANTI:
+			playerpool = (struct player**)g_Vars.antiplayers;
+		break;
+		case CHR_COOP:
+			playerpool = (struct player**)g_Vars.coopplayers;
+		break;
+		case CHR_P1P2:
+		default:
+			playerpool = (struct player**)g_Vars.players;
+		break;
+	}
+
+	return (struct player**)playerpool;
+}
+
 /**
  * @cmd 0033
  */
 bool aiIfChrDead(void)
 {
+	/*
+	 * 4player coop: if chr is a playertype, treat as true if
+	 * at least one human coop player is dead
+	 *
+	 */
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	struct chrdata *chr;
 
+	s32 chrId = cmd[2];
+	bool isdead = false;
+
+	if (chrId == CHR_COOP || chrId == CHR_P1P2 || chrId == CHR_ANTI) {
+		chr = chrFindById(g_Vars.chrdata, cmd[2]);
 	if ((!chr || !chr->prop || chr->prop->type != PROPTYPE_PLAYER) && (!chr || !chr->model || chrIsDead(chr))) {
+			isdead = true;
+		} else if ((!chr || !chr->prop || chr->prop->type == PROPTYPE_PLAYER)) {
+			// resolve correct playerpool
+			struct player** playerpool = getPlayerPool(chrId);
+			for (s32 i = 0; i < MAX_PLAYERS; i++) {
+				// also check bond if p1p2
+				if (isdead) break;
+				// here we can check everyone but bond
+				if (!playerpool[g_Vars.playerorder[i]]) continue;
+				// p1p2 is a special case, it can be anti or coop, but not anti
+				if (chrId == CHR_P1P2 && isChrPropAnti(playerpool[g_Vars.playerorder[i]]->prop)) continue;
+				if ((chrId == CHR_ANTI || chrId == CHR_COOP) && !playerpool[g_Vars.playerorder[i]] == g_Vars.bond) continue;
+
+				isdead = ((struct player*)playerpool[g_Vars.playerorder[i]])->isdead;
+			}
+		}
+	} else {
+		chr = chrFindById(g_Vars.chrdata, cmd[2]);
+		if ((!chr || !chr->prop || chr->prop->type != PROPTYPE_PLAYER) && (!chr || !chr->model || chrIsDead(chr))) {
+			isdead = true;
+		}
+	}
+	if (isdead) {
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[3]);
 	} else {
 		g_Vars.aioffset += 4;
@@ -528,6 +579,8 @@ bool aiIfChrDead(void)
 	return false;
 }
 
+
+
 /**
  * @cmd 0034
  */
@@ -535,16 +588,27 @@ bool aiIfChrDeathAnimationFinished(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
-	bool pass;
+	bool pass = 0;
 
+	struct player** playerpool = getPlayerPool(cmd[2]);
 	if (!chr || !chr->prop) {
 		pass = true;
+	}
+	else {
+		if ((cmd[2]) == CHR_BOND) {
+			pass = g_Vars.bond->isdead;
+		} else if (!chr || !chr->prop || chr->prop->type == PROPTYPE_PLAYER) {
+			struct player* thisplayer;
+			for (s32 i = 0; i < MAX_PLAYERS; i++) {
+				thisplayer = playerpool[g_Vars.playerorder[i]];
+				if (!thisplayer) continue;
+				if (cmd[2] == CHR_P1P2) {
+					if (isChrPropAnti(thisplayer->prop)) continue;
+				}
+				pass = thisplayer->isdead;
+			}
 	} else {
-		if (chr->prop->type == PROPTYPE_PLAYER) {
-			u32 playernum = playermgrGetPlayerNumByProp(chr->prop);
-			pass = g_Vars.players[playernum]->isdead;
-		} else {
-			pass = (chr->actiontype == ACT_DEAD);
+			pass = chr->actiontype == ACT_DEAD;
 		}
 	}
 
@@ -1629,16 +1693,46 @@ bool aiIfSeesSuspiciousItem(void)
  */
 bool aiIfCheckFovWithTarget(void)
 {
-	bool pass;
+	bool pass = 0;
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+
+	u16 temptarget = g_Vars.chrdata->target;
 
 	if (cmd[4] == 0) {
 		if (cmd[3]) {
+			if (isChrTargetCoop(g_Vars.chrdata)) {
+				temptarget = g_Vars.chrdata->target;
+				for (s32 i = 0; i < MAX_PLAYERS; i++) {
+					if (pass) break;
+					if (!g_Vars.coopplayers[i]) continue;
+					chrSetTargetProp(g_Vars.chrdata, g_Vars.coopplayers[i]->prop);
 			pass = chrIsInTargetsFovX(g_Vars.chrdata, cmd[2]);
+				}
+				chrSetTarget(g_Vars.chrdata, temptarget, 1);
+			} else pass = chrIsInTargetsFovX(g_Vars.chrdata, cmd[2]);
 		} else {
+			if (isChrTargetCoop(g_Vars.chrdata)) {
+				temptarget = g_Vars.chrdata->target;
+				for (s32 i = 0; i < MAX_PLAYERS; i++) {
+					if (pass) break;
+					if (!g_Vars.coopplayers[i]) continue;
+					chrSetTargetProp(g_Vars.chrdata, g_Vars.coopplayers[i]->prop);
 			pass = chrIsVerticalAngleToTargetWithin(g_Vars.chrdata, cmd[2]);
 		}
+				chrSetTarget(g_Vars.chrdata, temptarget, 1);
+			} else pass = chrIsVerticalAngleToTargetWithin(g_Vars.chrdata, cmd[2]);
+		}
 	} else {
+		// if (isChrTargetCoop(g_Vars.chrdata)) {
+		// 	temptarget = g_Vars.chrdata->target;
+		// 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		// 		if (pass) break;
+		// 		if (!g_Vars.coopplayers[i]) continue;
+		// 		chrSetTargetProp(g_Vars.chrdata, g_Vars.coopplayers[i]->prop);
+		// 		pass = g_Vars.chrdata->yvisang && chrIsVerticalAngleToTargetWithin(g_Vars.chrdata, g_Vars.chrdata->yvisang) == 0;
+		// 	}
+		// 	chrSetTarget(g_Vars.chrdata, temptarget, 1);
+		// } else
 		pass = g_Vars.chrdata->yvisang && chrIsVerticalAngleToTargetWithin(g_Vars.chrdata, g_Vars.chrdata->yvisang) == 0;
 	}
 
@@ -1722,8 +1816,22 @@ bool aiIfDistanceToTargetLessThan(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	f32 distance = (cmd[3] | (cmd[2] << 8)) * (f32)10;
+	bool pass = false;
 
-	if (chrGetDistanceToTarget(g_Vars.chrdata) < distance) {
+	if (isChrTargetCoop(g_Vars.chrdata)) {
+		u16 tmptarget;
+		tmptarget = g_Vars.chrdata->target;
+		for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+			if (pass) break;
+			if (!g_Vars.coopplayers[i]) continue;
+			chrSetTargetProp(g_Vars.chrdata, g_Vars.coopplayers[i]->prop);
+			pass = chrGetDistanceToTarget(g_Vars.chrdata) < distance;
+		}
+		chrSetTarget(g_Vars.chrdata, tmptarget, 1);
+	} else if (chrGetDistanceToTarget(g_Vars.chrdata) < distance) {
+		pass = true;
+	}
+	if (pass) {
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[4]);
 	} else {
 		g_Vars.aioffset += 5;
@@ -1822,26 +1930,50 @@ bool aiIfChrSameFloorDistanceToPadLessThan(void)
  */
 bool aiIfChrDistanceToPadGreaterThan(void)
 {
+	u32 passes = false;
+	u32 fails = false;
+	bool iscoop = false;
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
 	u16 padnum = cmd[6] | (cmd[5] << 8);
-	f32 distance = (cmd[4] | (cmd[3] << 8)) * 10.0f;
-
 	if (padnum == 9000) {
 		padnum = g_Vars.chrdata->padpreset1;
 	}
-
+	f32 distance = (cmd[4] | (cmd[3] << 8)) * 10.0f;
+	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	if (chr && chr-> prop && chr->prop->type == PROPTYPE_PLAYER && isChrPropCoop(chr->prop)) {
+		iscoop = true;
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (!g_Vars.coopplayers[i]) continue;
+			chr = g_Vars.coopplayers[i]->prop->chr;
 #if VERSION >= VERSION_NTSC_1_0
 	if (chr && padnum < 9000 && chrGetDistanceToPad(chr, padnum) > distance)
 #else
 	if (chr && chrGetDistanceToPad(chr, padnum) > distance)
 #endif
 	{
-		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[7]);
+					passes++;
+				}
+				else {
+					fails++;
+				}
+		}
 	} else {
+#if VERSION >= VERSION_NTSC_1_0
+		if (chr && padnum < 9000 && chrGetDistanceToPad(chr, padnum) > distance)
+#else
+		if (chr && chrGetDistanceToPad(chr, padnum) > distance)
+#endif
+		{
+			passes = true;
+			fails = false;
+		}
+	}
+	if ((iscoop && passes && !fails) || (!iscoop && passes)) {
+		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[7]);
+	}
+	else {
 		g_Vars.aioffset += 8;
 	}
-
 	return false;
 }
 
@@ -2004,13 +2136,30 @@ bool aiIfChrHasObject(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	struct defaultobj *obj = objFindByTagId(cmd[3]);
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	u8 chrid = cmd[2];
+	struct chrdata *chr = chrFindById(g_Vars.chrdata, chrid);
 	s32 hasprop = false;
+
+	bool iscoop = chr && chr->prop && isChrPropCoop(chr->prop);
 
 	if (obj && obj->prop && chr && chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
 		s32 prevplayernum = g_Vars.currentplayernum;
+		if (iscoop && (g_Vars.chrnummatchmode == CHRNUM_MATCHLEVEL_DEFAULT \
+					|| g_Vars.chrnummatchmode == CHRNUM_MATCHLEVEL_ANY)) {
+			struct player** playerpool = getPlayerPool(cmd[2]);
+			for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+				if (hasprop) break;
+				if (playerpool[i]) {
+					setCurrentPlayerNum(i);
+					hasprop = invHasProp(obj->prop);
+				}
+			}
+		} else if (iscoop && g_Vars.chrnummatchmode == CHRNUM_MATCHLEVEL_ALL) {
+			// TODO: implement
+		} else {
 		setCurrentPlayerNum(playermgrGetPlayerNumByProp(chr->prop));
 		hasprop = invHasProp(obj->prop);
+		}
 		setCurrentPlayerNum(prevplayernum);
 	}
 
@@ -2085,6 +2234,18 @@ bool aiIfChrHasWeaponEquipped(void)
 	if (chr && chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
 		u32 prevplayernum = g_Vars.currentplayernum;
 		u32 playernum = playermgrGetPlayerNumByProp(chr->prop);
+		if (g_Vars.coopplayers[playernum]) {
+			for (s32 i = 0;  i < PLAYERCOUNT(); i++) {
+				if (passes) break;
+				if (g_Vars.coopplayers[i]) {
+					setCurrentPlayerNum(i);
+					if (bgunGetWeaponNum(HAND_RIGHT) == cmd[3]) {
+						passes = true;
+					}
+				}
+			}
+			setCurrentPlayerNum(prevplayernum);
+		} else {
 		setCurrentPlayerNum(playernum);
 
 		if (bgunGetWeaponNum(HAND_RIGHT) == cmd[3]) {
@@ -2092,6 +2253,7 @@ bool aiIfChrHasWeaponEquipped(void)
 		}
 
 		setCurrentPlayerNum(prevplayernum);
+		}
 	}
 
 	if (passes) {
@@ -2176,7 +2338,7 @@ bool aiIfChrActivatedObject(void)
 				if (chr->prop == g_Vars.bond->prop && (obj->hidden & OBJHFLAG_ACTIVATED_BY_BOND)) {
 					pass = true;
 					obj->hidden &= ~OBJHFLAG_ACTIVATED_BY_BOND;
-				} else if (g_Vars.coopplayernum >= 0 && chr->prop == g_Vars.coop->prop && (obj->hidden & OBJHFLAG_ACTIVATED_BY_COOP)) {
+				} else if (isChrPropCoop(chr->prop) && (obj->hidden & OBJHFLAG_ACTIVATED_BY_COOP)) {
 					pass = true;
 					obj->hidden &= ~OBJHFLAG_ACTIVATED_BY_COOP;
 				}
@@ -2187,6 +2349,9 @@ bool aiIfChrActivatedObject(void)
 	if (pass) {
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[4]);
 	} else {
+		if (g_Vars.chrdata && g_Vars.chrdata->hiddenelsemask) {
+			obj->hidden &= g_Vars.chrdata->hiddenelsemask;
+		}
 		g_Vars.aioffset += 5;
 	}
 
@@ -2317,9 +2482,36 @@ bool aiGiveObjectToChr(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	struct defaultobj *obj = objFindByTagId(cmd[2]);
+	u32 chrId = cmd[3];
 	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[3]);
 
-	if (obj && obj->prop && chr && chr->prop) {
+	if (obj && obj->prop && isChrIdMpHumanHench(chrId)) {
+		struct player** playerpool = getPlayerPool(chrId);
+		for (s32 i = 0; i < MAX_PLAYERS; i++){
+			u32 playernum = g_Vars.playerorder[i];
+			if (!playerpool[g_Vars.playerorder[i]] || !playerpool[playernum]->prop || !playerpool[playernum]->prop->chr) continue;
+			struct defaultobj *obj2 = obj->prop->obj;
+			chr = playerpool[playernum]->prop->chr;
+			u32 prevplayernum = g_Vars.currentplayernum;
+
+			u32 something;
+
+			setCurrentPlayerNum(playernum);
+#if VERSION >= VERSION_NTSC_1_0
+			if (obj->prop->parent) {
+				objDetach(obj->prop);
+				objFreeEmbedmentOrProjectile(obj->prop);
+				propActivate(obj->prop);
+			}
+#endif
+			something = propPickupByPlayer(obj->prop, 0);
+			propExecuteTickOperation(obj->prop, something);
+			playernum = playermgrGetPlayerNumByProp(chr->prop);
+			obj2->hidden = (playernum << 28) | (obj2->hidden & 0x0fffffff);
+			setCurrentPlayerNum(prevplayernum);
+
+		}
+	} else if (obj && obj->prop && chr && chr->prop) {
 		if (chr->prop->type == PROPTYPE_PLAYER) {
 			u32 something;
 			u32 prevplayernum = g_Vars.currentplayernum;
@@ -3476,10 +3668,27 @@ bool aiChrSetChrflag(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	u32 flags = (cmd[4] << 16) | (cmd[5] << 8) | cmd[6] | (cmd[3] << 24);
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	u32 chrId = cmd[2];
+	struct chrdata* chr;
+	if (isChrIdMpHumanHench(chrId)) {
+		struct player** playerpool = getPlayerPool(chrId);
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (!playerpool[g_Vars.playerorder[i]]) {
+				continue;
+			}
+			chr = playerpool[g_Vars.playerorder[i]]->prop->chr;
+			if (chr) {
+				chr->chrflags |=flags;
+			}
+		}
+
+	} else {
+		chr = chrFindById(g_Vars.chrdata, chrId);
 
 	if (chr) {
 		chr->chrflags |= flags;
+		}
+
 	}
 
 	g_Vars.aioffset += 7;
@@ -3530,10 +3739,27 @@ bool aiChrSetHiddenFlag(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	u32 flags = (cmd[4] << 16) | (cmd[5] << 8) | cmd[6] | (cmd[3] << 24);
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	u32 chrId = cmd[2];
+	struct chrdata* chr;
+	if (isChrIdMpHumanHench(chrId)) {
+		struct player** playerpool = getPlayerPool(chrId);
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (!playerpool[g_Vars.playerorder[i]]) {
+				continue;
+			}
+			chr = playerpool[g_Vars.playerorder[i]]->prop->chr;
+			if (chr) {
+				chr->hidden |=flags;
+			}
+		}
+
+	} else {
+		chr = chrFindById(g_Vars.chrdata, chrId);
 
 	if (chr) {
 		chr->hidden |= flags;
+		}
+
 	}
 
 	g_Vars.aioffset += 7;
@@ -3552,6 +3778,21 @@ bool aiChrUnsetHiddenFlag(void)
 
 	if (chr) {
 		chr->hidden &= ~flags;
+		// HACK (4player-pvp): if chr is bond or coop
+		// and the flag is CHRHFLAG_DISGUISED
+		// then also unset flags for all ally players
+		if (chr->prop == g_Vars.bond->prop || isChrPropCoop(chr->prop)) {
+			if (flags & CHRHFLAG_DISGUISED) {
+				for (s32 i = 0; i < MAX_PLAYERS; i++) {
+					if (g_Vars.antiplayers[i]) continue;
+					struct player *player = g_Vars.players[i];
+
+					if (player && player->prop && player->prop->chr) {
+						player->prop->chr->hidden &= ~flags;
+					}
+				}
+			}
+		}
 	}
 
 	g_Vars.aioffset += 7;
@@ -4319,9 +4560,7 @@ bool aiDuplicateChr(void)
 			clone->flags2 = chr->flags2;
 			clone->padpreset1 = chr->padpreset1;
 
-			if (g_Vars.normmplayerisrunning == false
-					&& g_MissionConfig.iscoop
-					&& g_Vars.numaibuddies > 0) {
+			if (aiBuddiesActive()) {
 				clone->flags |= CHRFLAG0_AIVSAI;
 			}
 
@@ -4356,7 +4595,8 @@ bool aiShowHudmsg(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	char *text = langGet(cmd[4] | (cmd[3] << 8));
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	u32 chrid = cmd[2];
+	struct chrdata *chr = chrFindById(g_Vars.chrdata, chrid);
 
 	u32 prevplayernum = g_Vars.currentplayernum;
 	u32 playernum = g_Vars.currentplayernum;
@@ -4365,8 +4605,28 @@ bool aiShowHudmsg(void)
 		playernum = playermgrGetPlayerNumByProp(chr->prop);
 	}
 
-	setCurrentPlayerNum(playernum);
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (!g_Vars.players[i]) continue;
+		bool skip = false;
+		switch (chrid) {
+			case CHR_BOND:
+				if (g_Vars.bondplayernum != i) skip = true;
+				break;
+			case CHR_COOP:
+				if (!g_Vars.coopplayers[i]) skip = true;
+				break;
+			case CHR_ANTI:
+				if (!g_Vars.antiplayers[i]) skip = true;
+				break;
+			case CHR_P1P2:
+			default:
+				if (g_Vars.antiplayers[i]) skip = true;
+				break;
+		}
+		if (skip) continue;
+		setCurrentPlayerNum(i);
 	hudmsgCreate(text, HUDMSGTYPE_DEFAULT);
+	}
 	setCurrentPlayerNum(prevplayernum);
 
 	g_Vars.aioffset += 5;
@@ -4913,7 +5173,7 @@ bool aiIfCutsceneButtonPressed(void)
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 
 	if ((g_Vars.in_cutscene && g_CutsceneSkipRequested) ||
-			(g_Vars.stagenum == STAGE_CITRAINING && var80087260 > 0)) {
+			(g_Vars.stagenum == STAGE_CITRAINING && g_MenuTransitionFlags > 0)) {
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[2]);
 	} else {
 		g_Vars.aioffset += 3;
@@ -8258,6 +8518,13 @@ bool aiIfPlayerLookingAtObject(void)
 	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
 
 	if (chr && chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
+		if (isChrPropCoop(chr->prop)) {
+			for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+				if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->lookingatprop.prop  == obj->prop) {
+					pass = true;
+				}
+			}
+		} else {
 		u32 prevplayernum = g_Vars.currentplayernum;
 		u32 playernum = playermgrGetPlayerNumByProp(chr->prop);
 		setCurrentPlayerNum(playernum);
@@ -8267,6 +8534,8 @@ bool aiIfPlayerLookingAtObject(void)
 		}
 
 		setCurrentPlayerNum(prevplayernum);
+
+		}
 	}
 
 	if (pass) {
@@ -8348,7 +8617,8 @@ bool aiSetTargetToEyespyIfInSight(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	s16 prevtarget = g_Vars.chrdata->target;
-	struct eyespy *eyespy = g_Vars.players[g_Vars.chrdata->p1p2]->eyespy;
+	struct player *p1p2player = g_Vars.players[g_Vars.chrdata->p1p2];
+	struct eyespy *eyespy = (p1p2player ? p1p2player : g_Vars.bond)->eyespy; // fojo: slot may have left
 
 	if (eyespy) {
 		struct chrdata *chr = eyespy->prop->chr;
@@ -9049,14 +9319,21 @@ bool aiSetWindSpeed(void)
 bool aiToggleP1P2(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	// the player in the slot this command writes into p1p2. The number can be
+	// set before the player exists: a mission accept assigns the numbers, the
+	// stage change that allocates the players is deferred to the next loop,
+	// and the current stage keeps ticking in between - so the slot decides,
+	// not the number.
+	struct player *coop = g_Vars.currentcoopplayernum >= 0 ? g_Vars.coopplayers[g_Vars.currentcoopplayernum] : NULL;
+	struct player *bond = g_Vars.players[g_Vars.bondplayernum];
 
-	if (g_Vars.coopplayernum >= 0) {
+	if (coop && bond) {
 		struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
 
 		if (chr) {
-			if (chr->p1p2 == g_Vars.bondplayernum && !g_Vars.coop->isdead) {
-				chr->p1p2 = g_Vars.coopplayernum;
-			} else if (!g_Vars.bond->isdead) {
+			if (chr->p1p2 == g_Vars.bondplayernum && !coop->isdead) {
+				chr->p1p2 = g_Vars.currentcoopplayernum;
+			} else if (!bond->isdead) {
 				chr->p1p2 = g_Vars.bondplayernum;
 			}
 		}
@@ -9074,16 +9351,19 @@ bool aiChrSetP1P2(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 
-	if (g_Vars.coopplayernum >= 0) {
+	if (g_Vars.currentcoopplayernum >= 0) {
 		struct chrdata *chr1 = chrFindById(g_Vars.chrdata, cmd[2]);
 		struct chrdata *chr2 = chrFindById(g_Vars.chrdata, cmd[3]);
 
 		if (chr1 && chr2 && chr2->prop && chr2->prop->type == PROPTYPE_PLAYER) {
-			u32 playernum = playermgrGetPlayerNumByProp(chr2->prop);
+			s32 playernum = playermgrGetPlayerNumByProp(chr2->prop);
+			struct player *player = playernum >= 0 && playernum < MAX_PLAYERS ? g_Vars.players[playernum] : NULL;
 
-			if (!g_Vars.players[playernum]->isdead) {
-				if (chr2->prop == g_Vars.coop->prop) {
-					chr1->p1p2 = g_Vars.coopplayernum;
+			if (player && !player->isdead) {
+				// the slot the target occupies, whichever coop player it is;
+				// anything that is not a seated coop player is the operative
+				if (g_Vars.coopplayers[playernum]) {
+					chr1->p1p2 = playernum;
 				} else {
 					chr1->p1p2 = g_Vars.bondplayernum;
 				}
@@ -9653,17 +9933,17 @@ bool aiShowCutsceneChrs(void)
 
 	if (show) {
 		for (i = chrsGetNumSlots() - 1; i >= 0; i--) {
-			if (g_ChrSlots[i].chrnum >= 0 && g_ChrSlots[i].prop && (g_ChrSlots[i].hidden2 & CHRH2FLAG_HIDDENFORCUTSCENE)) {
-				g_ChrSlots[i].hidden2 &= ~CHRH2FLAG_HIDDENFORCUTSCENE;
-				g_ChrSlots[i].chrflags &= ~CHRCFLAG_HIDDEN;
+			if (chrslotGet(i)->chrnum >= 0 && chrslotGet(i)->prop && (chrslotGet(i)->hidden2 & CHRH2FLAG_HIDDENFORCUTSCENE)) {
+				chrslotGet(i)->hidden2 &= ~CHRH2FLAG_HIDDENFORCUTSCENE;
+				chrslotGet(i)->chrflags &= ~CHRCFLAG_HIDDEN;
 			}
 		}
 	} else {
 		for (i = chrsGetNumSlots() - 1; i >= 0; i--) {
-			if (g_ChrSlots[i].chrnum >= 0 && g_ChrSlots[i].prop &&
-					(g_ChrSlots[i].chrflags & (CHRCFLAG_UNPLAYABLE | CHRCFLAG_HIDDEN)) == 0) {
-				g_ChrSlots[i].hidden2 |= CHRH2FLAG_HIDDENFORCUTSCENE;
-				g_ChrSlots[i].chrflags |= CHRCFLAG_HIDDEN;
+			if (chrslotGet(i)->chrnum >= 0 && chrslotGet(i)->prop &&
+					(chrslotGet(i)->chrflags & (CHRCFLAG_UNPLAYABLE | CHRCFLAG_HIDDEN)) == 0) {
+				chrslotGet(i)->hidden2 |= CHRH2FLAG_HIDDENFORCUTSCENE;
+				chrslotGet(i)->chrflags |= CHRCFLAG_HIDDEN;
 			}
 		}
 	}
@@ -9884,7 +10164,7 @@ bool aiIfMusicEventQueueIsEmpty(void)
  */
 bool aiIfCoopMode(void)
 {
-	if (g_Vars.normmplayerisrunning == false && g_MissionConfig.iscoop) {
+	if (g_Vars.normmplayerisrunning == false && (g_MissionConfig.iscoop || g_MissionConfig.isteam)) {
 		u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[2]);
 	} else {
@@ -9928,3 +10208,82 @@ bool ai01b4(void)
 	return false;
 }
 #endif
+
+/**
+ * @cmd 01e1
+ */
+bool aiSetChrnumMatchlevel(void)
+{
+	// pc implementation
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+
+	// default, only, all, any
+	s32 matchlevel = cmd[2];
+
+	g_Vars.chrnummatchmode = matchlevel;
+
+	g_Vars.aioffset += 3;
+
+	return false;
+}
+
+/**
+ * @cmd 01e2
+ */
+bool aiSetHiddenElseMask(void)
+{
+	// HACK: we need to change the behavior of aiIfChrActivatedObject
+	// but only on Attack Ship for the elevators
+	// rather than hardcording it in the aicmd (which is likely covering for a bug), I'm making a new aicmd to set this property and possibly use it in other scripts that need it
+
+	// pc implementation
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+
+	struct chrdata *chr = g_Vars.chrdata;
+
+	s32 mask = cmd[2];
+
+	if (chr) {
+		chr->hiddenelsemask = mask;
+	}
+
+	g_Vars.aioffset += 3;
+
+	return false;
+}
+
+/**
+ * @cmd 01e3
+ */
+bool aiIfPlayerNumIsCoop(void)
+{
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	u8 playernum = cmd[2];
+
+	if (g_Vars.coopplayers[playernum]) {
+		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[3]);
+	} else {
+		g_Vars.aioffset += 4;
+	}
+
+	return false;
+}
+
+/**
+ * @cmd 01e4
+ */
+bool aiSetCoopPlayerNum(void)
+{
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	s32 playernum = cmd[2];
+
+	if (playernum >= 0 && playernum < MAX_PLAYERS && g_Vars.coopplayers[playernum]) {
+		g_Vars.chrdata->coopplayernum = playernum;
+	} else {
+		g_Vars.chrdata->coopplayernum = -1;
+	}
+
+	g_Vars.aioffset += 3;
+
+	return false;
+}

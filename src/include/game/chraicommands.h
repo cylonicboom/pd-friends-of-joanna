@@ -4,6 +4,7 @@
 #include "data.h"
 #include "types.h"
 
+struct player** getPlayerPool(u32 chrId);
 /*0x0000*/ bool aiGoToNext(void);
 /*0x0001*/ bool aiGoToFirst(void);
 /*0x0002*/ bool aiLabel(void);
@@ -446,6 +447,10 @@
 /*0x01de*/ bool aiIfCoopMode(void);
 /*0x01df*/ bool aiIfChrSameFloorDistanceToPadLessThan(void);
 /*0x01e0*/ bool aiRemoveReferencesToChr(void);
+/*0x01e1*/ bool aiSetChrnumMatchlevel(void);
+/*0x01e2*/ bool aiSetHiddenElseMask(void);
+/*0x01e3*/ bool aiIfPlayerNumIsCoop(void);
+/*0x01e4*/ bool aiSetCoopPlayerNum(void);
 
 void propDecrementSoundCount(struct prop *prop);
 

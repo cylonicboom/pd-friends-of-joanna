@@ -77,9 +77,7 @@ void fmbReset(void)
 			mpPlayerSetDefaults(i, true);
 		}
 
-		g_Vars.bondplayernum = 0;
-		g_Vars.coopplayernum = -1;
-		g_Vars.antiplayernum = -1;
+		playermgrDisableTeamPlayers(false);
 
 		challengeDetermineUnlockedFeatures();
 
@@ -329,7 +327,7 @@ struct menudialogdef g_AudioVideo4MbMenuDialog = {
 	NULL,
 };
 
-struct menuitem g_MpPlayerSetup4MbMenuItems[] = {
+extern struct menuitem g_MpPlayerSetup4MbMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,

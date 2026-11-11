@@ -13,6 +13,10 @@
 #include "system.h"
 #include "fs.h"
 
+// game side: seat liveness and seat -> pad (hotjoin.c)
+extern s32 hotjoinKbmSeat(s32 want);
+extern s32 hotjoinSeatPad(s32 seat);
+
 #if !SDL_VERSION_ATLEAST(2, 0, 14)
 // this was added in 2.0.14
 #define SDL_CONTROLLER_TYPE_VIRTUAL SDL_CONTROLLER_TYPE_UNKNOWN
@@ -91,6 +95,8 @@ static s32 mouseShowCursor = 1;
 
 static f32 mouseSensX = 2.5f;
 static f32 mouseSensY = 2.5f;
+
+static s32 kbmPlayer = 0;
 
 static s32 lastKey = 0;
 static char lastChar = 0;
@@ -919,20 +925,212 @@ s32 inputInit(void)
 	return connectedMask;
 }
 
-static inline s32 inputBindPressed(const s32 idx, const u32 ck)
+s32 inputKbmGetSaved(void)
 {
-	for (s32 i = 0; i < INPUT_MAX_BINDS; ++i) {
-		if (binds[idx][ck][i]) {
-			if (inputKeyPressed(binds[idx][ck][i])) {
+	return kbmPlayer;
+}
+
+void inputKbmSetSaved(s32 seat)
+{
+	if (seat < 0 || seat >= MAXCONTROLLERS) {
+		seat = 0;
+	}
+	kbmPlayer = seat;
+}
+
+s32 inputKbmPlayer(void)
+{
+	return hotjoinKbmSeat(kbmPlayer);
+}
+
+s32 inputKbmPad(void)
+{
+	const s32 pad = hotjoinSeatPad(inputKbmPlayer());
+	return (pad >= 0 && pad < INPUT_MAX_CONTROLLERS) ? pad : 0;
+}
+
+static inline s32 inputVkIsKbm(const u32 vk)
+{
+	// VK_KEYBOARD_BEGIN is 0: everything below the first joystick key
+	return vk < VK_JOY_BEGIN;
+}
+
+// Does this pad's bind set have any keyboard or mouse keys at all? The
+// engine's per-seat defaults for players 2-4 have none; a profile made at
+// player 1's seat carries player 1's.
+static s32 inputPadHasKbmBinds(const s32 idx)
+{
+	for (u32 ck = 0; ck < CK_TOTAL_COUNT; ck++) {
+		for (s32 i = 0; i < INPUT_MAX_BINDS; i++) {
+			const u32 vk = binds[idx][ck][i];
+			if (vk && inputVkIsKbm(vk)) {
 				return 1;
 			}
 		}
 	}
+
 	return 0;
 }
 
-static inline s32 inputAxisScale(s32 x, const s32 deadzone, const f32 scale)
+/*
+ * The keyboard and mouse belong to one pad, the one whose seat holds them
+ * (inputKbmPad). Every other pad ignores keyboard and mouse keys in its binds.
+ *
+ * That used to be true only of pad 0. Binds follow the profile now, not the
+ * seat (seatprofile.h), and every profile made at player 1's seat carries
+ * player 1's keyboard and mouse binds, so a 4-player team mission with four
+ * profiles seated read the keyboard on all four pads at once.
+ *
+ * The holder reads its own keyboard binds, or, if its bind set has none (a
+ * seat default for players 2-4), player 1's.
+ */
+static inline s32 inputBindPressed(const s32 idx, const u32 ck)
 {
+	const s32 kbmpad = inputKbmPad();
+	s32 kbmsrc = -1;
+
+	if (idx == kbmpad) {
+		kbmsrc = (idx == 0 || inputPadHasKbmBinds(idx)) ? idx : 0;
+	}
+
+	for (s32 i = 0; i < INPUT_MAX_BINDS; ++i) {
+		const u32 vk = binds[idx][ck][i];
+		if (!vk || inputVkIsKbm(vk)) {
+			continue;
+		}
+		if (inputKeyPressed(vk)) {
+			return 1;
+		}
+	}
+
+	if (kbmsrc >= 0) {
+		for (s32 i = 0; i < INPUT_MAX_BINDS; ++i) {
+			const u32 vk = binds[kbmsrc][ck][i];
+			if (vk && inputVkIsKbm(vk) && inputKeyPressed(vk)) {
+				return 1;
+			}
+		}
+	}
+
+	return 0;
+}
+
+// Lua effect state for the pd.* input functions, from Kai (be46717).
+//
+// pd.deadzone ("XBLA mode"): a runtime deadzone floor in raw axis units
+// (0..32768). When larger than the user's configured per-axis deadzone it
+// wins; 0 = off.
+static s32 chaosDeadzone = 0;
+
+void inputSetChaosDeadzone(s32 dz)
+{
+	if (dz < 0) {
+		dz = 0;
+	} else if (dz > 31000) {
+		dz = 31000; // never a fully dead stick
+	}
+	chaosDeadzone = dz;
+}
+
+// pd.sens_boost ("Overly sensitive"): multiplies the user's mouse and stick
+// sensitivity WITHOUT touching the config-backed settings (quitting
+// mid-effect must never persist a maxed slider to pd.ini). Applied at the two
+// read sites: inputAxisScale (every stick axis, movement included) and
+// inputMouseGetScaledDelta. The Abs variant (crosshair/menu speed) is
+// deliberately left alone so menus stay navigable.
+static f32 chaosSensMult = 1.0f;
+
+void inputSetChaosSensMult(f32 mult)
+{
+	chaosSensMult = (mult > 0.0f) ? mult : 1.0f;
+}
+
+// pd.input_delay ("Stadia Mode"): buffer each pad's state and return it N
+// frames late. A zeroed OSContPad is neutral, so the first N frames replay
+// stillness. Mouse look deltas are delayed too, but at their per-frame source
+// (inputUpdateMouse), because the downstream getter runs more than once per
+// frame and can't ring safely.
+#define CHAOS_DELAY_RING 64
+static s32 chaosInputDelay = 0; // frames, 0 = off
+static OSContPad chaosDelayRing[INPUT_MAX_CONTROLLERS][CHAOS_DELAY_RING];
+static u32 chaosDelayHead[INPUT_MAX_CONTROLLERS];
+static s32 chaosMouseRingX[CHAOS_DELAY_RING], chaosMouseRingY[CHAOS_DELAY_RING];
+static u32 chaosMouseHead;
+
+void inputSetChaosInputDelay(s32 frames)
+{
+	if (frames < 0) {
+		frames = 0;
+	} else if (frames > CHAOS_DELAY_RING - 1) {
+		frames = CHAOS_DELAY_RING - 1;
+	}
+	if (frames && !chaosInputDelay) {
+		memset(chaosDelayRing, 0, sizeof(chaosDelayRing));
+		memset(chaosMouseRingX, 0, sizeof(chaosMouseRingX));
+		memset(chaosMouseRingY, 0, sizeof(chaosMouseRingY));
+	}
+	chaosInputDelay = frames;
+}
+
+static void inputChaosDelayApply(s32 idx, OSContPad *npad)
+{
+	if (chaosInputDelay <= 0) {
+		return;
+	}
+	chaosDelayRing[idx][chaosDelayHead[idx] % CHAOS_DELAY_RING] = *npad;
+	*npad = chaosDelayRing[idx][(chaosDelayHead[idx] + CHAOS_DELAY_RING - (u32)chaosInputDelay) % CHAOS_DELAY_RING];
+	chaosDelayHead[idx]++;
+}
+
+// [weightyaim] Motion sensors for gyro aiming. Fills gyro[3] (rad/s: pitch, yaw,
+// roll) and accel[3] (m/s^2, points up when the controller is at rest).
+// Returns 1 if the controller has a gyro, 0 otherwise.
+s32 inputControllerGetMotion(s32 idx, f32 *gyro, f32 *accel)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+	if (idx < 0 || idx >= INPUT_MAX_CONTROLLERS || !pads[idx]) {
+		return 0;
+	}
+
+	SDL_GameController *pad = pads[idx];
+
+	if (!SDL_GameControllerHasSensor(pad, SDL_SENSOR_GYRO)) {
+		return 0;
+	}
+
+	if (!SDL_GameControllerIsSensorEnabled(pad, SDL_SENSOR_GYRO)) {
+		SDL_GameControllerSetSensorEnabled(pad, SDL_SENSOR_GYRO, SDL_TRUE);
+	}
+
+	if (SDL_GameControllerGetSensorData(pad, SDL_SENSOR_GYRO, gyro, 3) != 0) {
+		return 0;
+	}
+
+	if (accel) {
+		accel[0] = 0.f;
+		accel[1] = 9.81f;
+		accel[2] = 0.f;
+
+		if (SDL_GameControllerHasSensor(pad, SDL_SENSOR_ACCEL)) {
+			if (!SDL_GameControllerIsSensorEnabled(pad, SDL_SENSOR_ACCEL)) {
+				SDL_GameControllerSetSensorEnabled(pad, SDL_SENSOR_ACCEL, SDL_TRUE);
+			}
+			SDL_GameControllerGetSensorData(pad, SDL_SENSOR_ACCEL, accel, 3);
+		}
+	}
+
+	return 1;
+#else
+	return 0;
+#endif
+}
+
+static inline s32 inputAxisScale(s32 x, s32 deadzone, const f32 scale)
+{
+	if (chaosDeadzone > deadzone) {
+		deadzone = chaosDeadzone;
+	}
+
 	if (abs(x) < deadzone) {
 		return 0;
 	} else {
@@ -1681,6 +1879,7 @@ PD_CONSTRUCTOR static void inputConfigInit(void)
 	configRegisterFloat("Input.MouseSpeedX", &mouseSensX, -30.f, 30.f);
 	configRegisterFloat("Input.MouseSpeedY", &mouseSensY, -30.f, 30.f);
 	configRegisterInt("Input.FakeGamepads", &fakeControllers, 0, 4);
+	configRegisterInt("Input.KbmPlayer", &kbmPlayer, 0, MAXCONTROLLERS - 1);
 	configRegisterInt("Input.FirstGamepadNum", &firstController, 0, 3);
 	configRegisterInt("Input.UseHIDAPI", &useHIDAPI, 0, 1);
 	configRegisterInt("Input.UseRawInput", &useRawInput, 0, 1);

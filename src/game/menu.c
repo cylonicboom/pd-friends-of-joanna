@@ -51,6 +51,10 @@
 #include "lib/lib_317f0.h"
 #include "data.h"
 #include "types.h"
+
+#define DEBUG_MENU(fmt, ...) \
+	do { if (g_DebugMenu) printf(fmt, ##__VA_ARGS__); } while (0)
+
 #ifndef PLATFORM_N64
 #include "video.h"
 #include "input.h"
@@ -106,6 +110,11 @@ struct menudialogdef g_PakRemovedMenuDialog;
 struct menudialogdef g_PakRepairFailedMenuDialog;
 struct menudialogdef g_PakRepairSuccessMenuDialog;
 
+
+
+extern struct menudialogdef g_TeamMissionPlayerProfilesHubMenu;
+extern struct menudialogdef g_TeamMissionsHubMenuDialog;
+
 #if VERSION >= VERSION_JPN_FINAL
 const struct menucolourpalette g_MenuColours[] = {
 	{ 0x20202000, 0x20202000, 0x20202000, 0x4f4f4f00, 0x00000000, 0x00000000, 0x4f4f4f00, 0x4f4f4f00, 0x4f4f4f00, 0x4f4f4f00, 0x00000000, 0x00000000, 0x4f4f4f00, 0x00000000, 0x00000000 },
@@ -159,6 +168,26 @@ s32 g_AllowMouseHeld = true;
 s32 g_MouseDimmedMode = false;
 s32 g_MouseEndDeferredSlider = false;
 #endif
+
+void menuResetToTraining(void) {
+		g_Vars.mplayerisrunning = false;
+		g_MissionConfig.iscoop = false;
+		g_MissionConfig.isanti = false;
+		if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+		g_MissionConfig.isteam = false;
+		g_MissionConfig.pdmode = false;
+		g_Vars.normmplayerisrunning = false;
+		g_Vars.lvmpbotlevel = 0;
+
+		if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
+			g_BossFile.locktype = MPLOCKTYPE_NONE;
+		}
+
+		titleSetNextStage(STAGE_CITRAINING);
+		setNumPlayers(1);
+		titleSetNextMode(TITLEMODE_SKIP);
+		mainChangeToStage(STAGE_CITRAINING);
+}
 
 s32 menuAlt1Pressed(s32 playerNum)
 {
@@ -1582,8 +1611,10 @@ void menuPushDialog(struct menudialogdef *dialogdef)
 
 			menuOpenDialog(dialogdef, dialog, &g_Menus[g_MpPlayerNum]);
 
+#ifdef PLATFORM_N64
 			dialog->dstx = (viGetWidth() - dialog->width) / 2;
 			dialog->dsty = (viGetHeight() - dialog->height) / 2;
+#endif
 
 			g_Menus[g_MpPlayerNum].fm.unke40_00 = true;
 			sibling = dialogdef->nextsibling;
@@ -1604,7 +1635,9 @@ void menuPushDialog(struct menudialogdef *dialogdef)
 					menuOpenDialog(sibling, dialog, &g_Menus[g_MpPlayerNum]);
 
 					dialog->dstx = dialog->x = -SCREEN_320;
+#ifdef PLATFORM_N64
 					dialog->dsty = dialog->y = (viGetHeight() - dialog->height) / 2;
+#endif
 					dialog->type = 0;
 
 					sibling = sibling->nextsibling;
@@ -1656,6 +1689,9 @@ bool menuTrySave(s32 arg0)
 
 		if (save) {
 			filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_000, 0);
+			if (g_MissionConfig.isteam) {
+				filemgrSaveMpPlayers();
+			}
 		}
 
 		g_MpPlayerNum = prevplayernum;
@@ -3360,6 +3396,7 @@ void menuGetContPads(s8 *contpadnum1, s8 *contpadnum2)
 	case MENUROOT_FILEMGR:
 	case MENUROOT_BOOTPAKMGR:
 	case MENUROOT_4MBFILEMGR:
+	case MENUROOT_TEAMMISSIONS:
 	case MENUROOT_4MBMAINMENU:
 		*contpadnum1 = g_MpPlayerNum;
 		*contpadnum2 = -1;
@@ -3512,6 +3549,7 @@ void menuFindAvailableSize(s32 *leftptr, s32 *topptr, s32 *rightptr, s32 *bottom
 	switch (g_MenuData.root) {
 	case MENUROOT_MPSETUP:
 	case MENUROOT_4MBMAINMENU:
+	case MENUROOT_TEAMMISSIONS:
 		playernum = g_Menus[g_MpPlayerNum].playernum;
 
 		// Make room for the "Press START" labels
@@ -3742,6 +3780,7 @@ void menuPlayerCloseDialogsAndSave(void)
 
 void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root)
 {
+	DEBUG_MENU("menuSaveAndRecordPrevMenuRoot: root=%d, current_prevmenuroot=%d\n", root, g_MenuData.prevmenuroot);
 	s32 i;
 	s32 prevplayernum = g_MpPlayerNum;
 
@@ -3760,6 +3799,7 @@ void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root)
 
 void menuSetBackground(s32 bg)
 {
+	DEBUG_MENU("menuSetBackground: bg=%d, current_bg=%d, nextbg=%d\n", bg, g_MenuData.bg, g_MenuData.nextbg);
 	// Can only screenshot if there is no background already,
 	// because we want a clean screenshot
 	bool screenshot = g_MenuData.bg == 0;
@@ -3775,6 +3815,7 @@ void menuSetBackground(s32 bg)
 	}
 
 	if (screenshot && g_MenuData.bg == 0) {
+		DEBUG_MENU("menuSetBackground: Setting screenshottimer=1\n");
 		g_MenuData.screenshottimer = 1;
 	}
 }
@@ -3821,6 +3862,7 @@ void menuPushRootDialog(struct menudialogdef *dialogdef, s32 root)
 	case MENUROOT_PICKTARGET:
 	case MENUROOT_COOPCONTINUE:
 	case MENUROOT_4MBFILEMGR:
+	case MENUROOT_TEAMMISSIONS:
 	case MENUROOT_TRAINING:
 		g_MenuData.count = 1;
 		break;
@@ -3828,6 +3870,7 @@ void menuPushRootDialog(struct menudialogdef *dialogdef, s32 root)
 
 	g_Menus[g_MpPlayerNum].unk820 = 1;
 
+	DEBUG_MENU("menuPushRootDialog: Setting root from %d to %d\n", g_MenuData.root, root);
 	g_MenuData.root = root;
 	g_MenuData.prevmenuroot = MENUROOT_RESET;
 	g_MenuData.unk5d5_02 = false;
@@ -4013,6 +4056,31 @@ Gfx *menuRenderDialogs(Gfx *gdl)
 
 u32 var800714e8 = 0;
 
+// BRIEFDIAG (temporary, #364 / #352)
+void briefdiagCheck(const char *where)
+{
+	uintptr_t *mp = g_LangBanks[0x28]; // LANGBANK_MPMENU
+	uintptr_t *misc = g_LangBanks[0x2c]; // LANGBANK_MISC
+	bool okmp = (uintptr_t)mp > 1;
+
+	BRIEFDIAG("check@%s stagenum=0x%02x MPMENU=%p MISC=%p mpmenu[29]=0x%llx mpmenu[30]=0x%llx", where, g_Vars.stagenum,
+		(void *)mp, (void *)misc,
+		okmp ? (unsigned long long)mp[29] : 0ull, okmp ? (unsigned long long)mp[30] : 0ull);
+
+	for (s32 b = 0; b < (s32)ARRAYCOUNT(g_LangBanks); b++) {
+		uintptr_t p = (uintptr_t)g_LangBanks[b];
+		if (p <= 1) continue;
+		for (s32 m = 0; m < 5; m++) {
+			struct menumodel *mm = m < 4 ? &g_Menus[m].menumodel : &g_MenuData.hudpiece;
+			uintptr_t s = (uintptr_t)mm->allocstart;
+			if (s && p >= s && p < s + mm->alloclen) {
+				BRIEFDIAG("  OVERLAP lang bank 0x%02x at %p is inside %s%d model buffer %p+0x%x",
+					b, (void *)p, m < 4 ? "menu" : "hudpiece", m, (void *)s, (u32)mm->alloclen);
+			}
+		}
+	}
+}
+
 void menuResetModel(struct menumodel *menumodel, u32 allocationlen, bool allocate)
 {
 	menumodel->alloclen = allocationlen;
@@ -4045,8 +4113,34 @@ void menuResetModel(struct menumodel *menumodel, u32 allocationlen, bool allocat
 	menumodel->bodynum = -1;
 }
 
+/**
+ * fojo hot join: reset ONE player's menu slot. menuReset() is global - it
+ * clears every player's dialog stack and the shared root, and allocates a
+ * blur buffer from MEMPOOL_STAGE - which is right at stage start when it runs
+ * once per player on empty state, and wrong for a player seated into a
+ * running mission, where it closed everyone else's pause menu.
+ */
+void menuResetSlot(s32 i)
+{
+	g_Menus[i].menumodel.allocstart = NULL;
+	g_Menus[i].menumodel.ownsalloc = false;
+	g_Menus[i].curdialog = NULL;
+	g_Menus[i].depth = 0;
+	g_Menus[i].numdialogs = 0;
+	g_Menus[i].unk820 = 0;
+	g_Menus[i].rowend = 0;
+	g_Menus[i].blockend = 0;
+	g_Menus[i].colend = 0;
+	g_Menus[i].bannernum = -1;
+	g_Menus[i].fm.unke41 = 0;
+	g_Menus[i].fm.unke64 = 0;
+	g_Menus[i].fm.headtextures = NULL;
+	g_Menus[i].playernum = i;
+}
+
 void menuReset(void)
 {
+	sysLogPrintf(LOG_NOTE, "menuReset called");
 	s32 i;
 
 	func0f110bf0();
@@ -4089,6 +4183,8 @@ void menuReset(void)
 
 	if (g_Vars.stagenum == STAGE_CITRAINING) {
 		g_MissionConfig.iscoop = false;
+		if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+		g_MissionConfig.isteam = false;
 		g_MissionConfig.isanti = false;
 		g_MissionConfig.pdmode = false;
 	}
@@ -4293,12 +4389,43 @@ void dialogTick(struct menudialog *dialog, struct menuinputs *inputs, u32 tickfl
 				transitiontotype = MENUDIALOGTYPE_DANGER;
 			}
 
-			if (g_MenuData.root == MENUROOT_ENDSCREEN) {
+			if (g_MenuData.root == MENUROOT_ENDSCREEN || g_MenuData.root == MENUROOT_MPENDSCREEN) {
 				if (g_MenuData.bg == MENUBG_8 || g_MenuData.bg == MENUBG_SUCCESS) {
 					transitiontotype = MENUDIALOGTYPE_DEFAULT;
 				}
 
+				// Defense white endscreen dialog
+				// filter out all the special cases
+				// where we want the dialog type to not be changed
+				// Basically, never  for anti
+				// and never for coop or bond when there's some kind of fail condition
+				bool progress = true;
+				for (i = 0; i < MAX_PLAYERS; i++) {
+					if (g_Vars.bond->aborted) {
+						progress = false;
+						break;
+					}
+
+					if (g_Vars.antiplayers[i] && g_Vars.antiplayers[i]->aborted) {
+						progress = false;
+						break;
+					}
+
+					if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->aborted) {
+						progress = false;
+						break;
+					}
+				}
+				if (progress && g_Vars.bond->isdead) {
+					progress = false;
+				}
+				if (progress && !objectiveIsAllComplete()) {
+					progress = false;
+				}
+
 				if (g_StageIndex == STAGEINDEX_DEFENSE
+						&& progress
+						&& !g_Vars.antiplayers[g_MpPlayerNum]
 						&& g_MenuData.bg != MENUBG_FAILURE
 						&& g_MenuData.nextbg != MENUBG_FAILURE) {
 					transitiontotype = MENUDIALOGTYPE_WHITE;
@@ -4828,6 +4955,7 @@ void func0f0fa6ac(void)
 	case MENUROOT_MPSETUP:
 	case MENUROOT_FILEMGR:
 	case MENUROOT_4MBMAINMENU:
+	case MENUROOT_TEAMMISSIONS:
 	case MENUROOT_TRAINING:
 		playerUnpause();
 		g_PlayersWithControl[0] = true;
@@ -4887,8 +5015,8 @@ void menuProcessInput(void)
 	inputs.mousescroll = 0;
 	inputs.mousex = 0;
 	inputs.mousey = 0;
-	// only allow mouse controls for player 1 menus
-	if (menu->playernum == 0) {
+	// only allow mouse controls for the keyboard+mouse player's menus
+	if (menu->playernum == inputKbmPlayer()) {
 		// ESC always acts as back
 		inputs.back = inputKeyJustPressed(VK_ESCAPE);
 		if (inputMouseIsEnabled() && !inputMouseIsLocked() && g_MenuMouseControl) {
@@ -5709,7 +5837,7 @@ Gfx *menuRender(Gfx *gdl)
 		text0f153b40();
 
 		// Render corner texts in combat simulator
-		if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU) {
+		if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU || g_MenuData.root == MENUROOT_TEAMMISSIONS) {
 			s32 i;
 			s32 j;
 			s32 viewleft = viGetViewLeft() / g_ScaleX + 20;
@@ -5733,11 +5861,12 @@ Gfx *menuRender(Gfx *gdl)
 				// here is for measuring purposes only and isn't rendered.
 				// Amusingly, there's a %d placeholder in the text which isn't
 				// replaced prior to measuring, so the width is slightly wrong.
-				if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL && g_Vars.waitingtojoin[i]) {
+				if (g_Vars.waitingtojoin[i] && (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL || (g_MenuData.root == MENUROOT_TEAMMISSIONS && g_Vars.mpsetupmenu == MPSETUPMENU_TEAMMISSIONS)) ) {
 					// Player has pressed start but they can't open the player-specific
 					// dialog yet because they're still on the Combat Simulator dialog
 					// or similar. Show "Ready" in their corner.
 					renderit = true;
+					if (i == g_Vars.bondplayernum) renderit = false;
 					// "Player %d: " and "Ready!"
 					sprintf(text, "%s%s", langGet(L_MPMENU_482), langGet(L_MISC_461));
 				} else {
@@ -5750,8 +5879,17 @@ Gfx *menuRender(Gfx *gdl)
 									renderit = false;
 								}
 							}
-						} else {
+						}
+						else {
 							renderit = g_MpNumJoined < 2;
+						}
+					} else if (g_MenuData.root == MENUROOT_TEAMMISSIONS) {
+						renderit = true;
+
+						for (j = 0; j < ARRAYCOUNT(g_Vars.waitingtojoin); j++) {
+							if (g_Vars.waitingtojoin[j]) {
+								renderit = false;
+							}
 						}
 					} else {
 						renderit = true;
@@ -5816,7 +5954,7 @@ Gfx *menuRender(Gfx *gdl)
 
 						gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, g_MenuData.playerjoinalpha[i] | 0x5070ff00, viGetWidth(), viGetHeight(), 0, 0);
 
-						if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL && g_Vars.waitingtojoin[i]) {
+						if (g_Vars.waitingtojoin[i] && (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL || g_Vars.mpsetupmenu == MPSETUPMENU_TEAMMISSIONS)) {
 							// "Ready!"
 #if VERSION >= VERSION_JPN_FINAL
 							colour = L_MISC_461;
@@ -5903,6 +6041,8 @@ Gfx *menuRender(Gfx *gdl)
 
 	return gdl;
 }
+
+
 
 const char var7f1b27a4[] = "Tune Selector - mode %d\n";
 

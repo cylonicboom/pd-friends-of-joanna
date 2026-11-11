@@ -4,6 +4,38 @@
 #include "data.h"
 #include "types.h"
 
+#ifndef PLATFORM_N64
+/**
+ * Per-chr joint scale override, written by the proportion editor and read in
+ * chrHandleJointPositioned. g_JointScaleChr is the latched chr, or NULL when
+ * no override is active -- which is the shipping state, so the cost is one
+ * pointer compare per joint per frame.
+ *
+ * Sized for the largest skeleton the hook can be called for: g_SkelChr has 15
+ * joints, g_SkelSkedar has 36. Joints beyond the table are left alone.
+ */
+#define MAX_JOINT_OVERRIDES 40
+extern struct chrdata *g_JointScaleChr;
+extern f32 g_JointScaleOverride[MAX_JOINT_OVERRIDES][3];
+#endif
+
+bool isCurrentPlayerAlly();
+bool isChrPropAlly(struct prop *prop);
+bool isPlayerNumAlly(u32 playernum);
+bool isChrNumCoop(u32 chrnum);
+bool isChrHumanCoop(struct chrdata *chr, u32 chrid);
+bool isChrHumanAnti(struct chrdata *chr, u32 chrid);
+bool isChrTargetCoop(struct chrdata *chr);
+bool isChrTargetBond(struct chrdata *chr);
+// HACK: I want to make it easy to support anti objectives for mods
+bool isChrHumanHench(struct chrdata *chr, u32 chrid);
+bool isChrIdMpHumanHench(u32 chrId);
+bool isChrIdMpHumanCoop(u32 chrId);
+void chrSetTarget(struct chrdata *chr, u16 newtarget, bool isplayer);
+void chrSetTargetProp(struct chrdata *chr, struct prop *prop);
+bool isChrIdMpHumanAnti(u32 chrId);
+bool isChrPropCoop(struct prop *prop);
+bool isChrPropAnti(struct prop *prop);
 void chrSetChrnum(struct chrdata *chr, s16 chrnum);
 void chrDeregister(s32 chrnum);
 void chrCalculatePushPos(struct chrdata *chr, struct coord *pos, RoomNum *rooms, bool arg3);

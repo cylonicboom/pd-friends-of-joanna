@@ -3666,7 +3666,15 @@ u32 bgunCalculateGunMemCapacity(void)
 			 return g_BgunGunMemBaseSizeDefault + 25 * 1024;
 		}
 #else
-		return g_BgunGunMemBaseSizeDefault + stageGetCurrent()->extragunmem;
+		{
+			// stageGetCurrent() returns NULL for non-level stages (e.g. STAGE_TITLE
+			// when the profile-select menu opens gun mem for menu models).
+			struct stagetableentry *stage = stageGetCurrent();
+			if (stage != NULL) {
+				return g_BgunGunMemBaseSizeDefault + stage->extragunmem;
+			}
+			return g_BgunGunMemBaseSizeDefault;
+		}
 #endif
 	}
 
@@ -5601,12 +5609,16 @@ void bgunTickSwitch2(void)
 			ctrl->switchtoweaponnum = -1;
 			ctrl->fnfader = 0;
 
+			// 4player-pvp: if not anti, apply disguise to every non-anti player
 			if (ctrl->weaponnum == WEAPON_DISGUISE40 || ctrl->weaponnum == WEAPON_DISGUISE41) {
 				struct chrdata *chr = player->prop->chr;
-
-				sndStart(var80095200, SFX_DISGUISE_ON, 0, -1, -1, -1, -1, -1);
-
-				g_Vars.currentplayer->disguised = true;
+				if (g_Vars.bond->prop == chr->prop || isChrPropCoop(chr->prop)) {
+					u8 prevplayer = g_Vars.currentplayernum;
+					for (i = 0; i < PLAYERCOUNT(); i++) {
+						if (g_Vars.antiplayers[i]) continue;
+						if (!g_Vars.players[i]) continue;
+						chr = g_Vars.players[i]->prop->chr;
+						g_Vars.players[i]->disguised = true;
 
 				chr->hidden |= CHRHFLAG_DISGUISED;
 
@@ -5614,8 +5626,36 @@ void bgunTickSwitch2(void)
 					chr->hidden |= CHRHFLAG_UNTARGETABLE;
 				}
 
+						setCurrentPlayerNum(i);
+
+						// taken from
+						// playerRemoveChrBody
+						g_Vars.currentplayer->haschrbody = false;
+						chrRemove(g_Vars.currentplayer->prop, false);
+						g_Vars.currentplayer->model00d4 = NULL;
+						playerTickChrBody();
+
+						bmoveUpdateRooms(g_Vars.currentplayer);
+						if (PLAYERCOUNT() == 1) {
+							bgunFreeGunMem();
+							g_Vars.currentplayer->gunmem2 = NULL;
+						}
+
+						if (i == prevplayer) {
 				invRemoveItemByNum(ctrl->weaponnum);
 				bgunCycleBack();
+						} else {
+							bgunCycleBack();
+							bgunCycleForward();
+						}
+
+					}
+					setCurrentPlayerNum(prevplayer);
+				}
+
+				sndStart(var80095200, SFX_DISGUISE_ON, 0, -1, -1, -1, -1, -1);
+
+
 			}
 
 			ctrl->curfnstr = 0;

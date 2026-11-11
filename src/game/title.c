@@ -726,9 +726,7 @@ void titleTickPdLogo(void)
 			setNumPlayers(1);
 			mainChangeToStage(g_TitleNextStage);
 
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = -1;
+			playermgrDisableTeamPlayers(false);
 
 			lvSetDifficulty(DIFF_A);
 			viBlack(true);
@@ -2231,6 +2229,31 @@ s32 getNumPlayers(void)
 	return g_NumPlayers;
 }
 
+s32 getNumAllyPlayers(void)
+{
+	s32 count = 0;
+	s32 i;
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		if (i == g_Vars.bondplayernum || g_Vars.coopplayers[i]) {
+			count++;
+		}
+	}
+
+	return count;
+
+}
+
+s32 getNumTeamPlayerRoleAssignments(void)
+{
+	s32 count = 0;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (playerroleIsHuman(g_Vars.playerroles[i])) count++;
+	}
+
+	return count;
+}
+
 void setNumPlayers(s32 numplayers)
 {
 	g_NumPlayers = numplayers;
@@ -2268,9 +2291,7 @@ void titleInitSkip(void)
 
 	mainChangeToStage(g_TitleNextStage);
 
-	g_Vars.bondplayernum = 0;
-	g_Vars.coopplayernum = -1;
-	g_Vars.antiplayernum = -1;
+	playermgrDisableTeamPlayers(false);
 
 	lvSetDifficulty(DIFF_A);
 	viBlack(true);

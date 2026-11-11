@@ -165,8 +165,21 @@ struct g_vars {
 	/*0x298*/ s32 coopplayernum;
 	/*0x29c*/ s32 antiplayernum;
 	/*0x2a0*/ struct player *bond; // Joanna
-	/*0x2a4*/ struct player *coop; // Co-op buddy when controlled by human
-	/*0x2a8*/ struct player *anti; // Counter-op
+  /*ext*/ s32 currentcoopplayernum; // 0-3 - controller numbers I think
+  /*ext*/ s32 currentallyplayernum;
+  /*0x2a4*/ struct player
+      *coop; // Co-op buddy when controlled by human;  4-player coopanti: used
+             // like currentplayer, but for coop
+  /*ext*/ struct player
+      *coopplayers[MAX_PLAYERS]; // Co-op buddies when controlled by humans
+  /*ext*/ struct player
+      *allyplayers[MAX_PLAYERS];    // Bond + Co-op. Bond is always 0.
+  /*ext*/ s32 currentantiplayernum; // 0-3 - controller numbers I think
+  /*0x2a8*/ struct player *anti;    // Counter-op; 4-player coopanti: used like
+                                    // currentplayer, but for anti
+  /*ext*/ struct player *antiplayers[MAX_PLAYERS]; // Counter-op
+  /*ext*/ s32 playerroles[MAX_PLAYERS];
+  /*ext*/ s32 buddyoperative[MAX_PLAYERS]; // fojo: a buddy seat's roster index, -1 = not picked
 	/*0x2ac*/ s32 tickmode;
 	/*0x2b0*/ s32 killcount;
 	/*0x2b4*/ u32 knockoutcount;
@@ -223,6 +236,7 @@ struct g_vars {
 	/*0x46c*/ s32 restartlevel;
 	/*0x470*/ s32 perfectbuddynum;
 	/*0x474*/ s32 numaibuddies;
+  /*ext*/ s32 numhumanbuddies;
 	/*0x478*/ bool aibuddiesspawned;
 	/*0x47c*/ s32 bossfileid;
 	/*0x480*/ u16 bossdeviceserial;
@@ -240,7 +254,7 @@ struct g_vars {
 	/*0x4ac*/ s8 mpplayerteams[MAX_PLAYERS];
 	/*0x4b0*/ u32 mpquickteam;
 	/*0x4b4*/ s32 stagenum;
-	/*0x4b8*/ struct prop *aibuddies[4];
+  /*0x4b8*/ struct prop *aibuddies[MAX_AIBUDDIES];
 	/*0x4c8*/ u32 dontplaynrg; // allow X music to be played (NRG = energy track)
 	/*0x4cc*/ s32 in_cutscene;
 	/*0x4d0*/ u8 paksneededformenu;
@@ -274,6 +288,7 @@ struct g_vars {
 	/*0x508*/ u32 unk000508;
 	/*0x50c*/ u32 unk00050c;
 	/*0x510*/ f32 unk000510;
+  s32 chrnummatchmode;
 };
 
 struct weaponobj;
@@ -2892,6 +2907,9 @@ struct player {
 	/*0x1c54*/ u32 devicesinhibit;
 	/*0x1c58*/ f32 grabbedforcez;
 	/*0x1c5c*/ f32 stealhealth;
+  /*ext*/ s8
+      livesremaining; // Current lives left for this player (-1 = unlimited)
+  /*ext*/ bool respawnpending; // True if player died and can respawn
 	/*0x1c60*/ s16 fslastradius;
 	/*0x1c62*/ s16 fsscanline;
 	/*0x1c64*/ s32 unk1c64;
@@ -2901,6 +2919,108 @@ struct player {
 	/*0x1c72*/ s16 amdowntime; // for alt-modes, used like invdowntime and amdowntime
 #ifndef PLATFORM_N64
 	/*0x1c74*/ f32 swivelpos[2];
+#endif
+  /*ext*/ bool advancedendscreen;
+  // Camera Tilt: where the lean has got to, in degrees, chasing the
+  // sidestep and the look speed a little behind them so that neither
+  // starting nor stopping is a jolt.
+  /*ext*/ f32 camtiltroll;
+  /*ext*/ f32 camtiltpitch;
+  // ... and the step bob: where in the walk cycle the eye is, in radians,
+  // and how high it is bobbing, chasing the ground speed.
+  /*ext*/ f32 camstepphase;
+  /*ext*/ f32 camstepamp;
+  // ... and the hip sway: which of the two steps in a stride this is, so the
+  // stride's phase is the step's plus a half turn on the odd one, and how fast
+  // she is going as 0 to 1, chased like the bob's height but kept whatever
+  // the bob setting (reticle wander reads it too).
+  /*ext*/ s32 camstrideodd;
+  /*ext*/ f32 camstridespeed;
+  // COD Style Aiming with Aim Lock off: the view's roll toward the roaming
+  // crosshair, in degrees, chased like the tilt.
+  /*ext*/ f32 codleanroll;
+  /*ext*/ f32 codaimfrac; // COD Style Aiming: how far the gun has come up to the sights, 0 to 1
+  // The combat roll's push, in world units per tick, and the frame the roll
+  // started. Held as a vector rather than a direction and a speed so that
+  // turning mid roll does not curve it, and decayed rather than run for a
+  // fixed duration - the same arrangement as a chr's fallspeed, which is what
+  // carries the simulant side of the same move.
+  struct coord rollspeed;
+  s32 rolltime60;
+  // Whether this player is watching the match from behind themselves. It is
+  // how one player is looking at the arena rather than a rule of it, so it
+  // lives here and not in mpsetup.options, and is not saved. Read with fojo
+  // movement OFF; with it on the stance is forced and this is ignored.
+  /*ext*/ bool thirdperson;
+  // How far into the cloak's own look her body has been taken because the
+  // camera is close enough to be inside it, 0 to 127 on the same scale as a
+  // chr's cloakfadefrac. It is a fade of the PICTURE and never of the cloak:
+  // CHRHFLAG_CLOAKED is what a simulant decides whether it can see her by, so
+  // a wall behind her must not touch it.
+  /*ext*/ u8 bodyfadefrac;
+  // The frame the last flinch started on, or 0 for none, and how long that one
+  // is owed - the length of the animation it started, or FLINCH_BUSY when it
+  // started none. See FLINCH_BUSY.
+  /*ext*/ s32 flinchtime60;
+  /*ext*/ s32 flinchbusy60;
+  // How far back the camera actually got this frame after walls were taken
+  // into account, or 0 when it could not get far enough to be worth it. Read
+  // by the HUD, which draws the first person gun whenever the camera is on
+  // the eye.
+  // Cumulative menu time as a dose, 0 at a fresh life and climbing while the
+  // pause menu is open. On the PLAYER and not on chrdata beside blurdrugamount:
+  // chrdata is decomp-laid-out with fixed offsets, and this is runtime-only
+  // state that nothing else reads. Reset where the player's blurdrugamount is.
+  /*ext*/ f32 blurdose;
+  /*ext*/ f32 thirdpersondist;
+  // Where the camera ended up on the last frame it was behind a living
+  // player. Death stops the camera here and turns it to watch the body fall,
+  // so the two are read together: a distance of 0 means there is no frozen
+  // camera to go back to, and the death is the stock first person one.
+  /*ext*/ struct coord thirdpersoncampos;
+  // Camera Tether: where the far end of the rod stood last frame, before any
+  // wall brought the camera in, so this frame can read which way round the
+  // player it is pointing. Only x and z are used; the height is not
+  // tethered. Nothing to read until the flag says a frame has written it -
+  // the first frame of third person, and every one after a spell on the eye,
+  // starts the rod behind the aim.
+  /*ext*/ struct coord thirdpersontetherpos;
+  /*ext*/ bool thirdpersontethered;
+  // Camera Tether: the body's own facing, in the radians chrSetLookAngle()
+  // takes, kept apart from vv_theta so the right stick turns the camera and
+  // not the body. It turns to face where the left stick moves the body, holds
+  // while the body stands, and faces the camera for as long as the trigger is
+  // held and a moment after (the countdown, in 60Hz ticks). Not worth reading
+  // until the flag says a frame has written it.
+  /*ext*/ f32 thirdpersonbodytheta;
+  /*ext*/ bool thirdpersonbodyset;
+  /*ext*/ s32 thirdpersonfirehold;
+#ifndef PLATFORM_N64
+  // netplay (Kai be46717). ucmd: this tick's UCMD_* bits, composed locally
+  // (bondmove) or applied from the wire for a remote pawn. isremote: driven by
+  // SVC_PLAYER_MOVE, not a local pad. client: the netclient seated here.
+  /*net*/ u32 ucmd;
+  /*net*/ bool isremote;
+  /*net*/ struct netclient *client;
+  // Fly-by-wire steering capture (proto 76): per-tick rotation rates the
+  // slayer steering block stores for netClientRecordMove; the fire latch and
+  // the most recent owned powered-projectile spawn.
+  /*net*/ f32 fbw_pitch;
+  /*net*/ f32 fbw_yaw;
+  /*net*/ s8 fbw_rsticky;
+  /*net*/ u32 fbw_pendingframe;
+  /*net*/ u16 fbw_spawnsyncid;
+  /*net*/ u32 fbw_spawnframe;
+  // Combat Sim respawn options (proto 77): g_NetTick at or after which
+  // respawn is permitted (0 = not pending); i-frame ticks after a respawn.
+  /*net*/ u32 respawnallowtick;
+  /*net*/ s32 respawnprotect60;
+  // Host-spectator panel marker (not ported; always 0 here) and the drop-in
+  // dormant-slot marker: a pre-allocated player slot with no client seated,
+  // parked dead+hidden at stage start, revived via SVC_COOP_CLAIM.
+  /*net*/ u8 is_spectator;
+  /*net*/ u8 spectator_panel;
+  /*net*/ u8 isdormant;
 #endif
 };
 
@@ -3855,7 +3975,7 @@ struct menudfc {
 };
 
 struct menudata_endscreen {
-	u32 unke1c;
+  u32 dialogbouncebacktimer;
 
 	// ......xx = timed cheat ID
 	// .....1.. = this stage + difficulty has a timed cheat
@@ -4198,8 +4318,8 @@ struct missionconfig {
 	/*0x01*/ u8 stagenum;
 	/*0x02*/ u8 stageindex;
 
-	u8 iscoop : 1;
-	u8 isanti : 1;
+  u8 iscoop; // 4pteam: use for number of players in coop team
+  u8 isanti; // 4pteam: use for number of players in anti team
 
 	/*0x04*/ u8 pdmodereaction;
 	/*0x05*/ u8 pdmodehealth;
@@ -6397,6 +6517,7 @@ struct extplayerprofile {
       extplayerprop handicap_prop;
       extplayerprop classicsight_prop;
       extplayerprop showlives_prop;
+      extplayerprop teamagentindex_prop;
       extplayerprop ingamesubtitles_prop;
       extplayerprop cutscenesubtitles_prop;
       extplayerprop showmissiontime_prop;
@@ -6409,6 +6530,11 @@ struct extplayerprofile {
       // Whether this player's name label reads as their operative or as
       // their profile. See hudmsgRenderPlayerName.
       extplayerprop showoperativename_prop;
+      // The operative by the hash of her head name (modOperativeHash), so a
+      // pick survives a modlist whose roster is shorter or ordered otherwise.
+      // 0 = never saved by name (fall back to TeamAgentIndex); -1 = the
+      // carousel's last slot, the player's own head. See mpProfileOperative.
+      extplayerprop teamagenthash_prop;
     };
     extplayerprop ptr[13];
   };

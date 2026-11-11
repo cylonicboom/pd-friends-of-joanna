@@ -2656,7 +2656,7 @@ void farsightChooseTarget(void)
 		s32 numchrs = chrsGetNumSlots();
 
 		for (i = numchrs - 1; i >= 0; i--) {
-			struct prop *prop = g_ChrSlots[i].prop;
+			struct prop *prop = chrslotGet(i)->prop;
 
 			if (prop && prop->chr) {
 				if ((prop->type == PROPTYPE_CHR && (prop->flags & PROPFLAG_ENABLED))
@@ -2671,16 +2671,16 @@ void farsightChooseTarget(void)
 							&& chr->actiontype != ACT_DEAD
 							&& (chr->hidden & CHRHFLAG_CLOAKED) == 0
 							&& (prop->type != PROPTYPE_PLAYER || !g_Vars.players[playermgrGetPlayerNumByProp(prop)]->isdead)) {
-						f32 xdist = g_Vars.currentplayer->bond2.unk10.x - prop->pos.x;
-						f32 ydist = g_Vars.currentplayer->bond2.unk10.y - prop->pos.y;
-						f32 zdist = g_Vars.currentplayer->bond2.unk10.z - prop->pos.z;
+						f32 xdist = g_Vars.currentplayer->bond2.eyepos.x - prop->pos.x;
+						f32 ydist = g_Vars.currentplayer->bond2.eyepos.y - prop->pos.y;
+						f32 zdist = g_Vars.currentplayer->bond2.eyepos.z - prop->pos.z;
 
 						f32 dist = sqrtf(xdist * xdist + ydist * ydist + zdist * zdist);
 
 						if (dist > 0) {
-							f32 thing = (xdist * g_Vars.currentplayer->bond2.unk1c.f[0]
-									+ ydist * g_Vars.currentplayer->bond2.unk1c.f[1]
-									+ zdist * g_Vars.currentplayer->bond2.unk1c.f[2]) / dist;
+							f32 thing = (xdist * g_Vars.currentplayer->bond2.look.f[0]
+									+ ydist * g_Vars.currentplayer->bond2.look.f[1]
+									+ zdist * g_Vars.currentplayer->bond2.look.f[2]) / dist;
 
 							if (thing < 0 && thing < bestthing) {
 								bestthing = thing;
@@ -2871,9 +2871,9 @@ void autoaimTick(void)
 		}
 
 		if (cangangsta) {
-			f32 xdist = g_Vars.currentplayer->bond2.unk10.x - bestprop->pos.x;
-			f32 ydist = g_Vars.currentplayer->bond2.unk10.y - bestprop->pos.y;
-			f32 zdist = g_Vars.currentplayer->bond2.unk10.z - bestprop->pos.z;
+			f32 xdist = g_Vars.currentplayer->bond2.eyepos.x - bestprop->pos.x;
+			f32 ydist = g_Vars.currentplayer->bond2.eyepos.y - bestprop->pos.y;
+			f32 zdist = g_Vars.currentplayer->bond2.eyepos.z - bestprop->pos.z;
 			f32 dist = sqrtf(xdist * xdist + ydist * ydist + zdist * zdist);
 
 			if (dist < 200) {

@@ -4353,25 +4353,25 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 	}
 
 	// Don't damage if attacker was anti and chr is non-interactable by anti
-	if (g_Vars.antiplayernum >= 0
+	if (g_Vars.antiplayers[g_Vars.currentplayernum]
 			&& aprop
-			&& aprop == g_Vars.anti->prop
+			&& isChrPropAnti(aprop)
 			&& (chr->hidden & CHRHFLAG_ANTINONINTERACTABLE)) {
 		return;
 	}
 
 	// Don't damage if coop and friendly fire is off (human buddy)
-	if (g_Vars.coopplayernum >= 0
+	if (isCurrentPlayerAlly()
 			&& g_Vars.coopfriendlyfire == false
 			&& aprop
 			&& aprop != vprop
-			&& aprop->type == PROPTYPE_PLAYER
-			&& vprop->type == PROPTYPE_PLAYER) {
+			&& isChrPropAlly(aprop)
+			&& isChrPropAlly(vprop)) {
 		return;
 	}
 
-	// Don't damage if coop and friendly fire is off (AI buddy)
-	if (g_MissionConfig.iscoop
+	// Don't damage if coop/team and friendly fire is off (AI buddy)
+	if ((g_MissionConfig.iscoop || g_MissionConfig.isteam)
 			&& g_Vars.coopfriendlyfire == false
 			&& aprop
 			&& aprop != vprop
@@ -4383,7 +4383,7 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 
 	// Don't allow coop AI to kill or destroy anything
 	// which anti wouldn't be able to
-	if (g_MissionConfig.iscoop
+	if ((g_MissionConfig.iscoop || aiBuddiesActive())
 			&& aprop
 			&& aprop != vprop
 			&& aprop->type == PROPTYPE_CHR
@@ -4809,7 +4809,7 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 			setCurrentPlayerNum(playermgrGetPlayerNumByProp(vprop));
 
 
-			if (g_Vars.normmplayerisrunning) {
+			if (g_Vars.normmplayerisrunning || g_MissionConfig.isteam) {
 				damage /= mpHandicapToDamageScale(chrPlayerHandicap(g_Vars.currentplayerstats->mpindex));
 			}
 
@@ -8346,12 +8346,12 @@ void chrAlertOthersOfInjury(struct chrdata *chr, bool dying)
 	}
 
 #ifdef AVOID_UB
-	// notifychrindex can be < 0, so avoid reading g_ChrSlots when that is the case
+	// notifychrindex can be < 0, so avoid reading a chr slot when that is the case
 	for (; index >= 0 && index < numchrs && numinrange < 7; index++) {
 #else
 	for (; index < numchrs && numinrange < 7; index++) {
 #endif
-		struct chrdata *loopchr = &g_ChrSlots[index];
+		struct chrdata *loopchr = chrslotGet(index);
 
 		if (loopchr->model && loopchr->prop && (loopchr->prop->flags & PROPFLAG_ENABLED)) {
 			f32 xdiff = loopchr->prop->pos.x - chr->prop->pos.x;
@@ -13561,7 +13561,7 @@ void chraTickBg(void)
 
 	if (g_Vars.normmplayerisrunning == false) {
 		for (i = 0; i < numchrs; i++) {
-			struct chrdata *chr = &g_ChrSlots[i];
+			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->model && chr->prop && !chrIsDead(chr)) {
 				struct prop *targetprop = chrGetTargetProp(chr);
@@ -13627,7 +13627,7 @@ void chraTickBg(void)
 		s32 numalive = 0;
 
 		for (i = 0; i < numchrs; i++) {
-			struct chrdata *chr = &g_ChrSlots[i];
+			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->model && chr->prop) {
 				if (chr->actiontype != ACT_DEAD && chr->actiontype != ACT_DRUGGEDKO) {
@@ -13691,7 +13691,7 @@ void chraTickBg(void)
 	// JPN fades corpses immediately
 	if (numdeadonscreen && g_Vars.stagenum != STAGE_CITRAINING) {
 		for (i = 0; i < numchrs; i++) {
-			struct chrdata *chr = &g_ChrSlots[i];
+			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->model
 					&& (chr->actiontype == ACT_DEAD || (chr->actiontype == ACT_DRUGGEDKO
@@ -13715,7 +13715,7 @@ void chraTickBg(void)
 #endif
 
 		for (i = 0; i < numchrs; i++) {
-			struct chrdata *chr = &g_ChrSlots[i];
+			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->model) {
 #if VERSION < VERSION_NTSC_1_0
@@ -14207,42 +14207,55 @@ s32 chrResolvePadId(struct chrdata *chr, s32 pad_id)
  * This function is called when the given player has died. It causes all guards
  * to switch their focus to the remaining coop player.
  */
+/**
+ * fojo: point every chr that was watching player `from` at player `to`, and
+ * drop their target on from's prop. The body of chrsClearRefsToPlayer, made
+ * callable for a player who LEFT rather than died - that one only runs when
+ * coopplayernum >= 0 and picks its own replacement.
+ */
+void chrsRetargetPlayer(s32 from, s32 to, s32 fromprop)
+{
+	s32 i;
+
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->p1p2 == from) {
+			chrslotGet(i)->p1p2 = to;
+		}
+
+		if (fromprop >= 0 && chrslotGet(i)->target == fromprop) {
+			chrslotGet(i)->target = -1;
+		}
+	}
+
+	for (i = 0; i < g_NumBgChrs; i++) {
+		if (g_BgChrs[i].p1p2 == from) {
+			g_BgChrs[i].p1p2 = to;
+		}
+
+		if (fromprop >= 0 && g_BgChrs[i].target == fromprop) {
+			g_BgChrs[i].target = -1;
+		}
+	}
+}
+
 void chrsClearRefsToPlayer(s32 playernum)
 {
 	s32 otherplayernum;
 	s32 playerpropnum;
-	s32 i;
 
 	if (g_Vars.coopplayernum >= 0) {
 		if (playernum == g_Vars.bondplayernum) {
-			otherplayernum = g_Vars.coopplayernum;
+			otherplayernum = g_Vars.currentallyplayernum;
 			playerpropnum = g_Vars.bond->prop - g_Vars.props;
 		} else {
 			otherplayernum = g_Vars.bondplayernum;
 			playerpropnum = g_Vars.coop->prop - g_Vars.props;
 		}
 
-		for (i = 0; i < chrsGetNumSlots(); i++) {
-			if (g_ChrSlots[i].p1p2 == playernum) {
-				g_ChrSlots[i].p1p2 = otherplayernum;
-			}
-
-			if (g_ChrSlots[i].target == playerpropnum) {
-				g_ChrSlots[i].target = -1;
+		chrsRetargetPlayer(playernum, otherplayernum, playerpropnum);
 			}
 		}
 
-		for (i = 0; i < g_NumBgChrs; i++) {
-			if (g_BgChrs[i].p1p2 == playernum) {
-				g_BgChrs[i].p1p2 = otherplayernum;
-			}
-
-			if (g_BgChrs[i].target == playerpropnum) {
-				g_BgChrs[i].target = -1;
-			}
-		}
-	}
-}
 
 s32 chrResolveId(struct chrdata *ref, s32 id)
 {
@@ -14269,7 +14282,12 @@ s32 chrResolveId(struct chrdata *ref, s32 id)
 			}
 			break;
 		case CHR_COOP:
-			if (g_Vars.coop && g_Vars.coop->prop && g_Vars.coop->prop->chr) {
+			if (g_Vars.coopplayers[ref->coopplayernum]
+					&& g_Vars.coopplayers[ref->coopplayernum]->prop
+					&& g_Vars.coopplayers[ref->coopplayernum]->prop->chr) {
+				id = g_Vars.coopplayers[ref->coopplayernum]->prop->chr->chrnum;
+			}
+			else if (g_Vars.coop && g_Vars.coop->prop && g_Vars.coop->prop->chr) {
 				id = g_Vars.coop->prop->chr->chrnum;
 			}
 			break;
@@ -14280,17 +14298,18 @@ s32 chrResolveId(struct chrdata *ref, s32 id)
 			break;
 		case CHR_P1P2:
 			{
-				u32 index = g_Vars.coopplayernum >= 0 ? ref->p1p2 : g_Vars.bondplayernum;
+				u32 index = g_Vars.currentcoopplayernum >= 0 ? ref->p1p2 : g_Vars.bondplayernum;
 				struct player *player = g_Vars.players[index];
-				if (player && player->prop && player->prop->chr) {
+				if (player && player->prop && player->prop->chr && !g_Vars.antiplayers[index]) {
 					id = player->prop->chr->chrnum;
 				}
 			}
 			break;
 		case CHR_P1P2_OPPOSITE:
-			if (g_Vars.coopplayernum >= 0) {
-				struct player *player = g_Vars.players[1 - ref->p1p2];
-				if (player && player->prop && player->prop->chr) {
+			if (g_Vars.currentcoopplayernum >= 0) {
+				s32 index = (MAX_PLAYERS-1)-ref->p1p2;;
+				struct player *player = g_Vars.players[index];
+				if (player && player->prop && player->prop->chr && !g_Vars.antiplayers[index]) {
 					id = player->prop->chr->chrnum;
 				}
 			}
@@ -14330,7 +14349,7 @@ s32 chrResolveId(struct chrdata *ref, s32 id)
 			}
 			break;
 		case CHR_P1P2_OPPOSITE:
-			if (g_Vars.coopplayernum >= 0) {
+			if (g_Vars.currentcoopplayernum >= 0) {
 				struct player *player = g_Vars.players[g_Vars.coopplayernum];
 				if (player && player->prop && player->prop->chr) {
 					id = player->prop->chr->chrnum;
@@ -15090,7 +15109,7 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 #else
 	// On Defection some floating point precision issues result in P2 being placed in the way of P1's cutscene animation,
 	// which makes P1 start stuck in P2 in coop, so the distance is increased to 80 to avoid that
-	const f32 distance = (g_Vars.stagenum == STAGE_DEFECTION) ? 80.f : 60.f;
+	const f32 distance = 80.0f + (COOPPLAYERCOUNT()  * 10.f);
 	for (i = 0; i < 8; i++) {
 		testpos.x = pos->x + sinf(curangle) * distance;
 		testpos.y = pos->y;
@@ -15254,7 +15273,7 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 #endif
 
 		replacechr = NULL;
-		startindex = rngRandom() % g_NumChrSlots;
+		startindex = rngRandom() % chrsGetNumSlots();
 		index = startindex;
 
 #if VERSION < VERSION_NTSC_1_0
@@ -15262,16 +15281,16 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 #endif
 
 		do {
-			if (g_ChrSlots[index].chrnum >= 0 && g_ChrSlots[index].model && g_ChrSlots[index].prop) {
-				if (g_ChrSlots[index].actiontype == ACT_DEAD
+			if (chrslotGet(index)->chrnum >= 0 && chrslotGet(index)->model && chrslotGet(index)->prop) {
+				if (chrslotGet(index)->actiontype == ACT_DEAD
 #if VERSION >= VERSION_NTSC_1_0
-						|| (g_ChrSlots[index].actiontype == ACT_DRUGGEDKO && (g_ChrSlots[index].chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)
+						|| (chrslotGet(index)->actiontype == ACT_DRUGGEDKO && (chrslotGet(index)->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)
 #endif
 						) {
 					// If we've found a chr that's ready to be reaped, great.
 					// Bail out of the loop.
-					if (g_ChrSlots[index].act_dead.invistimer60 >= TICKS(120)) {
-						replacechr = &g_ChrSlots[index];
+					if (chrslotGet(index)->act_dead.invistimer60 >= TICKS(120)) {
+						replacechr = chrslotGet(index);
 						break;
 					}
 
@@ -15279,12 +15298,12 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 					// last resort, so store them and keep looping in search of
 					// a better chr.
 					if (replacechr == NULL) {
-						replacechr = &g_ChrSlots[index];
+						replacechr = chrslotGet(index);
 					}
 				}
 			}
 
-			index = (index + 1) % g_NumChrSlots;
+			index = (index + 1) % chrsGetNumSlots();
 		} while (index != startindex);
 
 		if (replacechr) {
@@ -15993,7 +16012,7 @@ void rebuildTeams(void)
 		}
 
 		for (i = 0; i < numchrs; i++) {
-			chr = &g_ChrSlots[i];
+			chr = chrslotGet(i);
 
 			if (chr->chrnum >= 0 && (chr->team & teammasks[team])) {
 				g_TeamList[index] = chr->chrnum;
@@ -16033,7 +16052,7 @@ void rebuildSquadrons(void)
 		}
 
 		for (i = 0; i < numchrs; i++) {
-			struct chrdata *chr = &g_ChrSlots[i];
+			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->chrnum >= 0 && chr->squadron == squadron) {
 				if (chr->prop == NULL || chr->prop->type != PROPTYPE_PLAYER) {
@@ -16135,7 +16154,7 @@ Gfx *chrsRenderChrStats(Gfx *gdl, RoomNum *rooms)
 	gdl = text0f153628(gdl);
 
 	for (i = 0; i < numchrs; i++) {
-		struct chrdata *chr = &g_ChrSlots[i];
+		struct chrdata *chr = chrslotGet(i);
 
 		if (chr && chr->prop && arrayIntersects(chr->prop->rooms, rooms)) {
 			sp20c.x = chr->prop->pos.x;

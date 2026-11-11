@@ -173,11 +173,13 @@ struct extplayerconfig g_PlayerExtCfg[MAX_PLAYERS] = {
       .handicap_prop = {.u8 = 0x80},                                           \
       .classicsight_prop = {.u8 = 0},                                          \
       .showlives_prop = {.u8 = 0},                                             \
+      .teamagentindex_prop = {.s32 = -1},                                      \
       .ingamesubtitles_prop = {.u8 = 1},                                       \
       .cutscenesubtitles_prop = {.u8 = 0},                                     \
       .showmissiontime_prop = {.u8 = 0},                                       \
       .showplayername_prop = {.u8 = 1},                                        \
       .showoperativename_prop = {.u8 = 1},                                     \
+      .teamagenthash_prop = {.s32 = 0},                                        \
   };
 
 struct extplayerprofile g_ExtendedProfiles[CONFIG_MAX_PROFILES];
@@ -259,10 +261,73 @@ static void mpExtendedProfileInitShowOperativeName(s32 profileindex,
       &g_ExtendedProfiles[profileindex].showoperativename_prop.u8;
 }
 
+#define TEAMAGENTHASH_OWNHEAD (-1)
+
+/*
+ * The operative a profile plays, saved by name: the hash of her head name, so
+ * the pick means the same person under every modlist. The index is only this
+ * boot's position on the roster (modOperativeCount() is the own-head slot).
+ * A hash whose operative this modlist does not carry answers -1 and is left
+ * alone in the profile, so going back to a modlist that has her restores her.
+ * A profile from before hashes (0) still goes by its index.
+ */
+s32 mpProfileOperative(s32 profileindex) {
+  const s32 hash = g_ExtendedProfiles[profileindex].teamagenthash_prop.s32;
+  const s32 count = modOperativeCount();
+  s32 index;
+
+  if (hash == TEAMAGENTHASH_OWNHEAD) {
+    return count;
+  }
+
+  if (hash != 0) {
+    return modOperativeIndexForHash((u32)hash);
+  }
+
+  index = g_ExtendedProfiles[profileindex].teamagentindex_prop.s32;
+
+  return index >= 0 && index <= count ? index : -1;
+}
+
+void mpProfileStoreOperative(s32 profileindex, s32 index) {
+  s32 hash = 0;
+
+  if (index >= modOperativeCount()) {
+    hash = TEAMAGENTHASH_OWNHEAD;
+  } else if (index >= 0) {
+    hash = (s32)modOperativeHash(index);
+  }
+
+  g_ExtendedProfiles[profileindex].teamagentindex_prop.s32 = index;
+  g_ExtendedProfiles[profileindex].teamagenthash_prop.s32 = hash;
+}
+
+static void mpExtendedProfileInitTeamAgentIndex(s32 profileindex,
+                                                s32 playernum) {
+  s32 val = -1;
+
+  if (g_ExtendedProfiles[profileindex].fileguid.deviceserial != 0xFFFF) {
+    val = mpProfileOperative(profileindex);
+  }
+
+  if (val < 0) {
+    // nobody picked, or picked someone this modlist doesn't carry: seat n
+    // plays operative n while there are enough, else Joanna. The saved hash
+    // is not touched - only a pick in the carousel replaces it.
+    val = playernum < modOperativeCount() ? playernum : 0;
+    g_ExtendedProfiles[profileindex].teamagentindex_prop.s32 = val;
+  }
+
+  g_PlayerConfigsArray[playernum].teamagentindex = val;
+}
+
 struct extprofileproperty g_ExtendedProfileProperties[] = {
     {CFG_U8, "Handicap", 0x80, 0, 255, &mpExtendedProfileInitHandicap},
     {CFG_U8, "ClassicSight", 0, 0, 1, &mpExtendedProfileInitClassicSight},
     {CFG_U8, "ShowLives", 0, 0, 1, &mpExtendedProfileInitShowLives},
+    {CFG_S32, "TeamAgentIndex",
+     {.min_s32 = -1, .initialvalue_s32 = -1, .max_s32 = NUM_TM_HEADS},
+     &mpExtendedProfileInitTeamAgentIndex},
     {CFG_U8, "InGameSubtitles", 1, 0, 1, &mpExtendedProfileInitInGameSubtitles},
     {CFG_U8, "CutsceneSubtitles", 0, 0, 1,
      &mpExtendedProfileInitCutsceneSubtitles},
@@ -282,6 +347,9 @@ struct extprofileproperty g_ExtendedProfileProperties[] = {
      {.min_s32 = INT32_MIN, .initialvalue_s32 = 0, .max_s32 = INT32_MAX}, NULL},
     {CFG_U8, "ShowOperativeName", 1, 0, 1,
      &mpExtendedProfileInitShowOperativeName},
+    // No initfunc: TeamAgentIndex's reads it (mpProfileOperative).
+    {CFG_S32, "TeamAgentHash",
+     {.min_s32 = INT32_MIN, .initialvalue_s32 = 0, .max_s32 = INT32_MAX}, NULL},
 }; // these must be in the same order as the extendedprofile struct, ignoring
    // the fileguid
 
@@ -571,7 +639,8 @@ void mpReset(void)
 	g_MpNumChrs = 0;
 	g_Vars.mplayerisrunning = true;
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
+  if (g_MissionConfig.isteam || g_Vars.coopplayernum >= 0 ||
+      g_Vars.antiplayernum >= 0) {
 		g_Vars.normmplayerisrunning = false;
 	} else {
 		g_Vars.normmplayerisrunning = true;
@@ -583,7 +652,8 @@ void mpReset(void)
 		g_Vars.lvmpbotlevel = true;
 	}
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
+  if (!g_MissionConfig.isteam &&
+      (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0)) {
 		struct mpplayerconfig tmp;
 
 		tmp = g_PlayerConfigsArray[MAX_PLAYERS];
@@ -862,6 +932,8 @@ void mpPlayerSetDefaults(s32 playernum, bool autonames) {
 	for (i = 0; i < ARRAYCOUNT(g_PlayerConfigsArray); i++) {
 		g_PlayerConfigsArray[playernum].gunfuncs[i] = 0;
 	}
+
+  g_PlayerConfigsArray[playernum].teamagentindex = playernum;
 }
 
 void func0f1881d4(s32 index)
@@ -1665,8 +1737,7 @@ void mpSetPaused(u8 mode)
  * the crop box for the text, but the text doesn't extend past the box anyway
  * so it has no effect.
  */
-Gfx *mpRenderModalText(Gfx *gdl)
-{
+Gfx *mpRenderModalText(Gfx *gdl) {
 	s32 textwidth;
 	s32 textheight;
 	s32 x;
@@ -1704,32 +1775,44 @@ Gfx *mpRenderModalText(Gfx *gdl)
 		}
 
 #if VERSION >= VERSION_JPN_FINAL
-		textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+    textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm,
+                g_FontHandelGothicSm, 0);
 #elif PAL
 		// Use smaller fonts
-		textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+    textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm,
+                g_FontHandelGothicSm, 0);
 #else
-		textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicMd, g_FontHandelGothicMd, 0);
+    textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicMd,
+                g_FontHandelGothicMd, 0);
 #endif
 		x -= textwidth / 2;
 
 #if VERSION >= VERSION_JPN_FINAL
-		gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, (red << 24) | 0x00ff00ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+    gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                         g_FontHandelGothicSm, (red << 24) | 0x00ff00ff,
+                         0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
 #elif PAL
-		gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, (red << 24) | 0x00ff00ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+    gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                     g_FontHandelGothicSm, (red << 24) | 0x00ff00ff, 0x000000ff,
+                     viGetWidth(), viGetWidth(), 0, 0);
 #else
-		gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicMd, g_FontHandelGothicMd, (red << 24) | 0x00ff00ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+    gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicMd,
+                     g_FontHandelGothicMd, (red << 24) | 0x00ff00ff, 0x000000ff,
+                     viGetWidth(), viGetWidth(), 0, 0);
 #endif
 
 		gdl = text0f153780(gdl);
-	} else if (!g_MainIsEndscreen
-			&& g_MpSetup.paused == MPPAUSEMODE_UNPAUSED
-			&& g_Vars.currentplayer->isdead
-			&& g_Vars.currentplayer->redbloodfinished
-			&& g_Vars.currentplayer->deathanimfinished
-			&& !(g_Vars.coopplayernum >= 0 && ((g_Vars.bond->isdead && g_Vars.coop->isdead) || !g_Vars.currentplayer->coopcanrestart || g_InCutscene))
-			&& !(g_Vars.antiplayernum >= 0 && ((g_Vars.currentplayer != g_Vars.anti || g_InCutscene)))
-			&& g_NumReasonsToEndMpMatch == 0) {
+  }
+
+  if (!g_MainIsEndscreen && g_MpSetup.paused == MPPAUSEMODE_UNPAUSED &&
+      g_Vars.currentplayer->isdead && g_Vars.currentplayer->redbloodfinished &&
+      g_Vars.currentplayer->deathanimfinished &&
+      !(g_Vars.coopplayers[g_Vars.currentplayernum] &&
+        (!g_Vars.currentplayer->coopcanrestart || g_InCutscene)) &&
+      !(g_Vars.antiplayers[g_Vars.currentplayernum] && g_InCutscene) &&
+      !(g_MissionConfig.lives > 0 &&
+        g_Vars.currentplayer->livesremaining == 0) &&
+      g_NumReasonsToEndMpMatch == 0) {
 		// Render "Press START" text
 		gdl = text0f153628(gdl);
 
@@ -1743,13 +1826,18 @@ Gfx *mpRenderModalText(Gfx *gdl)
 
 		y = viGetViewTop() + viGetViewHeight() / 2;
 
-		textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+    textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm,
+                g_FontHandelGothicSm, 0);
 		x -= textwidth / 2;
 
 #if VERSION >= VERSION_JPN_FINAL
-		gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0xff0000ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+    gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                         g_FontHandelGothicSm, 0xff0000ff, 0x000000ff,
+                         viGetWidth(), viGetWidth(), 0, 0);
 #else
-		gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0xff0000ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+    gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                     g_FontHandelGothicSm, 0xff0000ff, 0x000000ff, viGetWidth(),
+                     viGetWidth(), 0, 0);
 #endif
 
 		if (g_Vars.currentplayer->deadtimer > 0) {
@@ -1760,16 +1848,22 @@ Gfx *mpRenderModalText(Gfx *gdl)
 #if VERSION >= VERSION_JPN_FINAL
 			countdownx = countdownx / g_ScaleX;
 #endif
-			sprintf(text, "%d\n", (g_Vars.currentplayer->deadtimer + TICKS(60) - 1) / TICKS(60));
+      sprintf(text, "%d\n",
+              (g_Vars.currentplayer->deadtimer + TICKS(60) - 1) / TICKS(60));
 
-			textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+      textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm,
+                  g_FontHandelGothicSm, 0);
 			x = countdownx - textwidth / 2;
 			y = countdowny;
 
 #if VERSION >= VERSION_JPN_FINAL
-			gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0xff0000ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+      gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                           g_FontHandelGothicSm, 0xff0000ff, 0x000000ff,
+                           viGetWidth(), viGetWidth(), 0, 0);
 #else
-			gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0xff0000ff, 0x000000ff, viGetWidth(), viGetWidth(), 0, 0);
+      gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicSm,
+                       g_FontHandelGothicSm, 0xff0000ff, 0x000000ff,
+                       viGetWidth(), viGetWidth(), 0, 0);
 #endif
 		}
 
@@ -2416,6 +2510,53 @@ u32 g_MpFemaleHeads[] = {
 };
 
 /**
+ * Flush in-game stats for the current player into their mp profile.
+ * Called once per player at team mission end (parity with CS
+ * mpCalculateAwards).
+ */
+void teamCalculateAwards(void) {
+  if (!g_CheatsActiveBank0 && !g_CheatsActiveBank1) {
+    struct mpplayerconfig *mpplayer =
+        &g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex];
+    s32 numshots = mpstatsGetPlayerShotCountByRegion(SHOTREGION_TOTAL);
+    s32 numhits = mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD) +
+                  mpstatsGetPlayerShotCountByRegion(SHOTREGION_BODY) +
+                  mpstatsGetPlayerShotCountByRegion(SHOTREGION_LIMB) +
+                  mpstatsGetPlayerShotCountByRegion(SHOTREGION_GUN) +
+                  mpstatsGetPlayerShotCountByRegion(SHOTREGION_HAT) +
+                  mpstatsGetPlayerShotCountByRegion(SHOTREGION_OBJECT);
+
+    mpplayer->kills += g_Vars.currentplayerstats->killcount;
+    mpplayer->deaths += g_Vars.currentplayer->deathcount;
+    mpplayer->gamesplayed++;
+    mpplayer->time += playerGetMissionTime() / 60;
+    mpplayer->distance += (u32)(g_Vars.currentplayerstats->distance / 10000.0f);
+    mpplayer->damagedealt +=
+        (u32)(g_Vars.currentplayerstats->damtransmitted / 0.1f);
+    mpplayer->painreceived +=
+        (u32)(g_Vars.currentplayerstats->damreceived / 0.1f);
+    mpplayer->headshots += mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD);
+    mpplayer->ammoused += numshots;
+
+    if (numshots > 0) {
+      f32 accuracyfrac = numhits / (f32)numshots;
+
+      if (accuracyfrac > 1.0f) {
+        accuracyfrac = 1.0f;
+      }
+
+      if (mpplayer->gamesplayed < 2) {
+        mpplayer->accuracy = accuracyfrac * 1000.0f;
+      } else {
+        mpplayer->accuracy =
+            ((accuracyfrac * 0.3f) + (mpplayer->accuracy / 1000.0f * 0.7f)) *
+            1000.0f;
+      }
+    }
+  }
+}
+
+/**
  * Calculate player awards, medals, and update character statistics.
  */
 void mpCalculateAwards(void)
@@ -2882,8 +3023,7 @@ void mpCalculateAwards(void)
 	}
 }
 
-void mpEndMatch(void)
-{
+void mpEndMatch(void) {
 	s32 stack;
 	s32 playercount = PLAYERCOUNT();
 	s32 prevplayernum;
@@ -2914,14 +3054,14 @@ void mpEndMatch(void)
 
 #ifndef PLATFORM_N64
 	if (g_MpSetup.options & MPOPTION_AUTORANDOMWEAPON_END) {
-		if (g_MpWeaponSetNum == WEAPONSET_RANDOM
-				|| g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
+    if (g_MpWeaponSetNum == WEAPONSET_RANDOM ||
+        g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
 			mpApplyWeaponSet();
 		}
 	}
 #endif
 
-	func0f0f820c(NULL, -6);
+  menuSaveAndRecordPrevMenuRoot(NULL, MENUROOT_MPMATCHENDING);
 }
 
 s32 mpGetNumHeads2(void) { return g_NumMpHeads; }

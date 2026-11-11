@@ -1028,8 +1028,8 @@ s32 chrsGetNumFree(void)
 	s32 count = 0;
 	s32 i;
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		if (g_ChrSlots[i].chrnum < 0) {
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->chrnum < 0) {
 			count++;
 		}
 	}
@@ -1084,9 +1084,9 @@ void chrInit(struct prop *prop, u8 *ailist)
 	s32 i;
 	struct chrdata *chr = NULL;
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		if (g_ChrSlots[i].chrnum < 0) {
-			chr = &g_ChrSlots[i];
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->chrnum < 0) {
+			chr = chrslotGet(i);
 			break;
 		}
 	}
@@ -1291,6 +1291,9 @@ void chrInit(struct prop *prop, u8 *ailist)
 #if VERSION >= VERSION_NTSC_1_0
 	chr->goposhitcount = 0;
 #endif
+	chr->hiddenelsemask = 0;
+	chr->coopplayernum = -1;
+	splatResetChr(chr);
 
 	splatResetChr(chr);
 }
@@ -1449,13 +1452,13 @@ void chrClearReferences(s32 propnum)
 	s32 j;
 	struct prop *prop = &g_Vars.props[propnum];
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		if (g_ChrSlots[i].target == propnum) {
-			if (propGetIndexByChrId(&g_ChrSlots[i], g_ChrSlots[i].chrpreset1) == propnum) {
-				g_ChrSlots[i].chrpreset1 = -1;
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->target == propnum) {
+			if (propGetIndexByChrId(chrslotGet(i), chrslotGet(i)->chrpreset1) == propnum) {
+				chrslotGet(i)->chrpreset1 = -1;
 			}
 
-			g_ChrSlots[i].target = -1;
+			chrslotGet(i)->target = -1;
 		}
 	}
 
@@ -1478,9 +1481,9 @@ void chr0f0211a8(f32 arg0)
 
 	var80062968 = arg0;
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		if (g_ChrSlots[i].model) {
-			modelSetAnimPlaySpeed(g_ChrSlots[i].model, PALUPF(var80062968), 600);
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->model) {
+			modelSetAnimPlaySpeed(chrslotGet(i)->model, PALUPF(var80062968), 600);
 		}
 	}
 }
@@ -4671,13 +4674,13 @@ void chrHit(struct shotdata *shotdata, struct hit *hit)
 			return;
 		}
 
-		if (g_Vars.coopplayernum >= 0
+		if ((g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bondplayernum == g_Vars.currentplayernum)
 				&& g_Vars.coopfriendlyfire == false
-				&& prop->type == PROPTYPE_PLAYER) {
+				&& (isChrPropCoop(prop) || g_Vars.bond->prop == prop)) {
 			return;
 		}
 
-		if (g_MissionConfig.iscoop && g_Vars.coopfriendlyfire == false && chr->team == TEAM_ALLY) {
+		if ((g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bondplayernum == g_Vars.currentplayernum) && g_Vars.coopfriendlyfire == false && chr->team == TEAM_ALLY) {
 			return;
 		}
 
@@ -4874,23 +4877,23 @@ void chrsCheckForNoise(f32 noiseradius)
 	s32 i;
 	f32 add = 0.075f;
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		if (g_ChrSlots[i].model) {
-			struct prop *prop = g_ChrSlots[i].prop;
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		if (chrslotGet(i)->model) {
+			struct prop *prop = chrslotGet(i)->prop;
 
 			if (prop && prop->type == PROPTYPE_CHR &&
-					chrGetTargetProp(&g_ChrSlots[i]) == g_Vars.currentplayer->prop) {
+					chrGetTargetProp(chrslotGet(i)) == g_Vars.currentplayer->prop) {
 
-				f32 distance = chrGetDistanceToCurrentPlayer(&g_ChrSlots[i]);
+				f32 distance = chrGetDistanceToCurrentPlayer(chrslotGet(i));
 
 				if (distance == 0) {
 					distance = 2;
 				} else {
-					distance = (noiseradius * 100 * g_ChrSlots[i].hearingscale * (1.0f + add)) / distance;
+					distance = (noiseradius * 100 * chrslotGet(i)->hearingscale * (1.0f + add)) / distance;
 				}
 
 				if (distance > 1.0f) {
-					chrRecordLastHearTargetTime(&g_ChrSlots[i]);
+					chrRecordLastHearTargetTime(chrslotGet(i));
 #if PIRACYCHECKS
 					{
 						s32 *i = (s32 *)&__scHandleRetrace;
@@ -4924,7 +4927,7 @@ struct chrdata *chrFindByLiteralId(s32 chrnum)
 		i = (lower + upper) / 2;
 
 		if (chrnum == g_Chrnums[i]) {
-			return &g_ChrSlots[g_ChrIndexes[i]];
+			return chrslotGet(g_ChrIndexes[i]);
 		}
 
 		if (chrnum < g_Chrnums[i]) {
@@ -4962,7 +4965,11 @@ struct prop *chrGetTargetProp(struct chrdata *chr)
 	struct prop *ret;
 
 	if (chr->target == -1) {
-		ret = g_Vars.players[chr->p1p2]->prop;
+		// fojo: p1p2 can name a slot that has since left the stage (hot
+		// join); the leaver's chrs are retargeted on the way out, but a slot
+		// that is NULL here is never worth a crash - fall back to the operative
+		struct player *player = g_Vars.players[chr->p1p2];
+		ret = (player ? player : g_Vars.bond)->prop;
 	} else {
 		ret = g_Vars.props + chr->target;
 	}
@@ -6679,4 +6686,158 @@ void chrSetDrCarollImages(struct chrdata *drcaroll, s32 imageleft, s32 imagerigh
 			}
 		}
 	}
+}
+
+bool isChrNumCoop(u32 chrnum) {
+	// if (g_Vars.coopplayernum < 0) {
+	// 	return false;
+	// }
+
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->prop &&  g_Vars.coopplayers[i]->prop->chr->chrnum == chrnum) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+
+bool isChrTargetCoop(struct chrdata *chr) {
+	// if (g_Vars.coopplayernum < 0) {
+	// 	return false;
+	// }
+
+	struct prop *prop = chrGetTargetProp(chr);
+
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->prop == prop) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool isChrTargetBond(struct chrdata *chr) {
+	// if (g_Vars.coopplayernum < 0) {
+	// 	return false;
+	// }
+
+	struct prop *prop = chrGetTargetProp(chr);
+
+	if (g_Vars.bond && g_Vars.bond->prop == prop) {
+		return true;
+	}
+
+	return false;
+}
+
+bool isChrHumanCoop(struct chrdata *chrdata, u32 chrid) {
+	// resolve it agaisnt the chrdata table
+	u32 chrnum = chrResolveId(chrdata, chrid);
+	// then check if the prop is a known coop player
+	return isChrNumCoop(chrnum);
+}
+
+// BUG: this should also attempt to figure out from chrnum
+bool isChrIdMpHumanHench(u32 chrId) {
+	if (PLAYERCOUNT() < 2) {
+		return false;
+	}
+	switch (chrId) {
+		case CHR_COOP:
+		case CHR_ANTI:
+		case CHR_P1P2:
+		case CHR_P1P2_OPPOSITE:
+		// TODO: isChrIdTargetCoop
+		// case CHR_TARGET:
+			return true;
+	}
+	return false;
+}
+
+// BUG: this should also attempt to figure out from chrnum
+bool isChrIdMpHumanCoop(u32 chrId) {
+	if (PLAYERCOUNT() < 2) {
+		return false;
+	}
+	switch (chrId) {
+		case CHR_COOP:
+		case CHR_P1P2:
+		case CHR_P1P2_OPPOSITE:
+		// case CHR_TARGET:
+			return true;
+	}
+	return false;
+}
+
+// BUG: this should also attempt to figure out from chrnum
+bool isChrIdMpHumanAnti(u32 chrId) {
+	if (PLAYERCOUNT() < 2) {
+		return false;
+	}
+	return chrId == CHR_ANTI;
+}
+
+bool isPlayerNumAlly(u32 playernum) {
+	return ((g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bondplayernum == g_Vars.currentplayernum));
+}
+
+bool isCurrentPlayerAlly() {
+	return isPlayerNumAlly(g_Vars.currentplayernum);
+}
+
+bool isChrPropAlly(struct prop *prop) {
+	if (isChrPropCoop(prop)) {
+		return true;
+	} else {
+		return g_Vars.bond->prop == prop;
+	}
+}
+
+bool isChrPropCoop(struct prop *prop) {
+	// if (g_Vars.coopplayernum < 0) {
+	// 	return false;
+	// }
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		if (g_Vars.coopplayers[i] && g_Vars.coopplayers[i]->prop == prop) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool isChrPropAnti(struct prop *prop) {
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		if (g_Vars.antiplayers[i] && g_Vars.antiplayers[i]->prop == prop) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void chrSetTarget(struct chrdata *chr, u16 newtarget, bool isplayer) {
+	if (newtarget != chr->target) {
+		chr->lastvisibletarget60 = 0;
+		chr->lastseetarget60 = 0;
+		chr->lastheartarget60 = 0;
+		if (!isplayer) {
+			chr->hidden &= ~CHRHFLAG_IS_HEARING_TARGET;
+			chr->chrflags &= ~CHRCFLAG_NEAR_MISS;
+		}
+		chr->target = newtarget;
+	}
+}
+
+void chrSetTargetProp(struct chrdata *chr, struct prop *target) {
+	s16 newtarget;
+	newtarget = propGetIndexByChrId(chr, target->chr->chrnum);
+
+	// @hack: Unsetting these flags here causes guards to become deaf in
+	// co-op mode. This is because their AI scripting toggles their
+	// target between the two players on each frame, so this flag is
+	// cleared before it is read. A suitable fix would be to only unset
+	// these flags if either the old or new target is not a player.
+	chrSetTarget(chr, newtarget, chr->prop->type == PROPTYPE_PLAYER || target->type == PROPTYPE_PLAYER);
 }

@@ -257,6 +257,10 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 	RoomNum neighbours[20];
 #endif
 
+	u8 compare = COMPARE_ENEMIES;
+	if (g_MissionConfig.isteam) {
+		compare = COMPARE_ANY; // team missions: spawn away from all other players if at all possible
+	}
 	// Iterate all spawn pads and populate the category arrays
 	for (p = 0; p < numpads; p++) {
 		bestsqdist = U32_MAX;
@@ -270,7 +274,7 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 		for (i = 0; i < playercount; i++) {
 			if (g_Vars.players[i]->prop
 					&& g_Vars.players[i]->prop != prop
-					&& (!prop || chrCompareTeams(prop->chr, g_Vars.players[i]->prop->chr, COMPARE_ENEMIES))) {
+					&& (!prop || chrCompareTeams(prop->chr, g_Vars.players[i]->prop->chr, compare))) {
 				xdiff = g_Vars.players[i]->prop->pos.x - pad.pos.x;
 				ydiff = g_Vars.players[i]->prop->pos.y - pad.pos.y;
 				zdiff = g_Vars.players[i]->prop->pos.z - pad.pos.z;
@@ -300,7 +304,7 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 		for (i = 0; i < g_BotCount; i++) {
 			if (g_MpBotChrPtrs[i]->prop
 					&& g_MpBotChrPtrs[i]->prop != prop
-					&& (!prop || chrCompareTeams(prop->chr, g_MpBotChrPtrs[i], COMPARE_ENEMIES))) {
+					&& (!prop || chrCompareTeams(prop->chr, g_MpBotChrPtrs[i], compare))) {
 				xdiff = g_MpBotChrPtrs[i]->prop->pos.x - pad.pos.x;
 				ydiff = g_MpBotChrPtrs[i]->prop->pos.y - pad.pos.y;
 				zdiff = g_MpBotChrPtrs[i]->prop->pos.z - pad.pos.z;
@@ -517,7 +521,7 @@ void playerStartNewLife(void)
 
 	g_Vars.currentplayer->dostartnewlife = false;
 
-	if (g_Vars.coopplayernum < 0) {
+	if (g_Vars.currentcoopplayernum < 0) {
 		struct prop *prop = g_Vars.currentplayer->prop->child;
 
 		while (prop) {
@@ -578,7 +582,7 @@ void playerStartNewLife(void)
 	playerSetCamPropertiesWithRoom(&pos, &g_Vars.currentplayer->bond2.up,
 			&g_Vars.currentplayer->bond2.look, rooms[0]);
 
-	if (g_Vars.coopplayernum >= 0) {
+	if (g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bond == g_Vars.currentplayer) {
 		u32 stack;
 		bool ammotypesheld[33];
 		s32 stack2[2];
@@ -620,7 +624,7 @@ void playerStartNewLife(void)
 		if (cmd);
 		if (cmd);
 
-		if (g_Vars.antiplayernum < 0 || g_Vars.currentplayer != g_Vars.anti) {
+		if (!g_Vars.antiplayers[g_Vars.currentplayernum]) {
 			while (cmd[0] != INTROCMD_END) {
 				switch (cmd[0]) {
 				case INTROCMD_SPAWN:
@@ -669,7 +673,28 @@ void playerStartNewLife(void)
 		}
 	}
 
+	// Handle health restoration based on lives mode
+	if (g_MissionConfig.isteam && g_MissionConfig.lives >= -1) {
+		if (g_MissionConfig.lives == 0) {
+			// Standard FoJ: use shared health (existing behavior)
 	if (g_Vars.coopplayernum >= 0 && g_Vars.currentplayer->stealhealth > 0) {
+				g_Vars.currentplayer->bondhealth = g_Vars.currentplayer->stealhealth;
+				g_Vars.currentplayer->oldhealth = 0;
+				g_Vars.currentplayer->oldarmour = 0;
+				g_Vars.currentplayer->apparenthealth = 0;
+				g_Vars.currentplayer->apparentarmour = 0;
+			}
+		} else {
+			// Lives modes (-1, 1-100): Full health restoration
+			g_Vars.currentplayer->bondhealth = 1.0f;
+			g_Vars.currentplayer->oldhealth = 1.0f;
+			g_Vars.currentplayer->oldarmour = 0;
+			g_Vars.currentplayer->apparenthealth = 1.0f;
+			g_Vars.currentplayer->apparentarmour = 0;
+			playerSetShieldFrac(0);
+		}
+	} else if (g_Vars.coopplayernum >= 0 && g_Vars.currentplayer->stealhealth > 0) {
+		// Legacy behavior for non-team missions
 		g_Vars.currentplayer->bondhealth = g_Vars.currentplayer->stealhealth;
 		g_Vars.currentplayer->oldhealth = 0;
 		g_Vars.currentplayer->oldarmour = 0;
@@ -998,7 +1023,8 @@ void playerSpawn(void)
 	}
 
 	if (g_Vars.mplayerisrunning) {
-		if (g_Vars.antiplayernum >= 0 && g_Vars.currentplayer == g_Vars.anti) {
+		if ((g_Vars.antiplayers[g_Vars.currentplayernum])) {
+			setCurrentAntiNum(g_Vars.currentplayernum);
 			numsqdists = 0;
 			force = false;
 
@@ -1020,28 +1046,28 @@ void playerSpawn(void)
 			}
 
 			for (i = 0; i < chrsGetNumSlots(); i++) {
-				if (g_ChrSlots[i].model
-						&& g_ChrSlots[i].prop
-						&& (g_ChrSlots[i].hidden & CHRHFLAG_BASICGUARD)
-						&& (g_ChrSlots[i].chrflags & CHRCFLAG_HIDDEN) == 0
-						&& g_ChrSlots[i].prop->type == PROPTYPE_CHR
-						&& !chrIsDead(&g_ChrSlots[i])
-						&& (g_ChrSlots[i].prop->flags & PROPFLAG_ENABLED)) {
+				if (chrslotGet(i)->model
+						&& chrslotGet(i)->prop
+						&& (chrslotGet(i)->hidden & CHRHFLAG_BASICGUARD)
+						&& (chrslotGet(i)->chrflags & CHRCFLAG_HIDDEN) == 0
+						&& chrslotGet(i)->prop->type == PROPTYPE_CHR
+						&& !chrIsDead(chrslotGet(i))
+						&& (chrslotGet(i)->prop->flags & PROPFLAG_ENABLED)) {
 					if (g_Vars.bond->prop) {
-						xdiff = g_ChrSlots[i].prop->pos.x - g_Vars.bond->prop->pos.x;
-						ydiff = g_ChrSlots[i].prop->pos.y - g_Vars.bond->prop->pos.y;
-						zdiff = g_ChrSlots[i].prop->pos.z - g_Vars.bond->prop->pos.z;
+						xdiff = chrslotGet(i)->prop->pos.x - g_Vars.bond->prop->pos.x;
+						ydiff = chrslotGet(i)->prop->pos.y - g_Vars.bond->prop->pos.y;
+						zdiff = chrslotGet(i)->prop->pos.z - g_Vars.bond->prop->pos.z;
 					} else {
-						xdiff = g_ChrSlots[i].prop->pos.x - g_Vars.currentplayer->prop->pos.x;
-						ydiff = g_ChrSlots[i].prop->pos.y - g_Vars.currentplayer->prop->pos.y;
-						zdiff = g_ChrSlots[i].prop->pos.z - g_Vars.currentplayer->prop->pos.z;
+						xdiff = chrslotGet(i)->prop->pos.x - g_Vars.currentplayer->prop->pos.x;
+						ydiff = chrslotGet(i)->prop->pos.y - g_Vars.currentplayer->prop->pos.y;
+						zdiff = chrslotGet(i)->prop->pos.z - g_Vars.currentplayer->prop->pos.z;
 					}
 
 					sqdist = xdiff * xdiff + ydiff * ydiff + zdiff * zdiff;
 
 					if (g_Vars.lvframenum > 0
-							&& (g_ChrSlots[i].hidden & CHRHFLAG_ONBONDSSCREEN)
-							&& func0f06b39c(&sp78, &sp90, &g_ChrSlots[i].prop->pos, modelGetEffectiveScale(g_ChrSlots[i].model))
+							&& (chrslotGet(i)->hidden & CHRHFLAG_ONBONDSSCREEN)
+							&& func0f06b39c(&sp78, &sp90, &chrslotGet(i)->prop->pos, modelGetEffectiveScale(chrslotGet(i)->model))
 							&& (rngRandom() % 8)) {
 						sqdist += 1000 * 1000;
 					}
@@ -1066,7 +1092,7 @@ void playerSpawn(void)
 						}
 
 						// Write new sqdist
-						sortedchrs[j] = &g_ChrSlots[i];
+						sortedchrs[j] = chrslotGet(i);
 						sorteddists[j] = sqdist;
 
 						if (numsqdists < 9) {
@@ -1215,14 +1241,16 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 	s32 outfit;
 	bool solo;
 
-	if (g_Vars.antiplayernum >= 0
-			&& g_Vars.currentplayer == g_Vars.anti
+	if (g_Vars.antiplayers[g_Vars.currentplayernum]
 			&& g_Vars.antiheadnum >= 0
 			&& g_Vars.antibodynum >= 0) {
 		*headnum = g_Vars.antiheadnum;
 		*bodynum = g_Vars.antibodynum;
 		return;
 	}
+
+	// sysLogPrintf(LOG_NOTE, "FoJo playerChooseBodyAndHead: playernum=%d normmplayerisrunning=%d isteam=%d",
+	//	g_Vars.currentplayernum, g_Vars.normmplayerisrunning, g_MissionConfig.isteam);
 
 	if (g_Vars.normmplayerisrunning) {
 		if (g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex].base.mpheadnum < mpGetNumHeads2()) {
@@ -1239,8 +1267,9 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		return;
 	}
 
+	// TODO: look at bondtype while we have disguises on
 	outfit = g_Vars.currentplayer->bondtype;
-	solo = !(g_Vars.coopplayernum >= 0) || (g_Vars.currentplayer != g_Vars.coop);
+	solo = (!g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.coopplayers[g_Vars.currentplayernum] == g_Vars.bond);
 
 	if (cheatIsActive(CHEAT_PLAYASELVIS)) {
 		*bodynum = BODY_THEKING;
@@ -1259,11 +1288,33 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		}
 	}
 
+	u32 coophead = HEAD_VD;
+
+	// Use Team Operative carousel selection for coop head
+	s32 selectedindex = g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex].teamagentindex;
+	extern s32 g_TmHeadOptions[NUM_TM_HEADS];
+	extern s32 g_TmHeadCount;
+	extern void tmInitHeadOptions(void);
+
+	// Initialize head options if not already done
+	if (g_TmHeadCount == 0) {
+		tmInitHeadOptions();
+	}
+
+	// Bounds check and get the selected head
+	s32 maxindex = g_TmHeadCount + 1;
+	if (selectedindex >= 0 && selectedindex < maxindex) {
+		s32 mpheadnum = g_TmHeadOptions[selectedindex];
+		coophead = mpGetHeadId(mpheadnum);
+		// sysLogPrintf(LOG_NOTE, "FoJo spawn: mpindex=%d teamagentindex=%d mpheadnum=%d coophead=%d",
+		//	g_Vars.currentplayerstats->mpindex, selectedindex, mpheadnum, coophead);
+	}
+
 	switch (outfit) {
 	default:
 	case OUTFIT_DEFAULT:
 		*bodynum = BODY_DARK_COMBAT;
-		*headnum = solo ? HEAD_DARK_COMBAT : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_ELVIS:
 		*bodynum = BODY_THEKING;
@@ -1275,43 +1326,43 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		break;
 	case OUTFIT_TRENCH:
 		*bodynum = BODY_DARK_TRENCH;
-		*headnum = solo ? HEAD_DARK_COMBAT : HEAD_VD;
+		*headnum =  coophead;
 		break;
 	case OUTFIT_FROCK_RIPPED:
 		*bodynum = BODY_DARK_RIPPED;
-		*headnum = solo ? HEAD_DARK_FROCK : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_FROCK:
 		*bodynum = BODY_DARK_FROCK;
-		*headnum = solo ? HEAD_DARK_FROCK : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_LEATHER:
 		*bodynum = BODY_DARK_LEATHER;
-		*headnum = solo ? HEAD_DARK_COMBAT : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_DEEPSEA:
 		*bodynum = BODY_DARKWET;
-		*headnum = solo ? HEAD_DARK_COMBAT : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_WETSUIT:
 		*bodynum = BODY_DARKAQUALUNG;
-		*headnum = solo ? HEAD_DARKAQUA : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_SNOW:
 		*bodynum = BODY_DARKSNOW;
-		*headnum = solo ? HEAD_DARK_SNOW : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_LAB:
 		*bodynum = BODY_DARKLAB;
-		*headnum = solo ? HEAD_DARK_COMBAT : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_STEWARDESS:
 		*bodynum = BODY_DARK_AF1;
-		*headnum = solo ? HEAD_DARK_FROCK : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_NEGOTIATOR:
 		*bodynum = BODY_DARK_NEGOTIATOR;
-		*headnum = solo ? HEAD_DARK_FROCK : HEAD_VD;
+		*headnum = coophead;
 		break;
 	case OUTFIT_MRBLONDE:
 		*bodynum = BODY_MRBLONDE;
@@ -2296,6 +2347,7 @@ void playerTickPauseMenu(void)
 			opened = filemgrConsiderPushingFileSelectDialog();
 			break;
 		case MENUROOT_4MBMAINMENU:
+		case MENUROOT_TEAMMISSIONS:
 		case MENUROOT_MPSETUP:
 			opened = true;
 			break;
@@ -3089,7 +3141,7 @@ s16 playerGetViewportTop(void)
 		}
 	} else {
 		if (optionsGetEffectiveScreenSize() == SCREENSIZE_WIDE) {
-			if (g_InCutscene && optionsGetCutsceneSubtitles() && g_Vars.stagenum != STAGE_CITRAINING) {
+			if (g_InCutscene && optionsGetEffectiveCutsceneSubtitlesForPlayer(g_Vars.currentplayerstats->mpindex) && g_Vars.stagenum != STAGE_CITRAINING) {
 				if (g_CutsceneTweenDuration60 >= 1) {
 					f32 a = g_ViModes[g_ViRes].fulltop;
 					f32 b = g_ViModes[g_ViRes].widetop;
@@ -3105,8 +3157,8 @@ s16 playerGetViewportTop(void)
 		} else if (optionsGetEffectiveScreenSize() == SCREENSIZE_CINEMA) {
 			top = g_ViModes[g_ViRes].cinematop;
 		} else {
-			if (g_InCutscene && !var8009dfc0
-					&& (!optionsGetCutsceneSubtitles() || g_Vars.stagenum == STAGE_CITRAINING)) {
+			if (g_InCutscene && !g_IsModalMenuMode
+					&& (!optionsGetEffectiveCutsceneSubtitlesForPlayer(g_Vars.currentplayerstats->mpindex) || g_Vars.stagenum == STAGE_CITRAINING)) {
 				if (g_CutsceneTweenDuration60 >= 1) {
 					f32 a = g_ViModes[g_ViRes].widetop;
 					f32 b = g_ViModes[g_ViRes].fulltop;
@@ -3861,16 +3913,17 @@ void playerTick(bool arg0)
 				&g_Vars.currentplayer->prop->pos,
 				g_Vars.currentplayer->prop->rooms);
 
-		if (g_Vars.normmplayerisrunning == false
-				&& g_MissionConfig.iscoop
-				&& g_Vars.numaibuddies > 0
+		if (aiBuddiesActive()
 				&& !g_Vars.aibuddiesspawned
 				&& g_Vars.stagenum != STAGE_CITRAINING
-				&& g_Vars.lvframenum > 20) {
+				&& g_Vars.lvframenum > 20
+				// fojo: a team mission's buddies spawn beside the operative,
+				// not whichever seat happens to tick first
+				&& (!g_MissionConfig.isteam || g_Vars.currentplayer == g_Vars.bond)) {
 			g_Vars.aibuddiesspawned = true;
 
 			// Spawn coop bots
-			for (i = 0; i < g_Vars.numaibuddies; i++) {
+			for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 				prop = NULL;
 
 				// If no buddy cheats are active, spawn Velvet
@@ -4292,14 +4345,101 @@ void playerTick(bool arg0)
 		if (g_Vars.currentplayer->redbloodfinished && g_Vars.currentplayer->deathanimfinished) {
 			if (g_Vars.mplayerisrunning == false) {
 				mainEndStage();
-			} else if (g_Vars.coopplayernum >= 0) {
+			} else if (g_Vars.currentcoopplayernum >= 0) {
+				// Team mission death handling
+				if (g_MissionConfig.isteam && g_MissionConfig.lives >= -1) {
+					bool mission_failed = false;
+
+					switch (g_MissionConfig.lives) {
+					case -1: // Unlimited
+						// Always allow respawn
+						chrsClearRefsToPlayer(g_Vars.currentplayernum);
+						g_Vars.currentplayer->respawnpending = true;
+						g_Vars.currentplayer->dostartnewlife = false;
+						break;
+
+					case 0: // Standard FoJ
+						// Use existing shared health logic
 				if (g_Vars.currentplayer == g_Vars.bond
 						&& g_Vars.coop->isdead
 						&& g_Vars.coop->redbloodfinished
 						&& g_Vars.coop->deathanimfinished) {
-					mainEndStage();
+							// Check if all allies are dead
+							bool any_ally_alive = false;
+							for (int i = 0; i < PLAYERCOUNT(); i++) {
+								if (!g_Vars.players[i]) continue;
+								if (g_Vars.antiplayers[i]) continue;
+								if (!g_Vars.players[i]->isdead) {
+									any_ally_alive = true;
+									break;
+								}
+							}
+							// // HACK: Perfect Dark scripts need a lot of work to make this work so disabling for now
+							// any_ally_alive = false;
+							mission_failed = !any_ally_alive;
 				} else {
 					chrsClearRefsToPlayer(g_Vars.currentplayernum);
+						}
+						break;
+
+					default: // 1-100 lives
+						// Decrement lives
+						if (g_Vars.currentplayer->livesremaining > 0) {
+							g_Vars.currentplayer->livesremaining--;
+						}
+
+						// Clear AI references to dead player to prevent null pointer access
+						chrsClearRefsToPlayer(g_Vars.currentplayernum);
+
+						// Check if player has lives remaining
+						if (g_Vars.currentplayer->livesremaining > 0) {
+							// Has lives left - allow respawn
+							g_Vars.currentplayer->respawnpending = true;
+							g_Vars.currentplayer->dostartnewlife = true;
+						} else {
+							// Out of lives - check if mission should fail
+							// Mission fails only if ALL allies are out of lives
+							bool any_ally_has_lives = false;
+							for (int i = 0; i < PLAYERCOUNT(); i++) {
+								if (!g_Vars.players[i]) continue;
+								if (g_Vars.antiplayers[i]) continue;
+
+								// Check if alive OR has lives remaining
+								if (!g_Vars.players[i]->isdead ||
+								    g_Vars.players[i]->livesremaining > 0) {
+									any_ally_has_lives = true;
+									break;
+								}
+							}
+							mission_failed = !any_ally_has_lives;
+						}
+						break;
+					}
+
+					if (mission_failed) {
+						mainEndStage();
+					}
+				} else {
+					// Non-team or legacy behavior
+					if (g_Vars.currentplayer == g_Vars.bond
+							&& g_Vars.coop->isdead
+							&& g_Vars.coop->redbloodfinished
+							&& g_Vars.coop->deathanimfinished) {
+						bool anyalive = 0;
+						for (int i = 0; i < PLAYERCOUNT(); i++) {
+							if (!g_Vars.players[i]) continue;
+							if (g_Vars.antiplayers[i]) continue;
+							if (!g_Vars.players[i]->isdead) {
+								anyalive = 1;
+								break;
+							}
+						}
+						if (!anyalive) {
+							mainEndStage();
+						}
+					} else {
+						chrsClearRefsToPlayer(g_Vars.currentplayernum);
+					}
 				}
 			} else if (g_Vars.antiplayernum >= 0 && g_Vars.currentplayer == g_Vars.bond) {
 				mainEndStage();

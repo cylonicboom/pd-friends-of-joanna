@@ -870,6 +870,15 @@ Gfx *menuitemDropdownRender(Gfx *gdl, struct menurendercontext *context)
 
 	colour = MIXCOLOUR(context->dialog, item_unfocused);
 
+	struct fontchar *chars = g_CharsHandelGothicSm;
+	struct font *font = g_FontHandelGothicSm;
+
+	if (context->item->flags & MENUITEMFLAG_SMALLFONT) {
+		chars = g_CharsHandelGothicXs;
+		font = g_FontHandelGothicXs;
+	}
+
+
 	if (context->dialog->dimmed) {
 		colour = (colourBlend(colour, 0, 0x7f) & 0xffffff00) | (colour & 0xff);
 	}
@@ -910,7 +919,7 @@ Gfx *menuitemDropdownRender(Gfx *gdl, struct menurendercontext *context)
 
 	x = context->x + 10;
 	y = context->y + 2;
-	gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, colour, context->width, context->height, 0, 0);
+	gdl = textRenderProjected(gdl, &x, &y, text, chars, font, colour, context->width, context->height, 0, 0);
 
 	if (context->dialog->unk6e) {
 		x = context->x + 80;
@@ -934,10 +943,10 @@ Gfx *menuitemDropdownRender(Gfx *gdl, struct menurendercontext *context)
 		data.list.unk04 = 0;
 		text = (char *)context->item->handler(MENUOP_GETOPTIONTEXT, context->item, &data);
 
-		textMeasure(&textheight, &textwidth, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+		textMeasure(&textheight, &textwidth, text, chars, font, 0);
 
 		x = context->x + context->width - textwidth - 10;
-		gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm, colour, context->width, context->height, 0, 0);
+		gdl = textRenderProjected(gdl, &x, &y, text, chars, font, colour, context->width, context->height, 0, 0);
 	}
 
 	gdl = text0f153780(gdl);
@@ -1334,7 +1343,7 @@ Gfx *menuitemKeyboardRender(Gfx *gdl, struct menurendercontext *context)
 					// make the button yellow if it's active
 					if (g_MenuKeyboardPlayer == g_MpPlayerNum) {
 						textcolour = (textcolour & 0xff) | 0xffff0000;
-						kbtext = (char *)"ESC: CANCEL  ENTER: OK";
+						kbtext = (char *)"ESC: OK";
 					} else {
 						kbtext = (char *)"TYPE WITH KEYBOARD";
 					}
@@ -1531,6 +1540,14 @@ bool menuitemKeyboardTick(struct menuitem *item, struct menuinputs *inputs, u32 
 
 		u8 maxlen = item->param == 0 ? 10 : item->param;
 #ifndef PLATFORM_N64
+		if (g_MenuKeyboardPlayer != g_MpPlayerNum && inputKeyJustPressed(VK_A + ('i' - 'a'))) {
+			inputClearLastKey();
+			inputClearLastTextChar();
+			g_MenuKeyboardPlayer = g_MpPlayerNum;
+			inputStartTextInput();
+			menuPlaySound(MENUSOUND_SELECT);
+		}
+
 		if (g_MenuKeyboardPlayer == g_MpPlayerNum) {
 			// match caps state to keyboard shift/caps if typing with keyboard
 			const u32 kmod = inputGetKeyModState();
@@ -1541,7 +1558,7 @@ bool menuitemKeyboardTick(struct menuitem *item, struct menuinputs *inputs, u32 
 			// handle text input
 			s32 prevpos = strlen(kb->string);
 			s32 pos = prevpos;
-			s32 result = inputTextHandler(kb->string, maxlen-1, &pos, true);
+			s32 result = inputTextHandler(kb->string, maxlen + 1, &pos, true);
 			if (result == -1) {
 				// cancel
 				kb->row = 5;
@@ -1808,7 +1825,10 @@ Gfx *menuitemObjectivesRenderOne(Gfx *gdl, struct menudialog *dialog, s32 index,
 		gdl = textRenderProjected(gdl, &x, &y, buffer, g_CharsHandelGothicSm, g_FontHandelGothicSm, sp12c, width, height, 0, 0);
 	}
 
-	if (withstatus) {
+	// HACK: the right way is to do this in the dialog
+	// this is to prevent the "Incomplete" text from being rendered
+	// in the briefing menu in Team Missions
+	if (withstatus && g_MenuData.root != MENUROOT_TEAMMISSIONS) {
 		switch (objectiveCheck(index)) {
 		case OBJECTIVE_INCOMPLETE:
 			spcc = langGet(L_OPTIONS_001); // "Incomplete"
@@ -2373,7 +2393,11 @@ Gfx *menuitemSelectableRender(Gfx *gdl, struct menurendercontext *context)
 	}
 
 	if (context->item->flags & MENUITEMFLAG_BIGFONT) {
-		x += 35;
+		if (context->item->flags & MENUITEMFLAG_LESSLEFTPADDING) {
+			x += 8;
+		} else {
+			x += 36;
+		}
 		y += 6;
 	}
 

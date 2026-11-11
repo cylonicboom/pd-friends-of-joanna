@@ -7,6 +7,7 @@
 extern u16 g_ControlStyleOptions[];
 
 extern struct menudialogdef g_AcceptMissionMenuDialog;
+extern struct menudialogdef g_4PAcceptMissionMenuDialog;
 extern struct menudialogdef g_PreAndPostMissionBriefingMenuDialog;
 extern struct menudialogdef g_RetryMissionMenuDialog;
 extern struct menudialogdef g_NextMissionMenuDialog;
@@ -14,6 +15,10 @@ extern struct menudialogdef g_NextMissionMenuDialog;
 extern struct menudialogdef g_ExitGameMenuDialog;
 #endif
 
+void updatePlayerNames();
+void updatePlayerName(u32 playernum);
+void teamMissionConfigStrUpdateMarquee();
+char* teamMissionConfigStrGetMarquee(struct menuitem *item);
 char *menuTextCurrentStageName(struct menuitem *item);
 char *soloMenuTextDifficulty(struct menuitem *item);
 MenuItemHandlerResult menuhandlerControlStyleImpl(s32 operation, struct menuitem *item, union handlerdata *data, s32 mpindex);
@@ -22,7 +27,7 @@ f32 func0f1036ac(u8 value, s32 prop);
 bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty);
 char *soloMenuTextBestTime(struct menuitem *item);
 s32 getMaxAiBuddies(void);
-s32 getNumUnlockedSpecialStages(void);
+s32 getNumUnlockedSpecialStages(bool isMultiplayerMode);
 s32 func0f104720(s32 value);
 char *func0f105664(struct menuitem *item);
 char *func0f1056a0(struct menuitem *item);
@@ -88,6 +93,16 @@ MenuItemHandlerResult menuhandlerShowZoomRange(s32 operation, struct menuitem *i
 MenuItemHandlerResult menuhandlerSightOnScreen(s32 operation, struct menuitem *item, union handlerdata *data);
 MenuItemHandlerResult menuhandlerSoloDifficulty(s32 operation, struct menuitem *item, union handlerdata *data);
 MenuItemHandlerResult menuhandlerSoundMode(s32 operation, struct menuitem *item, union handlerdata *data);
+
+extern s32 g_MenuOptionPlayerOverride;
+bool menuCommitOptionChanges(void);
+
+s32 tmGetPlayerHead(s32 playernum);
+const char *tmGetPlayerOperativeName(s32 playernum);
+void tmInitHeadOptions(void);
+
+extern s32 g_TmHeadOptions[NUM_TM_HEADS];
+extern s32 g_TmHeadCount;
 
 #endif
 

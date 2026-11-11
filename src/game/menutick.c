@@ -42,6 +42,90 @@ u8 var80062944 = 0;
 u8 var80062948 = 0;
 u8 var8006294c = 0;
 
+
+extern struct menudialogdef g_TeamMissionPlayerProfilesHubMenu;
+extern struct menudialogdef g_TeamMissionsHubMenuDialog;
+
+// TODO: find a better place for this
+
+
+
+void menuTickHandleTeamMissionsDoneJoining(void) {
+	// Future: handle Team Missions Done Joining
+}
+
+void menuTickHandleTeamMissionsJoin(s32 playernum)
+{
+	s32 i = playernum;
+	g_Vars.waitingtojoin[i] = false;
+
+	if (g_MpSetup.chrslots & (1 << i)) {
+		g_MpPlayerNum = i;
+
+		if (g_Vars.mpsetupmenu == MPSETUPMENU_TEAMMISSIONS) {
+			g_MpNumJoined++;
+			mpDecidePlayerMenuAndPush(true, i);
+		} else if (g_MpNumJoined == 0) {
+			g_MpNumJoined++;
+
+			menuPushRootDialog(&g_TeamMissionsHubMenuDialog, MENUROOT_TEAMMISSIONS);
+		} else {
+			g_Vars.waitingtojoin[i] = true;
+		}
+	}
+}
+
+void menuTickHandleTeamMissionsBeforeJoining(void)
+{
+	// TODO: idk maybe handle some sanity checks here?
+	// change Jo's body to Velvet depending on the circumstances
+	g_Vars.mpsetupmenu = MPSETUPMENU_TEAMMISSIONS;
+}
+
+void menuTickHandleCsPlayersBeforeJoining(void)
+{
+	if (g_Vars.usingadvsetup) {
+		g_Vars.mpsetupmenu = MPSETUPMENU_ADVSETUP;
+	} else {
+		g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
+	}
+}
+
+void menuTickHandleCsPlayersDoneJoining(void)
+{
+	// If there is a 4MB setup, play an explosion sound
+	if (g_MpSetup.chrslots & 0xf) {
+		sndStart(var80095200, SFX_EXPLOSION_8098, 0, -1, -1, -1, -1, -1);
+		playerPause(IS4MB() ? MENUROOT_4MBMAINMENU : MENUROOT_MPSETUP);
+	}
+}
+
+
+
+void menuTickHandleCsPlayerJoin(s32 i)
+{
+	g_Vars.waitingtojoin[i] = false;
+
+	if (g_MpSetup.chrslots & (1 << i)) {
+		g_MpPlayerNum = i;
+
+		if (g_Vars.mpsetupmenu == MPSETUPMENU_ADVSETUP) {
+			g_MpNumJoined++;
+			mpDecidePlayerMenuAndPush(true, i);
+		} else if (g_MpNumJoined == 0) {
+			g_MpNumJoined++;
+
+			if (IS4MB()) {
+				menuPushRootDialog(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
+			} else {
+				menuPushRootDialog(&g_CombatSimulatorMenuDialog, MENUROOT_MPSETUP);
+			}
+		} else {
+			g_Vars.waitingtojoin[i] = true;
+		}
+	}
+}
+
 const char var7f1a85b0[] = "lvup: %d\n";
 const char var7f1a85bc[] = "file id %x-%x";
 const char var7f1a85cc[] = " ticking: ";
@@ -220,52 +304,40 @@ void menuTick(void)
 		g_IsModalMenuMode = g_MenuData.bg == 0 ? false : true;
 	}
 
-	// Check if returning from a multiplayer match
-	if (var80087260 > 0) {
+	// Logic for special return to menu sequence (ie team missions or combat simulator)
+	// that deviates from the camera swiveling behind Jo's head at her computer
+	// and going to 'Perfect Menu':
+	if (g_MenuTransitionFlags > 0) {
 		if (g_Vars.lvframenum >= 4) {
 			if (g_Vars.stagenum == STAGE_CITRAINING || g_Vars.stagenum == STAGE_4MBMENU) {
 				viBlack(false);
 				g_MpNumJoined = 0;
 
-				if (g_Vars.usingadvsetup) {
-					g_Vars.mpsetupmenu = MPSETUPMENU_ADVSETUP;
-				} else {
-					g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
+				if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_SETUPSCREEN) {
+					menuTickHandleCsPlayersBeforeJoining();
+				} else if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_TEAMMISSIONS) {
+					// menuTickHandleTeamMissionsBeforeJoining();
 				}
 
 				for (i = 0; i < MAX_PLAYERS; i++) {
-					g_Vars.waitingtojoin[i] = false;
-
-					if (g_MpSetup.chrslots & (1 << i)) {
-						g_MpPlayerNum = i;
-
-						if (g_Vars.mpsetupmenu == MPSETUPMENU_ADVSETUP) {
-							g_MpNumJoined++;
-							func0f17fcb0(true);
-						} else if (g_MpNumJoined == 0) {
-							g_MpNumJoined++;
-
-							if (IS4MB()) {
-								menuPushRootDialog(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
-							} else {
-								menuPushRootDialog(&g_CombatSimulatorMenuDialog, MENUROOT_MPSETUP);
-							}
-						} else {
-							g_Vars.waitingtojoin[i] = true;
-						}
+					if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_SETUPSCREEN) {
+						menuTickHandleCsPlayerJoin(i);
+					} else if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_TEAMMISSIONS) {
+						// menuTickHandleTeamMissionsJoin(i);
 					}
 				}
 
 				g_MpPlayerNum = 0;
 
-				if (g_MpSetup.chrslots & 0xf) {
-					sndStart(var80095200, SFX_EXPLOSION_8098, 0, -1, -1, -1, -1, -1);
-
-					playerPause(IS4MB() ? MENUROOT_4MBMAINMENU : MENUROOT_MPSETUP);
-				}
+				if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_SETUPSCREEN) {
+					menuTickHandleCsPlayersDoneJoining();
+				} else if (g_MenuTransitionFlags & MENU_TRANSITIONFLAG_TEAMMISSIONS) {
+					// menuTickHandleTeamMissionsDoneJoining();
 			}
 
-			var80087260 = 0;
+			}
+
+			g_MenuTransitionFlags = 0;
 		} else {
 			viBlack(true);
 			g_PlayersWithControl[0] = false;
@@ -311,14 +383,8 @@ void menuTick(void)
 	if (g_MenuData.count > 0) {
 		var8006294c = 1;
 
-		if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU) {
-			if (g_MenuData.prevmenuroot == -1) {
-#ifndef PLATFORM_N64
-				if (g_MpSetup.storedbotbits) {
-					g_MpSetup.chrslots |= g_MpSetup.storedbotbits;
-					g_MpSetup.storedbotbits = 0;
-				}
-#endif
+		if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU || g_MenuData.root == MENUROOT_TEAMMISSIONS) {
+			if (g_MenuData.prevmenuroot == MENUROOT_RESET) {
 				g_MpSetup.chrslots &= 0xfff0;
 			}
 
@@ -364,7 +430,7 @@ void menuTick(void)
 				menuProcessInput();
 				setCurrentPlayerNum(prevplayernum);
 			} else {
-				if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU) {
+				if (g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU || (g_MenuData.root == MENUROOT_TEAMMISSIONS)) {
 					// Check if player is joining the game
 					bool canjoin;
 					u32 buttons = joyGetButtonsPressedThisFrame(i, 0xffffffff);
@@ -395,7 +461,7 @@ void menuTick(void)
 					if (canjoin && (buttons & START_BUTTON)) {
 						// g_PlayerConfigsArray[i].handicap = 128;
 
-						if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL) {
+						if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL || (g_MenuData.root == MENUROOT_TEAMMISSIONS && g_Vars.mpsetupmenu == MPSETUPMENU_TEAMMISSIONS)) {
 							// Joining from a general area such as the Combat
 							// Simulator menu. We can't open dialogs for other
 							// players here, so they are waiting to join.
@@ -421,7 +487,7 @@ void menuTick(void)
 						} else {
 							// Joining from advanced setup
 							g_MpNumJoined++;
-							func0f17fcb0(false);
+							mpDecidePlayerMenuAndPush(false, i);
 						}
 					}
 
@@ -444,12 +510,12 @@ void menuTick(void)
 								} else {
 									menuPushRootDialog(&g_MpQuickGoMenuDialog, MENUROOT_MPSETUP);
 								}
-							} else if (g_Vars.mpsetupmenu == MPSETUPMENU_ADVSETUP) {
+							} else if (g_Vars.mpsetupmenu == MPSETUPMENU_ADVSETUP || (g_MenuData.root == MENUROOT_TEAMMISSIONS && g_Vars.mpsetupmenu == MPSETUPMENU_TEAMMISSIONS)) {
 								// Player was waiting to join and we have just
 								// reached the adv setup layer - open the dialog
 								g_Vars.waitingtojoin[i] = false;
 								g_MpNumJoined++;
-								func0f17fcb0(false);
+								mpDecidePlayerMenuAndPush(false, i);
 							}
 						}
 					}
@@ -474,17 +540,16 @@ void menuTick(void)
 						}
 
 						if (playernum >= 0) {
-							if (g_Vars.coopplayernum >= 0) {
+							bool handled = false;
+							if (g_Vars.players[playernum]) {
 								s32 prevplayernum = g_Vars.currentplayernum;
 								setCurrentPlayerNum(playernum);
-								endscreenPushCoop();
+								printf("menuTick: before endscreenPushTeam (player %d, menuroot %d)\n", playernum, g_MenuData.root);
+								endscreenPushTeam();
 								setCurrentPlayerNum(prevplayernum);
-							} else if (g_Vars.antiplayernum >= 0) {
-								s32 prevplayernum = g_Vars.currentplayernum;
-								setCurrentPlayerNum(playernum);
-								endscreenPushAnti();
-								setCurrentPlayerNum(prevplayernum);
-							} else {
+								handled = true;
+							}
+							if (!handled) {
 								mpPushEndscreenDialog(playernum, i);
 							}
 						}
@@ -503,7 +568,7 @@ void menuTick(void)
 
 	if (var8006294c) {
 		if (var80062948 == 0 &&
-				(g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU)) {
+				(g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU || g_MenuData.root == MENUROOT_TEAMMISSIONS)) {
 			var80062948 = 1;
 			filelistCreate(0, FILETYPE_MPPLAYER);
 		}
@@ -526,7 +591,9 @@ void menuTick(void)
 		}
 	}
 
-	if ((g_MenuData.isdialogopen || g_MenuData.prevmenuroot != -1) && isdialogopen == false) {
+	// if there's a dialog open that was opened in the previous frame,
+	// handle it here
+	if ((g_MenuData.isdialogopen || g_MenuData.prevmenuroot != MENUROOT_RESET) && isdialogopen == false) {
 		if ((g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU)
 				&& g_MenuData.prevmenuroot == MENUROOT_RESET) {
 			if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL) {
@@ -539,6 +606,10 @@ void menuTick(void)
 				g_MenuData.prevmenuroot = MENUROOT_MPSETUP;
 				g_MenuData.prevmenudialog = &g_CombatSimulatorMenuDialog;
 			}
+		}
+		if (g_MenuData.root == MENUROOT_TEAMMISSIONS && g_MenuData.prevmenuroot == MENUROOT_RESET) {
+			g_MenuData.prevmenuroot = MENUROOT_MAINMENU;
+			g_MenuData.prevmenudialog = IS4MB() ? &g_CiMenuViaPauseMenuDialog : &g_CiMenuViaPcMenuDialog;
 		}
 
 		if (g_MenuData.prevmenuroot != MENUROOT_RESET) {
@@ -561,28 +632,14 @@ void menuTick(void)
 
 				for (i = 0; i < MAX_PLAYERS; i++) {
 					if (g_MpSetup.chrslots & (1 << i)) {
-						if (g_Vars.coopplayernum >= 0) {
-							if (g_Vars.stagenum == STAGE_DEEPSEA) {
-								g_MissionConfig.stageindex++;
-								g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
-								titleSetNextStage(g_MissionConfig.stagenum);
-								lvSetDifficulty(g_MissionConfig.difficulty);
-								titleSetNextMode(TITLEMODE_SKIP);
-								mainChangeToStage(g_MissionConfig.stagenum);
-							} else {
 								s32 prevplayernum = g_Vars.currentplayernum;
+						printf("menuTick: before endscreenPushTeam (player %d, menuroot %d)\n", i, g_MenuData.prevmenuroot);
 								setCurrentPlayerNum(playernum);
-								endscreenPushCoop();
+						endscreenPushTeam();
 								setCurrentPlayerNum(prevplayernum);
 								isdialogopen = true;
-							}
-						} else if (g_Vars.antiplayernum >= 0) {
-							s32 prevplayernum = g_Vars.currentplayernum;
-							setCurrentPlayerNum(playernum);
-							endscreenPushAnti();
-							setCurrentPlayerNum(prevplayernum);
-							isdialogopen = true;
-						} else {
+
+						if (g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
 							mpPushEndscreenDialog(playernum, i);
 							isdialogopen = true;
 
@@ -634,70 +691,27 @@ void menuTick(void)
 			g_MenuData.prevmenuroot = MENUROOT_RESET;
 		} else {
 			switch (g_MenuData.root) {
-			case MENUROOT_ENDSCREEN:
-				if (g_Vars.restartlevel) {
-					mainChangeToStage(mainGetStageNum());
-				} else {
-					mainChangeToStage(STAGE_TITLE);
-				}
-				break;
 			case MENUROOT_MPPAUSE:
 				break;
+			// HACK: Friends of Joanna: lets treat these as the same
+			case MENUROOT_COOPCONTINUE:
 			case MENUROOT_MPENDSCREEN:
+			case MENUROOT_ENDSCREEN:
 				if (g_Vars.normmplayerisrunning) {
-					var80087260 = 3;
-				} else if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-					struct mpplayerconfig tmp;
-
-					tmp = g_PlayerConfigsArray[4];
-					g_PlayerConfigsArray[4] = g_PlayerConfigsArray[0];
-					g_PlayerConfigsArray[0] = tmp;
-
-					tmp = g_PlayerConfigsArray[5];
-					g_PlayerConfigsArray[5] = g_PlayerConfigsArray[1];
-					g_PlayerConfigsArray[1] = tmp;
+					g_MenuTransitionFlags = (MENU_TRANSITIONFLAG_MATCHENDING | MENU_TRANSITIONFLAG_SETUPSCREEN);
+				}
+				if (g_MissionConfig.isteam) {
+					// g_MenuTransitionFlags = (MENU_TRANSITIONFLAG_MATCHENDING | MENU_TRANSITIONFLAG_TEAMMISSIONS);
 				}
 
-				if (g_Vars.coopplayernum >= 0
-						&& g_MissionConfig.stageindex <= SOLOSTAGEINDEX_SKEDARRUINS
-						&& ((!g_CheatsActiveBank0 && !g_CheatsActiveBank1) || isStageDifficultyUnlocked(g_MissionConfig.stageindex + 1, g_MissionConfig.difficulty))) {
-					endscreenPushSolo();
+				if (!g_Vars.mplayerisrunning || (g_Vars.mplayerisrunning && g_MissionConfig.isteam)) {
+					endscreenDecideAndPushNextTeam();
 				} else if (g_Vars.restartlevel) {
 					mainChangeToStage(mainGetStageNum());
 				} else {
 					mpSetPaused(MPPAUSEMODE_UNPAUSED);
-					g_Vars.mplayerisrunning = false;
-					g_Vars.normmplayerisrunning = false;
-					g_Vars.lvmpbotlevel = 0;
+					menuResetToTraining();
 
-					if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
-						g_BossFile.locktype = MPLOCKTYPE_NONE;
-					}
-
-					if (IS8MB()) {
-						titleSetNextStage(STAGE_CITRAINING);
-						setNumPlayers(1);
-						titleSetNextMode(TITLEMODE_SKIP);
-						mainChangeToStage(STAGE_CITRAINING);
-					} else {
-						titleSetNextStage(STAGE_4MBMENU);
-						setNumPlayers(1);
-						titleSetNextMode(TITLEMODE_SKIP);
-						mainChangeToStage(STAGE_4MBMENU);
-					}
-				}
-				break;
-			case MENUROOT_COOPCONTINUE:
-				if (g_Vars.coopplayernum >= 0) {
-					mpSetPaused(MPPAUSEMODE_UNPAUSED);
-					g_Vars.mplayerisrunning = false;
-					g_Vars.normmplayerisrunning = false;
-					g_Vars.lvmpbotlevel = 0;
-					titleSetNextStage(STAGE_CITRAINING);
-					setNumPlayers(1);
-					titleSetNextMode(TITLEMODE_SKIP);
-					mainChangeToStage(STAGE_CITRAINING);
-					g_MissionConfig.iscoop = false;
 				}
 				break;
 			}
@@ -709,12 +723,15 @@ void menuTick(void)
 	if (g_MenuData.count == 0) {
 		if (g_MenuData.nextbg != 255) {
 			if (g_MenuData.nextbg != 0) {
+				DEBUG_MENU("menuTick: BG TRANSITION (count=0) - bg changing from %d to %d (nextbg=%d->0)\n",
+					g_MenuData.bg, g_MenuData.nextbg, g_MenuData.nextbg);
 				g_MenuData.bg = g_MenuData.nextbg;
 				g_MenuData.nextbg = 0;
 				g_MenuData.unk010 = 1.0f - g_MenuData.unk010;
 			}
 		} else {
 			if (g_MenuData.bg != 0) {
+				DEBUG_MENU("menuTick: Setting nextbg to 0 (current bg=%d)\n", g_MenuData.bg);
 				g_MenuData.nextbg = 0;
 			}
 		}
@@ -784,4 +801,8 @@ void menuTick(void)
 
 	g_ScaleX = 1;
 	g_MenuData.isdialogopen = isdialogopen ? true : false;
+}
+
+void menuHandleReturningFromMPMatch(void) {
+
 }

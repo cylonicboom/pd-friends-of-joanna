@@ -42,18 +42,20 @@ void varsInit(void)
 	g_Vars.roomportalrecursionlimit = 254;
 	g_Vars.diffframe240f = 4;
 	g_Vars.diffframe240freal = 4;
-	g_Vars.bondplayernum = 0;
+	playermgrDisableTeamPlayers(true);
 	g_Vars.coopplayernum = -1;
+	g_Vars.currentcoopplayernum = -1;
 	g_Vars.antiplayernum = -1;
 	g_Vars.bond = NULL;
-	g_Vars.coop = NULL;
-	g_Vars.anti = NULL;
+	clearCoopPlayers();
+	clearAntiPlayers();
 	g_Vars.coopradaron = true;
 	g_Vars.coopfriendlyfire = true;
 	g_Vars.antiradaron = true;
 	g_Vars.pendingantiplayernum = 1;
 	g_Vars.modifiedfiles = 0;
 	g_Vars.numaibuddies = 0;
+	g_Vars.numhumanbuddies = 0;
 	g_Vars.bondvisible = true;
 	g_Vars.bondcollisions = true;
 	g_Vars.tickmode = TICKMODE_GE_FADEIN;
@@ -88,4 +90,5 @@ void varsInit(void)
 	g_Vars.autocutgroupskip = false;
 	g_Vars.fourmeg2player = false;
 	g_Vars.cutsceneskip60ths = 0;
+	g_Vars.chrnummatchmode = 0;
 }

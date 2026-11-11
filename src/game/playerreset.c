@@ -107,6 +107,27 @@ struct cmd32 {
 	s32 param3;
 };
 
+void clearCoopPlayers(void) {
+	g_Vars.coopplayers[0] = NULL;
+	g_Vars.coopplayers[1] = NULL;
+	g_Vars.coopplayers[2] = NULL;
+	g_Vars.coopplayers[3] = NULL;
+
+	g_Vars.allyplayers[0] = NULL;
+	g_Vars.allyplayers[1] = NULL;
+	g_Vars.allyplayers[2] = NULL;
+	g_Vars.allyplayers[3] = NULL;
+	g_Vars.coop = NULL;
+}
+
+void clearAntiPlayers(void) {
+	g_Vars.antiplayers[0] = NULL;
+	g_Vars.antiplayers[1] = NULL;
+	g_Vars.antiplayers[2] = NULL;
+	g_Vars.antiplayers[3] = NULL;
+	g_Vars.anti = NULL;
+}
+
 void playerReset(void)
 {
 	struct coord pos = {0, 0, 0};
@@ -148,6 +169,7 @@ void playerReset(void)
 	var80070738 = 0;
 	var8007073c = 0;
 
+	g_Vars.currentplayer->advancedendscreen = false;
 	g_CurrentGeCreditsData = NULL;
 	g_Vars.currentplayer->bondexploding = false;
 	g_NumSpawnPoints = 0;
@@ -393,7 +415,11 @@ void playerReset(void)
 	propEnable(g_Vars.currentplayer->prop);
 	chrInit(g_Vars.currentplayer->prop, NULL);
 
-	if (g_Vars.coopplayernum >= 0) {
+	// fojo: a team mission started by the operative alone has coopplayernum
+	// -1 here, so vanilla fell through to the MP branch and gave her the CS
+	// team bit - and a friend who joined later (TEAM_ALLY) was an enemy to her
+	// auto-aim. Every human in a team mission is an ally.
+	if (g_Vars.coopplayernum >= 0 || g_MissionConfig.isteam) {
 		g_Vars.currentplayer->prop->chr->team = TEAM_ALLY;
 	} else if (g_Vars.antiplayernum >= 0) {
 		if (g_Vars.currentplayer == g_Vars.bond) {

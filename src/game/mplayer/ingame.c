@@ -496,22 +496,24 @@ struct menudialogdef g_MpPauseInventoryMenuDialog = {
 	&g_MpPauseControlMenuDialog,
 };
 
-struct menudialogdef g_2PMissionInventoryHMenuDialog = {
+/* 2P mission inventory dialogs removed; mission pause menus now route through the 4P inventory dialogs. */
+
+struct menudialogdef g_4PMissionInventoryHMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_284, // "Inventory"
 	g_Mp2PMissionInventoryMenuItems,
 	NULL,
 	0,
-	&g_2PMissionOptionsHMenuDialog,
+	&g_4PMissionOptionsHMenuDialog,
 };
 
-struct menudialogdef g_2PMissionInventoryVMenuDialog = {
+struct menudialogdef g_4PMissionInventoryVMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_284, // "Inventory"
 	g_Mp2PMissionInventoryMenuItems,
 	NULL,
 	0,
-	&g_2PMissionOptionsVMenuDialog,
+	&g_4PMissionOptionsVMenuDialog,
 };
 
 struct menuitem g_MpInGamePlayerStatsMenuItems[] = {
@@ -788,10 +790,14 @@ void mpPushPauseDialog(void)
 					menuPushRootDialog(&g_MpPausePlayerRankingMenuDialog, MENUROOT_MPPAUSE);
 				}
 			} else {
-				if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL) {
-					menuPushRootDialog(&g_2PMissionPauseVMenuDialog, MENUROOT_MPPAUSE);
+				if (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL
+#ifndef PLATFORM_N64
+					|| PLAYERCOUNT() >= 3
+#endif
+				) {
+					menuPushRootDialog(&g_4PMissionPauseVMenuDialog, MENUROOT_MPPAUSE);
 				} else {
-					menuPushRootDialog(&g_2PMissionPauseHMenuDialog, MENUROOT_MPPAUSE);
+					menuPushRootDialog(&g_4PMissionPauseHMenuDialog, MENUROOT_MPPAUSE);
 				}
 			}
 		}

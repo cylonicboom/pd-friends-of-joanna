@@ -341,9 +341,8 @@ void lvReset(s32 stagenum)
 		}
 
 		if (g_Vars.mplayerisrunning == false) {
-			g_Vars.playerstats[0].mpindex = 4;
-			g_PlayerConfigsArray[4].contpad1 = 0;
-			g_PlayerConfigsArray[4].contpad2 = 1;
+			g_PlayerConfigsArray[g_Vars.playerstats[0].mpindex].contpad1 = 0;
+			g_PlayerConfigsArray[g_Vars.playerstats[0].mpindex].contpad2 = 1;
 		}
 
 		for (i = 0; i != ARRAYCOUNT(g_Vars.playerstats); i++) {
@@ -424,6 +423,10 @@ void lvReset(s32 stagenum)
 
 		utilsReset();
 		casingsReset();
+
+#ifndef PLATFORM_N64
+		sysLogPrintf(LOG_NOTE, "lvReset: stage 0x%02x per-player init for %d player(s)", stagenum, PLAYERCOUNT());
+#endif
 
 		for (i = 0; i < PLAYERCOUNT(); i++) {
 			setCurrentPlayerNum(i);
@@ -1275,8 +1278,8 @@ Gfx *lvRender(Gfx *gdl)
 
 				// Calculate lookingatprop
 				if (PLAYERCOUNT() == 1
-						|| g_Vars.coopplayernum >= 0
-						|| g_Vars.antiplayernum >= 0
+						|| g_Vars.currentcoopplayernum >= 0
+						|| g_Vars.currentantiplayernum >= 0
 						|| (weaponHasFlag(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG_AIMTRACK) && bmoveIsInSightAimMode())) {
 					g_Vars.currentplayer->lookingatprop.prop = propFindAimingAt(HAND_RIGHT, false, FINDPROPCONTEXT_QUERY);
 
@@ -1785,11 +1788,14 @@ Gfx *lvRender(Gfx *gdl)
 #endif
 		{
 			g_MissionConfig.iscoop = false;
+#ifndef PLATFORM_N64
+			if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+#endif
+			g_MissionConfig.isteam = false;
+			g_MissionConfig.pdmode = false;
 			g_Vars.mplayerisrunning = false;
 			g_Vars.normmplayerisrunning = false;
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = -1;
+			playermgrDisableTeamPlayers(false);
 			g_MissionConfig.isanti = false;
 			setNumPlayers(1);
 			titleSetNextMode(TITLEMODE_SKIP);
@@ -1813,7 +1819,7 @@ Gfx *lvRender(Gfx *gdl)
 	gDPSetScissor(gdl++, G_SC_NON_INTERLACE, 0, 0, viGetWidth(), viGetHeight());
 
 #ifndef PLATFORM_N64
-	if (videoGetDisplayFPS()) {
+	if (videoGetDisplayFPS() && !hudmsgIsTeamLivesVisible()) {
 		gdl = lvRenderFPS(gdl);
 	}
 #endif

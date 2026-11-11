@@ -19,14 +19,33 @@
 
 #define MAX_ARTIFACTS          120
 #define MAX_BOTS               8
+// g_Vars.aibuddies. vanilla's co-op buddy menu stops at four (getMaxAiBuddies);
+// team missions fill every empty seat, so the port keeps room for six
+#ifdef PLATFORM_N64
+#define MAX_AIBUDDIES          4
+#else
+#define MAX_AIBUDDIES          6
+#endif
 #define MAX_CHRSPERSQUADRON    16
 #define MAX_CHRSPERTEAM        32
 #define MAX_CHRWAYPOINTS       6
 #define MAX_EYESPYDARTS        8
+#define MAX_COOPCHRS		   MAX_PLAYERS
 #define MAX_MPCHRS             (MAX_PLAYERS + MAX_BOTS)
-#define MAX_MPPLAYERCONFIGS    (MAX_PLAYERS + 2)
+#define MAX_MPPLAYERCONFIGS    (MAX_PLAYERS + MAX_COOPCHRS)
 #define MAX_OBJECTIVES         10
 #define MAX_PLAYERS            4
+// netplay (Kai be46717). Kai split "humans on this machine" (MAX_LOCAL_PLAYERS)
+// from "humans in the room" (MAX_PLAYERS 16); fojo keeps both at 4 for now -
+// d-coop-player-model on the board is where that widening gets decided. The
+// wire caps sims at NET_MAX_BOTS, which is MAX_BOTS here.
+#define MAX_LOCAL_PLAYERS      MAX_PLAYERS
+#define NET_MAX_BOTS           MAX_BOTS
+#define MAX_PLAYERNAME         15
+#define MPCHRSLOTS_PLAYERS_MASK ((1ULL << MAX_PLAYERS) - 1)
+#define MPCHRSLOTS_BOTS_MASK    (((1ULL << MAX_BOTS) - 1) << MAX_PLAYERS)
+#define NET_MPCHRSLOTS_BOTS_MASK (((1ULL << NET_MAX_BOTS) - 1) << MAX_PLAYERS)
+#define MPCHRSLOT(n)            (1ULL << (n))
 #define MAX_PROPSPERROOMCHUNK  7
 #define MAX_ROOMPROPLISTCHUNKS 256
 #define MAX_SQUADRONS          16
@@ -86,6 +105,12 @@
 #define PLAYERCOUNT()       ((g_Vars.players[0] ? 1 : 0) + (g_Vars.players[1] ? 1 : 0))
 #else
 #define PLAYERCOUNT()       1
+#endif
+
+#if MAX_PLAYERS > 4
+#define COOPPLAYERCOUNT() ((g_Vars.coopplayers[0] ? 1 : 0) + (g_Vars.coopplayers[1] ? 1 : 0) + (g_Vars.coopplayers[2] ? 1 : 0) + (g_Vars.coopplayers[3] ? 1 : 0) + (g_Vars.coopplayers[4] ? 1 : 0) + (g_Vars.coopplayers[5] ? 1 : 0) + (g_Vars.coopplayers[6] ? 1 : 0) + (g_Vars.coopplayers[7] ? 1 : 0))
+#else
+#define COOPPLAYERCOUNT() ((g_Vars.coopplayers[0] ? 1 : 0) + (g_Vars.coopplayers[1] ? 1 : 0) + (g_Vars.coopplayers[2] ? 1 : 0) + (g_Vars.coopplayers[3] ? 1 : 0))
 #endif
 
 #define VALIDWEAPON()       (g_Vars.currentplayer->gunctrl.weaponnum >= WEAPON_UNARMED && g_Vars.currentplayer->gunctrl.weaponnum <= WEAPON_COMBATBOOST)
@@ -1795,6 +1820,7 @@
 #define MENUROOT_4MBMAINMENU  11
 #define MENUROOT_12           12
 #define MENUROOT_TRAINING     13
+#define  MENUROOT_TEAMMISSIONS     14
 
 #define MENUSOUND_SWIPE          0x00 // Navigating to left/right dialog
 #define MENUSOUND_OPENDIALOG     0x01
@@ -2889,6 +2915,10 @@
 #define MPHEAD_GRIFFEY      0x48
 #define MPHEAD_MOTO         0x49
 #define MPHEAD_WINNER       0x4a
+#define HEAD_TM_JOANNA    MPHEAD_DARK_COMBAT  // 0x00 - Joanna Dark
+// the Team Missions roster is modconfig's (Operative blocks, mod.c): up to
+// MOD_OPERATIVES_MAX operatives, plus the player's own CS head in the last slot
+#define NUM_TM_HEADS (MOD_OPERATIVES_MAX + 1)
 
 #define MPLOCKTYPE_NONE       0
 #define MPLOCKTYPE_LASTWINNER 1
@@ -2969,6 +2999,7 @@
 #define MPSETUPMENU_ADVSETUP 1
 #define MPSETUPMENU_GENERAL  2
 #define MPSETUPMENU_QUICKGO  3
+#define MPSETUPMENU_TEAMMISSIONS 4
 
 #define MPTEAM_0 0
 #define MPTEAM_1 1

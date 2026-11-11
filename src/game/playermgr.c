@@ -16,11 +16,35 @@
 #include "game/prop.h"
 #include "game/menu.h"
 #include "game/activemenu.h"
+#ifndef PLATFORM_N64
+#endif
 #include "game/chraction.h"
 #include "game/inv.h"
 #include "game/bondhead.h"
 #include "game/mplayer/mplayer.h"
 #include "system.h"
+
+/**
+ * fojo hot join: player structs for the slots a team mission is NOT using at
+ * load. Allocated from MEMPOOL_STAGE beside the live ones so a mid-stage join
+ * never allocates a player, and re-parked on drop so a re-join reuses the
+ * struct (and its gunmem - see bgunReset).
+ */
+static struct player *g_ParkedPlayers[MAX_PLAYERS];
+
+/**
+ * How many players the stage budgets for: chr slots, display list memory and
+ * the like. A team mission budgets for MAX_PLAYERS so a friend can join a
+ * running one; everything else budgets for the players it has.
+ */
+s32 playermgrBudgetCount(void)
+{
+	if (g_MissionConfig.isteam) {
+		return MAX_PLAYERS;
+	}
+
+	return PLAYERCOUNT();
+}
 
 void playermgrInit(void)
 {
@@ -32,11 +56,99 @@ void playermgrInit(void)
 
 	g_Vars.bondplayernum = 0;
 	g_Vars.coopplayernum = -1;
+	g_Vars.currentcoopplayernum = -1;
 	g_Vars.antiplayernum = -1;
+}
+
+/**
+ *  Resets bond player number to 0
+ *  Turns off player numbers
+ *
+ *  Sets bond player in playerroles array to PLAYERROLE_BOND, and every other
+ *  seat to a Perfect Buddy: a team fills up the rest of the squad by default
+ */
+void playermgrDisableTeamPlayers(bool clearroles)
+{
+	g_Vars.bondplayernum = 0;
+	g_Vars.coopplayernum = -1;
+	g_Vars.currentcoopplayernum = -1;
+	g_Vars.antiplayernum = -1;
+	if (clearroles) {
+		g_Vars.playerroles[g_Vars.bondplayernum] = PLAYERROLE_BOND;
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (i == g_Vars.bondplayernum) continue;
+			g_Vars.playerroles[i] = PLAYERROLE_BUDDY;
+			g_Vars.buddyoperative[i] = -1;
+		}
+	}
+}
+/**
+ *  Points the bond player number at the seat holding PLAYERROLE_BOND
+ *  Sets up coop / anti player numbers
+ *
+ *  fojo: the operative is wherever the BOND role sits - a netplay host can
+ *  give it to any seat. bondplayernum is an index into g_Vars.players[],
+ *  which playermgrAllocatePlayers packs from the seats that have a role, so
+ *  it counts the filled seats before the operative's. No BOND role at all
+ *  keeps the old rule: seat 0 is the operative.
+ *  Assumes that the playerroles array has been set up correctly for coop / anti players
+ */
+void playermgrResetTeamPlayers(void)
+{
+	s32 bondseat = -1;
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.playerroles[i] == PLAYERROLE_BOND) {
+			bondseat = i;
+			break;
+		}
+	}
+	if (bondseat < 0) {
+		bondseat = 0;
+		g_Vars.playerroles[0] = PLAYERROLE_BOND;
+	}
+	g_Vars.bondplayernum = 0;
+	for (s32 i = 0; i < bondseat; i++) {
+		if (playerroleIsHuman(g_Vars.playerroles[i])) {
+			g_Vars.bondplayernum++;
+		}
+	}
+	// set the coop / anti player numbers
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayernum < 0 && g_Vars.playerroles[i] == PLAYERROLE_COOP) {
+			g_Vars.coopplayernum = i;
+			g_Vars.currentcoopplayernum = i;
+		}
+		if (g_Vars.antiplayernum < 0 && g_Vars.playerroles[i] == PLAYERROLE_ANTI) {
+			g_Vars.antiplayernum = i;
+			g_Vars.currentantiplayernum = i;
+		}
+	}
+}
+
+/**
+ * fojo: true when the Team Missions roles name a coop or anti player in some
+ * slot other than the operative's. The roles outlive the mission (Disable
+ * keeps them for the menu), so callers pair this with a check that a team
+ * start is what is pending.
+ */
+bool playermgrHasTeamRoles(void)
+{
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (i == g_Vars.bondplayernum) continue;
+		if (g_Vars.playerroles[i] == PLAYERROLE_COOP || g_Vars.playerroles[i] == PLAYERROLE_ANTI) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void playermgrReset(void)
 {
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		g_ParkedPlayers[i] = NULL;
+	}
+
 	g_Vars.players[0] = NULL;
 	g_Vars.players[1] = NULL;
 	g_Vars.players[2] = NULL;
@@ -53,48 +165,101 @@ void playermgrReset(void)
 	g_Vars.playerorder[3] = 3;
 
 	g_Vars.bond = NULL;
-	g_Vars.coop = NULL;
-	g_Vars.anti = NULL;
-}
 
-void playermgrAllocatePlayers(s32 count)
+	clearCoopPlayers();
+	clearAntiPlayers();
+}
+/**
+ * Allocates player structures based on the provided player count and roles.
+ *
+ * If playercount is negative, players are allocated according to the roles
+ * defined in g_Vars.playerroles[]. Coop and anti players are assigned to their
+ * respective arrays and variables. If playercount is zero, a single player is
+ * allocated for game start. Otherwise, the specified number of players are
+ * allocated in order.
+ *
+ * Resets all player references, clears coop/anti players, and sets the current
+ * player number and bond player pointer as appropriate.
+ *
+ * @param playercount The number of players to allocate, or negative to use roles.
+ * @return The number of players allocated.
+ */
+s32 playermgrAllocatePlayers(s32 playercount)
 {
+	sysLogPrintf(LOG_NOTE, "playermgrAllocatePlayers(%d): isteam=%d roles={%d,%d,%d,%d} bond=%d coop=%d curcoop=%d anti=%d numplayers=%d",
+		playercount, g_MissionConfig.isteam,
+		g_Vars.playerroles[0], g_Vars.playerroles[1], g_Vars.playerroles[2], g_Vars.playerroles[3],
+		g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.currentcoopplayernum, g_Vars.antiplayernum, getNumPlayers());
+
 	g_Vars.players[0] = NULL;
 	g_Vars.players[1] = NULL;
 	g_Vars.players[2] = NULL;
 	g_Vars.players[3] = NULL;
 
-	if (count > 0) {
-		s32 i;
+	// these hold references to coop / anti players
+	// NULL can mean either that slot is bond or no player is in that slot
+	clearCoopPlayers();
+	clearAntiPlayers();
 
-		for (i = 0; i < count; i++) {
+	if (playercount < 0) {
+		playercount = 0;
+		g_MpSetup.chrslots = 0;
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (playerroleIsHuman(g_Vars.playerroles[i])) {
+				playermgrAllocatePlayer(playercount);
+				g_MpSetup.chrslots |= 1 << i;
+				if (g_Vars.playerroles[i] == PLAYERROLE_COOP) {
+					g_Vars.coopplayers[playercount] = g_Vars.players[playercount];
+					g_Vars.coop = g_Vars.players[playercount];
+					g_Vars.currentcoopplayernum = playercount;
+					// HACK: So functions that are coop / anti exclusive can still work
+					// these will be synced when the playernum changes during the level
+					g_Vars.antiplayernum = -1;
+				}
+				else if (g_Vars.playerroles[i] == PLAYERROLE_ANTI) {
+					g_Vars.antiplayers[playercount] = g_Vars.players[playercount];
+					g_Vars.anti = g_Vars.players[playercount];
+					g_Vars.currentantiplayernum = i;
+					// HACK: So functions that are coop / anti exclusive can still work
+					// these will be synced when the playernum changes during the level
+					g_Vars.coopplayernum = -1;
+				}
+				playercount++;
+			}
+		}
+
+		g_Vars.bond = g_Vars.players[g_Vars.bondplayernum];
+
+		// fojo hot join: the unused slots get a struct now, parked, so a join
+		// later never touches MEMPOOL_STAGE
+		for (s32 i = playercount; i < MAX_PLAYERS; i++) {
+			playermgrAllocatePlayer(i);
+			g_ParkedPlayers[i] = g_Vars.players[i];
+			g_Vars.players[i] = NULL;
+		}
+
+		setCurrentPlayerNum(0); // don't think this needed for player loading but probably is there to restart the playerloop
+	} else if (playercount == 0) {
+		// game is starting?
+		playermgrAllocatePlayer(0);
+		setCurrentPlayerNum(0);
+		g_Vars.bond = g_Vars.players[0];
+	} else {
+		// we know the playercount so we can just allocate the players
+		for (s32 i = 0; i < playercount; i++) {
 			playermgrAllocatePlayer(i);
 		}
 
-		setCurrentPlayerNum(0);
+		setCurrentPlayerNum(g_Vars.bondplayernum);
 		g_Vars.bond = g_Vars.players[g_Vars.bondplayernum];
-
-		if (g_Vars.coopplayernum >= 0) {
-			g_Vars.coop = g_Vars.players[g_Vars.coopplayernum];
-			g_Vars.anti = NULL;
-		} else if (g_Vars.antiplayernum >= 0) {
-			g_Vars.coop = NULL;
-			g_Vars.anti = g_Vars.players[g_Vars.antiplayernum];
-		}
-	} else {
-		playermgrAllocatePlayer(0);
-		setCurrentPlayerNum(0);
-
-		if (g_Vars.fourmeg2player) {
-			playermgrSetViewSize(playerGetFbWidth(), playerGetFbHeight() * 2);
-		} else {
-			playermgrSetViewSize(playerGetFbWidth(), playerGetFbHeight());
 		}
 
-		g_Vars.coop = NULL;
-		g_Vars.anti = NULL;
-		g_Vars.bond = g_Vars.players[0];
-	}
+	sysLogPrintf(LOG_NOTE, "playermgrAllocatePlayers -> %d: players={%p,%p,%p,%p} coop=%p anti=%p parked={%p,%p,%p,%p} curcoop=%d",
+		playercount, g_Vars.players[0], g_Vars.players[1], g_Vars.players[2], g_Vars.players[3],
+		g_Vars.coop, g_Vars.anti, g_ParkedPlayers[0], g_ParkedPlayers[1], g_ParkedPlayers[2], g_ParkedPlayers[3],
+		g_Vars.currentcoopplayernum);
+
+	return playercount;
 }
 
 void playermgrAllocatePlayer(s32 index)
@@ -265,6 +430,20 @@ void playermgrAllocatePlayer(s32 index)
 	g_Vars.players[index]->aborted = false;
 	g_Vars.players[index]->bondhealth = 1;
 	g_Vars.players[index]->stealhealth = -1;
+
+	// Initialize lives based on mission config
+	if (g_MissionConfig.isteam) {
+		if (g_MissionConfig.lives == -1 || g_MissionConfig.lives == 0) {
+			g_Vars.players[index]->livesremaining = -1; // Unlimited or Standard
+		} else {
+			// lives value directly represents number of lives
+			g_Vars.players[index]->livesremaining = g_MissionConfig.lives;
+		}
+	} else {
+		g_Vars.players[index]->livesremaining = -1; // Not in team mode
+	}
+	g_Vars.players[index]->respawnpending = false;
+
 	g_Vars.players[index]->oldhealth = 1;
 	g_Vars.players[index]->oldarmour = 0;
 	g_Vars.players[index]->apparenthealth = 1;
@@ -656,6 +835,52 @@ void playermgrAllocatePlayer(s32 index)
 
 	g_Vars.bondvisible = true;
 	g_Vars.bondcollisions = true;
+
+}
+
+/**
+ * Whether vanilla's AI buddies (g_Vars.aibuddies, the "Perfect Buddies" of
+ * the co-op buddy menu) are in play this mission. Every buddy site asks this
+ * instead of spelling the expression out. Co-op with buddies, or a team
+ * mission whose empty seats hold them.
+ */
+bool aiBuddiesActive(void)
+{
+	return !g_Vars.normmplayerisrunning
+		&& (g_MissionConfig.iscoop || g_MissionConfig.isteam)
+		&& g_Vars.numaibuddies > 0;
+}
+
+/**
+ * How many seats a Perfect Buddy holds. A team mission's numaibuddies is this,
+ * worked out at accept and never trusted from a previous mission.
+ */
+s32 playermgrCountBuddySeats(void)
+{
+	s32 count = 0;
+
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.playerroles[i] == PLAYERROLE_BUDDY) {
+			count++;
+		}
+	}
+
+	return count > MAX_AIBUDDIES ? MAX_AIBUDDIES : count;
+}
+
+/**
+ * The seat the index'th buddy came from, in seat order: g_Vars.aibuddies[i]
+ * in a team mission is the buddy for playermgrBuddySeatAt(i). -1 past the end.
+ */
+s32 playermgrBuddySeatAt(s32 index)
+{
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.playerroles[i] == PLAYERROLE_BUDDY && index-- == 0) {
+			return i;
+		}
+	}
+
+	return -1;
 }
 
 void playermgrCalculateAiBuddyNums(void)
@@ -672,11 +897,43 @@ void playermgrCalculateAiBuddyNums(void)
 	}
 }
 
+void setCurrentAntiNum(s32 playernum)
+{
+	if (g_Vars.antiplayers[playernum]) {
+		g_Vars.currentantiplayernum = playernum;
+		g_Vars.anti = g_Vars.antiplayers[playernum];
+		g_Vars.coopplayernum = -1;
+		g_Vars.antiplayernum = playernum;
+		return;
+	}
+}
+
+void setCurrentCoopNum(s32 playernum)
+{
+	if (g_Vars.coopplayers[playernum]) {
+		g_Vars.currentcoopplayernum = playernum;
+		g_Vars.currentallyplayernum = playernum % (getNumAllyPlayers() - 1);
+		g_Vars.coopplayernum = playernum;
+		g_Vars.coop = g_Vars.coopplayers[playernum];
+		g_Vars.antiplayernum = -1;
+		return;
+	}
+}
+
 void setCurrentPlayerNum(s32 playernum)
 {
 	g_Vars.currentplayernum = playernum;
 	g_Vars.currentplayer = g_Vars.players[playernum];
 	g_Vars.currentplayerstats = &g_Vars.playerstats[playernum];
+	if (g_Vars.currentplayernum == g_Vars.bondplayernum) {
+		g_Vars.currentallyplayernum = g_Vars.bondplayernum;
+	}
+	else if (g_Vars.antiplayers[playernum]) {
+		setCurrentAntiNum(playernum);
+	}
+	else if (g_Vars.coopplayers[playernum]) {
+		setCurrentCoopNum(playernum);
+	}
 	g_Vars.currentplayerindex = playermgrGetOrderOfPlayer(playernum);
 }
 
@@ -862,4 +1119,204 @@ s32 playermgrGetPlayerAtOrder(s32 ordernum)
 	}
 
 	return 0;
+}
+
+/**
+ * fojo: take the highest live player slot out of a running stage.
+ *
+ * Spike for bar mode ("the spike where the last player leaves the level").
+ * Only the highest slot can go, because PLAYERCOUNT() counts non-NULL slots
+ * and 72 loops in the tree index g_Vars.players[0..PLAYERCOUNT()-1] directly:
+ * a hole would be walked into. Relocating a player into the hole is the
+ * follow-up, not this.
+ *
+ * The prop is PARKED, not freed. g_MpAllChrPtrs[] indexes the chr for the
+ * whole match (mpstats killcounts, aibot attackingplayernum/followingplayernum
+ * are indexes into it), so the chr slot has to keep its chrnum and its prop
+ * pointer has to stay valid. What goes is everything that lets the engine
+ * reach the prop by iteration: the model and fireslots (chrRemove without
+ * free, the same call playerTickChrBody makes when a player takes over a host
+ * body), the room registration, the active list, the onscreen list. Other
+ * chrs' target references are cleared explicitly, since chrRemove only does
+ * that when freeing. The chr is left dead-and-hidden, which is the state a
+ * dead coop partner sits in indefinitely.
+ *
+ * Nothing here saves the profile or rolls up stats; the caller does that
+ * first (teamCalculateAwards under this slot, then mpplayerfileSave).
+ *
+ * @return the slot removed, or -1 if there was nothing removable.
+ */
+s32 playermgrRemoveLastPlayer(void)
+{
+	s32 n = PLAYERCOUNT() - 1;
+	s32 prev = g_Vars.currentplayernum;
+	struct player *player;
+	struct prop *prop;
+	s32 i;
+
+	if (n < 1 || n == g_Vars.bondplayernum) {
+		return -1;
+	}
+
+	player = g_Vars.players[n];
+	prop = player->prop;
+
+	setCurrentPlayerNum(n);
+
+	if (prop) {
+		if (prop->chr) {
+			struct chrdata *chr = prop->chr;
+
+			// the body model only exists when one was built (third person,
+			// or another player's view of us); playerRemoveChrBody guards the
+			// same way. chrRemove without free keeps the chr slot and chrnum.
+			if (chr->model) {
+				chrRemove(prop, false);
+				player->haschrbody = false;
+				player->model00d4 = NULL;
+			}
+
+			chrClearReferences(prop - g_Vars.props);
+			chr->chrflags |= CHRCFLAG_HIDDEN;
+		}
+
+		propDeregisterRooms(prop);
+		propDelist(prop);
+		propDisable(prop);
+	}
+
+	player->isdead = true;
+
+	// every chr watching this slot (p1p2) looks at the operative now. The
+	// engine only does this on a coop DEATH (chrsClearRefsToPlayer); a slot
+	// that leaves without dying kept its watchers, and chrGetTargetProp
+	// dereferenced g_Vars.players[p1p2] on the next tick.
+	chrsRetargetPlayer(n, g_Vars.bondplayernum, prop ? (s32)(prop - g_Vars.props) : -1);
+
+	g_Vars.coopplayers[n] = NULL;
+	g_Vars.antiplayers[n] = NULL;
+
+	if (g_Vars.coop == player) {
+		g_Vars.coop = NULL;
+	}
+
+	if (g_Vars.anti == player) {
+		g_Vars.anti = NULL;
+	}
+
+	g_Vars.playerroles[n] = PLAYERROLE_NONE;
+	g_MpSetup.chrslots &= ~(1 << n);
+	g_Vars.players[n] = NULL;
+	g_ParkedPlayers[n] = player;
+
+	// re-point the coop/anti "current" bookkeeping at a player that exists
+	g_Vars.coopplayernum = -1;
+	g_Vars.antiplayernum = -1;
+	g_Vars.currentcoopplayernum = -1;
+	g_Vars.currentantiplayernum = -1;
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.coopplayers[i]) {
+			g_Vars.coop = g_Vars.coopplayers[i];
+			g_Vars.currentcoopplayernum = i;
+			break;
+		}
+	}
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		if (g_Vars.antiplayers[i]) {
+			g_Vars.anti = g_Vars.antiplayers[i];
+			g_Vars.currentantiplayernum = i;
+			break;
+		}
+	}
+
+	setNumPlayers(PLAYERCOUNT());
+	amUpdateFontForPlayerCount();
+	setCurrentPlayerNum(prev < n ? prev : 0);
+
+	sysLogPrintf(LOG_NOTE, "playermgrRemoveLastPlayer: slot %d parked, %d players remain", n, PLAYERCOUNT());
+
+	return n;
+}
+
+/**
+ * fojo hot join: seat a player in the lowest free slot of a running team
+ * mission. The profile for that slot (g_PlayerConfigsArray[n]) must already be
+ * loaded - hotjoinAddPlayer does that first.
+ *
+ * Runs the same per-player init lvReset runs at stage start (lv.c), under
+ * setCurrentPlayerNum(n), then puts the current player back. The joiner is a
+ * coop player: the same role the Team Missions menu hands out.
+ *
+ * @return the slot seated, or -1.
+ */
+s32 playermgrAddPlayer(void)
+{
+	s32 n = PLAYERCOUNT();
+	s32 prev = g_Vars.currentplayernum;
+
+	if (!g_MissionConfig.isteam || n >= MAX_PLAYERS || n < 1) {
+		return -1;
+	}
+
+	if (g_ParkedPlayers[n] == NULL) {
+		sysLogPrintf(LOG_NOTE, "playermgrAddPlayer: no parked struct for slot %d", n);
+		return -1;
+	}
+
+	g_Vars.players[n] = g_ParkedPlayers[n];
+	g_ParkedPlayers[n] = NULL;
+
+	g_Vars.playerroles[n] = PLAYERROLE_COOP;
+	g_Vars.coopplayers[n] = g_Vars.players[n];
+
+	if (g_Vars.coop == NULL) {
+		g_Vars.coop = g_Vars.players[n];
+	}
+
+	// what mpReset does per chrslots bit at stage start (mplayer.c)
+	g_MpSetup.chrslots |= 1 << n;
+	g_Vars.playerstats[n].mpindex = n;
+	g_PlayerConfigsArray[n].contpad1 = n;
+	g_PlayerConfigsArray[n].contpad2 = 0;
+	mpCalculatePlayerTitle(&g_PlayerConfigsArray[n]);
+	g_PlayerConfigsArray[n].newtitle = g_PlayerConfigsArray[n].title;
+
+	// player entries in g_MpAllChrPtrs are indexed by playernum (player.c,
+	// playerTickChrBody). No simulants exist in a team mission today, so the
+	// entry after the last player is free; the day Friend-slot simulants land
+	// this needs MAX_PLAYERS reserved at mpReset instead.
+	if (g_MpNumChrs < n + 1) {
+		g_MpNumChrs = n + 1;
+	}
+
+	setNumPlayers(n + 1);
+	setCurrentPlayerNum(n);
+
+	g_Vars.currentplayer->usedowntime = 0;
+	g_Vars.currentplayer->invdowntime = 0;
+
+	// lvReset's per-player sequence, with the two GLOBAL resets swapped for
+	// their per-slot halves: menuReset() would close every player's pause
+	// menu and amReset() every player's favourites.
+	menuResetSlot(n);
+	g_Vars.currentplayer->activemenumode = AMMODE_CLOSED;
+	amResetSlot(n);
+	invReset();
+	bgunReset();
+	playerLoadDefaults();
+	playerReset();
+	playerSpawn();
+	bheadReset();
+
+	// the team lists chrs consult were built without this chr
+	rebuildTeams();
+	rebuildSquadrons();
+
+	setCurrentPlayerNum(prev);
+
+	sysLogPrintf(LOG_NOTE, "playermgrAddPlayer: slot %d seated, %d players", n, PLAYERCOUNT());
+
+	return n;
 }

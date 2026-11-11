@@ -500,6 +500,10 @@ bool (*g_CommandPointers[])(void) = {
 #if VERSION >= VERSION_NTSC_1_0
 	/*0x01df*/ aiIfChrSameFloorDistanceToPadLessThan,
 	/*0x01e0*/ aiRemoveReferencesToChr,
+	/*0x01e1*/ aiSetChrnumMatchlevel,
+	/*0x01e2*/ aiSetHiddenElseMask,
+	/*0x01e3*/ aiIfPlayerNumIsCoop,
+	/*0x01e4*/ aiSetCoopPlayerNum,
 #endif
 };
 
@@ -627,6 +631,10 @@ u16 g_CommandLengths[] = {
 #if VERSION >= VERSION_NTSC_1_0
 	/*0x01df*/ 8,
 	/*0x01e0*/ 2,
+	/*0x01e1*/ 3,
+	/*0x01e2*/ 3,
+	/*0x01e3*/ 4,
+	/*0x01e4*/ 3,
 #endif
 };
 

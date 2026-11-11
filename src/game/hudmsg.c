@@ -35,6 +35,19 @@ u32 g_NextHudMessageId;
 
 u8 g_HudmsgsActive = 0;
 
+static s32 hudmsgGetCurrentPlayerMpChrNum(void)
+{
+	if (g_Vars.currentplayerstats) {
+		return g_Vars.currentplayerstats->mpindex;
+	}
+
+	if (g_Vars.bondplayernum >= 0) {
+		return g_Vars.bondplayernum;
+	}
+
+	return 0;
+}
+
 u32 g_HudmsgColours[] = {
 	/* 0*/ 0x00ff0000, // green
 	/* 1*/ 0x9999ff00, // pastel blue
@@ -92,6 +105,9 @@ u8 hudmsgsAreActive(void)
 
 s32 hudmsgIsZoomRangeVisible(void)
 {
+	if (PLAYERCOUNT() >= 3) {
+		return false;
+	}
 	return optionsGetShowZoomRange(g_Vars.currentplayerstats->mpindex)
 		&& (PLAYERCOUNT() == 1
 				|| !g_Vars.mplayerisrunning
@@ -322,6 +338,227 @@ Gfx *hudmsgRenderZoomRange(Gfx *gdl, u32 alpha)
 
 #ifndef PLATFORM_N64
 	gSPClearExtraGeometryModeEXT(gdl++, G_ASPECT_CENTER_EXT);
+#endif
+
+	return gdl;
+}
+
+s32 hudmsgIsTeamLivesVisible(void)
+{
+	return g_MissionConfig.isteam
+		&& g_MissionConfig.lives > 0
+		&& optionsGetShowLives(g_Vars.currentplayerstats->mpindex);
+}
+
+Gfx *hudmsgRenderLives(Gfx *gdl, u32 alpha)
+{
+	s32 x;
+	s32 y;
+	s32 viewleft;
+	s32 viewtop;
+	u32 textcolour;
+	char buffer[16];
+	s32 playercount;
+
+	textcolour = (alpha * 160 / 255) | 0x00ff0000;
+
+	viewleft = viGetViewLeft() / g_ScaleX;
+	viewtop = viGetViewTop();
+	playercount = PLAYERCOUNT();
+
+	x = viewleft + g_HudPaddingX + 3;
+	y = viewtop + g_HudPaddingY + 2;
+
+	snprintf(buffer, sizeof(buffer), "lives:%d", g_Vars.currentplayer->livesremaining);
+
+#ifndef PLATFORM_N64
+	if (playercount < 2 || (playercount == 2 && optionsGetScreenSplit() == SCREENSPLIT_HORIZONTAL)) {
+		gSPExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT, g_HudAlignModeL);
+	}
+#endif
+
+	gdl = textRender(gdl, &x, &y, buffer, g_CharsHandelGothicSm, g_FontHandelGothicSm, textcolour, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+
+#ifndef PLATFORM_N64
+	gSPClearExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT);
+#endif
+
+	return gdl;
+}
+
+#ifndef PLATFORM_N64
+/**
+ * The name a player's label carries, as one line with no line break.
+ *
+ * Their operative's first name when they have asked for that and have an
+ * operative (a team mission, and not the carousel's "my own head" slot), and
+ * their profile's name otherwise. False if there is nothing to show.
+ */
+static bool hudmsgGetPlayerLabel(s32 mpchrnum, char *out, s32 outlen)
+{
+	const char *src = NULL;
+	bool firstword = false;
+	s32 i = 0;
+
+	if (mpchrnum < 0 || mpchrnum >= MAX_PLAYERS || outlen < 2) {
+		return false;
+	}
+
+	if (optionsGetShowOperativeName(mpchrnum)) {
+		src = tmGetPlayerOperativeName(mpchrnum);
+		firstword = true;
+	}
+
+	if (src == NULL || src[0] == '\0') {
+		src = g_PlayerConfigsArray[mpchrnum].base.name;
+		firstword = false;
+	}
+
+	if (src == NULL) {
+		return false;
+	}
+
+	while (i < outlen - 1 && src[i] != '\0' && src[i] != '\n' && !(firstword && src[i] == ' ')) {
+		out[i] = src[i];
+		i++;
+	}
+
+	out[i] = '\0';
+
+	return i > 0;
+}
+
+/**
+ * Every seated player's label, stacked down from the top right in seat order.
+ *
+ * A cutscene is one view, so the one label a view carries was only ever
+ * player one's. A player with Show Player Name off is left out.
+ */
+static Gfx *hudmsgRenderPlayerNameStack(Gfx *gdl, u32 alpha)
+{
+	const s32 viewleft = viGetViewLeft() / g_ScaleX;
+	const s32 viewwidth = viGetViewWidth() / g_ScaleX;
+	const u32 textcolour = (alpha * 160 / 255) | 0x00ff0000;
+	s32 liney = viGetViewTop() + g_HudPaddingY + 2;
+	char label[32];
+	s32 i;
+
+	for (i = 0; i < MAX_PLAYERS; i++) {
+		s32 mpchrnum;
+		s32 textwidth;
+		s32 textheight;
+		s32 x;
+		s32 y;
+
+		if (g_Vars.players[i] == NULL) {
+			continue;
+		}
+
+		mpchrnum = g_Vars.playerstats[i].mpindex;
+
+		if (mpchrnum < 0 || mpchrnum >= MAX_PLAYERS
+				|| !optionsGetShowPlayerName(mpchrnum)
+				|| !hudmsgGetPlayerLabel(mpchrnum, label, sizeof(label))) {
+			continue;
+		}
+
+		textMeasure(&textheight, &textwidth, label, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+
+		x = viewleft + viewwidth - g_HudPaddingX - textwidth - 3;
+		y = liney;
+
+		PROF_EVENT(PROF_E_HUD_LABEL, mpchrnum, alpha);
+		gdl = textRender(gdl, &x, &y, label, g_CharsHandelGothicSm, g_FontHandelGothicSm, textcolour, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+
+		liney += textheight + 1;
+	}
+
+	return gdl;
+}
+#endif
+
+Gfx *hudmsgRenderPlayerName(Gfx *gdl, u32 alpha)
+{
+	s32 x;
+	s32 y;
+	s32 textwidth;
+	s32 textheight;
+	s32 viewleft;
+	s32 viewtop;
+	s32 viewwidth;
+	u32 textcolour;
+	s32 mpchrnum;
+	char *name;
+#ifndef PLATFORM_N64
+	char label[32];
+#endif
+
+	if (PLAYERCOUNT() < 2) {
+		return gdl;
+	}
+
+#ifndef PLATFORM_N64
+	if (g_Vars.in_cutscene) {
+		// Once a frame, whichever view asks first: a cutscene has one view,
+		// but nothing here should depend on that staying true.
+		static s32 lastframe = -1;
+
+		if (lastframe == g_Vars.lvframenum) {
+			return gdl;
+		}
+
+		lastframe = g_Vars.lvframenum;
+
+		return hudmsgRenderPlayerNameStack(gdl, alpha);
+	}
+#endif
+
+	mpchrnum = hudmsgGetCurrentPlayerMpChrNum();
+
+	if (mpchrnum < 0 || mpchrnum >= MAX_PLAYERS) {
+		return gdl;
+	}
+
+	if (!optionsGetShowPlayerName(mpchrnum)) {
+		return gdl;
+	}
+
+#ifndef PLATFORM_N64
+	if (!hudmsgGetPlayerLabel(mpchrnum, label, sizeof(label))) {
+		return gdl;
+	}
+
+	name = label;
+#else
+	name = g_PlayerConfigsArray[mpchrnum].base.name;
+
+	if (name == NULL || name[0] == '\0') {
+		return gdl;
+	}
+#endif
+
+	viewleft = viGetViewLeft() / g_ScaleX;
+	viewtop = viGetViewTop();
+	viewwidth = viGetViewWidth() / g_ScaleX;
+
+	textMeasure(&textheight, &textwidth, name, g_CharsHandelGothicSm, g_FontHandelGothicSm, 0);
+
+	x = viewleft + viewwidth - g_HudPaddingX - textwidth - 3;
+	y = viewtop + g_HudPaddingY + 2;
+
+	textcolour = (alpha * 160 / 255) | 0x00ff0000;
+
+#ifndef PLATFORM_N64
+	if (PLAYERCOUNT() < 2 || (PLAYERCOUNT() == 2 && optionsGetScreenSplit() == SCREENSPLIT_HORIZONTAL)) {
+		gSPExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT, g_HudAlignModeL);
+	}
+#endif
+
+	PROF_EVENT(PROF_E_HUD_LABEL, mpchrnum, alpha);
+	gdl = textRender(gdl, &x, &y, name, g_CharsHandelGothicSm, g_FontHandelGothicSm, textcolour, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+
+#ifndef PLATFORM_N64
+	gSPClearExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT);
 #endif
 
 	return gdl;
@@ -584,17 +821,18 @@ void hudmsgCreateAsSubtitle(char *srctext, s32 type, u8 colourindex, s32 audioch
 {
 	s32 audioduration60;
 	struct hudmsgtype *config;
+	s32 mpchrnum = hudmsgGetCurrentPlayerMpChrNum();
 
 	audioduration60 = psGetDuration60(audiochannelnum);
 
 	if (type == HUDMSGTYPE_INGAMESUBTITLE) {
 		if (g_Vars.tickmode == TICKMODE_CUTSCENE) {
-			if (!optionsGetCutsceneSubtitles()) {
+			if (!optionsGetEffectiveCutsceneSubtitlesForPlayer(mpchrnum)) {
 				return;
 			}
 
 			type = HUDMSGTYPE_CUTSCENESUBTITLE;
-		} else if (!optionsGetInGameSubtitles()) {
+		} else if (!optionsGetInGameSubtitlesForPlayer(mpchrnum)) {
 			return;
 		}
 	}
@@ -989,7 +1227,7 @@ void hudmsgCreateFromArgs(char *text, s32 type, s32 conf00, s32 conf01, s32 conf
 	char stacktext[400];
 	s32 writeindex;
 
-	if (type == HUDMSGTYPE_INGAMESUBTITLE && !optionsGetInGameSubtitles()) {
+	if (type == HUDMSGTYPE_INGAMESUBTITLE && !optionsGetInGameSubtitlesForPlayer(hudmsgGetCurrentPlayerMpChrNum())) {
 		return;
 	}
 
@@ -1652,8 +1890,14 @@ Gfx *hudmsgsRender(Gfx *gdl)
 			gdl = hudmsgRenderZoomRange(gdl, timerthing);
 		}
 
+		if (hudmsgIsTeamLivesVisible()) {
+			gdl = hudmsgRenderLives(gdl, timerthing);
+		}
+
 		gdl = countdownTimerRender(gdl);
 	}
+
+	gdl = hudmsgRenderPlayerName(gdl, timerthing ? timerthing : 255);
 
 	gdl = text0f153780(gdl);
 

@@ -230,7 +230,7 @@ void amSetAiBuddyTemperament(bool aggressive)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies; i++) {
+	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 		if (g_Vars.aibuddies[i]) {
 			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
 
@@ -250,7 +250,7 @@ void amSetAiBuddyStealth(void)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies; i++) {
+	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 		if (g_Vars.aibuddies[i]) {
 			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
 
@@ -273,7 +273,7 @@ s32 amGetFirstBuddyIndex(void)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies; i++) {
+	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 		if (g_Vars.aibuddies[i]) {
 			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
 
@@ -378,7 +378,7 @@ void amApply(s32 slot)
 		}
 		break;
 	default:
-		if (g_MissionConfig.iscoop) {
+		if (aiBuddiesActive()) {
 			if (amGetFirstBuddyIndex() > -1) {
 				if (slot == 1) {
 					amSetAiBuddyTemperament(true); // aggressive
@@ -483,7 +483,7 @@ void amGetSlotDetails(s32 slot, u32 *flags, char *label)
 	default: // Orders screen
 		strcpy(label, "");
 
-		if (g_MissionConfig.iscoop) {
+		if (aiBuddiesActive()) {
 			if (slot == 4) {
 				strcpy(label, langGet(L_MISC_474)); // "Perfect Buddies"
 			} else if (slot == 1) {
@@ -560,6 +560,44 @@ void amReset(void)
 	g_AmIndex = 0;
 }
 
+/**
+ * fojo hot join: the active menu font is picked per player count at amReset;
+ * a join or a leave changes the count mid-stage.
+ */
+void amUpdateFontForPlayerCount(void)
+{
+#if VERSION == VERSION_JPN_FINAL
+	g_AmFont1 = g_CharsHandelGothicSm;
+	g_AmFont2 = g_FontHandelGothicSm;
+#else
+	if (PLAYERCOUNT() >= 2) {
+		g_AmFont1 = g_CharsHandelGothicXs;
+		g_AmFont2 = g_FontHandelGothicXs;
+	} else {
+		g_AmFont1 = g_CharsHandelGothicSm;
+		g_AmFont2 = g_FontHandelGothicSm;
+	}
+#endif
+}
+
+/**
+ * fojo hot join: the per-slot part of amReset for a player seated into a
+ * running mission, plus the font size, which follows the player count.
+ * amReset() itself wipes every slot's favourites and g_AmIndex.
+ */
+void amResetSlot(s32 i)
+{
+	s32 j;
+
+	g_AmMenus[i].togglefunc = false;
+
+	for (j = 0; j < ARRAYCOUNT(g_AmMenus[i].favourites); j++) {
+		g_AmMenus[i].favourites[j] = 0xff;
+	}
+
+	amUpdateFontForPlayerCount();
+}
+
 s16 amCalculateSlotWidth(void)
 {
 	s32 textheight;
@@ -616,7 +654,7 @@ void amChangeScreen(s32 step)
 		}
 	} else {
 		// Solo missions, or MP with no teams
-		if (g_MissionConfig.iscoop && amGetFirstBuddyIndex() >= 0) {
+		if (aiBuddiesActive() && amGetFirstBuddyIndex() >= 0) {
 			// Weapon selection, second function and AI buddy commands
 			maxscreenindex = 2;
 		} else {
@@ -1396,7 +1434,7 @@ Gfx *amRender(Gfx *gdl)
 					mode = AMSLOTMODE_FOCUSED;
 				}
 
-				if (g_MissionConfig.iscoop && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
+				if (aiBuddiesActive() && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
 					if (mode == AMSLOTMODE_DEFAULT && g_AmMenus[g_AmIndex].screenindex >= 2) {
 						struct chrdata *chr = g_Vars.aibuddies[buddynum]->chr;
 
@@ -1458,13 +1496,13 @@ Gfx *amRender(Gfx *gdl)
 			struct g_vars *vars = &g_Vars;
 
 #if VERSION >= VERSION_JPN_FINAL
-			if (!(g_MissionConfig.iscoop && amGetFirstBuddyIndex() >= 0)
+			if (!(aiBuddiesActive() && amGetFirstBuddyIndex() >= 0)
 					&& g_Vars.normmplayerisrunning
 					&& g_AmMenus[g_AmIndex].screenindex >= 2) {
 				gdl = amRenderAibotInfo(gdl, g_AmMenus[g_AmIndex].screenindex - 2);
 			}
 #else
-			if (!(g_MissionConfig.iscoop && amGetFirstBuddyIndex() >= 0)
+			if (!(aiBuddiesActive() && amGetFirstBuddyIndex() >= 0)
 					&& vars->normmplayerisrunning
 					&& g_AmMenus[g_AmIndex].screenindex >= 2) {
 				gdl = amRenderAibotInfo(gdl, g_AmMenus[g_AmIndex].screenindex - 2);

@@ -200,7 +200,7 @@ bool doorCallLift(struct prop *doorprop, bool allowclose)
 								 * @bug: This is missing a chrIsDead check.
 								 * If a chr dies in a lift it can no longer be called.
 								 */
-								if (g_ChrSlots[i].prop && g_ChrSlots[i].lift == link->lift) {
+								if (chrslotGet(i)->prop && chrslotGet(i)->lift == link->lift) {
 									vacant = false;
 									break;
 								}
@@ -2517,8 +2517,8 @@ void objFree(struct defaultobj *obj, bool freeprop, bool canregen)
 				// flag. If the propnum was 0, all chrs would be assigned to
 				// this one chair, and their original chairs would still have
 				// the occupied flag.
-				if ((g_ChrSlots[i].proppreset1 = obj->prop - g_Vars.props)) {
-					g_ChrSlots[i].proppreset1 = -1;
+				if ((chrslotGet(i)->proppreset1 = obj->prop - g_Vars.props)) {
+					chrslotGet(i)->proppreset1 = -1;
 				}
 			}
 		}
@@ -4472,7 +4472,7 @@ void weaponTick(struct prop *prop)
 			// If a player manages to throw a mine on themselves, it will not detonate.
 			// You can't throw a mine on yourself anyway, so this check always passes
 			if (prop->parent == NULL || parentchr == NULL || mpPlayerGetIndex(parentchr) != ownerplayernum) {
-				if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
+				if (g_Vars.currentcoopplayernum >= 0 || g_Vars.currentantiplayernum >= 0) {
 					if (ownerplayernum == 2) {
 						u32 mask = 0;
 
@@ -8227,13 +8227,12 @@ void cctvTick(struct prop *camprop)
 	f32 zdist;
 	bool canseeplayer = true;
 
-	// If playing in coop mode, cycle between players in alternating frames
+	// if playing in coop mode, check for bond and coop players
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 	if (g_Vars.coopplayernum >= 0) {
-		if (g_Vars.lvframenum & 1) {
-			playerprop = g_Vars.bond->prop;
-		} else {
-			playerprop = g_Vars.coop->prop;
-		}
+			if (g_Vars.antiplayers[g_Vars.playerorder[i]]) continue;
+			if (!g_Vars.players[g_Vars.playerorder[i]]) continue;
+			playerprop = g_Vars.players[g_Vars.playerorder[i]]->prop;
 	} else {
 		playerprop = g_Vars.bond->prop;
 	}
@@ -8341,12 +8340,14 @@ void cctvTick(struct prop *camprop)
 			camera->seebondtime60 += g_Vars.lvupdate60;
 		}
 
-		if (camera->seebondtime60 >= (s32)(TICKS(300) * g_CctvWaitScale)) {
+			if (camera->seebondtime60 >= (s32)(TICKS(300 / PLAYERCOUNT()) * g_CctvWaitScale)) {
 			alarmActivate();
 			camera->seebondtime60 = 0;
 		}
 	} else {
 		obj->flags &= ~OBJFLAG_CAMERA_BONDINVIEW;
+		}
+		if (canseeplayer) break;
 	}
 
 	// Update yaw
@@ -8660,7 +8661,7 @@ void autogunTick(struct prop *prop)
 						continue;
 					}
 				} else {
-					chr = &g_ChrSlots[autogun->nextchrtest];
+					chr = chrslotGet(autogun->nextchrtest);
 
 					if (!chr->prop) {
 						continue;
@@ -11228,8 +11229,8 @@ s32 objTickPlayer(struct prop *prop)
 						numchrs = chrsGetNumSlots();
 
 						for (i = 0; i < numchrs; i++) {
-							if (g_ChrSlots[i].myspecial == tagnum) {
-								g_ChrSlots[i].myspecial = -1;
+							if (chrslotGet(i)->myspecial == tagnum) {
+								chrslotGet(i)->myspecial = -1;
 							}
 						}
 					}
@@ -15918,7 +15919,7 @@ void objHit(struct shotdata *shotdata, struct hit *hit)
 		}
 	}
 
-	if (g_Vars.antiplayernum < 0 || g_Vars.currentplayer != g_Vars.anti || (obj->flags2 & OBJFLAG2_IMMUNETOANTI) == 0) {
+	if (isCurrentPlayerAlly() || (obj->flags2 & OBJFLAG2_IMMUNETOANTI) == 0) {
 		if (hit->hitthing.texturenum != 10000) {
 			f32 damage = gsetGetDamage(&shotdata->gset);
 
@@ -16267,7 +16268,7 @@ bool propobjInteract(struct prop *prop)
 	if (g_Vars.normmplayerisrunning) {
 		scenarioHandleActivatedProp(g_Vars.currentplayer->prop->chr, prop);
 	} else {
-		if (g_Vars.currentplayernum == g_Vars.coopplayernum) {
+		if (g_Vars.coopplayers[g_Vars.currentplayernum]) {
 			obj->hidden |= OBJHFLAG_ACTIVATED_BY_COOP;
 		} else if (g_Vars.currentplayernum == g_Vars.bondplayernum) {
 			obj->hidden |= OBJHFLAG_ACTIVATED_BY_BOND;
@@ -18213,7 +18214,12 @@ struct defaultobj *debrisAllocate(void)
 
 void playerActivateRemoteMineDetonator(s32 playernum)
 {
-	g_PlayersDetonatingMines |= 1 << playernum;
+
+	if (g_StageNum == STAGE_G5BUILDING) {
+		for (int i = 0; i < PLAYERCOUNT(); i++) {
+			g_PlayersDetonatingMines |= 1 << i;
+		}
+	} else g_PlayersDetonatingMines |= 1 << playernum;
 
 	sndStart(var80095200, SFX_DETONATE, 0, -1, -1, -1, -1, -1);
 
@@ -18321,7 +18327,7 @@ void chrsTriggerProxies(void)
 	s32 i;
 
 	for (i = 0; i < numchrs; i++) {
-		struct chrdata *chr = &g_ChrSlots[i];
+		struct chrdata *chr = chrslotGet(i);
 		struct coord pos;
 
 		if (chr->model
@@ -19115,7 +19121,7 @@ void doorsCheckAutomatic(void)
 					isbike = true;
 				}
 
-				if ((posIsInFrontOfDoor(&g_Vars.currentplayer->prop->pos, door) != vectorIsInFrontOfDoor(door, &g_Vars.currentplayer->bond2.unk00)) != 0) {
+				if ((posIsInFrontOfDoor(&g_Vars.currentplayer->prop->pos, door) != vectorIsInFrontOfDoor(door, &g_Vars.currentplayer->bond2.heading)) != 0) {
 					canopen = doorIsPosInRange(door, &g_Vars.currentplayer->prop->pos, 0, isbike);
 
 					if (!canopen && obj) {
@@ -19126,7 +19132,7 @@ void doorsCheckAutomatic(void)
 				sibling = door->sibling;
 
 				while (sibling && sibling != door && !canopen) {
-					if ((posIsInFrontOfDoor(&g_Vars.currentplayer->prop->pos, sibling) != vectorIsInFrontOfDoor(sibling, &g_Vars.currentplayer->bond2.unk00)) != 0) {
+					if ((posIsInFrontOfDoor(&g_Vars.currentplayer->prop->pos, sibling) != vectorIsInFrontOfDoor(sibling, &g_Vars.currentplayer->bond2.heading)) != 0) {
 						canopen = doorIsPosInRange(sibling, &g_Vars.currentplayer->prop->pos, 0, isbike);
 
 						if (!canopen && obj) {

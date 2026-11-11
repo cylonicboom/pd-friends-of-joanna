@@ -56,8 +56,8 @@ void chrmgrConfigure(s32 numchrs)
 {
 	s32 i;
 
-	g_NumChrSlots = PLAYERCOUNT() + numchrs + 10;
-	g_ChrSlots = mempAlloc(ALIGN16(g_NumChrSlots * sizeof(struct chrdata)), MEMPOOL_STAGE);
+	g_ChrSlotCount = playermgrBudgetCount() + numchrs + 10; // fojo: MAX_PLAYERS in a team mission
+	g_ChrSlotStore = mempAlloc(ALIGN16(g_ChrSlotCount * sizeof(struct chrdata)), MEMPOOL_STAGE);
 
 	for (i = 0; i < g_NumChrSlots; i++) {
 		g_ChrSlots[i].chrnum = -1;

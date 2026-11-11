@@ -1139,47 +1139,39 @@ void mainLoop(void)
 		if (g_StageNum >= STAGE_TITLE) {
 			numplayers = 0;
 		} else {
-			if (argFindByPrefix(1, "-play")) {
-				numplayers = strtol(argFindByPrefix(1, "-play"), NULL, 0);
-			} else {
-				numplayers = 1;
-			}
-
-			if (getNumPlayers() >= 2) {
 				numplayers = getNumPlayers();
-			}
 		}
 
 		if (numplayers < 2) {
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = -1;
-		} else if (argFindByPrefix(1, "-coop")) {
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = 1;
-			g_Vars.antiplayernum = -1;
-		} else if (argFindByPrefix(1, "-anti")) {
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = 1;
+      playermgrDisableTeamPlayers(false);
 		}
 
-		playermgrAllocatePlayers(numplayers);
-
-		if (argFindByPrefix(1, "-mpbots")) {
-			g_Vars.lvmpbotlevel = 1;
+    // fojo: the roles decide, not the flag alone. The Team Missions accept
+    // sets the roles, the player numbers and the player count; if isteam is
+    // lost between there and here, AllocatePlayers(n) seats the players and
+    // wires no coop/anti pointers while currentcoopplayernum still says there
+    // is one, and the first AI command that reads g_Vars.coop faults.
+    if (!g_MissionConfig.isteam && !g_MissionConfig.iscoop && !g_MissionConfig.isanti
+        && !g_Vars.perfectbuddynum && numplayers >= 2 && playermgrHasTeamRoles()) {
+      sysLogPrintf(LOG_WARNING, "stage 0x%02x: team roles set but isteam was cleared before load - restoring it", g_StageNum);
+      BRIEFDIAG("isteam restored from playerroles at stage load 0x%02x", g_StageNum);
+      g_MissionConfig.isteam = true;
 		}
 
-		if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-			if (g_MpSetup.chrslots & 0xfff0) {
-				g_MpSetup.storedbotbits = g_MpSetup.chrslots & 0xfff0;
+    if (g_MissionConfig.isteam) {
+      numplayers = playermgrAllocatePlayers(-1);
+    } else {
+      playermgrAllocatePlayers(numplayers);
 			}
-			g_MpSetup.chrslots = 0x03;
+
+    BRIEFDIAG("stage load 0x%02x numplayers=%d isteam=%d perfectbuddy=%d lvmpbotlevel=%d mplayerisrunning=%d",
+              g_StageNum, numplayers, g_MissionConfig.isteam, g_Vars.perfectbuddynum, g_Vars.lvmpbotlevel, g_Vars.mplayerisrunning);
+
+    if (g_MissionConfig.isteam || g_Vars.perfectbuddynum) {
+      BRIEFDIAG("mpReset via isteam/perfectbuddy");
 			mpReset();
-		} else if (g_Vars.perfectbuddynum) {
-			mpReset();
-		} else if (g_Vars.mplayerisrunning == false
-				&& (numplayers >= 2 || g_Vars.lvmpbotlevel || argFindByPrefix(1, "-play"))) {
+    } else if (g_Vars.mplayerisrunning == false &&
+               (numplayers >= 2 || g_Vars.lvmpbotlevel)) {
 			g_MpSetup.chrslots = 1;
 
 			if (numplayers >= 2) {
@@ -1195,6 +1187,7 @@ void mainLoop(void)
 			}
 
 			g_MpSetup.stagenum = g_StageNum;
+      BRIEFDIAG("mpReset via numplayers/lvmpbotlevel");
 			mpReset();
 		}
 
@@ -1342,24 +1335,18 @@ void mainEndStage(void)
 		pak0f11c6d0();
 		joyDisableTemporarily();
 
-		if (g_Vars.coopplayernum >= 0) {
+    if (g_MissionConfig.isteam) {
 			s32 prevplayernum = g_Vars.currentplayernum;
 			s32 i;
 
 			for (i = 0; i < PLAYERCOUNT(); i++) {
 				setCurrentPlayerNum(i);
-				endscreenPushCoop();
+
+        teamCalculateAwards();
+        {
 			}
-
-			setCurrentPlayerNum(prevplayernum);
-			musicStartMenu();
-		} else if (g_Vars.antiplayernum >= 0) {
-			s32 prevplayernum = g_Vars.currentplayernum;
-			s32 i;
-
-			for (i = 0; i < PLAYERCOUNT(); i++) {
-				setCurrentPlayerNum(i);
-				endscreenPushAnti();
+        printf("mainEndStage: before endscreenPushTeam (player %d)\n", i);
+        endscreenPushTeam();
 			}
 
 			setCurrentPlayerNum(prevplayernum);

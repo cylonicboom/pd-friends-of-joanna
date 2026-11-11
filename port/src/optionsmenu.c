@@ -21,6 +21,7 @@
 #include "video.h"
 #include "input.h"
 #include "savequeue.h"
+#include "optionsmenu.h"
 #include "config.h"
 
 static s32 g_ExtMenuPlayer = 0;
@@ -697,6 +698,19 @@ static MenuItemHandlerResult menuhandlerController(s32 operation, struct menuite
 	}
 
 	return 0;
+}
+
+MenuItemHandlerResult optionsmenuhandlerController(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	return menuhandlerController(operation, item, data);
+}
+
+// Variant that keys off g_MpPlayerNum — for use in per-player setup menus
+// where g_ExtMenuPlayer is not set by the player-select dialog.
+MenuItemHandlerResult optionsmenuhandlerControllerMpPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	g_ExtMenuPlayer = g_MpPlayerNum;
+	return menuhandlerController(operation, item, data);
 }
 
 struct menuitem g_ExtendedControllerMenuItems[] = {
@@ -1944,7 +1958,7 @@ struct menudialogdef g_ExtendedBindsMenuDialog = {
 	(uintptr_t)g_ExtendedBindsMenuTitle,
 	g_ExtendedBindsMenuItems,
 	NULL,
-	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS | MENUDIALOGFLAG_IGNOREBACK,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS | MENUDIALOGFLAG_IGNOREBACK | MENUDIALOGFLAG_SMOOTHSCROLLABLE,
 	NULL,
 };
 
@@ -1957,11 +1971,33 @@ static MenuItemHandlerResult menuhandlerOpenControllerMenu(s32 operation, struct
 	return 0;
 }
 
+// Variant for per-player contexts (e.g. team missions V menu) where the player
+// is already implicit from g_MpPlayerNum — skips the player-select step.
+static MenuItemHandlerResult menuhandlerOpenControllerMenuMpPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		g_ExtMenuPlayer = g_MpPlayerNum;
+		optionsmenuSetPlayerTitle(g_ExtendedControllerMenuTitle, EXT_TITLE_LEN, g_MpPlayerNum, "Controller Options");
+		menuPushDialog(&g_ExtendedControllerMenuDialog);
+	}
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerOpenGameMenu(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
 		g_ExtNextDialog = &g_ExtendedGameMenuDialog;
 		menuPushDialog(&g_ExtendedSelectPlayerMenuDialog);
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerOpenGameMenuMpPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		g_ExtMenuPlayer = g_MpPlayerNum;
+		optionsmenuSetPlayerTitle(g_ExtendedGameMenuTitle, EXT_TITLE_LEN, g_MpPlayerNum, "Game Options");
+		menuPushDialog(&g_ExtendedGameMenuDialog);
 	}
 	return 0;
 }

@@ -1900,14 +1900,24 @@ Gfx *creditsDraw(Gfx *gdl)
 #endif
 #endif
 	{
+		g_Vars.mplayerisrunning = false;
+		g_MissionConfig.iscoop = false;
+		g_MissionConfig.isanti = false;
+#ifndef PLATFORM_N64
+		if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+#endif
+		g_MissionConfig.isteam = false;
+		g_MissionConfig.pdmode = false;
+		g_Vars.normmplayerisrunning = false;
+		g_Vars.lvmpbotlevel = 0;
 		g_TitleNextStage = STAGE_CITRAINING;
+		// Restore the mission config to the last completed mission (before credits)
+		g_MissionConfig.stagenum = endscreenGetLastCompletedMission();
 
 		setNumPlayers(1);
 		mainChangeToStage(g_TitleNextStage);
 
-		g_Vars.bondplayernum = 0;
-		g_Vars.coopplayernum = -1;
-		g_Vars.antiplayernum = -1;
+		playermgrDisableTeamPlayers(false);
 
 		lvSetDifficulty(DIFF_A);
 		viBlack(true);

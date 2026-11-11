@@ -13,6 +13,7 @@
 #include "game/game_0b0fd0.h"
 #include "game/game_1531a0.h"
 #include "game/gamefile.h"
+#include "game/tmbuddy.h"
 #include "game/inv.h"
 #include "game/lang.h"
 #include "game/lv.h"
@@ -51,17 +52,102 @@
 #endif
 
 u8 g_InventoryWeapon;
+extern struct menuitem g_MpPlayerSetup4MbMenuItems[];
+extern u32 g_MpFemaleHeads[];
+extern struct extplayerprofile g_ExtendedProfiles[];
 
+// Forward declarations for female head carousel
+MenuItemHandlerResult
+menuhandlerTeamOperativeHeadPlayer1(s32 operation, struct menuitem *item,
+                                    union handlerdata *data);
+MenuItemHandlerResult
+menuhandlerTeamOperativeHeadPlayer2(s32 operation, struct menuitem *item,
+                                    union handlerdata *data);
+MenuItemHandlerResult
+menuhandlerTeamOperativeHeadPlayer3(s32 operation, struct menuitem *item,
+                                    union handlerdata *data);
+MenuItemHandlerResult
+menuhandlerTeamOperativeHeadPlayer4(s32 operation, struct menuitem *item,
+                                    union handlerdata *data);
+
+void strTrimToFirstNewline(char *in, char *out, s32 len) {
+  strcpy(out, in);
+  s32 i = len - 1;
+  while (i >= 0) {
+    if (out[i] == '\n') {
+      out[i] = '\0';
+    }
+    i--;
+  }
+}
+
+u32 menuGetNumDialogs() {
+  u32 nummenus = 0;
+  for (int i = 0; i < MAX_PLAYERS; i++) {
+    if (g_Menus[i].curdialog)
+      nummenus++;
+  }
+  return nummenus;
+}
+
+// HACK: this is terrible and should go in
+// g_PlayerConfigsArray[playernum].base.name2 or something like that
+extern char g_PlayerNames[4][32] = {
+    "Player 1",
+    "Player 2",
+    "Player 3",
+    "Player 4",
+};
+
+extern char g_PlayerNamesHP[4][35] = {
+    "Player 1 HP",
+    "Player 2 HP",
+    "Player 3 HP",
+    "Player 4 HP",
+};
+
+void updatePlayerName(u32 playernum) {
+  s32 sz = ARRAYCOUNT(g_PlayerConfigsArray[playernum].base.name);
+  char playerName[sz];
+
+  strTrimToFirstNewline(g_PlayerConfigsArray[playernum].base.name, playerName,
+                        sz);
+
+  strcpy(g_PlayerNames[playernum], playerName);
+  sprintf(g_PlayerNamesHP[playernum], "%s HP", playerName);
+}
+
+void updatePlayerNames() {
+  for (int i = 0; i < MAX_PLAYERS; i++) {
+    // this may have been updated by the player profiles menu
+    // or in the combat simulator
+    updatePlayerName(i);
+  }
+}
+
+char *mpGetCurrentPlayerName(struct menuitem *item);
 struct menudialogdef g_2PMissionControlStyleMenuDialog;
-struct menudialogdef g_CiControlPlayer2MenuDialog;
+struct menudialogdef g_CiDisplayMenuDialog;
+struct menudialogdef g_CiDisplayPlayer2MenuDialog;
 struct menudialogdef g_CinemaMenuDialog;
 #ifndef PLATFORM_N64
 extern struct menudialogdef g_ExtendedMenuDialog;
+MenuItemHandlerResult menuhandlerViewCredits(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data);
 #endif
 
-char *menuTextCurrentStageName(struct menuitem *item)
-{
-	sprintf(g_StringPointer, "%s\n", langGet(g_SoloStages[g_MissionConfig.stageindex].name3));
+extern const uintptr_t g_PlayerRoleNames[] = {
+    (uintptr_t)"Disabled",          // PLAYERROLE_NONE
+    (uintptr_t)"Co-Operative",      // PLAYERROLE_COOP
+    (uintptr_t)"Counter-Operative", // PLAYERROLE_ANTI
+    (uintptr_t)"Operative",         // PLAYERROLE_BOND
+    (uintptr_t)"Perfect Buddy",     // PLAYERROLE_BUDDY
+};
+
+char *menuTextCurrentStageName(struct menuitem *item) {
+  sprintf(g_StringPointer, "%s\n",
+          missionName3(g_MissionConfig.stageindex));
 	return g_StringPointer;
 }
 
@@ -161,15 +247,44 @@ MenuItemHandlerResult menuhandler001024fc(s32 operation, struct menuitem *item,
 	return menuhandlerControlStyleImpl(operation, item, data, 5);
 }
 
-MenuItemHandlerResult menuhandlerReversePitch(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+// Set by a front end that is not the std menu (fojOS) to say whose options it
+// is reading and writing. -1 leaves the std resolution below alone.
+s32 g_MenuOptionPlayerOverride = -1;
+
+static u32 menuResolveOptionMpChrNum(struct menuitem *item) {
 	u32 mpchrnum;
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
+  if (g_MenuOptionPlayerOverride >= 0 &&
+      g_MenuOptionPlayerOverride < MAX_PLAYERS) {
+    return g_MenuOptionPlayerOverride;
+  }
+
+  if (item->param3 >= 4 && item->param3 < 4 + MAX_PLAYERS) {
+    mpchrnum = item->param3 - 4;
+  } else if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
 		mpchrnum = g_Vars.currentplayerstats->mpindex;
+  } else {
+    // In front-end/profile menus there may be no currentplayerstats,
+    // so use the active menu player instead of defaulting to slot 0.
+    if (g_Vars.currentplayerstats == NULL && item->param3 < MAX_PLAYERS &&
+        g_MpPlayerNum >= 0 && g_MpPlayerNum < MAX_PLAYERS) {
+      mpchrnum = g_MpPlayerNum;
 	} else {
 		mpchrnum = item->param3;
 	}
+  }
+
+  if (mpchrnum >= MAX_PLAYERS) {
+    mpchrnum = g_Vars.bondplayernum >= 0 ? g_Vars.bondplayernum : 0;
+  }
+
+  return mpchrnum;
+}
+
+MenuItemHandlerResult menuhandlerReversePitch(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -182,10 +297,10 @@ MenuItemHandlerResult menuhandlerReversePitch(s32 operation, struct menuitem *it
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAimControl(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 playernum = (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0)
-		? g_Vars.currentplayerstats->mpindex : item->param3;
+MenuItemHandlerResult menuhandlerAimControl(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
+  u32 playernum = menuResolveOptionMpChrNum(item);
 
 #if VERSION >= VERSION_PAL_FINAL
 	s32 index = 0;
@@ -376,15 +491,9 @@ MenuItemHandlerResult menuhandlerScreenSplit(s32 operation,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerLookAhead(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerLookAhead(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -397,15 +506,9 @@ MenuItemHandlerResult menuhandlerLookAhead(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerHeadRoll(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerHeadRoll(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -418,26 +521,47 @@ MenuItemHandlerResult menuhandlerHeadRoll(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerInGameSubtitles(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerInGameSubtitles(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
+
+  if (g_PlayerConfigsArray[mpchrnum].ingamesubtitles == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
+  }
+
 	switch (operation) {
 	case MENUOP_GET:
-		return optionsGetInGameSubtitles();
+    return optionsGetInGameSubtitlesForPlayer(mpchrnum);
 	case MENUOP_SET:
-		optionsSetInGameSubtitles(data->checkbox.value);
+    optionsSetInGameSubtitlesForPlayer(mpchrnum, data->checkbox.value);
 		g_Vars.modifiedfiles |= MODFILE_GAME;
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerCutsceneSubtitles(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerCutsceneSubtitles(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
+
+  if (g_PlayerConfigsArray[mpchrnum].cutscenesubtitles == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
+  }
+
 	switch (operation) {
+  case MENUOP_CHECKHIDDEN:
+    if (mpchrnum != g_Vars.bondplayernum) {
+      return true;
+    }
+    break;
 	case MENUOP_GET:
-		return optionsGetCutsceneSubtitles();
+    return optionsGetCutsceneSubtitlesForPlayer(mpchrnum);
 	case MENUOP_SET:
-		optionsSetCutsceneSubtitles(data->checkbox.value);
+    optionsSetCutsceneSubtitlesForPlayer(mpchrnum, data->checkbox.value);
 		g_Vars.modifiedfiles |= MODFILE_GAME;
 	}
 
@@ -487,15 +611,10 @@ MenuItemHandlerResult menuhandlerHiRes(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAmmoOnScreen(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerAmmoOnScreen(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -508,15 +627,10 @@ MenuItemHandlerResult menuhandlerAmmoOnScreen(s32 operation, struct menuitem *it
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerShowGunFunction(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerShowGunFunction(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_CHECKDISABLED:
@@ -534,14 +648,14 @@ MenuItemHandlerResult menuhandlerShowGunFunction(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerShowMissionTime(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
+MenuItemHandlerResult menuhandlerShowMissionTime(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
+  if (g_PlayerConfigsArray[mpchrnum].showmissiontime == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
 	}
 
 	switch (operation) {
@@ -555,15 +669,52 @@ MenuItemHandlerResult menuhandlerShowMissionTime(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAlwaysShowTarget(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
+MenuItemHandlerResult menuhandlerShowOperativeName(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
+  if (g_PlayerConfigsArray[mpchrnum].showoperativename == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
 	}
+
+  switch (operation) {
+  case MENUOP_GET:
+    return optionsGetShowOperativeName(mpchrnum);
+  case MENUOP_SET:
+    optionsSetShowOperativeName(mpchrnum, data->checkbox.value);
+    g_Vars.modifiedfiles |= MODFILE_GAME;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerShowPlayerName(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
+
+  if (g_PlayerConfigsArray[mpchrnum].showplayername == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
+  }
+
+  switch (operation) {
+  case MENUOP_GET:
+    return optionsGetShowPlayerName(mpchrnum);
+  case MENUOP_SET:
+    optionsSetShowPlayerName(mpchrnum, data->checkbox.value);
+    g_Vars.modifiedfiles |= MODFILE_GAME;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerAlwaysShowTarget(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_CHECKDISABLED:
@@ -581,15 +732,10 @@ MenuItemHandlerResult menuhandlerAlwaysShowTarget(s32 operation, struct menuitem
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerShowZoomRange(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerShowZoomRange(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_CHECKDISABLED:
@@ -607,15 +753,9 @@ MenuItemHandlerResult menuhandlerShowZoomRange(s32 operation, struct menuitem *i
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerPaintball(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerPaintball(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -628,15 +768,10 @@ MenuItemHandlerResult menuhandlerPaintball(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerSightOnScreen(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
-
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
-	}
+MenuItemHandlerResult menuhandlerSightOnScreen(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -649,15 +784,50 @@ MenuItemHandlerResult menuhandlerSightOnScreen(s32 operation, struct menuitem *i
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAutoAim(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	u32 mpchrnum;
+MenuItemHandlerResult menuhandlerClassicSight(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
-	if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-		mpchrnum = g_Vars.currentplayerstats->mpindex;
-	} else {
-		mpchrnum = item->param3;
+  if (g_PlayerConfigsArray[mpchrnum].classicsight == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
 	}
+
+  switch (operation) {
+  case MENUOP_GET:
+    return optionsGetClassicSight(mpchrnum);
+  case MENUOP_SET:
+    optionsSetClassicSight(mpchrnum, data->checkbox.value);
+    g_Vars.modifiedfiles |= MODFILE_GAME;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerShowLives(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
+
+  if (g_PlayerConfigsArray[mpchrnum].showlives == NULL) {
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[mpchrnum].fileguid, 1,
+                          mpchrnum);
+  }
+
+  switch (operation) {
+  case MENUOP_GET:
+    return optionsGetShowLives(mpchrnum);
+  case MENUOP_SET:
+    optionsSetShowLives(mpchrnum, data->checkbox.value);
+    g_Vars.modifiedfiles |= MODFILE_GAME;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerAutoAim(s32 operation, struct menuitem *item,
+                                         union handlerdata *data) {
+  u32 mpchrnum = menuResolveOptionMpChrNum(item);
 
 	switch (operation) {
 	case MENUOP_GET:
@@ -764,7 +934,13 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
 
 		titleSetNextStage(g_MissionConfig.stagenum);
 
-		if (g_MissionConfig.iscoop) {
+    if (g_MissionConfig.isteam) {
+      playermgrResetTeamPlayers();
+      setNumPlayers(getNumTeamPlayerRoleAssignments());
+      // the seats decide, never a count left over from another mission
+      tmBuddySettleSeats();
+      g_Vars.numaibuddies = playermgrCountBuddySeats();
+    } else if (g_MissionConfig.iscoop) {
 			if (g_Vars.numaibuddies == 0) {
 				// Coop with human buddy
 				g_Vars.bondplayernum = 0;
@@ -773,9 +949,7 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
 				setNumPlayers(2);
 			} else {
 				// Coop with AI buddies
-				g_Vars.bondplayernum = 0;
-				g_Vars.coopplayernum = -1;
-				g_Vars.antiplayernum = -1;
+        playermgrDisableTeamPlayers(false);
 				setNumPlayers(1);
 			}
 		} else if (g_MissionConfig.isanti) {
@@ -788,12 +962,10 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
 			}
 
 			g_Vars.coopplayernum = -1;
-			setNumPlayers(2);
+      setNumPlayers(4);
 		} else {
 			// Solo
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = -1;
+      playermgrDisableTeamPlayers(false);
 			setNumPlayers(1);
 		}
 
@@ -867,6 +1039,34 @@ struct menuitem g_AcceptMissionMenuItems[] = {
 	{ MENUITEMTYPE_END },
 };
 
+struct menuitem g_4PAcceptMissionMenuItems[] = {
+    {
+        MENUITEMTYPE_OBJECTIVES,
+        2,
+        0,
+        0,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        L_OPTIONS_274, // "Accept"
+        0,
+        menuhandlerAcceptMission,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_275, // "Decline"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
 struct menudialogdef g_AcceptMissionMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	(uintptr_t)&soloMenuTitleStageOverview,
@@ -876,8 +1076,14 @@ struct menudialogdef g_AcceptMissionMenuDialog = {
 	&g_PreAndPostMissionBriefingMenuDialog,
 };
 
-f32 func0f1036ac(u8 value, s32 prop)
-{
+struct menudialogdef g_2PMissionBriefingVMenuDialog;
+struct menudialogdef g_4PAcceptMissionMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,      (uintptr_t)&soloMenuTitleStageOverview,
+    g_4PAcceptMissionMenuItems,  endscreenAcceptMissionHandleDialog,
+    MENUDIALOGFLAG_STARTSELECTS, &g_2PMissionBriefingVMenuDialog,
+};
+
+f32 func0f1036ac(u8 value, s32 prop) {
 	if (prop == PDMODEPROP_REACTION) {
 		return value / 255.0f;
 	}
@@ -927,8 +1133,38 @@ MenuItemHandlerResult menuhandlerPdModeSetting(s32 operation,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAcceptPdModeSettings(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerTeamLives(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
+  switch (operation) {
+  case MENUOP_GETSLIDER:
+    // Map -1..100 range to slider 0..101
+    data->slider.value = g_MissionConfig.lives + 1;
+    return 0;
+  case MENUOP_SET:
+    // Map slider 0..101 to -1..100 range
+    g_MissionConfig.lives = data->slider.value - 1;
+    g_Vars.modifiedfiles |= MODFILE_GAME;
+    return 0;
+  case MENUOP_GETSLIDERLABEL: {
+    s32 value = g_MissionConfig.lives;
+    if (value == -1) {
+      sprintf(data->slider.label, "Unlimited");
+    } else if (value == 0) {
+      sprintf(data->slider.label, "Classic");
+    } else if (value == 1) {
+      sprintf(data->slider.label, "YOLO");
+    } else {
+      sprintf(data->slider.label, "%d Lives", value);
+    }
+  }
+    return 0;
+  }
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerAcceptPdModeSettings(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.pdmode = true;
     g_MissionConfig.pdmodehealthf =
@@ -1075,8 +1311,8 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 				return true;
 			}
 
-			if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-					&& (g_GameFile.coopcompletions[d] & (1 << stageindex))) {
+      if ((g_MissionConfig.isteam) &&
+          (g_GameFile.coopcompletions[d] & (1 << stageindex))) {
 				return true;
 			}
 		}
@@ -1090,8 +1326,8 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 						return true;
 					}
 
-					if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-							&& (g_GameFile.coopcompletions[d] & (1 << (stageindex - 1)))) {
+          if ((g_MissionConfig.isteam) &&
+              (g_GameFile.coopcompletions[d] & (1 << (stageindex - 1)))) {
 						return true;
 					}
 				}
@@ -1104,8 +1340,8 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 							break;
 						}
 
-						if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-								&& (g_GameFile.coopcompletions[d] & (1 << s)) != 0) {
+            if ((g_MissionConfig.isteam) &&
+                (g_GameFile.coopcompletions[d] & (1 << s)) != 0) {
 							break;
 						}
 					}
@@ -1134,8 +1370,8 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 							break;
 						}
 
-						if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-								&& (g_GameFile.coopcompletions[d] & (1 << s)) != 0) {
+            if ((g_MissionConfig.isteam) &&
+                (g_GameFile.coopcompletions[d] & (1 << s)) != 0) {
 							break;
 						}
 					}
@@ -1152,8 +1388,8 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 							return true;
 						}
 
-						if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-								&& (g_GameFile.coopcompletions[d] & (1 << stageindex)) != 0) {
+            if ((g_MissionConfig.isteam) &&
+                (g_GameFile.coopcompletions[d] & (1 << stageindex)) != 0) {
 							return true;
 						}
 					}
@@ -1326,6 +1562,29 @@ MenuItemHandlerResult menuhandlerBuddyOptionsContinue(s32 operation,
 	return 0;
 }
 
+MenuItemHandlerResult menuhandlerTeamOptionsContinue(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    menuPopDialog();
+    menuPushDialog(&g_4PAcceptMissionMenuDialog);
+  }
+
+  if (operation == MENUOP_CHECKPREFOCUSED) {
+    return true;
+  }
+
+  if (operation == MENUOP_CHECKDISABLED) {
+    // fojo: a team mission seats one. The operative slot is always assigned
+    // (playermgrResetTeamPlayers), so a solo start is a valid team mission -
+    // a friend can join a running one later. Vanilla refused with <= 1 here
+    // and in menuhandlerTeamStartMission.
+    return false;
+  }
+
+  return 0;
+}
+
 #if VERSION >= VERSION_NTSC_1_0
 s32 getMaxAiBuddies(void) {
 	u32 stack;
@@ -1390,8 +1649,103 @@ menudialogCoopAntiOptions(s32 operation, struct menudialogdef *dialogdef,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerCoopRadar(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+extern struct menudialogdef g_TeamMissionsOperativeModelMenuDialog;
+
+MenuDialogHandlerResult
+menudialogTeamCoopAntiOptions(s32 operation, struct menudialogdef *dialogdef,
+                              union handlerdata *data) {
+  // #if VERSION >= VERSION_NTSC_1_0
+  // 	if (operation == MENUOP_OPEN) {
+  // 		s32 max = getMaxAiBuddies();
+  //
+  // 		if (g_Vars.numaibuddies > max) {
+  // 			g_Vars.numaibuddies = max;
+  // 		}
+  // 	}
+  // #endif
+  if (operation == MENUOP_OPEN) {
+    updatePlayerNames();
+    teamMissionConfigStrUpdateMarquee();
+  }
+
+  if (operation == MENUOP_TICK) {
+    if (g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
+      struct menuinputs *inputs = data->dialog2.inputs;
+
+      if (inputs->back) {
+        saveQueueMarkConfig();
+        teamMissionConfigStrUpdateMarquee();
+
+        // fojo: a new operative is written now, on the way out, not whenever
+        // the queue next finds a quiet frame
+        if (dialogdef == &g_TeamMissionsOperativeModelMenuDialog) {
+          saveQueueFlush();
+        }
+      }
+    }
+  }
+
+  return 0;
+}
+
+MenuDialogHandlerResult
+menudialogTeamPlayerProfiles(s32 operation, struct menudialogdef *dialogdef,
+                             union handlerdata *data) {
+  // #if VERSION >= VERSION_NTSC_1_0
+  // 	if (operation == MENUOP_OPEN) {
+  // 		s32 max = getMaxAiBuddies();
+  //
+  // 		if (g_Vars.numaibuddies > max) {
+  // 			g_Vars.numaibuddies = max;
+  // 		}
+  // 	}
+  // #endif
+
+  s32 i;
+
+  switch (operation) {
+  case MENUOP_TICK:
+    if (g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
+      struct menuinputs *inputs = data->dialog2.inputs;
+
+      if (inputs->back) {
+        teamMissionConfigStrUpdateMarquee();
+      }
+    }
+    break;
+  case MENUOP_OPEN:
+    g_Menus[g_MpPlayerNum].fm.filetypeplusone = 0;
+
+    briefdiagCheck("profiles-open");
+    filelistCreate(0, FILETYPE_MPPLAYER);
+    mpInit(false);
+
+    // Set MP player names to "Player 1" through 4 if blank
+    for (i = 0; i < MAX_PLAYERS; i++) {
+      if (g_PlayerConfigsArray[i].base.name[0] == '\0') {
+        sprintf(g_PlayerConfigsArray[i].base.name, "%s %d\n",
+                langGet(L_MISC_437), i + 1);
+      }
+    }
+    break;
+  case MENUOP_CLOSE:
+    // Persist pre-reality profile edits immediately when leaving this menu.
+    briefdiagCheck("profiles-close");
+    saveQueueMarkConfig();
+    fileListFreeAll();
+    if (g_MenuData.root == MENUROOT_FILEMGR) {
+      filelistCreate(0, FILETYPE_GAME);
+    }
+    break;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerCoopRadar(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		return g_Vars.coopradaron;
@@ -1417,8 +1771,945 @@ MenuItemHandlerResult menuhandlerCoopFriendlyFire(s32 operation,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item, union handlerdata *data)
+const char *g_difficulties[] = {"Agent\0", "Special\0", "Perfect\0"};
+MenuItemHandlerResult
+menuhandlerTeamMissionDifficultyDropdown(s32 operation, struct menuitem *item,
+                                         union handlerdata *data) {
+  switch (operation) {
+  case MENUOP_GETOPTIONCOUNT:
+    data->dropdown.value = 3; // agent, special agent, perfect agent
+    break;
+  case MENUOP_GETOPTIONTEXT:
+    return (uintptr_t)g_difficulties[data->dropdown.value];
+    break;
+  case MENUOP_SET:
+    g_MissionConfig.pdmode = false;
+    g_MissionConfig.difficulty = data->dropdown.value;
+    lvSetDifficulty(g_MissionConfig.difficulty);
+    g_MissionConfig.pdmode = g_MenuData.root == MENUROOT_TEAMMISSIONS ||
+                                     g_MissionConfig.difficulty > 3
+                                 ? 1
+                                 : 0;
+    break;
+  case MENUOP_GETSELECTEDINDEX:
+    data->dropdown.value = g_MissionConfig.difficulty;
+    break;
+  }
+
+  return 0;
+}
+
+// fojo: what a seat's role dropdown offers. A seat with a pad can hold a
+// person or a Perfect Buddy; a seat without one can only hold a buddy or
+// nobody, buddy first so an empty seat reads as filled.
+static const s32 g_SeatRolesWithPad[] = {
+    PLAYERROLE_NONE, PLAYERROLE_COOP, PLAYERROLE_ANTI, PLAYERROLE_BUDDY,
+};
+static const s32 g_SeatRolesWithoutPad[] = {
+    PLAYERROLE_BUDDY, PLAYERROLE_NONE,
+};
+
+static const s32 *seatRoleOptions(s32 playernum, s32 *count) {
+  if (joyGetConnectedControllers() & (1 << playernum)) {
+    *count = ARRAYCOUNT(g_SeatRolesWithPad);
+    return g_SeatRolesWithPad;
+  }
+
+  *count = ARRAYCOUNT(g_SeatRolesWithoutPad);
+  return g_SeatRolesWithoutPad;
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayerAssign(s32 operation, struct menuitem *item,
+                                    union handlerdata *data, s32 playernum) {
+  s32 count;
+  const s32 *options = seatRoleOptions(playernum, &count);
+
+  switch (operation) {
+  case MENUOP_GETOPTIONCOUNT: {
+    data->dropdown.value = playernum == 0 ? 1 : count;
+  } break;
+  case MENUOP_GETOPTIONTEXT: {
+    if (playernum == 0) {
+      return (uintptr_t)g_PlayerRoleNames[PLAYERROLE_BOND];
+    }
+    if (data->dropdown.value >= (uintptr_t)count) {
+      return (uintptr_t)"";
+    }
+    return (uintptr_t)g_PlayerRoleNames[options[data->dropdown.value]];
+  } break;
+  case MENUOP_SET: {
+    if (playernum == 0) {
+      g_Vars.playerroles[playernum] = PLAYERROLE_BOND;
+      break;
+    }
+    if (data->dropdown.value < (uintptr_t)count) {
+      const s32 was = g_Vars.playerroles[playernum];
+
+      g_Vars.playerroles[playernum] = options[data->dropdown.value];
+
+      // a seat that just became a buddy rolls who it is, so the row under
+      // it shows the result and can be changed
+      if (options[data->dropdown.value] == PLAYERROLE_BUDDY &&
+          was != PLAYERROLE_BUDDY) {
+        g_Vars.buddyoperative[playernum] = -1;
+        tmBuddySeatOperative(playernum);
+      }
+    }
+  } break;
+  case MENUOP_GETSELECTEDINDEX: {
+    if (playernum == 0) {
+      data->dropdown.value = 0;
+      break;
+    }
+    data->dropdown.value = 0;
+    for (s32 i = 0; i < count; i++) {
+      if (options[i] == g_Vars.playerroles[playernum]) {
+        data->dropdown.value = i;
+        break;
+      }
+    }
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1,
+                          playernum);
+  } break;
+  }
+  return 0;
+}
+
+// fojo: the row under a Perfect Buddy seat: which operative from the Team
+// Missions roster sits there. Hidden for any other role, and when the roster
+// is empty (the buddy spawns as vanilla's then).
+MenuItemHandlerResult menuhandlerBuddySeatOperative(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data,
+                                                    s32 seat) {
+  const s32 count = modOperativeCount();
+
+  switch (operation) {
+  case MENUOP_CHECKHIDDEN:
+    return g_Vars.playerroles[seat] != PLAYERROLE_BUDDY || count <= 0;
+  case MENUOP_GETOPTIONCOUNT:
+    data->dropdown.value = count;
+    break;
+  case MENUOP_GETOPTIONTEXT: {
+    const struct modoperative *op = modOperativeAt(data->dropdown.value);
+    return (uintptr_t)(op ? op->name : "");
+  }
+  case MENUOP_SET:
+    if (data->dropdown.value < (uintptr_t)count) {
+      g_Vars.buddyoperative[seat] = data->dropdown.value;
+    }
+    break;
+  case MENUOP_GETSELECTEDINDEX: {
+    const s32 op = tmBuddySeatOperative(seat);
+    data->dropdown.value = op >= 0 ? op : 0;
+  } break;
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerBuddySeat2Operative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerBuddySeatOperative(operation, item, data, 1);
+}
+
+MenuItemHandlerResult menuhandlerBuddySeat3Operative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerBuddySeatOperative(operation, item, data, 2);
+}
+
+MenuItemHandlerResult menuhandlerBuddySeat4Operative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerBuddySeatOperative(operation, item, data, 3);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayerMenuHub(s32 operation, struct menuitem *item,
+                                     union handlerdata *data);
+
+MenuItemHandlerResult menuhandlerBuddyOptionsPlayerMenu(s32 operation,
+                                                        struct menuitem *item,
+                                                        union handlerdata *data,
+                                                        s32 playernum) {
+  switch (operation) {
+  case MENUOP_SET:
+    break;
+  }
+  return 0;
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer1Menu(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerMenu(operation, item, data, 0);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer2Menu(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerMenu(operation, item, data, 1);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer3Menu(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerMenu(operation, item, data, 2);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer4Menu(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerMenu(operation, item, data, 3);
+}
+
+struct menuitem g_TeamPlayerProfilesMenuItems[] = {
 {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[0],
+        0,
+        menuhandlerBuddyOptionsPlayer1Menu,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[1],
+        0,
+        menuhandlerBuddyOptionsPlayer2Menu,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[2],
+        0,
+        menuhandlerBuddyOptionsPlayer3Menu,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[3],
+        0,
+        menuhandlerBuddyOptionsPlayer4Menu,
+    },                  // ""
+    {MENUITEMTYPE_END}, // ""
+};
+
+extern struct menuitem g_TeamMissionsPlayerSetupMenuItems[];
+struct menudialogdef g_TeamMissionPlayerProfilesHubMenu = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Be Your Perfect Self",
+    g_TeamMissionsPlayerSetupMenuItems,
+    menudialogTeamPlayerProfiles,
+    MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUDIALOGFLAG_STARTSELECTS |
+        MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
+extern struct menuitem g_TeamMissionsPlayerSetupPinnedMenuItems[];
+
+// same dialog with Load Player dropped. flags are the same value as above --
+// MENUITEMFLAG_SELECTABLE_OPENSDIALOG is 0x0004, the same bit as
+// MENUDIALOGFLAG_STARTSELECTS, so its appearance in a dialog flags field is a
+// no-op alias rather than a third flag.
+struct menudialogdef g_TeamMissionPlayerProfilesHubPinnedMenu = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Be Your Perfect Self",
+    g_TeamMissionsPlayerSetupPinnedMenuItems,
+    menudialogTeamPlayerProfiles,
+    MENUDIALOGFLAG_STARTSELECTS | MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
+/**
+ * Pick the profile hub to push.
+ *
+ * fojo: when a default profile has been loaded from config, the profile is not
+ * the player's to change, so don't offer a control that cannot change it. keyed
+ * on actually loaded rather than merely configured -- a default naming a file
+ * that isn't there leaves the choice open, which is what you want.
+ */
+struct menudialogdef *teamPlayerProfilesHubDialog(s32 playernum)
+{
+	if (filemgrDefaultProfileLoaded(playernum)) {
+		return &g_TeamMissionPlayerProfilesHubPinnedMenu;
+	}
+
+	return &g_TeamMissionPlayerProfilesHubMenu;
+}
+
+/* intro profile picker
+ */
+
+extern struct menudialogdef g_MpPlayerNameMenuDialog;
+extern struct menudialogdef g_MpLoadPlayerMenuDialog;
+
+static char g_TmTitleProfileTitleBuf[64];
+
+static char *tmTitleProfileGetTitle(void *dialogoritem) {
+  // s32 count = (g_FileLists[0] != NULL) ? g_FileLists[0]->numfiles : 0;
+  // if (count <= 0) {
+  // 	return "Are you sure?";
+  // }
+  sprintf(g_TmTitleProfileTitleBuf, "the dropship is waiting\n");
+  return g_TmTitleProfileTitleBuf;
+}
+
+static char g_TmTitleProfileMarqueeBuf[64];
+static char *tmTitleProfileGetMarquee(void *dialogritem) {
+  s32 count = (g_FileLists[0] != NULL) ? g_FileLists[0]->numfiles : 0;
+  if (count <= 0) {
+    return "onboard them now\n";
+  } else if (count == 1) {
+    return "are they ready?\n";
+  }
+  sprintf(g_TmTitleProfileMarqueeBuf, "there's %d of them\n", count);
+  return g_TmTitleProfileMarqueeBuf;
+}
+
+
+/**
+ * The row that leaves the picker.
+ *
+ * titleTickProfileSelect() moves on when the menu is empty and player one has
+ * a file, so leaving is closing the dialog: the same thing backing out does,
+ * and has always done. This is that, with a name on it and greyed until there
+ * is a player to leave with.
+ */
+static MenuItemHandlerResult tmTitleStartMenuHandler(s32 operation,
+                                                       struct menuitem *item,
+                                                       union handlerdata *data) {
+  switch (operation) {
+  case MENUOP_CHECKDISABLED:
+    return g_PlayerConfigsArray[0].fileguid.fileid == 0;
+  case MENUOP_SET:
+    if (g_PlayerConfigsArray[0].fileguid.fileid != 0) {
+      menuPopDialog();
+    }
+    break;
+  }
+
+  return 0;
+}
+
+// Three rows: take a player that exists, make one, go. The labels are the
+// stock strings for those three things and are placeholders in that sense -
+// what this menu calls them is Catherine's.
+struct menuitem g_TmTitleProfileSelectMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_MPMENU_029, // "Load Player"
+        0,
+        (void *)&g_MpLoadPlayerMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        L_MPMENU_036, // "Start Game"
+        0,
+        tmTitleStartMenuHandler,
+    },
+    {
+        MENUITEMTYPE_MARQUEE,
+        0,
+        MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_MARQUEE_FADEBOTHSIDES,
+        (uintptr_t)&tmTitleProfileGetMarquee,
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_TmTitleProfileSelectMenu = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)&tmTitleProfileGetTitle,
+    g_TmTitleProfileSelectMenuItems,
+    menudialogTeamPlayerProfiles,
+    MENUDIALOGFLAG_STARTSELECTS,
+    NULL,
+};
+
+// Forward declarations for Friends of Joanna carousel
+void tmInitHeadOptions(void);
+s32 tmGetPlayerHead(s32 playernum);
+char *tmGetHeadName(s32 optionindex);
+char *tmMenuTextHeadName(struct menuitem *item);
+char *tmMenuTextDeathCount(struct menuitem *item);
+MenuItemHandlerResult menuhandlerTeamOperativeHead(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data);
+
+struct menuitem g_TeamOperativeModelMenuItems[] = {
+    {
+        MENUITEMTYPE_LABEL,
+        0,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SELECTABLE_CENTRE |
+            MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_DARKERBG,
+        (uintptr_t)&tmMenuTextHeadName,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_LABEL,
+        0,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SELECTABLE_CENTRE |
+            MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_DARKERBG,
+        (uintptr_t)&tmMenuTextDeathCount,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_CAROUSEL,
+        0,
+        0,
+        0,
+        0x00000022,
+        menuhandlerTeamOperativeHead,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_TeamMissionsOperativeModelMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Friend of Joanna",
+    g_TeamOperativeModelMenuItems,
+    menudialogTeamCoopAntiOptions,
+    MENUDIALOGFLAG_0002 | MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
+// Array of female heads for the carousel (max 5 slots: up to 4 fixed + player's
+// CS head) Last slot is for player's CS head, Mikado slot is conditional on AIO
+s32 g_TmHeadOptions[NUM_TM_HEADS] = {0};
+s32 g_TmHeadCount = 0;
+
+// Cache for converted male->female heads per player
+s32 g_TmPlayerHeadCache[MAX_PLAYERS] = {-1, -1, -1, -1};
+// Track which CS head was used to generate the cache
+s32 g_TmPlayerHeadSource[MAX_PLAYERS] = {-1, -1, -1, -1};
+
+// Function for the second label to display serial number flavor text
+char *tmMenuTextDeathCount(struct menuitem *item) {
+  static char buffer[64];
+
+  // Initialize if needed
+  if (g_TmHeadCount == 0) {
+    tmInitHeadOptions();
+  }
+
+  s32 selectedindex = g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex;
+  s32 maxindex = g_TmHeadCount + 1;
+
+  // Ensure valid index
+  if (selectedindex < 0 || selectedindex >= maxindex) {
+    selectedindex = 0;
+  }
+
+  u32 deaths = g_PlayerConfigsArray[g_MpPlayerNum].deaths;
+
+  if (selectedindex == g_TmHeadCount) {
+    // CS Profile: <first2+last2_hex>-<deviceid|fileid>-<deathcount>
+    char *profilename = g_PlayerConfigsArray[g_MpPlayerNum].base.name;
+    s32 fileid = g_PlayerConfigsArray[g_MpPlayerNum].fileguid.fileid;
+    u32 deviceserial =
+        g_PlayerConfigsArray[g_MpPlayerNum].fileguid.deviceserial;
+
+    // Combine deviceserial and fileid
+    u64 combined = ((u64)deviceserial << 32) | (u32)fileid;
+
+    // Convert name to full hex, then extract first 2 and last 2 hex digits
+    char fullhex[9] = {0};
+    s32 namelen = 0;
+    for (s32 i = 0; i < 4 && profilename[i] != '\0' && profilename[i] != '\n';
+         i++) {
+      sprintf(&fullhex[i * 2], "%02x", (u8)profilename[i]);
+      namelen++;
+    }
+
+    // Build first field: first 2 + last 2 hex chars
+    char namefield[5] = {0};
+    if (namelen > 0) {
+      namefield[0] = fullhex[0];
+      namefield[1] = fullhex[1];
+      s32 hexlen = namelen * 2;
+      namefield[2] = fullhex[hexlen - 2];
+      namefield[3] = fullhex[hexlen - 1];
+    }
+
+    sprintf(buffer, "Employee #%s-%llx-%u", namefield, combined,
+            deaths); // Compress consecutive '00' to '0' in the middle field
+    char *src = buffer;
+    char *dst = buffer;
+    bool changed;
+    do {
+      changed = false;
+      src = dst = buffer;
+      while (*src) {
+        if (src[0] == '0' && src[1] == '0' && src > buffer && src[-1] != '-' &&
+            src[2] != '-' && src[2] != '\0') {
+          *dst++ = '0';
+          src += 2;
+          changed = true;
+        } else {
+          *dst++ = *src++;
+        }
+      }
+      *dst = '\0';
+    } while (changed);
+  } else {
+    // Fixed head: <mpheadnum_shifted>-<bodyindex>-<deathcount>
+    s32 mpheadnum = g_TmHeadOptions[selectedindex];
+    u32 shifted = mpheadnum << selectedindex;
+    u8 bodynum = g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum;
+    s32 bodyindex = mpGetBodyId(bodynum);
+
+    const struct modoperative *op = modOperativeAt(selectedindex);
+
+    if (op && op->designation[0]) {
+      // a fixed unit tag from her Operative block, verbatim
+      sprintf(buffer, "%.48s-%u", op->designation, deaths);
+    } else {
+      sprintf(buffer, "CI Combat Unit #%04x-%x-%u", shifted, bodyindex,
+              deaths); // Compress consecutive '00' to '0' in the middle field
+      char *src = buffer;
+      char *dst = buffer;
+      bool changed;
+      do {
+        changed = false;
+        src = dst = buffer;
+        while (*src) {
+          if (src[0] == '0' && src[1] == '0' && src > buffer &&
+              src[-1] != '-' && src[2] != '-' && src[2] != '\0') {
+            *dst++ = '0';
+            src += 2;
+            changed = true;
+          } else {
+            *dst++ = *src++;
+          }
+        }
+        *dst = '\0';
+      } while (changed);
+    }
+  }
+
+  return buffer;
+}
+
+// Function for the label to display current head name
+char *tmMenuTextHeadName(struct menuitem *item) {
+  // Initialize if needed
+  if (g_TmHeadCount == 0) {
+    tmInitHeadOptions();
+  }
+
+  // Update last slot
+  g_TmHeadOptions[g_TmHeadCount] = tmGetPlayerHead(g_MpPlayerNum);
+
+  s32 selectedindex = g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex;
+  s32 maxindex = g_TmHeadCount + 1;
+
+  // Ensure valid index
+  if (selectedindex < 0 || selectedindex >= maxindex) {
+    selectedindex = 0;
+    g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex = 0;
+  }
+
+  return tmGetHeadName(selectedindex);
+}
+
+// A carousel slot's name: the roster's, in roster order.
+static const char *tmHeadDisplayName(s32 optionindex) {
+  const struct modoperative *op = modOperativeAt(optionindex);
+
+  if (op) {
+    return op->name;
+  }
+
+  // an empty roster still has Joanna in slot 0 (tmInitHeadOptions)
+  return optionindex == 0 ? "Joanna Dark" : "Unknown";
+}
+
+/**
+ * The display name of the operative this seat has picked, or NULL when it has
+ * none to speak of: the carousel's last slot is "my own head", which is the
+ * player and not an operative, and an index outside the roster is nobody.
+ * Team missions only - nobody is an operative anywhere else.
+ */
+const char *tmGetPlayerOperativeName(s32 playernum) {
+  s32 index;
+
+  if (!g_MissionConfig.isteam || playernum < 0 || playernum >= MAX_PLAYERS) {
+    return NULL;
+  }
+
+  // a counter-operative is not on the roster's side: no operative name
+  if (g_Vars.playerroles[playernum] == PLAYERROLE_ANTI) {
+    return NULL;
+  }
+
+  index = g_PlayerConfigsArray[playernum].teamagentindex;
+
+  if (index < 0 || index >= g_TmHeadCount) {
+    return NULL;
+  }
+
+  return tmHeadDisplayName(index);
+}
+
+// Get the name for a head option in the carousel
+char *tmGetHeadName(s32 optionindex) {
+  static char buffer[64];
+
+  if (optionindex < 0 || optionindex >= g_TmHeadCount + 1) {
+    return "Unknown";
+  }
+
+  if (optionindex == g_TmHeadCount) {
+    // Last slot is player's CS head - display profile name
+    char *profilename = g_PlayerConfigsArray[g_MpPlayerNum].base.name;
+
+    // Copy name without newline/null terminator issues
+    s32 i = 0;
+    while (i < 11 && profilename[i] != '\0' && profilename[i] != '\n') {
+      buffer[i] = profilename[i];
+      i++;
+    }
+    buffer[i] = '\0';
+
+    return buffer;
+  }
+
+  return (char *)tmHeadDisplayName(optionindex);
+}
+
+// The carousel's options are the Team Missions roster (modconfig Operative
+// blocks, mod.c) in roster order, so a carousel slot below g_TmHeadCount is
+// a roster index. A roster with nobody on it still offers Joanna.
+void tmInitHeadOptions(void) {
+  const s32 count = modOperativeCount();
+
+  g_TmHeadCount = 0;
+
+  for (s32 i = 0; i < count && g_TmHeadCount < NUM_TM_HEADS - 1; ++i) {
+    g_TmHeadOptions[g_TmHeadCount++] = modOperativeAt(i)->mpheadnum;
+  }
+
+  if (g_TmHeadCount == 0) {
+    g_TmHeadOptions[g_TmHeadCount++] = HEAD_TM_JOANNA;
+  }
+  // Last slot reserved for player's CS head (added in tmGetPlayerHead)
+}
+
+// Convert a HEAD_ constant to mpheadnum by searching g_MpHeads
+s32 tmHeadnumToMpheadnum(s32 headnum) {
+  for (s32 i = 0; i < mpGetNumHeads2(); i++) {
+    if (mpGetHeadId(i) == headnum) {
+      return i;
+    }
+  }
+  return 0; // Default to Joanna
+}
+
+// Get the appropriate female head for a player
+// If player's CS head is male, return a female alternative
+s32 tmGetPlayerHead(s32 playernum) {
+  s32 cshead = g_PlayerConfigsArray[playernum].base.mpheadnum;
+  s32 maxheads = mpGetNumHeads2();
+
+  // Clamp to valid range
+  if (cshead < 0 || cshead >= maxheads) {
+    cshead = 0; // Default to Joanna
+  }
+
+  s32 headnum = mpGetHeadId(cshead);
+
+  // If CS head is female, return it as-is
+  if (headnum >= 0 && headnum < g_NumHeadsAndBodies) {
+    if (!g_HeadsAndBodies[headnum].ismale) {
+      return cshead;
+    }
+  }
+
+  // CS head is male, convert to female
+  // Invalidate cache if CS head changed
+  if (g_TmPlayerHeadSource[playernum] != cshead) {
+    g_TmPlayerHeadCache[playernum] = -1;
+    g_TmPlayerHeadSource[playernum] = cshead;
+  }
+
+  // 🧀
+  // if you're using one of Brett's pd or gex heads,
+  // spawn as Cass
+  s32 brettheads[3] = {
+      modLookupHeadByName("head_jones"),
+      modLookupHeadByName("head_jones0"),
+      modLookupHeadByName("head_pilot"),
+  };
+  u8 isbrett = 0;
+  for (s32 i = 0; i < 3; i++) {
+    if (brettheads[i] == cshead) {
+      isbrett = 1;
+      break;
+    }
+  }
+
+  // 🧑🏻‍🦰
+  // if you're using a cs head that I used when
+  // I was repping, spawn as me instead lmao
+  u8 boymoderdetected = 0;
+  s32 reppingheads[2] = {
+      modLookupHeadByName("head_gareth"),
+      modLookupHeadByName("head_neil2"),
+  };
+  for (s32 i = 0; i < 3; i++) {
+    if (reppingheads[i] == cshead) {
+      boymoderdetected = 1;
+      break;
+    }
+  }
+
+  // Use cached conversion if available
+  if (g_TmPlayerHeadCache[playernum] < 0) {
+    // 🧀
+    if (isbrett) {
+      g_TmPlayerHeadCache[playernum] = (1 << 3);
+    } else if (boymoderdetected) {
+      g_TmPlayerHeadCache[playernum] = modLookupHeadByName("head_catherine");
+    } else {
+      // Pick a random female head from all available female CS heads
+      // g_MpFemaleHeads contains 7 female HEAD_ constants, convert to mpheadnum
+      s32 randomIndex = rngRandom() % 7;
+      s32 femaleHeadnum = g_MpFemaleHeads[randomIndex];
+      g_TmPlayerHeadCache[playernum] = tmHeadnumToMpheadnum(femaleHeadnum);
+    }
+  }
+  return g_TmPlayerHeadCache[playernum];
+}
+
+MenuItemHandlerResult menuhandlerTeamOperativeHead(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
+  f32 diffframe;
+  s32 headnum;
+  s32 maxindex;
+  s32 selectedindex;
+
+  static struct modelpartvisibility visibility[] = {
+      {MODELPART_HEAD_SUNGLASSES, false},
+      {MODELPART_HEAD_EYESCLOSED, false},
+      {MODELPART_HEAD_HUDPIECE, false},
+      {255, false},
+  };
+
+  switch (operation) {
+  case MENUOP_GETOPTIONCOUNT:
+    // Initialize head options if not already done
+    if (g_TmHeadCount == 0) {
+      tmInitHeadOptions();
+      // sysLogPrintf(LOG_NOTE, "FoJo carousel: initialized %d head options
+      // (count+1=%d)", g_TmHeadCount, g_TmHeadCount + 1);
+    }
+    // Fixed options + 1 for player's CS profile head
+    data->carousel.value = g_TmHeadCount + 1;
+    break;
+
+  case MENUOP_11:
+    // Initialize head options if needed
+    if (g_TmHeadCount == 0) {
+      tmInitHeadOptions();
+    }
+
+    // Update the last slot with player's appropriate head
+    g_TmHeadOptions[g_TmHeadCount] = tmGetPlayerHead(g_MpPlayerNum);
+
+    // Rotate model and update head
+    diffframe = g_Menus[g_MpPlayerNum].menumodel.curroty +
+                0.01f * g_Vars.diffframe60freal;
+    g_Menus[g_MpPlayerNum].menumodel.newroty = diffframe;
+    g_Menus[g_MpPlayerNum].menumodel.curroty = diffframe;
+
+    // Read selected index from the player config (canonical source)
+    // NOTE: data->carousel.value is uninitialized here when no left/right
+    // input occurred this frame, since menuitemCarouselTick only populates
+    // data via MENUOP_SET when inputs->leftright != 0.
+    selectedindex = g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex;
+    maxindex = g_TmHeadCount + 1;
+    if (selectedindex >= 0 && selectedindex < maxindex) {
+      s32 mpheadnum = g_TmHeadOptions[selectedindex];
+      headnum = mpGetHeadId(mpheadnum);
+
+      if (headnum >= 0) {
+        g_Menus[g_MpPlayerNum].menumodel.newparams =
+            MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
+        g_Menus[g_MpPlayerNum].menumodel.isperfecthead = false;
+      }
+    }
+
+    g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 = 0;
+    g_Menus[g_MpPlayerNum].menumodel.partvisibility = visibility;
+    g_Menus[g_MpPlayerNum].menumodel.zoom = 30;
+    break;
+
+  case MENUOP_SET:
+    // Initialize head options if needed for bounds checking
+    if (g_TmHeadCount == 0) {
+      tmInitHeadOptions();
+    }
+
+    maxindex = g_TmHeadCount + 1;
+    selectedindex = data->carousel.value;
+
+    // Handle wrapping: -1 wraps to last option
+    if (selectedindex < 0) {
+      selectedindex = maxindex - 1;
+    } else if (selectedindex >= maxindex) {
+      selectedindex = 0;
+    }
+
+    g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex = selectedindex;
+    if (g_PlayerConfigsArray[g_MpPlayerNum].configindex >= 0) {
+      // by name, so the pick outlives this modlist's roster order
+      mpProfileStoreOperative(g_PlayerConfigsArray[g_MpPlayerNum].configindex,
+                              selectedindex);
+    }
+    data->carousel.value = selectedindex;
+    mpProfileMarkDirty(g_MpPlayerNum);
+    // sysLogPrintf(LOG_NOTE, "FoJo carousel SET: player %d -> index %d
+    // (mpheadnum=%d)", g_MpPlayerNum, selectedindex,
+    // g_TmHeadOptions[selectedindex]); Fall through to MENUOP_FOCUS
+  case MENUOP_FOCUS:
+    // Initialize head options if needed
+    if (g_TmHeadCount == 0) {
+      tmInitHeadOptions();
+    }
+
+    // Update last slot with converted head
+    g_TmHeadOptions[g_TmHeadCount] = tmGetPlayerHead(g_MpPlayerNum);
+
+    g_Menus[g_MpPlayerNum].menumodel.loaddelay = 3;
+
+    menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1,
+                       MENUMODELFLAG_HASSCALE);
+
+    g_Menus[g_MpPlayerNum].menumodel.curposx = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curposy = 0;
+
+    g_Menus[g_MpPlayerNum].menumodel.newposx = 0;
+    g_Menus[g_MpPlayerNum].menumodel.newposy = -3;
+
+    g_Menus[g_MpPlayerNum].menumodel.curscale = 0.01f;
+
+    g_Menus[g_MpPlayerNum].menumodel.curroty = -0.3f;
+    g_Menus[g_MpPlayerNum].menumodel.newroty = -0.3f;
+
+    g_Menus[g_MpPlayerNum].menumodel.newscale = 1;
+    g_Menus[g_MpPlayerNum].menumodel.zoom = 30;
+
+    // Load the initial head model
+    selectedindex = g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex;
+    maxindex = g_TmHeadCount + 1;
+    if (selectedindex >= 0 && selectedindex < maxindex) {
+      s32 mpheadnum = g_TmHeadOptions[selectedindex];
+      headnum = mpGetHeadId(mpheadnum);
+
+      if (headnum >= 0) {
+        g_Menus[g_MpPlayerNum].menumodel.newparams =
+            MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
+        g_Menus[g_MpPlayerNum].menumodel.isperfecthead = false;
+      }
+    }
+
+    g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 = 0;
+    g_Menus[g_MpPlayerNum].menumodel.partvisibility = visibility;
+    break;
+
+  case MENUOP_GETSELECTEDINDEX:
+    // Initialize head options if needed
+    if (g_TmHeadCount == 0) {
+      tmInitHeadOptions();
+    }
+
+    maxindex = g_TmHeadCount + 1;
+    data->carousel.value = g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex;
+
+    // Initialize to 0 if invalid or unset
+    if (data->carousel.value < 0 || data->carousel.value >= maxindex) {
+      data->carousel.value = 0;
+      g_PlayerConfigsArray[g_MpPlayerNum].teamagentindex = 0;
+    }
+    break;
+
+  case MENUOP_21:
+    break;
+
+  case MENUOP_GETOPTIONTEXT:
+    // Update last slot before returning name
+    g_TmHeadOptions[g_TmHeadCount] = tmGetPlayerHead(g_MpPlayerNum);
+    return (uintptr_t)tmGetHeadName(data->carousel.value);
+  }
+
+  return 0;
+}
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayerMenuHub(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
+
+  switch (operation) {
+  case MENUOP_SET: {
+    printf("menuhandlerBuddyOptionsPlayerMenuHub pushing\n");
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+      updatePlayerName(i);
+    }
+    menuPushDialog(teamPlayerProfilesHubDialog(g_MpPlayerNum));
+  } break;
+  }
+  return 0;
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer1Assign(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 0);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer2Assign(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 1);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer3Assign(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 2);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsPlayer4Assign(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 3);
+}
+
+MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	const u16 labels[] = {
 		L_OPTIONS_261, // "Human"
 		L_OPTIONS_262, // "1 Simulant"
@@ -1566,6 +2857,407 @@ struct menuitem g_CoopOptionsMenuItems[] = {
 	{ MENUITEMTYPE_END }, // ""
 };
 
+char g_TeamMissionMarqueeText[256] = "\0";
+struct menuitem g_TeamMissionOptionsMenuItems[] = {
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_OPTIONS_256, // "Radar On"
+        0,
+        menuhandlerCoopRadar,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_OPTIONS_257, // "Friendly Fire"
+        0,
+        menuhandlerCoopFriendlyFire,
+    },
+    {MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT,
+     (uintptr_t)"Difficulty", 0, menuhandlerTeamMissionDifficultyDropdown},
+    {
+        MENUITEMTYPE_SLIDER,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)"Lives",
+        0x00000065, // 0-101 range (representing -1 to 100)
+        menuhandlerTeamLives,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0,
+        0,
+        NULL,
+    }, // ""
+    {
+        MENUITEMTYPE_SLIDER,
+        1,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)"AI Health", // "Enemy Health:"
+        0x000000ff,
+        menuhandlerPdModeSetting,
+    },
+    {
+        MENUITEMTYPE_SLIDER,
+        2,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)"AI Damage", // "Enemy Damage:"
+        0x000000ff,
+        menuhandlerPdModeSetting,
+    },
+    {
+        MENUITEMTYPE_SLIDER,
+        3,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)"AI Accuracy", // "Enemy Accuracy:"
+        0x000000ff,
+        menuhandlerPdModeSetting,
+    },
+    // {
+    // 	MENUITEMTYPE_SEPARATOR,
+    // 	0,
+    // 	0,
+    // 	0,
+    // 	0,
+    // 	NULL,
+    // }, // ""
+    {
+        MENUITEMTYPE_SLIDER,
+        4,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)g_PlayerNamesHP[0],
+        0x000000ff,
+        menuhandlerTeamHandicapPlayer1,
+    },
+    {
+        MENUITEMTYPE_SLIDER,
+        5,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)g_PlayerNamesHP[1],
+        0x000000ff,
+        menuhandlerTeamHandicapPlayer2,
+    },
+    {
+        MENUITEMTYPE_SLIDER,
+        6,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)g_PlayerNamesHP[2],
+        0x000000ff,
+        menuhandlerTeamHandicapPlayer3,
+    },
+    {
+        MENUITEMTYPE_SLIDER,
+        7,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_SLIDER_ALTSIZE,
+        (uintptr_t)g_PlayerNamesHP[3],
+        0x000000ff,
+        menuhandlerTeamHandicapPlayer4,
+    },
+    {MENUITEMTYPE_END}, // ""
+};
+
+struct menuitem g_TeamPlayerRolesMenuItems[] = {
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[0],
+        0,
+        menuhandlerBuddyOptionsPlayer1Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[1],
+        0,
+        menuhandlerBuddyOptionsPlayer2Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"    as",
+        0,
+        menuhandlerBuddySeat2Operative,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[2],
+        0,
+        menuhandlerBuddyOptionsPlayer3Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"    as",
+        0,
+        menuhandlerBuddySeat3Operative,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)g_PlayerNames[3],
+        0,
+        menuhandlerBuddyOptionsPlayer4Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"    as",
+        0,
+        menuhandlerBuddySeat4Operative,
+    }, // ""
+    {MENUITEMTYPE_SEPARATOR},
+    {
+        MENUITEMTYPE_MARQUEE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SMALLFONT |
+            MENUITEMFLAG_MARQUEE_FADEBOTHSIDES,
+        (uintptr_t)"Warning: Mixing Counter/Co Operative roles is "
+                   "experimental.",
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END}, // ""
+};
+
+/*
+ * Team Missions Hub -> Mission Select
+ * Team MIssions Hub -> Player Profiles
+ * Team Missions Hub -> Player Roles
+ * Team Missions Hub -> Mission Options
+ *
+ */
+
+struct menudialogdef g_TeamMissionPlayerRolesHubMenu = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Build Your Perfect Team", // "Team-Operative Options"
+    g_TeamPlayerRolesMenuItems,
+    menudialogTeamCoopAntiOptions,
+    MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUDIALOGFLAG_STARTSELECTS |
+        MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
+MenuItemHandlerResult menuhandlerTeamPlayerRolesHub(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    updatePlayerNames();
+    menuPushDialog(&g_TeamMissionPlayerRolesHubMenu);
+  }
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerTeamStartMission(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    if (!g_MissionConfig.stagenum ||
+        g_MissionConfig.stagenum == STAGE_CITRAINING) {
+      g_MissionConfig.stagenum = STAGE_DEFECTION;
+    }
+    g_MissionConfig.pdmode = true;
+    g_MissionConfig.pdmodehealthf =
+        func0f1036ac(g_MissionConfig.pdmodehealth, PDMODEPROP_HEALTH);
+    g_MissionConfig.pdmodedamagef =
+        func0f1036ac(g_MissionConfig.pdmodedamage, PDMODEPROP_DAMAGE);
+    g_MissionConfig.pdmodeaccuracyf =
+        func0f1036ac(g_MissionConfig.pdmodeaccuracy, PDMODEPROP_ACCURACY);
+    menuPushDialog(&g_4PAcceptMissionMenuDialog);
+  }
+
+  if (operation == MENUOP_CHECKDISABLED) {
+    // fojo: startable with the operative alone - see
+    // menuhandlerTeamOptionsContinue.
+    return false;
+  }
+  return 0;
+}
+
+struct menuitem g_SelectTeamMissionMenuItems[] = {
+    {
+        MENUITEMTYPE_LIST,
+        0,
+        MENUITEMFLAG_LIST_CUSTOMRENDER,
+        0x000000eb,
+        0,
+        menuhandlerMissionList,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_TeamMissionSelectMissionMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_122, // "Mission Select"
+    g_SelectTeamMissionMenuItems,
+    NULL,
+    MENUDIALOGFLAG_STARTSELECTS,
+    NULL,
+};
+
+struct menudialogdef g_TeamMissionOptionsDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Mission Options",
+    g_TeamMissionOptionsMenuItems,
+    menudialogTeamCoopAntiOptions, // HACK: this just updates the player names
+    MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_MPLOCKABLE,
+    0};
+
+MenuItemHandlerResult menuhandlerTeamMissionSelect(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
+  if (operation == MENUOP_OPEN) {
+    teamMissionConfigStrUpdateMarquee();
+  }
+  if (operation == MENUOP_SET) {
+    menuPushDialog(&g_TeamMissionSelectMissionMenuDialog);
+  }
+
+  return 0;
+}
+
+char *langGetStageName(s32 stagenum);
+char g_TeamMissionConfig_marqueestring[1024];
+char *teamMissionConfigStrGetMarquee(struct menuitem *item) {
+  return g_TeamMissionConfig_marqueestring;
+}
+
+void teamMissionConfigStrUpdateMarquee() {
+  // setup stage name
+  s32 nextstagenum = g_MissionConfig.stagenum;
+  if (nextstagenum == 0) {
+    nextstagenum = STAGE_DEFECTION;
+  }
+  // Reset invalid stages to Defection in team missions mode
+  if (g_MissionConfig.isteam &&
+      (nextstagenum == STAGE_DUEL || nextstagenum == STAGE_CITRAINING)) {
+    nextstagenum = STAGE_DEFECTION;
+    g_MissionConfig.stagenum = STAGE_DEFECTION;
+  }
+  char *nextStageName = langGetStageName(nextstagenum);
+
+  // setup player names
+  char player1Name[ARRAYCOUNT(g_PlayerConfigsArray[0].base.name)];
+  char player2Name[ARRAYCOUNT(g_PlayerConfigsArray[1].base.name)];
+  char player3Name[ARRAYCOUNT(g_PlayerConfigsArray[2].base.name)];
+  char player4Name[ARRAYCOUNT(g_PlayerConfigsArray[3].base.name)];
+  strTrimToFirstNewline(g_PlayerConfigsArray[0].base.name, player1Name,
+                        ARRAYCOUNT(g_PlayerConfigsArray[0].base.name));
+  strTrimToFirstNewline(g_PlayerConfigsArray[1].base.name, player2Name,
+                        ARRAYCOUNT(g_PlayerConfigsArray[1].base.name));
+  strTrimToFirstNewline(g_PlayerConfigsArray[2].base.name, player3Name,
+                        ARRAYCOUNT(g_PlayerConfigsArray[2].base.name));
+  strTrimToFirstNewline(g_PlayerConfigsArray[3].base.name, player4Name,
+                        ARRAYCOUNT(g_PlayerConfigsArray[3].base.name));
+
+  // TODO: remove debug text
+  // printf("Player 1: %s\n", player1Name);
+  // printf("Player 2: %s\n", player2Name);
+  // printf("Player 3: %s\n", player3Name);
+  // printf("Player 4: %s\n", player4Name);
+
+  sprintf(g_TeamMissionConfig_marqueestring,
+          "Mission: %s | %s: %s, %s: %s, %s: %s, %s: %s\n\0", nextStageName,
+          player1Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[0]],
+          player2Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[1]],
+          player3Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[2]],
+          player4Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[3]]);
+
+  // TODO: remove debug text
+  // printf("Marquee: %s\n", g_TeamMissionConfig_marqueestring);
+}
+
+struct menudialogdef g_TeamMissionPlayerSetupMenuDialog;
+struct menuitem g_TeamMissionsHubMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Mission Select",
+        0,
+        menuhandlerTeamMissionSelect,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Mission Options",
+        0,
+        (void *)&g_TeamMissionOptionsDialog, // menuHandlerTeamMissionOptions,
+    },                                       // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Operative Profile",
+        0,
+        menuhandlerBuddyOptionsPlayerMenuHub,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Operative Model",
+        0,
+        (void *)&g_TeamMissionsOperativeModelMenuDialog,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Player Roles",
+        0, // (uintptr_t)&mpGetCurrentPlayerName,
+        menuhandlerTeamPlayerRolesHub,
+    }, // ""
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Start Mission",
+        0,
+        menuhandlerTeamStartMission,
+    }, // ""
+    {MENUITEMTYPE_SEPARATOR},
+    {
+        MENUITEMTYPE_MARQUEE,
+        0,
+        MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_MARQUEE_FADEBOTHSIDES,
+        (uintptr_t)&teamMissionConfigStrGetMarquee,
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END}, // ""
+};
+
+struct menudialogdef g_TeamMissionsHubMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Team Missions Setup",
+    g_TeamMissionsHubMenuItems,
+    NULL,
+    MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUDIALOGFLAG_STARTSELECTS |
+        MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
 struct menudialogdef g_CoopOptionsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_255, // "Co-Operative Options"
@@ -1674,6 +3366,26 @@ MenuItemHandlerResult menuhandlerCoopDifficulty(s32 operation,
 		lvSetDifficulty(g_MissionConfig.difficulty);
 		menuPopDialog();
 		menuPushDialog(&g_CoopOptionsMenuDialog);
+    break;
+  case MENUOP_CHECKDISABLED:
+    if (!isStageDifficultyUnlocked(g_MissionConfig.stageindex, item->param)) {
+      return true;
+    }
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandlerTeamDifficulty(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
+  switch (operation) {
+  case MENUOP_SET:
+    g_MissionConfig.pdmode = false;
+    g_MissionConfig.difficulty = item->param;
+    lvSetDifficulty(g_MissionConfig.difficulty);
+    menuPopDialog();
+    // menuPushDialog(&g_TeamOptionsMenuDialog);
 		break;
 	case MENUOP_CHECKDISABLED:
 		if (!isStageDifficultyUnlocked(g_MissionConfig.stageindex, item->param)) {
@@ -1728,6 +3440,50 @@ struct menuitem g_CoopMissionDifficultyMenuItems[] = {
 	{ MENUITEMTYPE_END },
 };
 
+struct menuitem g_TeamMissionDifficultyMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        L_OPTIONS_251, // "Agent"
+        0,
+        menuhandlerTeamDifficulty,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        1,
+        0,
+        L_OPTIONS_252, // "Special Agent"
+        0,
+        menuhandlerTeamDifficulty,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        2,
+        0,
+        L_OPTIONS_253, // "Perfect Agent"
+        0,
+        menuhandlerTeamDifficulty,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_254, // "Cancel"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
 struct menudialogdef g_CoopMissionDifficultyMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_248, // "Select Difficulty"
@@ -1737,8 +3493,18 @@ struct menudialogdef g_CoopMissionDifficultyMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerAntiDifficulty(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+struct menudialogdef g_TeamMissionDifficultyMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_248, // "Select Difficulty"
+    g_TeamMissionDifficultyMenuItems,
+    NULL,
+    MENUDIALOGFLAG_STARTSELECTS,
+    NULL,
+};
+
+MenuItemHandlerResult menuhandlerAntiDifficulty(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		g_MissionConfig.pdmode = false;
@@ -1829,8 +3595,21 @@ struct solostage g_SoloStages[NUM_SOLOSTAGES] = {
 	{ STAGE_DUEL,          0x1c, L_OPTIONS_171, L_OPTIONS_003, L_OPTIONS_171   },
 };
 
-s32 getNumUnlockedSpecialStages(void)
-{
+// searches g_SoloStages for the stage with the given stagenum
+// and returns the name of the stage
+char *langGetStageName(s32 stagenum) {
+  if (stagenum == -1) {
+    return NULL;
+  }
+  for (s32 i = 0; i < NUM_SOLOSTAGES; i++) {
+    if (g_SoloStages[i].stagenum == stagenum) {
+      return langGet(g_SoloStages[i].name3);
+    }
+  }
+  return NULL;
+}
+
+s32 getNumUnlockedSpecialStages(bool isMultiplayerMode) {
 	s32 count = 0;
 	s32 offsetforduel = 1;
 	s32 i;
@@ -1841,7 +3620,7 @@ s32 getNumUnlockedSpecialStages(void)
 		}
 	}
 
-	if (g_MissionConfig.iscoop || g_MissionConfig.isanti) {
+  if (isMultiplayerMode) {
 		offsetforduel = 0;
 	} else {
 		for (i = 0; i < (VERSION >= VERSION_NTSC_1_0 ? 32 : 33); i++) {
@@ -1893,7 +3672,9 @@ static s32 missionListNumMod(void) { return 0; }
 #endif
 
 static s32 missionListNumSpecial(void) {
-  return getNumUnlockedSpecialStages();
+  return getNumUnlockedSpecialStages(g_MissionConfig.isteam ||
+                                     g_MissionConfig.iscoop ||
+                                     g_MissionConfig.isanti);
 }
 
 static s32 missionListNumExtra(void) {
@@ -1991,8 +3772,8 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 					stageiscomplete = true;
 				}
 
-				if ((g_MissionConfig.iscoop || g_MissionConfig.isanti)
-						&& (g_GameFile.coopcompletions[j] & (1 << i))) {
+        if ((g_MissionConfig.isteam) &&
+            (g_GameFile.coopcompletions[j] & (1 << i))) {
 					stageiscomplete = true;
 				}
 			}
@@ -2009,7 +3790,10 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 	case MENUOP_GETOPTIONTEXT:
 		if (data->list.unk04u32 == 0) {
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp18c);
-			data->list.unk04u32 = sp18c.list.value - getNumUnlockedSpecialStages();
+      data->list.unk04u32 = sp18c.list.value - getNumUnlockedSpecialStages(
+                                                   g_MissionConfig.isteam ||
+                                                   g_MissionConfig.iscoop ||
+                                                   g_MissionConfig.isanti);
 		}
 
 		if (data->list.value < data->list.unk04u32) {
@@ -2045,8 +3829,12 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 		g_Vars.normmplayerisrunning = false;
     g_MissionConfig.stagenum = missionStagenum(sp188);
 		g_MissionConfig.stageindex = sp188;
+    teamMissionConfigStrUpdateMarquee();
 
-		if (g_MissionConfig.iscoop) {
+    if (g_MissionConfig.isteam) {
+      menuPopDialog();
+      // menuPushDialog(&g_TeamMissionDifficultyMenuDialog);
+    } else if (g_MissionConfig.iscoop) {
 			menuPushDialog(&g_CoopMissionDifficultyMenuDialog);
 		} else if (g_MissionConfig.isanti) {
 			menuPushDialog(&g_AntiMissionDifficultyMenuDialog);
@@ -2104,7 +3892,12 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 	case MENUOP_GETGROUPSTARTINDEX:
     if (data->list.unk0c + 1 == data->list.value) {
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp13c);
-			data->list.groupstartindex = sp13c.list.value - getNumUnlockedSpecialStages();
+      data->list.groupstartindex = sp13c.list.value - missionListNumMod();
+    } else if (data->list.unk0c == data->list.value) {
+      menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp13c);
+      data->list.groupstartindex =
+          sp13c.list.value -
+          missionListNumExtra();
 		} else {
 			data->list.groupstartindex = groups[data->list.value].offset;
 		}
@@ -2117,7 +3910,8 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 
 		if (data->type19.unk0c == 0) {
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &spdc);
-			data->type19.unk0c = spdc.list.value - getNumUnlockedSpecialStages();
+      data->type19.unk0c = spdc.list.value -
+                           missionListNumExtra();
 		}
 
     s32 modidx = -1;
@@ -2131,7 +3925,11 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 			stageindex = func0f104720(data->type19.unk04u32 - data->type19.unk0c);
 		}
 
-		// Draw the thumbnail
+    // Draw the thumbnail. A mod mission has no slot in g_TexGeneralConfigs
+    // (13..33 are the 21 campaign thumbnails; 34 and 36 are the pips), so
+    // it draws none.
+    u32 nummenus = menuGetNumDialogs();
+    if (nummenus < 2 && modidx < 0) {
 		gDPPipeSync(gdl++);
 		gDPSetTexturePersp(gdl++, G_TP_NONE);
 		gDPSetAlphaCompare(gdl++, G_AC_NONE);
@@ -2154,14 +3952,15 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 		gDPSetTextureFilter(gdl++, G_TF_POINT);
 #endif
 
-		gSPTextureRectangle(gdl++,
-				((renderdata->x + 4) << 2) * g_ScaleX, (renderdata->y + 3) << 2,
-				((renderdata->x + 60) << 2) * g_ScaleX, (renderdata->y + 39) << 2,
-				G_TX_RENDERTILE, 0, 0x0480, 1024 / g_ScaleX, -1024);
+      gSPTextureRectangle(gdl++, ((renderdata->x + 4) << 2) * g_ScaleX,
+                          (renderdata->y + 3) << 2,
+                          ((renderdata->x + 60) << 2) * g_ScaleX,
+                          (renderdata->y + 39) << 2, G_TX_RENDERTILE, 0, 0x0480,
+                          1024 / g_ScaleX, -1024);
+    }
 
-		if (g_MissionConfig.isanti) {
-			// No stars
-		} else if (g_MissionConfig.iscoop) {
+    if (menuGetNumDialogs() < 2) {
+      if (g_MissionConfig.isteam) {
 			texSelect(&gdl, &g_TexGeneralConfigs[36], 2, 0, 2, true, NULL);
 
 			gDPSetCycleType(gdl++, G_CYC_1CYCLE);
@@ -2232,15 +4031,24 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
                               0, ENVIRONMENT, 0);
 				}
 
-				gSPTextureRectangle(gdl++,
-						((renderdata->x + relx) << 2) * g_ScaleX, (renderdata->y + 25) << 2,
-						((renderdata->x + relx + 14) << 2) * g_ScaleX, (renderdata->y + 39) << 2,
-						G_TX_RENDERTILE, 0x0010, 0x01c0, 1024 / g_ScaleX, -1024);
+          gSPTextureRectangle(gdl++, ((renderdata->x + relx) << 2) * g_ScaleX,
+                              (renderdata->y + 25) << 2,
+                              ((renderdata->x + relx + 14) << 2) * g_ScaleX,
+                              (renderdata->y + 39) << 2, G_TX_RENDERTILE,
+                              0x0010, 0x01c0, 1024 / g_ScaleX, -1024);
+        }
 			}
 		}
 
+    if (menuGetNumDialogs() < 2) {
 		x = renderdata->x + 62;
 		y = renderdata->y + 3;
+    } else {
+      x = renderdata->x + 12;
+      y = renderdata->y + 12;
+      if (menuGetNumDialogs() > 2)
+        y += 4;
+    }
 
 		gdl = text0f153628(gdl);
 
@@ -2248,14 +4056,27 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
     strcpy(text, missionListName1(stageindex, modidx));
 		strcat(text, "\n");
 
-		gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicMd, g_FontHandelGothicMd,
-				renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
+    struct font *font = g_FontHandelGothicMd;
+    struct font *fontsm = g_FontHandelGothicSm;
+    struct fontchar *chars = g_CharsHandelGothicMd;
+    struct fontchar *charssm = g_CharsHandelGothicSm;
+
+    if (menuGetNumDialogs() > 1) {
+      font = g_FontHandelGothicSm;
+      fontsm = g_FontHandelGothicXs;
+      chars = g_CharsHandelGothicSm;
+      charssm = g_CharsHandelGothicXs;
+    }
+    gdl =
+        textRenderProjected(gdl, &x, &y, text, chars, font, renderdata->colour,
+                            viGetWidth(), viGetHeight(), 0, 0);
 
 		// Draw last part of name
     strcpy(text, missionListName2(stageindex, modidx));
 
-		gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm,
-				renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
+    gdl = textRenderProjected(gdl, &x, &y, text, charssm, fontsm,
+                              renderdata->colour, viGetWidth(), viGetHeight(),
+                              0, 0);
 
 		gdl = text0f153780(gdl);
 
@@ -2268,15 +4089,23 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation,
 	return 0;
 }
 
-MenuDialogHandlerResult menudialog0010559c(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
-	switch (operation) {
-	case MENUOP_OPEN:
-		break;
-	case MENUOP_CLOSE:
-		if ((g_Vars.modifiedfiles & MODFILE_GAME) && g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
+/**
+ * Write out whatever the options handlers marked in g_Vars.modifiedfiles: the
+ * game file (solo only) and the boss file. What the Options dialog does when
+ * it closes, and what fojOS's options panel does after a change. Returns false
+ * when the game file save failed; the flags are cleared either way, as they
+ * always were.
+ */
+bool menuCommitOptionChanges(void) {
+  bool ok = true;
+
+  if (g_Vars.modifiedfiles & MODFILE_GAME) {
+    saveQueueMarkConfig();
+
+    if (g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
 			if (filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_001, 0) == 0) {
-				data->dialog1.preventclose = true;
+        ok = false;
+      }
 			}
 
 			g_Vars.modifiedfiles &= ~MODFILE_GAME;
@@ -2285,6 +4114,20 @@ MenuDialogHandlerResult menudialog0010559c(s32 operation, struct menudialogdef *
 		if (g_Vars.modifiedfiles & MODFILE_BOSS) {
 			bossfileSave();
 			g_Vars.modifiedfiles &= ~MODFILE_BOSS;
+  }
+
+  return ok;
+}
+
+MenuDialogHandlerResult menudialog0010559c(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
+  switch (operation) {
+  case MENUOP_OPEN:
+    break;
+  case MENUOP_CLOSE:
+    if (!menuCommitOptionChanges()) {
+      data->dialog1.preventclose = true;
 		}
 		break;
 	}
@@ -2379,17 +4222,68 @@ MenuItemHandlerResult menuhandlerControlStyle(s32 operation,
                                               union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		if (PLAYERCOUNT() >= 2) {
-			menuPushDialog(&g_2PMissionControlStyleMenuDialog);
+      // menuPushDialog(&g_2PMissionControlStyleMenuDialog);
+      menuPushDialog(&g_MpControlMenuDialog);
 		} else {
-			menuPushDialog(&g_SoloMissionControlStyleMenuDialog);
+      menuPushDialog(&g_MpControlMenuDialog);
+      // menuPushDialog(&g_SoloMissionControlStyleMenuDialog);
 		}
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandler001057ec(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerOpenMpControlForCurrentPlayer(s32 operation, struct menuitem *item,
+                                         union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    u32 mpchrnum;
+
+    // In front-end menus before mission runtime exists, keep editing tied to
+    // the active menu player instead of hard-mapping param3=4 to player 0.
+    if (g_Vars.currentplayerstats == NULL && item->param3 == 4 &&
+        g_MpPlayerNum >= 0 && g_MpPlayerNum < MAX_PLAYERS) {
+      mpchrnum = g_MpPlayerNum;
+    } else {
+      mpchrnum = menuResolveOptionMpChrNum(item);
+    }
+
+    if (mpchrnum >= MAX_PLAYERS) {
+      mpchrnum = 0;
+    }
+
+    g_MpPlayerNum = mpchrnum;
+    menuPushDialog(&g_MpControlMenuDialog);
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult
+menuhandlerOpenDisplayForCurrentPlayer(s32 operation, struct menuitem *item,
+                                       union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    u32 mpchrnum;
+
+    if (g_Vars.currentplayerstats == NULL && item->param3 == 4 &&
+        g_MpPlayerNum >= 0 && g_MpPlayerNum < MAX_PLAYERS) {
+      mpchrnum = g_MpPlayerNum;
+    } else {
+      mpchrnum = menuResolveOptionMpChrNum(item);
+    }
+
+    if (mpchrnum == g_Vars.bondplayernum) {
+      menuPushDialog(&g_CiDisplayMenuDialog);
+    } else {
+      menuPushDialog(&g_CiDisplayPlayer2MenuDialog);
+    }
+  }
+
+  return 0;
+}
+
+MenuItemHandlerResult menuhandler001057ec(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_002, 0);
 	}
@@ -2417,27 +4311,6 @@ MenuItemHandlerResult menuhandlerExitGame(s32 operation, struct menuitem *item,
 	return 0;
 }
 #endif
-
-struct menuitem g_2PMissionControlStyleMenuItems[] = {
-	{
-		MENUITEMTYPE_LIST,
-		0,
-		MENUITEMFLAG_LIST_AUTOWIDTH,
-		0x00000050,
-		0,
-		menuhandler001024dc,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_2PMissionControlStyleMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_236, // "Control"
-	g_2PMissionControlStyleMenuItems,
-	NULL,
-	MENUDIALOGFLAG_0400,
-	NULL,
-};
 
 struct menuitem g_SoloMissionControlStyleMenuItems[] = {
 	{
@@ -2823,6 +4696,455 @@ struct menudialogdef g_2PMissionVideoOptionsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_214, // "Video Options"
 	g_2PMissionVideoOptionsMenuItems,
+    NULL,
+    0,
+    NULL,
+};
+
+struct menuitem g_CiDisplayMenuItems[] = {
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_MPWEAPONS_169, // "In-Game Subtitles"
+        0,
+        menuhandlerInGameSubtitles,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_MPWEAPONS_168, // "Cutscene Subtitles"
+        0,
+        menuhandlerCutsceneSubtitles,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_OPTIONS_212, // "Show Mission Time"
+        0,
+        menuhandlerShowMissionTime,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Show Player Name",
+        0,
+        menuhandlerShowPlayerName,
+    },
+    {
+        // PLACEHOLDER label - what this row is called is Catherine's.
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Operative Name",
+        0,
+        menuhandlerShowOperativeName,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_213, // "Back"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_CiDisplayPlayer2MenuDialog;
+
+struct menuitem g_CiDisplayPlayer2MenuItems[] = {
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_MPWEAPONS_169, // "In-Game Subtitles"
+        0,
+        menuhandlerInGameSubtitles,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        0,
+        L_OPTIONS_212, // "Show Mission Time"
+        0,
+        menuhandlerShowMissionTime,
+    },
+    {
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Show Player Name",
+        0,
+        menuhandlerShowPlayerName,
+    },
+    {
+        // PLACEHOLDER label - what this row is called is Catherine's.
+        MENUITEMTYPE_CHECKBOX,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Operative Name",
+        0,
+        menuhandlerShowOperativeName,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_213, // "Back"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_CiDisplayMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_203, // "Display Options"
+    g_CiDisplayMenuItems,   NULL, 0, 0,
+};
+
+struct menuitem g_ChangeAgentMenuItems[] = {
+    {
+        MENUITEMTYPE_LABEL,
+        0,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING,
+        L_OPTIONS_189, // "Do you want to load another agent?"
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        L_OPTIONS_190, // "Yes"
+        0,
+        menuhandlerChangeAgent,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_191, // "No"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_ChangeAgentMenuDialog = {
+    MENUDIALOGTYPE_DANGER,
+    L_OPTIONS_188, // "Warning"
+    g_ChangeAgentMenuItems, NULL, 0, NULL,
+};
+
+#ifndef PLATFORM_N64
+
+struct menuitem g_ExitGameMenuItems[] = {
+    {
+        MENUITEMTYPE_LABEL,
+        0,
+        MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_LESSHEIGHT |
+            MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Are you sure you want to exit?\n",
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0x00000082,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CENTRE,
+        L_OPTIONS_190, // "Yes"
+        0,
+        menuhandlerExitGame,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+        L_OPTIONS_191, // "No"
+        0,
+        NULL,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_ExitGameMenuDialog = {
+    MENUDIALOGTYPE_DANGER,
+    L_OPTIONS_188, // "Warning"
+    g_ExitGameMenuItems,   NULL, 0, NULL,
+};
+
+#endif
+
+struct menudialogdef g_MissionDisplayOptionsMenuDialog;
+struct menuitem g_SoloMissionOptionsMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_181, // "Audio"
+        0,
+        (void *)&g_AudioOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_182, // "Video"
+        0,
+        (void *)&g_VideoOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_183, // "Control"
+        0,
+        (void *)&g_MpControlMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_184, // "Display"
+        0,
+        (void *)&g_MissionDisplayOptionsMenuDialog,
+    },
+#ifndef PLATFORM_N64
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT |
+            MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Extended\n",
+        0,
+        (void *)&g_ExtendedMenuDialog,
+    },
+#endif
+    {MENUITEMTYPE_END},
+};
+
+struct menuitem g_4PMissionOptionsHMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_181, // "Audio"
+        0,
+        (void *)&g_AudioOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_182, // "Video"
+        0,
+        (void *)&g_2PMissionVideoOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_183, // "Control"
+        0,
+        (void *)&g_MpControlMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_184, // "Display"
+        0,
+        (void *)&g_MissionDisplayOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0x00000064,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        (uintptr_t)&menutextPauseOrUnpause,
+        0,
+        menuhandlerMpPause,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menuitem g_4PMissionOptionsVMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_181, // "Audio"
+        0,
+        (void *)&g_2PMissionAudioOptionsVMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_182, // "Video"
+        0,
+        (void *)&g_2PMissionVideoOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_183, // "Control"
+        0,
+        (void *)&g_MpControlMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_184, // "Display"
+        0,
+        (void *)&g_CiDisplayMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SEPARATOR,
+        0,
+        0,
+        0x00000064,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        0,
+        (uintptr_t)&menutextPauseOrUnpause,
+        0,
+        menuhandlerMpPause,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menuitem g_CiOptionsMenuItems[] = {
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_181, // "Audio"
+        1,
+        (void *)&g_AudioOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_182, // "Video"
+        2,
+        (void *)&g_VideoOptionsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_183, // "Control"
+        4,
+        menuhandlerOpenMpControlForCurrentPlayer,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_184, // "Display"
+        4,
+        (void *)&g_CiDisplayMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_185, // "Cheats"
+        5,
+        (void *)&g_CheatsMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
+        L_OPTIONS_121, // "Cinema"
+        6,
+        (void *)&g_CinemaMenuDialog,
+    },
+#ifndef PLATFORM_N64
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT |
+            MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Extended\n",
+        7,
+        (void *)&g_ExtendedMenuDialog,
+    },
+#endif
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_SoloMissionOptionsMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_180, // "Options"
+    g_SoloMissionOptionsMenuItems,
+    menudialog0010559c,
+    0,
+    &g_SoloMissionBriefingMenuDialog,
+};
+
+struct menudialogdef g_CiOptionsViaPcMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_180, // "Options"
+    g_CiOptionsMenuItems,   menudialog0010559c, 0, NULL,
+};
+
+struct menudialogdef g_CiOptionsViaPauseMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_180, // "Options"
+    g_CiOptionsMenuItems,   menudialog0010559c, 0, NULL,
+};
+
+struct menuitem g_MissionDisplayOptionsMenuItems[];
+struct menudialogdef g_MissionDisplayOptionsMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_203, // "Display Options"
+    g_MissionDisplayOptionsMenuItems,
 	NULL,
 	0,
 	NULL,
@@ -2902,113 +5224,21 @@ struct menuitem g_MissionDisplayOptionsMenuItems[] = {
 		menuhandlerShowMissionTime,
 	},
 	{
-		MENUITEMTYPE_SEPARATOR,
+        MENUITEMTYPE_CHECKBOX,
 		0,
-		0,
-		0,
-		0,
-		NULL,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Show Player Name",
+        0x00000004,
+        menuhandlerShowPlayerName,
 	},
 	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_213, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_MissionDisplayOptionsMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_203, // "Display Options"
-	g_MissionDisplayOptionsMenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-struct menuitem g_2PMissionDisplayOptionsVMenuItems[] = {
-	{
+        // PLACEHOLDER label - what this row is called is Catherine's.
 		MENUITEMTYPE_CHECKBOX,
 		0,
-		0,
-		L_MPWEAPONS_145, // "Sight on Screen"
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Operative Name",
 		0x00000004,
-		menuhandlerSightOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_146, // "Target"
-		0x00000004,
-		menuhandlerAlwaysShowTarget,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_147, // "Zoom Range"
-		0x00000004,
-		menuhandlerShowZoomRange,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_148, // "Show Ammo"
-		0x00000004,
-		menuhandlerAmmoOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_149, // "Gun Function"
-		0x00000004,
-		menuhandlerShowGunFunction,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_150, // "Paintball"
-		0x00000004,
-		menuhandlerPaintball,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-#if VERSION >= VERSION_PAL_FINAL
-		L_MPWEAPONS_279, // "In-Game Subtitles"
-#else
-		L_MPWEAPONS_169, // "In-Game Subtitles"
-#endif
-		0x00000004,
-		menuhandlerInGameSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-#if VERSION >= VERSION_PAL_FINAL
-		L_MPWEAPONS_278, // "Cutscene Subtitles"
-#else
-		L_MPWEAPONS_168, // "Cutscene Subtitles"
-#endif
-		0x00000004,
-		menuhandlerCutsceneSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_152, // "Mission Time"
-		0x00000004,
-		menuhandlerShowMissionTime,
+        menuhandlerShowOperativeName,
 	},
 	{
 		MENUITEMTYPE_SEPARATOR,
@@ -3029,891 +5259,37 @@ struct menuitem g_2PMissionDisplayOptionsVMenuItems[] = {
 	{ MENUITEMTYPE_END },
 };
 
-struct menudialogdef g_2PMissionDisplayOptionsVMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_203, // "Display Options"
-	g_2PMissionDisplayOptionsVMenuItems,
-	NULL,
-	0,
-	NULL,
-};
+// struct menudialogdef g_2PMissionOptionsHMenuDialog = {
+// 	MENUDIALOGTYPE_DEFAULT,
+// 	L_OPTIONS_180, // "Options"
+// 	g_2PMissionOptionsHMenuItems,
+// 	menudialog0010559c,
+// 	0,
+// 	&g_2PMissionBriefingHMenuDialog,
+// };
+//
+// struct menudialogdef g_2PMissionOptionsVMenuDialog = {
+// 	MENUDIALOGTYPE_DEFAULT,
+// 	L_OPTIONS_180, // "Options"
+// 	g_2PMissionOptionsVMenuItems,
+// 	menudialog0010559c,
+// 	0,
+// 	&g_2PMissionBriefingVMenuDialog,
+// };
 
-struct menuitem g_CiDisplayMenuItems[] = {
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_205, // "Sight on Screen"
-		0x00000004,
-		menuhandlerSightOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_206, // "Always Show Target"
-		0x00000004,
-		menuhandlerAlwaysShowTarget,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_207, // "Show Zoom Range"
-		0x00000004,
-		menuhandlerShowZoomRange,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_208, // "Ammo on Screen"
-		0x00000004,
-		menuhandlerAmmoOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_209, // "Show Gun Function"
-		0x00000004,
-		menuhandlerShowGunFunction,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_210, // "Paintball"
-		0x00000004,
-		menuhandlerPaintball,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_169, // "In-Game Subtitles"
-		0x00000004,
-		menuhandlerInGameSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_168, // "Cutscene Subtitles"
-		0x00000004,
-		menuhandlerCutsceneSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_212, // "Show Mission Time"
-		0x00000004,
-		menuhandlerShowMissionTime,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_213, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_CiDisplayPlayer2MenuDialog;
-
-struct menudialogdef g_CiDisplayMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_203, // "Display Options"
-	g_CiDisplayMenuItems,
-	NULL,
-	0,
-	&g_CiDisplayPlayer2MenuDialog,
-};
-
-struct menuitem g_CiDisplayPlayer2MenuItems[] = {
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_205, // "Sight on Screen"
-		0x00000005,
-		menuhandlerSightOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_206, // "Always Show Target"
-		0x00000005,
-		menuhandlerAlwaysShowTarget,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_207, // "Show Zoom Range"
-		0x00000005,
-		menuhandlerShowZoomRange,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_208, // "Ammo on Screen"
-		0x00000005,
-		menuhandlerAmmoOnScreen,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_209, // "Show Gun Function"
-		0x00000005,
-		menuhandlerShowGunFunction,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_210, // "Paintball"
-		0x00000005,
-		menuhandlerPaintball,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_169, // "In-Game Subtitles"
-		0x00000005,
-		menuhandlerInGameSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_168, // "Cutscene Subtitles"
-		0x00000005,
-		menuhandlerCutsceneSubtitles,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_212, // "Show Mission Time"
-		0x00000005,
-		menuhandlerShowMissionTime,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_213, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_CiDisplayPlayer2MenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_204, // "Display Player 2"
-	g_CiDisplayPlayer2MenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-struct menuitem g_MissionControlOptionsMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		0,
-		L_OPTIONS_194, // "Control Style"
-		(uintptr_t)&func0f105664,
-		menuhandlerControlStyle,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_195, // "Reverse Pitch"
-		0x00000004,
-		menuhandlerReversePitch,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_196, // "Look Ahead"
-		0x00000004,
-		menuhandlerLookAhead,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_197, // "Head Roll"
-		0x00000004,
-		menuhandlerHeadRoll,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_198, // "Auto-Aim"
-		0x00000004,
-		menuhandlerAutoAim,
-	},
-	{
-		MENUITEMTYPE_DROPDOWN,
-		0,
-		0,
-		L_OPTIONS_199, // "Aim Control"
-		0x00000004,
-		menuhandlerAimControl,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_200, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_MissionControlOptionsMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_192, // "Control Options"
-	g_MissionControlOptionsMenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-#if VERSION >= VERSION_PAL_FINAL
-struct menuitem g_CiControlOptionsMenuItems2[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		0,
-		L_MPWEAPONS_270, // ""
-		(uintptr_t)&func0f105664,
-		menuhandlerControlStyle,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_271, // ""
-		0x00000004,
-		menuhandlerReversePitch,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_272, // ""
-		0x00000004,
-		menuhandlerLookAhead,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_273, // ""
-		0x00000004,
-		menuhandlerHeadRoll,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_MPWEAPONS_274, // ""
-		0x00000004,
-		menuhandlerAutoAim,
-	},
-	{
-		MENUITEMTYPE_DROPDOWN,
-		0,
-		0,
-		L_MPWEAPONS_275, // ""
-		0x00000004,
-		menuhandlerAimControl,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_200, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_CiControlOptionsMenuDialog2 = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_192, // "Control Options"
-	g_CiControlOptionsMenuItems2,
-	NULL,
-	0,
-	NULL,
-};
-#endif
-
-struct menuitem g_CiControlOptionsMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_194, // "Control Style"
-		(uintptr_t)&func0f105664,
-		(void *)&g_CiControlStyleMenuDialog,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_195, // "Reverse Pitch"
-		0x00000004,
-		menuhandlerReversePitch,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_196, // "Look Ahead"
-		0x00000004,
-		menuhandlerLookAhead,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_197, // "Head Roll"
-		0x00000004,
-		menuhandlerHeadRoll,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_198, // "Auto-Aim"
-		0x00000004,
-		menuhandlerAutoAim,
-	},
-	{
-		MENUITEMTYPE_DROPDOWN,
-		0,
-		0,
-		L_OPTIONS_199, // "Aim Control"
-		0x00000004,
-		menuhandlerAimControl,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_200, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_CiControlOptionsMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_192, // "Control Options"
-	g_CiControlOptionsMenuItems,
-	NULL,
-	0,
-	&g_CiControlPlayer2MenuDialog,
-};
-
-struct menuitem g_CiControlPlayer2MenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_194, // "Control Style"
-		(uintptr_t)&func0f1056a0,
-		(void *)&g_CiControlStylePlayer2MenuDialog,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_195, // "Reverse Pitch"
-		0x00000005,
-		menuhandlerReversePitch,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_196, // "Look Ahead"
-		0x00000005,
-		menuhandlerLookAhead,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_197, // "Head Roll"
-		0x00000005,
-		menuhandlerHeadRoll,
-	},
-	{
-		MENUITEMTYPE_CHECKBOX,
-		0,
-		0,
-		L_OPTIONS_198, // "Auto-Aim"
-		0x00000005,
-		menuhandlerAutoAim,
-	},
-	{
-		MENUITEMTYPE_DROPDOWN,
-		0,
-		0,
-		L_OPTIONS_199, // "Aim Control"
-		0x00000005,
-		menuhandlerAimControl,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_200, // "Back"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_CiControlPlayer2MenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_193, // "Control Player 2"
-	g_CiControlPlayer2MenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-struct menuitem g_ChangeAgentMenuItems[] = {
-	{
-		MENUITEMTYPE_LABEL,
-		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING,
-		L_OPTIONS_189, // "Do you want to load another agent?"
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		0,
-		L_OPTIONS_190, // "Yes"
-		0,
-		menuhandlerChangeAgent,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_191, // "No"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_ChangeAgentMenuDialog = {
-	MENUDIALOGTYPE_DANGER,
-	L_OPTIONS_188, // "Warning"
-	g_ChangeAgentMenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-#ifndef PLATFORM_N64
-
-struct menuitem g_ExitGameMenuItems[] = {
-	{
-		MENUITEMTYPE_LABEL,
-		0,
-		MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_LESSHEIGHT | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"Are you sure you want to exit?\n",
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0x00000082,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CENTRE,
-		L_OPTIONS_190, // "Yes"
-		0,
-		menuhandlerExitGame,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
-		L_OPTIONS_191, // "No"
-		0,
-		NULL,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_ExitGameMenuDialog = {
-	MENUDIALOGTYPE_DANGER,
-	L_OPTIONS_188, // "Warning"
-	g_ExitGameMenuItems,
-	NULL,
-	0,
-	NULL,
-};
-
-#endif
-
-struct menuitem g_SoloMissionOptionsMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_181, // "Audio"
-		0,
-		(void *)&g_AudioOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_182, // "Video"
-		0,
-		(void *)&g_VideoOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_183, // "Control"
-		0,
-		(void *)&g_MissionControlOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_184, // "Display"
-		0,
-		(void *)&g_MissionDisplayOptionsMenuDialog,
-	},
-#ifndef PLATFORM_N64
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"Extended\n",
-		0,
-		(void *)&g_ExtendedMenuDialog,
-	},
-#endif
-	{ MENUITEMTYPE_END },
-};
-
-struct menuitem g_2PMissionOptionsHMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_181, // "Audio"
-		0,
-		(void *)&g_AudioOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_182, // "Video"
-		0,
-		(void *)&g_2PMissionVideoOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_183, // "Control"
-		0,
-		(void *)&g_MissionControlOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_184, // "Display"
-		0,
-		(void *)&g_MissionDisplayOptionsMenuDialog,
-	},
-#ifndef PLATFORM_N64
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"Extended\n",
-		0,
-		(void *)&g_ExtendedMenuDialog,
-	},
-#endif
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0x00000064,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		0,
-		(uintptr_t)&menutextPauseOrUnpause,
-		0,
-		menuhandlerMpPause,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menuitem g_2PMissionOptionsVMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_181, // "Audio"
-		0,
-		(void *)&g_2PMissionAudioOptionsVMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_182, // "Video"
-		0,
-		(void *)&g_2PMissionVideoOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_183, // "Control"
-		0,
-#if VERSION >= VERSION_PAL_FINAL
-		(void *)&g_CiControlOptionsMenuDialog2,
-#else
-		(void *)&g_MissionControlOptionsMenuDialog,
-#endif
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_OPTIONS_184, // "Display"
-		0,
-		(void *)&g_2PMissionDisplayOptionsVMenuDialog,
-	},
-#ifndef PLATFORM_N64
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"Extended\n",
-		0,
-		(void *)&g_ExtendedMenuDialog,
-	},
-#endif
-	{
-		MENUITEMTYPE_SEPARATOR,
-		0,
-		0,
-		0x00000064,
-		0,
-		NULL,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		0,
-		(uintptr_t)&menutextPauseOrUnpause,
-		0,
-		menuhandlerMpPause,
-	},
-	{ MENUITEMTYPE_END },
-};
-
-struct menuitem g_CiOptionsMenuItems[] = {
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_181, // "Audio"
-		1,
-		(void *)&g_AudioOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_182, // "Video"
-		2,
-		(void *)&g_VideoOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_183, // "Control"
-		3,
-		(void *)&g_CiControlOptionsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_184, // "Display"
-		4,
-		(void *)&g_CiDisplayMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_185, // "Cheats"
-		5,
-		(void *)&g_CheatsMenuDialog,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_121, // "Cinema"
-		6,
-		(void *)&g_CinemaMenuDialog,
-	},
-#ifndef PLATFORM_N64
-	{
-		MENUITEMTYPE_SELECTABLE,
-		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"Extended\n",
-		7,
-		(void *)&g_ExtendedMenuDialog,
-	},
-#endif
-	{ MENUITEMTYPE_END },
-};
-
-struct menudialogdef g_SoloMissionOptionsMenuDialog = {
+struct menudialogdef g_4PMissionOptionsHMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_180, // "Options"
-	g_SoloMissionOptionsMenuItems,
-	menudialog0010559c,
-	0,
-	&g_SoloMissionBriefingMenuDialog,
-};
-
-struct menudialogdef g_CiOptionsViaPcMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_180, // "Options"
-	g_CiOptionsMenuItems,
-	menudialog0010559c,
-	0,
-	NULL,
-};
-
-struct menudialogdef g_CiOptionsViaPauseMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_180, // "Options"
-	g_CiOptionsMenuItems,
-	menudialog0010559c,
-	0,
-	NULL,
-};
-
-struct menudialogdef g_2PMissionOptionsHMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	L_OPTIONS_180, // "Options"
-	g_2PMissionOptionsHMenuItems,
+    g_4PMissionOptionsHMenuItems,
 	menudialog0010559c,
 	0,
 	&g_2PMissionBriefingHMenuDialog,
 };
 
-struct menudialogdef g_2PMissionOptionsVMenuDialog = {
+struct menudialogdef g_4PMissionOptionsVMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_180, // "Options"
-	g_2PMissionOptionsVMenuItems,
+    g_4PMissionOptionsVMenuItems,
 	menudialog0010559c,
 	0,
 	&g_2PMissionBriefingVMenuDialog,
@@ -4208,6 +5584,15 @@ MenuDialogHandlerResult inventoryMenuDialog(s32 operation,
 	return 0;
 }
 
+struct menudialogdef g_CiDisplayPlayer2MenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_OPTIONS_203, // "Display Options"
+    g_CiDisplayPlayer2MenuItems,
+    NULL,
+    0,
+    0,
+};
+
 /**
  * Return name, but if there is no manufacturer then return a blank value
  * because the name is being shown in the manufacturer slot.
@@ -4216,10 +5601,6 @@ char *invMenuTextWeaponName(struct menuitem *item) {
 	struct weapon *weapon = weaponFindById(g_InventoryWeapon);
 
 	if (weapon) {
-		if (weapon->manufacturer == L_GUN_000) { // "\n"
-			return langGet(L_OPTIONS_003); // "\n"
-		}
-
 		return langGet(weapon->name);
 	}
 
@@ -4279,20 +5660,9 @@ char *invMenuTextWeaponDescription(struct menuitem *item) {
 			};
 
 			u8 password[] = {
-				'I' + 4 * 1,
-				'8' + 4 * 2,
-				'M' + 4 * 3,
-				'O' + 4 * 4,
-				'Z' + 4 * 5,
-				'Y' + 4 * 6,
-				'M' + 4 * 7,
-				'8' + 4 * 8,
-				'N' + 4 * 9,
-				'D' + 4 * 10,
-				'I' + 4 * 11,
-				'8' + 4 * 12,
-				'5' + 4 * 13,
-				'\0' + 4 * 14,
+          'I' + 4 * 1,  '8' + 4 * 2,  'M' + 4 * 3,   'Z' + 4 * 5,  'Y' + 4 * 6,
+          'M' + 4 * 7,  '8' + 4 * 8,  'N' + 4 * 9,   'D' + 4 * 10, 'I' + 4 * 11,
+          '8' + 4 * 12, '5' + 4 * 13, '\0' + 4 * 14,
 			};
 
 			s32 i;
@@ -4785,22 +6155,42 @@ struct menudialogdef g_SoloMissionPauseMenuDialog = {
 	&g_SoloMissionInventoryMenuDialog,
 };
 
-struct menudialogdef g_2PMissionPauseHMenuDialog = {
+// struct menudialogdef g_2PMissionPauseHMenuDialog = {
+// 	MENUDIALOGTYPE_DEFAULT,
+// 	(uintptr_t)&soloMenuTitlePauseStatus,
+// 	g_MissionPauseMenuItems,
+// 	soloMenuDialogPauseStatus,
+// 	MENUDIALOGFLAG_DISABLEITEMSCROLL | MENUDIALOGFLAG_SMOOTHSCROLLABLE,
+// 	&g_2PMissionInventoryHMenuDialog,
+// };
+//
+// struct menudialogdef g_2PMissionPauseVMenuDialog = {
+// 	MENUDIALOGTYPE_DEFAULT,
+// 	L_OPTIONS_172, // "Status"
+// 	g_2PMissionPauseVMenuItems,
+// 	soloMenuDialogPauseStatus,
+// 	MENUDIALOGFLAG_DISABLEITEMSCROLL | MENUDIALOGFLAG_SMOOTHSCROLLABLE,
+// 	&g_2PMissionInventoryVMenuDialog,
+// };
+
+extern struct menudialogdef g_4PMissionInventoryHMenuDialog;
+extern struct menudialogdef g_4PMissionInventoryVMenuDialog;
+struct menudialogdef g_4PMissionPauseHMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	(uintptr_t)&soloMenuTitlePauseStatus,
 	g_MissionPauseMenuItems,
 	soloMenuDialogPauseStatus,
 	MENUDIALOGFLAG_DISABLEITEMSCROLL | MENUDIALOGFLAG_SMOOTHSCROLLABLE,
-	&g_2PMissionInventoryHMenuDialog,
+    &g_4PMissionInventoryHMenuDialog,
 };
 
-struct menudialogdef g_2PMissionPauseVMenuDialog = {
+struct menudialogdef g_4PMissionPauseVMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_172, // "Status"
 	g_2PMissionPauseVMenuItems,
 	soloMenuDialogPauseStatus,
 	MENUDIALOGFLAG_DISABLEITEMSCROLL | MENUDIALOGFLAG_SMOOTHSCROLLABLE,
-	&g_2PMissionInventoryVMenuDialog,
+    &g_4PMissionInventoryVMenuDialog,
 };
 
 struct cutscene g_Cutscenes[] = {
@@ -5028,6 +6418,8 @@ MenuItemHandlerResult menuhandlerMainMenuSoloMissions(s32 operation,
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.iscoop = false;
 		g_MissionConfig.isanti = false;
+    if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+    g_MissionConfig.isteam = false;
 		menuPushDialog(&g_SelectMissionMenuDialog);
 	}
 
@@ -5044,9 +6436,7 @@ MenuItemHandlerResult
 menuhandlerMainMenuCombatSimulator(s32 operation, struct menuitem *item,
                                    union handlerdata *data) {
 	if (operation == MENUOP_SET) {
-		g_Vars.bondplayernum = 0;
-		g_Vars.coopplayernum = -1;
-		g_Vars.antiplayernum = -1;
+    playermgrDisableTeamPlayers(false);
 		challengeDetermineUnlockedFeatures();
 		g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
     menuSaveAndRecordPrevMenuRoot(&g_CombatSimulatorMenuDialog,
@@ -5086,23 +6476,51 @@ menuhandlerMainMenuCounterOperative(s32 operation, struct menuitem *item,
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.iscoop = false;
 		g_MissionConfig.isanti = true;
+    if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+    g_MissionConfig.isteam = false;
 		menuPushDialog(&g_SelectMissionMenuDialog);
 	}
 
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogMainMenu(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMainMenuTeamMissions(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
+  if (operation == MENUOP_SET) {
+    g_MissionConfig.isteam = true;
+    // players must explicitly join
+    g_MissionConfig.pdmode = true;
+    g_MissionConfig.iscoop = false;
+    g_MissionConfig.isanti = false;
+    g_Vars.mpsetupmenu = MPSETUPMENU_TEAMMISSIONS;
+    teamMissionConfigStrUpdateMarquee();
+    menuPushRootDialog(&g_TeamMissionsHubMenuDialog, MENUROOT_TEAMMISSIONS);
+  }
+
+  return 0;
+}
+
+MenuDialogHandlerResult menudialogMainMenu(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_OPEN:
+    iniProcessPendingProfiles();
+    updatePlayerNames();
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+      iniRegisterPlayerSave(&g_PlayerConfigsArray[i].fileguid, 1, i);
+    }
 		g_Menus[g_MpPlayerNum].main.unke2c = 0;
 		break;
 	case MENUOP_TICK:
 		if (g_Menus[g_MpPlayerNum].curdialog &&
 				g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
 			g_MissionConfig.iscoop = false;
+      if (g_MissionConfig.isteam) sysLogPrintf(LOG_NOTE, "isteam cleared by %s (%s:%d) stagenum=0x%02x", __func__, __FILE__, __LINE__, g_Vars.stagenum);
+      g_MissionConfig.isteam = false;
 			g_MissionConfig.isanti = false;
+      g_MissionConfig.pdmode = false;
 		}
 		break;
 	}
@@ -5157,28 +6575,27 @@ struct menuitem g_MainMenuMenuItems[] = {
 		0x00000003,
 		menuhandlerMainMenuCombatSimulator,
 	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		2,
-		MENUITEMFLAG_BIGFONT,
-		(uintptr_t)&mainMenuTextLabel,
-		0x00000004,
-		menuhandlerMainMenuCooperative,
-	},
-	{
-		MENUITEMTYPE_SELECTABLE,
-		3,
-		MENUITEMFLAG_BIGFONT,
-		(uintptr_t)&mainMenuTextLabel,
-		0x00000005,
-		menuhandlerMainMenuCounterOperative,
-	},
+#ifndef PLATFORM_N64
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT,
-		L_OPTIONS_187, // "Change Agent..."
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Team Operations",
+        0x00000005,
+        menuhandlerMainMenuTeamMissions,
+    },
+#endif
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_OPENSDIALOG |
+            MENUITEMFLAG_BIGFONT,
+        (uintptr_t)"Switch Reality...", // "Change Agent..."
+#ifndef PLATFORM_N64
+        0x00000007,
+#else
 		0x00000006,
+#endif
 		(void *)&g_ChangeAgentMenuDialog,
 	},
 #ifndef PLATFORM_N64
@@ -5188,7 +6605,7 @@ struct menuitem g_MainMenuMenuItems[] = {
         MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT |
             MENUITEMFLAG_LITERAL_TEXT,
 		(uintptr_t)"Exit Game",
-		0x00000007,
+        0x00000008,
 		(void *)&g_ExitGameMenuDialog,
 	},
 #endif

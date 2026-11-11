@@ -165,17 +165,13 @@ void cheatActivate(s32 cheat_id)
 		setCurrentPlayerNum(prevplayernum);
 		break;
 	case CHEAT_ALLGUNS:
-		// Give all guns if only one player playing
-		if (PLAYERCOUNT() == 1 && g_Vars.normmplayerisrunning == false) {
+		// Give all guns to everyone
 			prevplayernum = g_Vars.currentplayernum;
-
 			for (playernum = 0; playernum < PLAYERCOUNT(); playernum++) {
 				setCurrentPlayerNum(playernum);
 				invSetAllGuns(true);
 			}
-
 			setCurrentPlayerNum(prevplayernum);
-		}
 		break;
 	}
 
@@ -203,16 +199,14 @@ void cheatDeactivate(s32 cheat_id)
 		setCurrentPlayerNum(prevplayernum);
 		break;
 	case CHEAT_ALLGUNS:
-		if (PLAYERCOUNT() == 1 && g_Vars.normmplayerisrunning == false) {
 			prevplayernum = g_Vars.currentplayernum;
-
+		for (playernum = 0; playernum < PLAYERCOUNT(); playernum++) {
 			for (playernum = 0; playernum < PLAYERCOUNT(); playernum++) {
 				setCurrentPlayerNum(playernum);
 				invSetAllGuns(false);
 			}
-
-			setCurrentPlayerNum(prevplayernum);
 		}
+			setCurrentPlayerNum(prevplayernum);
 		break;
 	}
 
@@ -244,7 +238,8 @@ void cheatsReset(void)
 		g_CheatsActiveBank0 = g_CheatsEnabledBank0;
 		g_CheatsActiveBank1 = g_CheatsEnabledBank1;
 
-		if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 || g_Vars.normmplayerisrunning) {
+		// if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 || g_Vars.normmplayerisrunning) {
+		if (false) {
 			// Co-op/counter-op/multi - deactivate "Weapons for Jo in Solo" cheats
 			g_CheatsActiveBank0 &= ~(
 				(1 << CHEAT_TRENTSMAGNUM) |
@@ -1579,16 +1574,16 @@ struct menuitem g_CheatsMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_MPWEAPONS_122, // "Weapons for Jo in Solo"
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+		(uintptr_t)"Weapons for Jo and Friends", // "Weapons for Jo in Solo"
 		0,
 		(void *)&g_CheatsSoloWeaponsMenuDialog,
 	},
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
-		L_MPWEAPONS_123, // "Classic Weapons for Jo in Solo"
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+		(uintptr_t)"Classic Weapons for Jo and Friends", // "Classic Weapons for Jo in Solo"
 		0,
 		(void *)&g_CheatsClassicWeaponsMenuDialog,
 	},

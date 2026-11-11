@@ -187,6 +187,7 @@ static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, 
 				}
 				iniProcessPendingProfiles();
 				iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1, playernum);
+				updatePlayerNames();
 				g_FilemgrDefaultProfileLoaded[playernum] = true;
 			} else if (filetype == FILETYPE_GAME) {
 				g_GameFileGuid = guid;

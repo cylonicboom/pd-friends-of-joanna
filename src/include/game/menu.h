@@ -79,16 +79,15 @@ void dialogCalculatePosition(struct menudialog *dialog);
 void menuClose(void);
 void menuPlayerCloseDialogsAndSave(void);
 void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root);
-#define func0f0f820c menuSaveAndRecordPrevMenuRoot
 void menuSetBackground(s32 bg);
 void menuResetJoinFadeAlpha(void);
-#define func0f0f8300 menuResetJoinFadeAlpha // rename shim: old spelling until every site moves
 void menuPushRootDialog(struct menudialogdef *dialogdef, s32 arg1);
 void func0f0f85e0(struct menudialogdef *dialogdef, s32 root);
 Gfx *menuRenderDialog(Gfx *gdl, struct menudialog *dialog, struct menu *menu, bool lightweight);
 Gfx *menuRenderDialogs(Gfx *gdl);
 void menuResetModel(struct menumodel *menumodel, u32 allocationlen, bool allocate);
 void menuReset(void);
+void menuResetSlot(s32 i);
 void menuSwipe(s32 direction);
 void dialogTick(struct menudialog *dialog, struct menuinputs *inputs, u32 tickflags);
 void dialogInitItems(struct menudialog *dialog);
@@ -123,5 +122,7 @@ extern const char var7f1b2658[];
 extern const char var7f1b265c[];
 extern const char var7f1b2660[];
 extern const char var7f1b2664[];
+
+void menuResetToTraining(void);
 
 #endif

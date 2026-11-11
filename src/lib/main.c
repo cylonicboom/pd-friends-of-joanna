@@ -893,9 +893,7 @@ void mainLoop(void)
 		}
 
 		if (numplayers < 2) {
-			g_Vars.bondplayernum = 0;
-			g_Vars.coopplayernum = -1;
-			g_Vars.antiplayernum = -1;
+			playermgrDisableTeamPlayers(false);
 		} else if (argFindByPrefix(1, "-coop")) {
 			g_Vars.bondplayernum = 0;
 			g_Vars.coopplayernum = 1;
@@ -903,6 +901,7 @@ void mainLoop(void)
 		} else if (argFindByPrefix(1, "-anti")) {
 			g_Vars.bondplayernum = 0;
 			g_Vars.coopplayernum = -1;
+			g_Vars.currentcoopplayernum = -1;
 			g_Vars.antiplayernum = 1;
 		}
 
@@ -1124,7 +1123,7 @@ void mainEndStage(void)
 
 			for (i = 0; i < PLAYERCOUNT(); i++) {
 				setCurrentPlayerNum(i);
-				endscreenPushCoop();
+				endscreenPushTeam();
 			}
 
 			setCurrentPlayerNum(prevplayernum);
@@ -1135,7 +1134,7 @@ void mainEndStage(void)
 
 			for (i = 0; i < PLAYERCOUNT(); i++) {
 				setCurrentPlayerNum(i);
-				endscreenPushAnti();
+				endscreenPushTeam();
 			}
 
 			setCurrentPlayerNum(prevplayernum);
