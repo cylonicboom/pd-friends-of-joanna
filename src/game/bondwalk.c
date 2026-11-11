@@ -277,6 +277,14 @@ void bwalkInit(void)
 	g_Vars.currentplayer->unk1af0 = NULL;
 	g_Vars.currentplayer->bondonturret = false;
 
+	g_Vars.currentplayer->camtiltroll = 0;
+	g_Vars.currentplayer->camtiltpitch = 0;
+	g_Vars.currentplayer->camstepphase = 0;
+	g_Vars.currentplayer->camstepamp = 0;
+	g_Vars.currentplayer->camstrideodd = 0;
+	g_Vars.currentplayer->camstridespeed = 0;
+	g_Vars.currentplayer->codleanroll = 0;
+
 	g_Vars.currentplayer->swaypos = 0;
 	g_Vars.currentplayer->swayoffset = 0;
 	g_Vars.currentplayer->swaytarget = 0;

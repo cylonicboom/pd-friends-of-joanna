@@ -23,6 +23,7 @@
 #include "savequeue.h"
 #include "optionsmenu.h"
 #include "config.h"
+#include "weightyaim.h"
 
 static s32 g_ExtMenuPlayer = 0;
 static struct menudialogdef *g_ExtNextDialog = NULL;
@@ -1409,6 +1410,219 @@ static MenuItemHandlerResult menuhandlerCrosshairSway(s32 operation, struct menu
 	return 0;
 }
 
+static MenuItemHandlerResult menuhandlerCodAiming(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].codaiming;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].codaiming = data->checkbox.value;
+		break;
+	}
+
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCodAimLock(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].codaimlock;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].codaimlock = data->checkbox.value;
+		break;
+	case MENUOP_CHECKDISABLED:
+		// Nothing without COD Style Aiming itself
+		return !g_PlayerExtCfg[g_ExtMenuPlayer].codaiming;
+	}
+
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCameraTilt(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETSLIDER:
+		data->slider.value = g_PlayerExtCfg[g_ExtMenuPlayer].cameratilt * 10.f + 0.5f;
+		break;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].cameratilt = (f32)data->slider.value / 10.f;
+		break;
+	}
+
+	return 0;
+}
+
+/**
+ * Tilt Into Run: running pitches the view down into the run and backing away
+ * pitches it up, on the axis the roll leaves out. Off by default - pitching
+ * the horizon with every step is the part people either want or cannot stand.
+ * Nothing without Camera Tilt itself.
+ */
+static MenuItemHandlerResult menuhandlerTiltIntoRun(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].tiltforward;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].tiltforward = data->checkbox.value;
+		break;
+	case MENUOP_CHECKDISABLED:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].cameratilt <= 0;
+	}
+
+	return 0;
+}
+
+/**
+ * Invert Tilt: every lean the other way about. Which of the two reads as
+ * weight is taste. Nothing without Camera Tilt itself.
+ */
+static MenuItemHandlerResult menuhandlerInvertTilt(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].tiltinvert;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].tiltinvert = data->checkbox.value;
+		break;
+	case MENUOP_CHECKDISABLED:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].cameratilt <= 0;
+	}
+
+	return 0;
+}
+
+/**
+ * Camera Bob: how high the eye bobs with a step. Its own amount rather than
+ * a part of Camera Tilt, because the lean and the bob are separate motions
+ * and a player may want either without the other. 1 is half of Quake's bob,
+ * 2 is Quake as shipped.
+ */
+static MenuItemHandlerResult menuhandlerCameraBob(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETSLIDER:
+		data->slider.value = g_PlayerExtCfg[g_ExtMenuPlayer].camerabob * 10.f + 0.5f;
+		break;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].camerabob = (f32)data->slider.value / 10.f;
+		break;
+	}
+
+	return 0;
+}
+
+/**
+ * Weighty Aim: which preset this player aims with, Classic being off. The
+ * list leads with Off and keeps his built-ins together ahead of the customs;
+ * the stored number is WEIGHTYAIM_PRESET_*, a Game option on the save file
+ * (seatprofile.c), and weightyAimSyncSeat() rebuilds the live values from it
+ * on the next frame.
+ */
+static const s32 g_WeightyAimMenuOrder[] = {
+	WEIGHTYAIM_PRESET_CLASSIC,
+	WEIGHTYAIM_PRESET_WEIGHTY,
+	WEIGHTYAIM_PRESET_IMMERSIVE,
+	WEIGHTYAIM_PRESET_ARCADE,
+	WEIGHTYAIM_PRESET_BORING,
+	WEIGHTYAIM_PRESET_CUSTOM1,
+	WEIGHTYAIM_PRESET_CUSTOM2,
+	WEIGHTYAIM_PRESET_CUSTOM3,
+};
+
+static MenuItemHandlerResult menuhandlerWeightyAim(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(g_WeightyAimMenuOrder);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		if (g_WeightyAimMenuOrder[data->dropdown.value] == WEIGHTYAIM_PRESET_CLASSIC) {
+			return (intptr_t)"Off";
+		}
+		return (intptr_t)g_WeightyAimPresetNames[g_WeightyAimMenuOrder[data->dropdown.value]];
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].weightyaimpreset = g_WeightyAimMenuOrder[data->dropdown.value];
+		saveQueueMarkConfig();
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = 0;
+
+		for (s32 i = 0; i < ARRAYCOUNT(g_WeightyAimMenuOrder); i++) {
+			if (g_WeightyAimMenuOrder[i] == g_PlayerExtCfg[g_ExtMenuPlayer].weightyaimpreset) {
+				data->dropdown.value = i;
+				break;
+			}
+		}
+		break;
+	}
+
+	return 0;
+}
+
+/**
+ * Hip Sway: the eye riding the hips, once per stride, on Camera Bob's step.
+ * The curve is [Sway] in pd.ini and the Fojo Sway window; this is how much of
+ * it the player gets. 0 is off.
+ */
+static MenuItemHandlerResult menuhandlerHipSway(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETSLIDER:
+		data->slider.value = g_PlayerExtCfg[g_ExtMenuPlayer].hipsway * 10.f + 0.5f;
+		break;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].hipsway = (f32)data->slider.value / 10.f;
+		saveQueueMarkConfig();
+		break;
+	}
+
+	return 0;
+}
+
+/**
+ * Reticle Wander: the hip-fire reticle drifting inside Weighty Aim's free-aim
+ * zone, part of it rocking with the hips. Nothing with Weighty Aim off, so it
+ * greys out then.
+ */
+static MenuItemHandlerResult menuhandlerReticleWander(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETSLIDER:
+		data->slider.value = g_PlayerExtCfg[g_ExtMenuPlayer].reticlewander * 10.f + 0.5f;
+		break;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].reticlewander = (f32)data->slider.value / 10.f;
+		saveQueueMarkConfig();
+		break;
+	case MENUOP_CHECKDISABLED:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].weightyaimpreset == WEIGHTYAIM_PRESET_CLASSIC;
+	}
+
+	return 0;
+}
+
+/**
+ * Gun Sway With Bob: the gun's own step motion scaled up with the bob, by one
+ * more than the bob setting, so the two move as one body. Nothing without
+ * Camera Bob itself.
+ */
+static MenuItemHandlerResult menuhandlerGunSwayWithBob(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].gunswaywithbob;
+	case MENUOP_SET:
+		g_PlayerExtCfg[g_ExtMenuPlayer].gunswaywithbob = data->checkbox.value;
+		break;
+	case MENUOP_CHECKDISABLED:
+		return g_PlayerExtCfg[g_ExtMenuPlayer].camerabob <= 0;
+	}
+
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerCrosshairEdgeBoundary(s32 operation, struct menuitem* item, union handlerdata *data)
 {
 	switch (operation) {
@@ -1645,6 +1859,86 @@ struct menuitem g_ExtendedGameMenuItems[] = {
 		(uintptr_t)"Crosshair Sway",
 		20,
 		menuhandlerCrosshairSway,
+	},
+	{
+		MENUITEMTYPE_SLIDER,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SLIDER_WIDE,
+		(uintptr_t)"Camera Tilt",
+		40,
+		menuhandlerCameraTilt,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Tilt Into Run",
+		0,
+		menuhandlerTiltIntoRun,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Invert Tilt",
+		0,
+		menuhandlerInvertTilt,
+	},
+	{
+		MENUITEMTYPE_SLIDER,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SLIDER_WIDE,
+		(uintptr_t)"Camera Bob",
+		40,
+		menuhandlerCameraBob,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Gun Sway With Bob",
+		0,
+		menuhandlerGunSwayWithBob,
+	},
+	{
+		MENUITEMTYPE_SLIDER,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SLIDER_WIDE,
+		(uintptr_t)"Hip Sway",
+		40,
+		menuhandlerHipSway,
+	},
+	{
+		MENUITEMTYPE_DROPDOWN,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Weighty Aim",
+		0,
+		menuhandlerWeightyAim,
+	},
+	{
+		MENUITEMTYPE_SLIDER,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SLIDER_WIDE,
+		(uintptr_t)"Reticle Wander",
+		40,
+		menuhandlerReticleWander,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"COD Style Aiming",
+		0,
+		menuhandlerCodAiming,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Aim Lock",
+		0,
+		menuhandlerCodAimLock,
 	},
 	{
 		MENUITEMTYPE_SLIDER,
