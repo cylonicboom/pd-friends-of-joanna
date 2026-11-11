@@ -98,6 +98,8 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "video.h"
+#include "system.h"
+#include "prof.h"
 #endif
 
 struct sndstate *g_MiscSfxAudioHandles[3];
@@ -126,7 +128,7 @@ u32 g_MiscSfxSounds[] = {
 	SFX_SLAYER_BEEP,
 };
 
-s32 var80084050 = 0;
+s32 g_LvLockScreenTimer = 0;
 
 s16 g_FadeNumFrames = 0;
 f32 g_FadeFrac = -1;
@@ -263,7 +265,7 @@ void lvReset(s32 stagenum)
 
 	var80084040 = true;
 	g_Vars.lvframenum = 0;
-	var80084050 = 0;
+	g_LvLockScreenTimer = 0;
 
 	g_Vars.lvframe60 = 0;
 	g_Vars.lvupdate240 = 4;
@@ -1200,27 +1202,47 @@ Gfx *lvRender(Gfx *gdl)
 			gdl = bgScissorToViewport(gdl);
 			artifactsClear();
 
-			if ((g_Vars.stagenum != STAGE_CITRAINING || (var80087260 <= 0 && g_MenuData.root != MENUROOT_MPSETUP))
+			// if we're not in training,
+			// or we're not transitioning back to the MP setup menu,
+			// and we're past the first four frames of the level,
+			// and we're not in the combat simulator
+			// //and we're not in a cutscene,
+			//
+			// do a check to see if the screen should be locked
+			// based on g_LvLockScreenTimer.
+			//
+			//  and increment g_LvLockScreenTimer
+			//  it's probably a timer for something
+			if ((g_Vars.stagenum != STAGE_CITRAINING || (g_MenuTransitionFlags == 0 && g_MenuData.root != MENUROOT_MPSETUP))
 					&& g_Vars.lvframenum <= 5
 					&& !g_Vars.normmplayerisrunning
 					&& g_Vars.tickmode != TICKMODE_CUTSCENE) {
-				if (var80084050 < 6) {
+				if (g_LvLockScreenTimer < 6) {
 					g_Vars.lockscreen = 1;
 				}
 
-				var80084050++;
+				g_LvLockScreenTimer++;
+				// otherwise:
+				// if currentplayer needs to load their guns
+				//  and we're not in third person or eyespy mode
+				//  and there's no modal menu open
+				//  // then call bgunLoadAll()
+				//  This probably does something with gunmem?
 			} else if (g_Vars.currentplayer->gunctrl.loadall
-					&& var80075d60 == 2
 					&& g_Vars.currentplayer->cameramode != CAMERAMODE_THIRDPERSON
 					&& g_Vars.currentplayer->cameramode != CAMERAMODE_EYESPY
-					&& var8009dfc0 == 0) {
+					&& g_IsModalMenuMode == 0) {
 				g_Vars.currentplayer->gunctrl.loadall = bgunLoadAll();
 			}
 
+			// if lockscreen, draw motiong blur
+			// and decrement lockscreen counter
 			if (g_Vars.lockscreen) {
 				gdl = bviewDrawMotionBlur(gdl, 0xffffffff, 255);
 				g_Vars.lockscreen--;
-			} else if (var8009dfc0) {
+			} else if (g_IsModalMenuMode) {
+				// if there's a modal menu open,
+				// render it
 				gdl = viRenderViewportEdges(gdl);
 				gdl = bgScissorToViewport(gdl);
 				mtx00016748(1);
@@ -1229,9 +1251,8 @@ Gfx *lvRender(Gfx *gdl)
 					gdl = menuRender(gdl);
 				}
 			} else {
-				if (var80075d60 == 2) {
+				// call playerUpdateShootRot()
 					gdl = playerUpdateShootRot(gdl);
-				}
 
 				gdl = viRenderViewportEdges(gdl);
 				gdl = skyRender(gdl);

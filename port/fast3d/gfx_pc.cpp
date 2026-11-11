@@ -1,5 +1,6 @@
 #define NOMINMAX
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>

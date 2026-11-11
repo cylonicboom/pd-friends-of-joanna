@@ -172,7 +172,8 @@ extern s32 g_MenuProjectFromY;
 extern u8 g_MpSelectedPlayersForStats[MAX_PLAYERS];
 extern char g_CheatMarqueeString[];
 extern u8 *g_BlurBuffer;
-extern s32 var8009dfc0;
+extern s32 g_IsModalMenuMode;
+#define var8009dfc0 g_IsModalMenuMode // rename shim: old spelling until every site moves
 extern struct briefing g_Briefing;
 extern struct missionconfig g_MissionConfig;
 extern struct menu g_Menus[MAX_PLAYERS];
@@ -196,6 +197,7 @@ extern struct covercandidate *g_CoverCandidates;
 extern u16 g_NumSpecialCovers;
 extern u16 *g_SpecialCoverNums;
 extern struct pak g_Paks[5];
+extern struct rumble g_Rumbles[5];
 extern OSPfs g_Pfses[MAX_PLAYERS];
 extern u32 g_SkyStageNum;
 extern bool g_SkyLightningActive;
@@ -295,6 +297,8 @@ extern s32 g_JpnMaxCacheItems;
 extern s32 var8009d370jf;
 #ifndef PLATFORM_N64
 extern bool g_ValidGbcRomFound;
+extern struct fileguid g_GuidsToProcess[CONFIG_MAX_PROFILES];
+extern u32 g_NumGuidsToProcess;
 #endif
 
 #endif

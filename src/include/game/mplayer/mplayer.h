@@ -4,6 +4,10 @@
 #include "data.h"
 #include "types.h"
 
+s32 iniRegisterPlayerSave(struct fileguid *fileguid, s32 arg0, s32 playernum);
+void mpPlayerBorrowExtendedProfile(s32 seat, s32 from);
+void onUpdateExtendedMpProfileFileOperation(s32 playernum);
+void processAllGuids();
 f32 mpHandicapToDamageScale(u8 value);
 void func0f187838(struct mpchrconfig *mpchr);
 void mpStartMatch(void);
@@ -120,9 +124,28 @@ void mpApplyConfig(struct mpconfigfull *mpconfig);
 void mp0f18dec4(s32 arg0);
 void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version);
 void mpsetupfileSaveWad(struct savebuffer *buffer);
-void mpsetupfileGetOverview(char *arg0, char *filename, u16 *numsims, u16 *stagenum, u16 *scenarionum);
+u32 mpsetupfilePeekGuid(struct savebuffer *buffer);
+void mpsetupfilePokeGuid(struct savebuffer *buffer, u32 guid);
+extern u32 g_MpSetupGuid;
+void mpsetupfileGetOverview(char *arg0, char *filename, u16 *numsims,
+                            u16 *stagenum, u16 *scenarionum);
 s32 mpsetupfileSave(s32 device, s32 filenum, u16 deviceserial);
 void func0f18e558(void);
 struct modeldef *func0f18e57c(s32 index, s32 *headnum);
+void iniProcessPendingProfiles(void);
+
+// Saves panel readout (port/src/imgui_overlay.cpp). See mplayer.c.
+s32 mpProfileDebugPropCount(void);
+const char *mpProfileDebugPropName(s32 propindex);
+bool mpProfileDebugPropIsS32(s32 propindex);
+void mpProfileDebugSlug(s32 profileindex, char *out, s32 outlen);
+void mpProfileFlushSlotHashes(s32 playernum);
+
+// Profile state changed; the save queue commits it. See mplayer.c.
+void mpProfileMarkDirty(s32 playernum);
+// Friends of Joanna: a profile's operative, saved by head name (TeamAgentHash)
+s32 mpProfileOperative(s32 profileindex);
+void mpProfileStoreOperative(s32 profileindex, s32 index);
+void mpProfileFlushDirty(void);
 
 #endif

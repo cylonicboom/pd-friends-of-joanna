@@ -8,6 +8,7 @@
 #include <SDL.h>
 #include <PR/ultratypes.h>
 #include "system.h"
+#include "prof.h"
 #include "platform.h"
 
 #define CRASH_LOG_FNAME "pd.crash.log"

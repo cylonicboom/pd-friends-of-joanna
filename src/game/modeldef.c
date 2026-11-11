@@ -1,4 +1,6 @@
 #include <ultra64.h>
+#include <string.h>
+#include "system.h"
 #include "constants.h"
 #include "game/chraction.h"
 #include "game/ceil.h"
@@ -22,6 +24,7 @@
 #include "lib/main.h"
 #include "lib/model.h"
 #include "data.h"
+#include "gbiex.h"
 #include "types.h"
 
 struct skeleton *g_Skeletons[] = {

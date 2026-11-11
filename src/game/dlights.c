@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include <stdlib.h>
 #include "constants.h"
 #include "game/cheats.h"
 #include "game/dlights.h"
@@ -29,6 +30,7 @@
 #include "data.h"
 #include "types.h"
 #include "platform.h"
+#include "system.h"
 
 const char var7f1a78e0[] = "LIGHTS : Hit occured on light %d in room %d\n";
 const char var7f1a7910[] = "L2(%d) -> ";

@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #include "data.h"
 #include "textureconfig.h"
+#include "gbiex.h"
 #include "types.h"
 
 Gfx g_TcGdl1[] = {

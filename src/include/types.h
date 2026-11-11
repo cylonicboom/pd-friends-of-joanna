@@ -4,6 +4,7 @@
 #include <PR/ultrasched.h>
 #include "n_libaudio.h"
 #include "constants.h"
+#include "config.h"
 #include "lang.h"
 #include "pads.h"
 #include "tiles.h"
@@ -2046,24 +2047,27 @@ struct gunheld {
 
 struct playerbond {
 
-	// unk00.x = look vector x (-1 to +1)
-	// unk00.y = always 0?
-	// unk00.z = look vector z (-1 to +1)
-	/*0x0338 0x036c*/ struct coord unk00;
+  // The look direction flattened onto the ground plane: (-sin theta, 0, cos
+  // theta), so y is exactly 0 rather than approximately. Equal to look when
+  // the player is not pitched. This is the movement basis -- walking and
+  // strafing are heading and its perpendicular, taken inline at the use site.
+  /*0x0338 0x036c*/ union { struct coord heading; struct coord unk00; }; // rename shim: old spelling until every site moves
 
 	/*0x0344 0x0378*/ f32 radius; // always 30?
 
-	/*0x0348 0x037c*/ struct coord unk10;
+  // Eye position in world space. Seeded from the camera position, then
+  // adjusted on y by lean and by the crouch offsets.
+  /*0x0348 0x037c*/ union { struct coord eyepos; struct coord unk10; }; // rename shim: old spelling until every site moves
 
-	// unk1c.x = affected by both left/right and up/down looking
-	// unk1c.y = vertical look vector (-1 for down, 1 for up)
-	// unk1c.z = affected by both left/right and up/down looking
-	/*0x0354 0x0388*/ struct coord unk1c;
+  // Unit look direction, pitch included: y is -1 looking straight down and +1
+  // straight up. Note this is the VIEW direction and not the gun's -- the two
+  // diverge, and bgunCalculatePlayerShotSpread is the one that answers where a
+  // bullet goes.
+  /*0x0354 0x0388*/ union { struct coord look; struct coord unk1c; }; // rename shim: old spelling until every site moves
 
-	// unk28.x = affected by both horiz and vertical angle
-	// unk28.y = 0 when looking up or down, .999 when looking horizontal
-	// unk28.z = pos.z
-	/*0x0360 0x0394*/ struct coord unk28;
+  // Camera up vector. Horizontal components are non-zero only when pitched,
+  // and y falls from ~1 towards 0 as the player looks further up or down.
+  /*0x0360 0x0394*/ union { struct coord up; struct coord unk28; }; // rename shim: old spelling until every site moves
 };
 
 struct trackedprop {
@@ -4057,7 +4061,19 @@ struct mpplayerconfig {
 	/*0x95*/ u8 title;
 	/*0x96*/ u8 newtitle;
 	/*0x97*/ u8 gunfuncs[6];
-	/*0x9d*/ u8 handicap;
+  /*0x9d*/ u8 *handicap;
+  u8 *classicsight;
+  u8 *showlives;
+  u8 *ingamesubtitles;
+  u8 *cutscenesubtitles;
+  u8 *showmissiontime;
+  u8 *showplayername;
+  u8 *showoperativename;
+  s32 teamagentindex;
+  s32 configindex;
+#ifndef PLATFORM_N64
+  /*net*/ struct netclient *client; // netplay (Kai be46717): the client this config belongs to
+#endif
 };
 
 struct mpbotconfig {
@@ -4491,9 +4507,26 @@ struct pakheadercache {
 	u8 payload[0x20];
 };
 
+/*
+ * fojo: rumble state, split out of struct pak (g_Rumbles, indexed like
+ * g_Paks). A controller slot could hold a memory pak or a rumble pak, never
+ * both, so vanilla kept the motor's state in the pak's struct and asked
+ * "is this pak a rumble pak". On PC a slot can be a memory pak (an .mpk page)
+ * on a pad that has a motor, so the motor gets its own record and its own
+ * present flag.
+ */
+struct rumble {
+  bool present;           // a motor answered osMotorProbe on this channel
+  u32 rumblestate;
+  s32 rumblepulsestopat;
+  u32 rumblepulselen;
+  u32 rumblepulsetimer;   // counts up to pulselen then loops
+  f32 rumblettl;
+};
+
 struct pak {
 	/*0x000*/ s32 type;
-	/*0x004*/ u32 rumblestate;
+  /*0x004*/ u32 unused004; // was rumblestate: g_Rumbles (struct rumble)
 	/*0x008*/ u32 unk008;
 	/*0x00c*/ u32 unk00c;
 	/*0x010*/ s32 state;
@@ -4509,9 +4542,9 @@ struct pak {
 	/*0x278*/ u32 unk278;
 	/*0x27c*/ u32 unk27c;
 	/*0x280*/ u32 unk280;
-	/*0x284*/ s32 rumblepulsestopat;
-	/*0x288*/ u32 rumblepulselen;
-	/*0x28c*/ u32 rumblepulsetimer;  // counts up to pulselen then loops
+  /*0x284*/ s32 unused284; // was rumblepulsestopat: g_Rumbles
+  /*0x288*/ u32 unused288; // was rumblepulselen: g_Rumbles
+  /*0x28c*/ u32 unused28c; // was rumblepulsetimer: g_Rumbles
 	/*0x290*/ s32 notestotal; // always 16
 	/*0x294*/ s32 notesused;
 	/*0x298*/ u32 unk298;
@@ -4521,7 +4554,7 @@ struct pak {
 	/*0x2a8*/ u32 pdnumpages;
 	/*0x2ac*/ u32 unk2ac;
 	/*0x2b0*/ u32 unk2b0;
-	/*0x2b4*/ f32 rumblettl;
+  /*0x2b4*/ f32 unused2b4; // was rumblettl: g_Rumbles
 	/*0x2b8*/ u8 unk2b8_01 : 1;
 	/*0x2b8*/ u8 unk2b8_02 : 1;
 	/*0x2b8*/ u8 isgbcamera : 1;
@@ -6162,12 +6195,24 @@ struct extplayerconfig {
 	s32 crouchmode;
 	f32 radialmenuspeed;
 	f32 crosshairsway;
+  f32 cameratilt;
+  f32 camerabob;
+  s32 gunswaywithbob;
+  s32 tiltforward;
+  s32 tiltinvert;
+  s32 codaiming;
+  s32 codaimlock;
 	s32 extcontrols;
 	u32 crosshaircolour;
 	u32 crosshairsize;
 	f32 crosshairedgeboundary;
 	s32 crosshairhealth;
 	s32 usereloads;
+  s32 weightyaimpreset; // Weighty Aim preset, WEIGHTYAIM_PRESET_*; 3 = Classic, off
+  f32 weightyaimassist; // Weighty Aim: share of the game's own aim assist, 0..1
+  s32 smoothreticle;    // Weighty Aim: draw the reticle at quarter-pixel steps
+  f32 hipsway;          // hip sway gain, 0 = off; the curve is [Sway]
+  f32 reticlewander;    // hip-fire reticle wander gain, 0 = off; needs a Weighty Aim preset
 };
 
 struct setupblock {
@@ -6179,6 +6224,44 @@ struct mpsetupfile {
 	u8 defaultsetup;
 	u8 numsetups;
 	struct setupblock setups[MPSETUP_MAXSETUPS];
+};
+
+typedef union {
+  struct fileguid fileguid;
+  u8 u8;
+  s32 s32;
+  f32 f32;
+  u32 u32;
+  char *string;
+} extplayerprop;
+
+struct extplayerprofile {
+  union {
+    struct {
+      struct fileguid fileguid;
+      extplayerprop handicap_prop;
+      extplayerprop classicsight_prop;
+      extplayerprop showlives_prop;
+      extplayerprop ingamesubtitles_prop;
+      extplayerprop cutscenesubtitles_prop;
+      extplayerprop showmissiontime_prop;
+      extplayerprop showplayername_prop;
+      // A head or body whose slot index cannot survive the 7-bit save field is
+      // recorded here by the hash of its reservation name instead. See
+      // mpProfileStoreSlotHashes in mplayer.c.
+      extplayerprop headnamehash_prop;
+      extplayerprop bodynamehash_prop;
+      // Whether this player's name label reads as their operative or as
+      // their profile. See hudmsgRenderPlayerName.
+      extplayerprop showoperativename_prop;
+    };
+    extplayerprop ptr[13];
+  };
+};
+
+struct texturesurfaceconfig {
+  u32 surfacetype : 4;
+  u32 soundsurfacetype : 4;
 };
 
 #endif

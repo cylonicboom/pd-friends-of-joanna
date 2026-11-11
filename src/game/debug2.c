@@ -523,7 +523,7 @@ void debug0f1193ecnb(void) // not called
 
 void debug0f1193f4nb(void) // not called
 {
-	var80075d60 = var80075d64 = var800786f4nb = 2;
+	var80075d64 = var800786f4nb = 2;
 }
 
 void debug0f11941cnb(void) // not called

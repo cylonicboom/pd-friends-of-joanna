@@ -1,32 +1,39 @@
-#include <ultra64.h>
+#include "game/mplayer/setup.h"
+#include "bss.h"
+#include "game/playermgr.h"
 #include "constants.h"
+#include "data.h"
 #include "game/camdraw.h"
-#include "game/tex.h"
-#include "game/savebuffer.h"
-#include "game/menu.h"
-#include "game/mainmenu.h"
+#include "game/challenge.h"
 #include "game/filemgr.h"
 #include "game/game_1531a0.h"
-#include "game/music.h"
-#include "game/mplayer/ingame.h"
-#include "game/mplayer/setup.h"
-#include "game/mplayer/scenarios.h"
-#include "game/challenge.h"
 #include "game/lang.h"
+#include "game/mainmenu.h"
+#include "game/menu.h"
+#include "game/mplayer/ingame.h"
 #include "game/mplayer/mplayer.h"
+#include "game/mplayer/scenarios.h"
+#include "game/music.h"
 #include "game/options.h"
-#include "bss.h"
-#include "lib/snd.h"
-#include "lib/vi.h"
-#include "lib/rng.h"
-#include "lib/str.h"
-#include "lib/joy.h"
-#include "data.h"
+#include "game/savebuffer.h"
+#include "game/tex.h"
 #include "gbiex.h"
-#include "types.h"
-#include "system.h"
 #include "input.h"
+#include "lib/joy.h"
+#include "lib/rng.h"
+#include "lib/snd.h"
+#include "lib/str.h"
+#include "lib/vi.h"
+#include "mod.h"
 #include "mpsetups.h"
+#include "system.h"
+#include "types.h"
+#include <stdlib.h>
+#include <ultra64.h>
+#ifndef PLATFORM_N64
+#include <stdio.h>
+#include <string.h>
+#endif
 
 struct menuitem g_MpCharacterMenuItems[];
 struct menudialogdef g_MpAddSimulantMenuDialog;
@@ -654,8 +661,9 @@ MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpCharacterBody(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpCharacterBody(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		if (g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum < mpGetNumHeads()) {
@@ -663,23 +671,26 @@ MenuItemHandlerResult menuhandlerMpCharacterBody(s32 operation, struct menuitem 
 			if (!data->carousel.unk04)
 #endif
 			{
-				g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum = mpGetMpheadnumByMpbodynum(data->carousel.value);
+        g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum =
+            mpGetMpheadnumByMpbodynum(data->carousel.value);
 			}
 		}
 		g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum = data->carousel.value;
+    mpProfileMarkDirty(g_MpPlayerNum);
 		func0f17b8f0();
 		break;
 	case MENUOP_CHECKPREFOCUSED:
 #if VERSION >= VERSION_NTSC_1_0
-		mpCharacterBodyMenuHandler(operation, item, data,
+    mpCharacterBodyMenuHandler(
+        operation, item, data,
 				g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum,
 				g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum, true);
 #endif
 		return true;
 	}
 
-	return mpCharacterBodyMenuHandler(operation, item, data,
-			g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum,
+  return mpCharacterBodyMenuHandler(
+      operation, item, data, g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum,
 			g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum, true);
 }
 
@@ -2195,13 +2206,17 @@ MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpCharacterHead(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpCharacterHead(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum = data->carousel.value;
+    mpProfileMarkDirty(g_MpPlayerNum);
 	}
 
-	return mpCharacterHeadMenuHandler(operation, item, data, g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum, 1);
+  return mpCharacterHeadMenuHandler(
+      operation, item, data, g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum,
+      1);
 }
 
 char *mpMenuTextBodyName(struct menuitem *item)
@@ -2498,8 +2513,10 @@ MenuItemHandlerResult menuhandlerMpRestoreScoreDefaults(s32 operation, struct me
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpHandicapPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerHandicapPlayer(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data,
+                                                s32 playernum) {
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
 		if ((g_MpSetup.chrslots & (1 << item->param)) == 0) {
@@ -2507,21 +2524,52 @@ MenuItemHandlerResult menuhandlerMpHandicapPlayer(s32 operation, struct menuitem
 		}
 		break;
 	case MENUOP_GETSLIDER:
-		data->slider.value = g_PlayerConfigsArray[item->param].handicap;
+    data->slider.value = *g_PlayerConfigsArray[playernum].handicap;
 		break;
 	case MENUOP_SET:
-		g_PlayerConfigsArray[item->param].handicap = (u16)data->slider.value;
+    *g_PlayerConfigsArray[playernum].handicap = (u16)data->slider.value;
 		break;
 	case MENUOP_GETSLIDERLABEL:
-		sprintf(data->slider.label, "%s%s%.00f%%\n", "", "", mpHandicapToDamageScale(g_PlayerConfigsArray[item->param].handicap) * 100);
+    sprintf(data->slider.label, "%s%s%.00f%%\n", "", "",
+            mpHandicapToDamageScale(*g_PlayerConfigsArray[playernum].handicap) *
+                100);
 		break;
 	}
 
 	return 0;
 }
 
-char *mpMenuTextHandicapPlayerName(struct menuitem *item)
-{
+MenuItemHandlerResult menuhandlerMpHandicapPlayer(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
+  return menuhandlerHandicapPlayer(operation, item, data, item->param);
+}
+
+MenuItemHandlerResult menuhandlerTeamHandicapPlayer1(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerHandicapPlayer(operation, item, data, 0);
+}
+
+MenuItemHandlerResult menuhandlerTeamHandicapPlayer2(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerHandicapPlayer(operation, item, data, 1);
+}
+
+MenuItemHandlerResult menuhandlerTeamHandicapPlayer3(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerHandicapPlayer(operation, item, data, 2);
+}
+
+MenuItemHandlerResult menuhandlerTeamHandicapPlayer4(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerHandicapPlayer(operation, item, data, 3);
+}
+
+char *mpMenuTextHandicapPlayerName(struct menuitem *item) {
 	if (g_MpSetup.chrslots & (1 << item->param)) {
 		return g_PlayerConfigsArray[item->param].base.name;
 	}
@@ -2529,13 +2577,15 @@ char *mpMenuTextHandicapPlayerName(struct menuitem *item)
 	return "";
 }
 
-MenuItemHandlerResult menuhandlerMpRestoreHandicapDefaults(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMpRestoreHandicapDefaults(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		s32 i;
 
 		for (i = 0; i < MAX_PLAYERS; i++) {
-			g_PlayerConfigsArray[i].handicap = 0x80;
+      if (g_PlayerConfigsArray[i].handicap)
+        *g_PlayerConfigsArray[i].handicap = 0x80;
 		}
 	}
 
@@ -2564,14 +2614,17 @@ MenuDialogHandlerResult menudialogMpSimulant(s32 operation, struct menudialogdef
 	return false;
 }
 
-MenuDialogHandlerResult mpLoadSettingsDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult
+mpLoadSettingsDialogHandler(s32 operation, struct menudialogdef *dialogdef,
+                            union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
 		if (menuAltAnyPressed(g_MpPlayerNum)) {
 			u8 presets = g_Menus[g_MpPlayerNum].mpsetupext.showpresets;
 			g_Menus[g_MpPlayerNum].mpsetupext.showpresets = 1 - presets;
 		}
 	}
+
+  return false;
 }
 
 struct menuitem g_MpCharacterMenuItems[] = {

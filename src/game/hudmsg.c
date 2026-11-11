@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "game/lang.h"
 #include "constants.h"
 #include "game/propsnd.h"
 #include "game/game_0b0fd0.h"
@@ -12,6 +13,7 @@
 #include "game/lv.h"
 #include "game/mplayer/mplayer.h"
 #include "game/options.h"
+#include "game/mainmenu.h"
 #include "game/propobj.h"
 #include "bss.h"
 #include "lib/lib_317f0.h"
@@ -22,6 +24,11 @@
 #include "lib/vi.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "prof.h"
+#else
+#define PROF_EVENT(e, id, value)
+#endif
 #include "string.h"
 
 u32 g_NextHudMessageId;
@@ -90,7 +97,6 @@ s32 hudmsgIsZoomRangeVisible(void)
 				|| !g_Vars.mplayerisrunning
 				|| g_Vars.coopplayernum >= 0
 				|| g_Vars.antiplayernum >= 0)
-		&& var80075d60 == 2
 		&& currentPlayerGetSight() == SIGHT_ZOOM
 		&& g_Vars.currentplayer->cameramode != CAMERAMODE_EYESPY
 		&& g_Vars.currentplayer->cameramode != CAMERAMODE_THIRDPERSON;
@@ -1635,7 +1641,6 @@ Gfx *hudmsgsRender(Gfx *gdl)
 
 	if (timerthing) {
 		if (optionsGetShowMissionTime(g_Vars.currentplayerstats->mpindex)
-				&& var80075d60 == 2
 				&& g_Vars.normmplayerisrunning == false
 				&& g_Vars.stagenum != STAGE_CITRAINING
 				&& g_Vars.currentplayer->cameramode != CAMERAMODE_EYESPY

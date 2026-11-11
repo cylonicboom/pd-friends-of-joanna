@@ -23,6 +23,11 @@
 #include "data.h"
 #include "types.h"
 #include "string.h"
+#ifndef PLATFORM_N64
+#include "input.h"
+#include "mpk.h"
+#include "system.h"
+#endif
 
 /**
  * Perfect Dark supports saving to an in-cartridge EEPROM chip, as well as to
@@ -229,6 +234,7 @@ const char var7f1b3ad4[] = "Pak %d -> Pak_UpdateAndGetPakNoteInfo - ERROR - ekPa
 const char var7f1b3b18[] = "Pak %d -> Pak_UpdateAndGetPakNoteInfo - ERROR - ekPakErrorNoPakPresent\n";
 
 struct pak g_Paks[5]; // controller paks + EEPROM
+struct rumble g_Rumbles[5]; // indexed like g_Paks; see struct rumble
 
 #if VERSION >= VERSION_NTSC_1_0
 u32 var800a317c;
@@ -368,6 +374,18 @@ u32 pakGenerateSerial(s8 device)
 	if (device == SAVEDEVICE_GAMEPAK) {
 		return 0xbaa;
 	}
+
+#ifndef PLATFORM_N64
+	// fojo: controller paks are .mpk pages from a pool that keeps growing,
+	// so the serial has to be unique across all of them, not just random
+	{
+		const s32 serial = mpkAllocSerial(g_Paks[device].unk2c8 ^ osGetCount() ^ rngRandom());
+
+		if (serial > 0) {
+			return serial;
+		}
+	}
+#endif
 
 	value = g_Paks[device].unk2c8;
 	rand = (rngRandom() % 496) + 16; // range 16-511
@@ -801,12 +819,23 @@ s32 pakGetUnk270(s8 device)
 
 s32 pakGetRumbleState(s8 device)
 {
-	return g_Paks[device].rumblestate;
+	return g_Rumbles[device].rumblestate;
 }
 
 void pakSetRumbleState(s8 device, s32 state)
 {
-	g_Paks[device].rumblestate = state;
+	g_Rumbles[device].rumblestate = state;
+}
+
+// fojo: whether a motor answered on this channel. Replaces asking whether the
+// pak in the slot is a rumble pak; see struct rumble.
+bool pakHasRumble(s32 device)
+{
+	if (device < 0 || device >= ARRAYCOUNT(g_Rumbles)) {
+		return false;
+	}
+
+	return g_Rumbles[device].present;
 }
 
 s32 pak0f117350(s8 device)
@@ -2837,7 +2866,8 @@ void pakSetDefaults(s8 device)
 	g_Paks[device].features = 0;
 	g_Paks[device].type = PAKTYPE_NONE;
 	g_Paks[device].unk008 = PAK008_01;
-	g_Paks[device].rumblestate = RUMBLESTATE_1;
+	g_Rumbles[device].present = false;
+	g_Rumbles[device].rumblestate = RUMBLESTATE_1;
 	g_Paks[device].unk00c = PAK00C_03;
 	g_Paks[device].state = PAKSTATE_NOPAK;
 	g_Paks[device].pdnoteindex = -1;
@@ -2855,7 +2885,7 @@ void pakSetDefaults(s8 device)
 	g_Paks[device].unk2c4 = NULL;
 	g_Paks[device].maxfileid = 8;
 	g_Paks[device].serial = 0;
-	g_Paks[device].rumblettl = -1;
+	g_Rumbles[device].rumblettl = -1;
 #if VERSION >= VERSION_NTSC_1_0
 	g_Paks[device].unk2c8 = 0;
 #endif
@@ -3164,6 +3194,20 @@ bool pakProbe(s8 device)
 	if (pakHandleResult(ret, device, true, LINE_3829)) {
 		g_Paks[device].state = PAKSTATE_MEM_DISPATCH;
 
+#ifndef PLATFORM_N64
+		// fojo: on PC the slot can be an .mpk page on a pad that has a motor.
+		// Probe into a scratch OSPfs - osMotorProbe rewrites the status of
+		// the one it is given, and this slot's belongs to the memory pak.
+		if (device != SAVEDEVICE_GAMEPAK) {
+			OSPfs motor;
+
+			if (osMotorProbe(&g_PiMesgQueue, &motor, device) == 0) {
+				g_Rumbles[device].present = true;
+				g_Rumbles[device].rumblestate = RUMBLESTATE_1;
+			}
+		}
+#endif
+
 		if (device == SAVEDEVICE_GAMEPAK) {
 			pakExecuteDebugOperations();
 			pakExecuteDebugOperations();
@@ -3189,7 +3233,8 @@ bool pakProbe(s8 device)
 			if (pakHandleResult(ret, device, false, LINE_3865)) {
 				g_Paks[device].type = PAKTYPE_RUMBLE;
 				g_Paks[device].state = PAKSTATE_READY;
-				g_Paks[device].rumblestate = RUMBLESTATE_1;
+				g_Rumbles[device].present = true;
+				g_Rumbles[device].rumblestate = RUMBLESTATE_1;
 				g_Paks[device].plugcount++;
 
 				plugged = true;
@@ -3272,7 +3317,8 @@ void pak0f114dd4nb(s8 device)
 	pak->unk2b8_01 = false;
 	pak->type = PAKTYPE_NONE;
 	pak->unk008 = PAK008_01;
-	pak->rumblestate = RUMBLESTATE_1;
+	g_Rumbles[device].present = false;
+	g_Rumbles[device].rumblestate = RUMBLESTATE_1;
 	pak->unk00c = PAK00C_03;
 
 	if (pakProbe(device)) {
@@ -3293,6 +3339,7 @@ void pak0f114dd4nb(s8 device)
 
 				if (pakHandleResult(ret, device, 1, 3518)) {
 					pak->type = PAKTYPE_RUMBLE;
+					g_Rumbles[device].present = true;
 					pak->state = PAKSTATE_READY;
 					pak->plugcount++;
 					return;
@@ -3518,7 +3565,18 @@ s32 pak0f11b86c(s8 device, u32 offset, u8 *data, struct pakfileheader *header, s
 	u32 blocksize;
 	u32 alignedfilelen;
 	u32 stack[3];
+#ifdef PLATFORM_N64
 	u8 buffer[16];
+#else
+	// A whole block, which is what pakRetrieveBlockFromCache() copies in: 16
+	// bytes on the game pak and 32 on a controller pak. The decomp's 16 is
+	// only right for the game pak. On a controller pak the copy ran 16 bytes
+	// past the end, and the loop below then reads its answer out of exactly
+	// those 16 bytes (buffer[16 + i]) - so it worked, on a stack with nothing
+	// guarding it. The port had no controller paks until pages; with them,
+	// listing a file whose block is in the cache is a stack check abort.
+	u8 buffer[0x20];
+#endif
 	s32 offsetinblock;
 	s32 blocknum;
 	u8 sp58[128];
@@ -4439,8 +4497,19 @@ void pak0f11c6d0(void)
 		case PAKSTATE_MEM_POST_PREPARE:
 			g_Paks[i].state = PAKSTATE_UNPLUGGING;
 			g_PaksPlugged &= ~(1 << i);
+#ifdef PLATFORM_N64
 			g_MpPlayerNum = i;
 			menuSetBanner(-1, true);
+#else
+			// as PAKSTATE_MEM_PRE_PREPARE: the index is given back
+			{
+				const s32 prevplayernum = g_MpPlayerNum;
+
+				g_MpPlayerNum = i;
+				menuSetBanner(-1, true);
+				g_MpPlayerNum = prevplayernum;
+			}
+#endif
 			break;
 		}
 	}
@@ -5349,15 +5418,15 @@ void pak0f11d9c4(s8 device, u8 *arg1, u8 *arg2, u32 arg3)
 void pakRumble(s32 device, f32 numsecs, s32 onduration, s32 offduration)
 {
 	if (g_Paks[device].state == PAKSTATE_READY
-			&& g_Paks[device].type == PAKTYPE_RUMBLE
-			&& g_Paks[device].rumblestate != RUMBLESTATE_DISABLED_STOPPING
-			&& g_Paks[device].rumblestate != RUMBLESTATE_DISABLED_STOPPED
-			&& g_Paks[device].rumblettl < 60 * numsecs) {
-		g_Paks[device].rumblestate = RUMBLESTATE_ENABLED_STARTING;
-		g_Paks[device].rumblettl = 60 * numsecs;
-		g_Paks[device].rumblepulsestopat = onduration;
-		g_Paks[device].rumblepulselen = onduration + offduration;
-		g_Paks[device].rumblepulsetimer = 0;
+			&& g_Rumbles[device].present
+			&& g_Rumbles[device].rumblestate != RUMBLESTATE_DISABLED_STOPPING
+			&& g_Rumbles[device].rumblestate != RUMBLESTATE_DISABLED_STOPPED
+			&& g_Rumbles[device].rumblettl < 60 * numsecs) {
+		g_Rumbles[device].rumblestate = RUMBLESTATE_ENABLED_STARTING;
+		g_Rumbles[device].rumblettl = 60 * numsecs;
+		g_Rumbles[device].rumblepulsestopat = onduration;
+		g_Rumbles[device].rumblepulselen = onduration + offduration;
+		g_Rumbles[device].rumblepulsetimer = 0;
 	}
 }
 #else
@@ -5366,15 +5435,15 @@ void pakRumble(s8 device, f32 numsecs, s32 onduration, s32 offduration)
 	u8 index = g_Vars.playertojoymap[device];
 
 	if (g_Paks[index].state == PAKSTATE_READY
-			&& g_Paks[index].type == PAKTYPE_RUMBLE
-			&& g_Paks[index].rumblestate != RUMBLESTATE_DISABLED_STOPPING
-			&& g_Paks[index].rumblestate != RUMBLESTATE_DISABLED_STOPPED
-			&& g_Paks[index].rumblettl < 60 * numsecs) {
-		g_Paks[index].rumblestate = RUMBLESTATE_ENABLED_STARTING;
-		g_Paks[index].rumblettl = 60 * numsecs;
-		g_Paks[index].rumblepulsestopat = onduration;
-		g_Paks[index].rumblepulselen = onduration + offduration;
-		g_Paks[index].rumblepulsetimer = 0;
+			&& g_Rumbles[index].present
+			&& g_Rumbles[index].rumblestate != RUMBLESTATE_DISABLED_STOPPING
+			&& g_Rumbles[index].rumblestate != RUMBLESTATE_DISABLED_STOPPED
+			&& g_Rumbles[index].rumblettl < 60 * numsecs) {
+		g_Rumbles[index].rumblestate = RUMBLESTATE_ENABLED_STARTING;
+		g_Rumbles[index].rumblettl = 60 * numsecs;
+		g_Rumbles[index].rumblepulsestopat = onduration;
+		g_Rumbles[index].rumblepulselen = onduration + offduration;
+		g_Rumbles[index].rumblepulsetimer = 0;
 	}
 }
 #endif
@@ -5388,7 +5457,7 @@ void paksStop(bool disablepolling)
 
 		if (type);
 
-		if (type != PAKTYPE_MEMORY && type != PAKTYPE_GAMEBOY) {
+		if ((type != PAKTYPE_MEMORY && type != PAKTYPE_GAMEBOY) || g_Rumbles[i].present) {
 			joyStopRumble(i, disablepolling);
 		}
 	}
@@ -5404,14 +5473,14 @@ void pakDisableRumbleForPlayer(s8 playernum)
 	joyGetContpadNumsForPlayer(tmp, &contpads[0], &contpads[1]);
 
 	for (i = 0; i < 2; i++) {
-		if (contpads[i] >= 0 && g_Paks[contpads[i]].type == PAKTYPE_RUMBLE) {
-			g_Paks[contpads[i]].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
+		if (contpads[i] >= 0 && g_Rumbles[contpads[i]].present) {
+			g_Rumbles[contpads[i]].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
 			joyStopRumble(contpads[i], true);
 		}
 	}
 #else
-	if (g_Paks[playernum].type == PAKTYPE_RUMBLE) {
-		g_Paks[playernum].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
+	if (g_Rumbles[playernum].present) {
+		g_Rumbles[playernum].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
 		joyStopRumble(playernum, true);
 	}
 #endif
@@ -5428,15 +5497,15 @@ void pakEnableRumbleForPlayer(s8 playernum)
 
 	for (i = 0; i < 2; i++) {
 		if (contpads[i] >= 0
-				&& g_Paks[contpads[i]].type == PAKTYPE_RUMBLE
-				&& g_Paks[contpads[i]].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
-			g_Paks[contpads[i]].rumblestate = RUMBLESTATE_ENABLING;
+				&& g_Rumbles[contpads[i]].present
+				&& g_Rumbles[contpads[i]].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
+			g_Rumbles[contpads[i]].rumblestate = RUMBLESTATE_ENABLING;
 		}
 	}
 #else
-	if (g_Paks[playernum].type == PAKTYPE_RUMBLE
-			&& g_Paks[playernum].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
-		g_Paks[playernum].rumblestate = RUMBLESTATE_ENABLING;
+	if (g_Rumbles[playernum].present
+			&& g_Rumbles[playernum].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
+		g_Rumbles[playernum].rumblestate = RUMBLESTATE_ENABLING;
 	}
 #endif
 }
@@ -5447,8 +5516,8 @@ void pakDisableRumbleForAllPlayers(void)
 
 #if VERSION >= VERSION_NTSC_1_0
 	for (i = 0; i < MAX_PLAYERS; i++) {
-		if (g_Paks[i].type == PAKTYPE_RUMBLE) {
-			g_Paks[i].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
+		if (g_Rumbles[i].present) {
+			g_Rumbles[i].rumblestate = RUMBLESTATE_DISABLED_STOPPING;
 			joyStopRumble(i, true);
 		}
 	}
@@ -5465,8 +5534,8 @@ void pakEnableRumbleForAllPlayers(void)
 
 #if VERSION >= VERSION_NTSC_FINAL
 	for (i = 0; i < MAX_PLAYERS; i++) {
-		if (g_Paks[i].type == PAKTYPE_RUMBLE && g_Paks[i].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
-			g_Paks[i].rumblestate = RUMBLESTATE_ENABLING;
+		if (g_Rumbles[i].present && g_Rumbles[i].rumblestate == RUMBLESTATE_DISABLED_STOPPED) {
+			g_Rumbles[i].rumblestate = RUMBLESTATE_ENABLING;
 		}
 	}
 #else
@@ -5513,6 +5582,7 @@ void pakTickState(s8 device)
 		g_Paks[device].showdatalost = false;
 #endif
 		g_Paks[device].type = PAKTYPE_NONE;
+		g_Rumbles[device].present = false;
 
 		SETBANNER(-1);
 		func0f14aed0(device);
@@ -5555,9 +5625,27 @@ void pakTickState(s8 device)
 	default:
 		break;
 	case PAKSTATE_MEM_PRE_PREPARE:
+#ifdef PLATFORM_N64
 		g_MpPlayerNum = device;
 
 		SETBANNER(MENUBANNER_CHECKINGPAK);
+#else
+		// Stock leaves g_MpPlayerNum on the pak's number: on a console the
+		// pak in port two is player two's, the banner is for their menu, and
+		// the next menu tick puts the index back. Here the paks are pages
+		// from a pool and belong to no seat, and at boot nothing puts it back
+		// before the title's profile picker reads it - so once a second page
+		// existed, the picker was pushed into menu 1, then again into menu 0
+		// a frame later, and the stray one was drawn over everything menu 0
+		// opened. The banner still goes up; the index is given back.
+		{
+			const s32 prevplayernum = g_MpPlayerNum;
+
+			g_MpPlayerNum = device;
+			SETBANNER(MENUBANNER_CHECKINGPAK);
+			g_MpPlayerNum = prevplayernum;
+		}
+#endif
 
 		g_Paks[device].state = PAKSTATE_MEM_PREPARE;
 		break;
@@ -5957,7 +6045,7 @@ void pakN64FontCodeToAscii(char *src, char *dst, s32 len)
 	strcpy(dst, buffer);
 }
 
-s8 pakFindBySerial(s32 findserial)
+s8 pakFindMountedBySerial(s32 findserial)
 {
 	s8 device = -1;
 	s32 i;
@@ -5974,6 +6062,210 @@ s8 pakFindBySerial(s32 findserial)
 
 	return device;
 }
+
+#ifndef PLATFORM_N64
+/*
+ * fojo: find the device holding the pak with this serial, mounting its .mpk
+ * page on a controller channel if it is not on one (port/src/mpk.c). The
+ * channel is re-probed on the spot - what the pak state machine does over
+ * several frames after a pak is swapped (PROBE -> MEM_DISPATCH -> PREPARE ->
+ * READY), done now because the caller wants the device this call.
+ *
+ * Channels holding a seated player's profile or the open game file are
+ * never taken. Display code that only wants to know where something is
+ * calls pakFindMountedBySerial, so drawing a frame never mounts.
+ */
+static u8 pakPinnedChannels(void)
+{
+	u8 pinned = 0;
+
+	for (s32 i = SAVEDEVICE_CONTROLLERPAK1; i <= SAVEDEVICE_CONTROLLERPAK4; i++) {
+		const s32 serial = g_Paks[i].serial;
+
+		if (!mempakIsReady(i)) {
+			continue;
+		}
+
+		if (g_GameFileGuid.deviceserial == serial) {
+			pinned |= 1 << i;
+		}
+
+		for (s32 p = 0; p < MAX_PLAYERS; p++) {
+			if (g_PlayerConfigsArray[p].fileguid.deviceserial == serial) {
+				pinned |= 1 << i;
+			}
+		}
+	}
+
+	return pinned;
+}
+
+/*
+ * The pak state machine's walk from a swapped pak to a usable one (PROBE ->
+ * MEM_DISPATCH -> PREPARE -> READY), which it takes over several frames,
+ * done on the spot for a channel whose page has just changed.
+ */
+static void pakReprobeNow(s32 channel)
+{
+	joyDisableCyclicPolling();
+
+	g_Paks[channel].type = PAKTYPE_NONE;
+	g_Paks[channel].plugcount++;
+	g_Paks[channel].state = PAKSTATE_PROBE;
+
+	if (pakProbe(channel) && g_Paks[channel].state == PAKSTATE_MEM_DISPATCH) {
+		g_Paks[channel].state = PAKSTATE_MEM_PREPARE;
+		mempakPrepare(channel);
+	}
+
+	if (g_Paks[channel].state == PAKSTATE_MEM_POST_PREPARE) {
+		g_Paks[channel].state = PAKSTATE_READY;
+	}
+
+	joyEnableCyclicPolling();
+}
+
+s8 pakFindBySerial(s32 findserial)
+{
+	s8 device = pakFindMountedBySerial(findserial);
+	s32 channel;
+
+	if (device >= 0 || findserial == 0) {
+		return device;
+	}
+
+	channel = mpkMountBySerial(findserial, pakPinnedChannels());
+
+	if (channel < 0) {
+		return -1;
+	}
+
+	pakReprobeNow(channel);
+
+	return pakFindMountedBySerial(findserial);
+}
+
+/*
+ * fojo: how many vacant files of a type a device has. A vacant file is a
+ * header of the type with nothing in it, which reads back as 10 - the same
+ * count filelistUpdate makes for its "spaces" column. -1 if the device could
+ * not be read.
+ */
+static s32 pakCountVacantFiles(s8 device, u32 pakfiletype)
+{
+	static u32 fileids[1024];
+	struct savebuffer buffer;
+	s32 count = 0;
+
+	if (pakGetFileIdsByType(device, pakfiletype, fileids) != 0) {
+		return -1;
+	}
+
+	for (s32 i = 0; fileids[i] != 0; i++) {
+		if (pakReadBodyAtGuid(device, fileids[i], buffer.bytes, 0) == 10) {
+			count++;
+		}
+	}
+
+	return count;
+}
+
+/*
+ * fojo: a controller pak device with room for a new file of this type, for a
+ * save that should not have to ask where. The game pak is never the answer:
+ * player saves live on pages.
+ *
+ * Room means two vacant files, not one. _pakSaveAtGuid writes into a vacant
+ * file of the same type and then vacates the old one, so the last vacant file
+ * on a pak is what every later save of that type needs to work at all.
+ *
+ * The paks that are mounted are asked first, then every other page in the
+ * pool, each mounted in turn the way pakFindBySerial mounts one, and when
+ * none of them has room the pool grows by a page. -1 only if that fails too:
+ * every channel pinned, or the page file could not be written.
+ */
+s8 pakFindDeviceForNewFile(u32 pakfiletype)
+{
+	const s32 numpages = mpkNumPages();
+	s32 channel;
+
+	for (s8 device = SAVEDEVICE_CONTROLLERPAK1; device <= SAVEDEVICE_CONTROLLERPAK4; device++) {
+		// a --player pak is somebody's own; a new file goes in the pool
+		if (mpkChannelIsExternal(device)) {
+			continue;
+		}
+
+		if (mempakIsReady(device) && pakCountVacantFiles(device, pakfiletype) >= 2) {
+			return device;
+		}
+	}
+
+	for (s32 i = 0; i < numpages; i++) {
+		const s32 serial = mpkPageSerialAt(i);
+		s8 device;
+
+		if (serial <= 0 || pakFindMountedBySerial(serial) >= 0) {
+			continue;
+		}
+
+		device = pakFindBySerial(serial);
+
+		if (device >= SAVEDEVICE_CONTROLLERPAK1 && device <= SAVEDEVICE_CONTROLLERPAK4
+				&& pakCountVacantFiles(device, pakfiletype) >= 2) {
+			return device;
+		}
+	}
+
+	channel = mpkMountBlankPage(pakPinnedChannels());
+
+	if (channel < 0) {
+		sysLogPrintf(LOG_ERROR, "pak: no page has room for a new file and the pool could not grow");
+		return -1;
+	}
+
+	pakReprobeNow(channel);
+
+	if (mempakIsReady(channel) && pakCountVacantFiles(channel, pakfiletype) >= 2) {
+		return channel;
+	}
+
+	sysLogPrintf(LOG_ERROR, "pak: new page on controller pak %d did not come up with room (state %d)",
+			channel + 1, g_Paks[channel].state);
+
+	return -1;
+}
+
+/*
+ * fojo: a page with nothing on it, for something to move onto: put an empty
+ * page on a channel (one already in the pool if it has one spare, else a new
+ * page file) and bring it up, which gives it a PD filesystem and a serial.
+ * The serial, or -1 if every channel is pinned or the page would not come up.
+ */
+s32 pakAddPage(void)
+{
+	const s32 channel = mpkMountBlankPage(pakPinnedChannels());
+
+	if (channel < 0) {
+		sysLogPrintf(LOG_ERROR, "pak: no channel free for a new page");
+		return -1;
+	}
+
+	pakReprobeNow(channel);
+
+	if (!mempakIsReady(channel)) {
+		sysLogPrintf(LOG_ERROR, "pak: new page on controller pak %d did not come up (state %d)",
+				channel + 1, g_Paks[channel].state);
+		return -1;
+	}
+
+	return pakGetSerial(channel);
+}
+#else
+s8 pakFindBySerial(s32 findserial)
+{
+	return pakFindMountedBySerial(findserial);
+}
+#endif
 
 #if VERSION >= VERSION_NTSC_1_0
 const char var7f1b4d24[] = "Pak %d -> Pak_PdGameBoySetRWByte - Fatal Error\n";

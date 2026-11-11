@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "mod.h"
 #include "game/atan2f.h"
 #include "game/bg.h"
 #include "game/bondgun.h"
@@ -27,6 +28,7 @@
 #include "game/trainingmenus.h"
 #include "game/wallhit.h"
 #include "bss.h"
+#include "romdata.h"
 #include "lib/vi.h"
 #include "lib/dma.h"
 #include "lib/main.h"

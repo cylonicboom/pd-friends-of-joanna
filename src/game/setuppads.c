@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include <stdlib.h>
 #include "constants.h"
 #include "game/bondhead.h"
 #include "game/bg.h"
@@ -12,6 +13,7 @@
 #include "data.h"
 #include "types.h"
 #include "platform.h"
+#include "system.h"
 
 /**
  * The function assumes that a pad file's data has been loaded from the ROM

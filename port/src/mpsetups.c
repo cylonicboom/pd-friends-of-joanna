@@ -10,6 +10,14 @@
 #include "fs.h"
 #include "system.h"
 #include "mpsetups.h"
+#include "savequeue.h"
+#include "mod.h"
+#include "config.h"
+#include "lib/rng.h"
+#include "game/stagetable.h"
+#include <time.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 /*
 MP Setup File Format

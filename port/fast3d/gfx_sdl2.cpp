@@ -5,6 +5,7 @@
 
 #include "platform.h"
 #include "system.h"
+#include "nametrace.h" // NAMETRACE: temporary
 
 #include "gfx_window_manager_api.h"
 #include "gfx_screen_config.h"

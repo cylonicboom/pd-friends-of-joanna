@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #include "constants.h"
 #include "../lib/naudio/n_sndp.h"
+#include "game/cheats.h"
 #include "game/camdraw.h"
 #include "game/game_006900.h"
 #include "game/body.h"
@@ -15,6 +16,8 @@
 #include "game/menugfx.h"
 #include "game/menuitem.h"
 #include "game/menu.h"
+#include "game/title.h"
+#include "game/pdmode.h"
 #include "game/filelist.h"
 #include "game/filemgr.h"
 #include "game/credits.h"
@@ -52,6 +55,8 @@
 #include "video.h"
 #include "input.h"
 #include "platform.h"
+#include "mod.h"
+#include "system.h"
 #define BLUR_OFS 10
 #else
 #define BLUR_OFS 30
@@ -67,7 +72,12 @@ char g_StringPointer2[100];
 #endif
 
 u8 *g_BlurBuffer;
-s32 var8009dfc0;
+
+// this seems to be related to states like
+// endscreens or maybe solo pause but I'm not sure
+// when this is set the chrBody and gunmem is unloaded
+// (so the it can be used for dialog models?)
+s32 g_IsModalMenuMode;
 u32 var8009dfc4;
 struct briefing g_Briefing;
 u32 var8009dfe4;
@@ -2633,7 +2643,7 @@ Gfx *dialogRender(Gfx *gdl, struct menudialog *dialog, struct menu *menu, bool l
 #if VERSION >= VERSION_NTSC_1_0
 	if ((g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0)
 			&& menuGetRoot() == MENUROOT_MPENDSCREEN
-			&& !var8009dfc0) {
+			&& !g_IsModalMenuMode) {
 		return gdl;
 	}
 #endif
@@ -3559,7 +3569,7 @@ void menuClose(void)
 	}
 }
 
-void func0f0f8120(void)
+void menuPlayerCloseDialogsAndSave(void)
 {
 #ifdef AVOID_UB
 	u32 mpindex = g_MpPlayerNum % MAX_PLAYERS;
@@ -3594,7 +3604,7 @@ void func0f0f8120(void)
 #endif
 }
 
-void func0f0f820c(struct menudialogdef *dialogdef, s32 root)
+void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root)
 {
 	s32 i;
 	s32 prevplayernum = g_MpPlayerNum;
@@ -3633,7 +3643,7 @@ void menuSetBackground(s32 bg)
 	}
 }
 
-void func0f0f8300(void)
+void menuResetJoinFadeAlpha(void)
 {
 	s32 i;
 
@@ -3683,7 +3693,7 @@ void menuPushRootDialog(struct menudialogdef *dialogdef, s32 root)
 	g_Menus[g_MpPlayerNum].unk820 = 1;
 
 	g_MenuData.root = root;
-	g_MenuData.prevmenuroot = -1;
+	g_MenuData.prevmenuroot = MENUROOT_RESET;
 	g_MenuData.unk5d5_02 = false;
 
 	if (root == MENUROOT_MAINMENU
@@ -3905,7 +3915,7 @@ void menuReset(void)
 
 	func0f110bf0();
 
-	var8009dfc0 = 0;
+	g_IsModalMenuMode = 0;
 
 	if (IS8MB()) {
 		g_BlurBuffer = mempAlloc(0x4b00, MEMPOOL_STAGE);
@@ -4006,7 +4016,7 @@ void menuReset(void)
 
 	g_MenuData.unk668 = -1;
 	g_MenuData.prevmenudialog = 0;
-	g_MenuData.prevmenuroot = -1;
+	g_MenuData.prevmenuroot = MENUROOT_RESET;
 	g_MenuData.count = 0;
 	g_MenuData.root = 0;
 	g_MenuData.unk010 = 0;
@@ -4282,7 +4292,7 @@ void dialogTick(struct menudialog *dialog, struct menuinputs *inputs, u32 tickfl
 				dialog->statefrac = 0.5f;
 			}
 		} else if ((g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) && menuGetRoot() == MENUROOT_MPENDSCREEN) {
-			if (var8009dfc0) {
+			if (g_IsModalMenuMode) {
 #if VERSION >= VERSION_PAL_BETA
 				dialog->statefrac += g_Vars.diffframe240freal / 60.0f;
 #else

@@ -3,6 +3,7 @@
 #include <ultra64.h>
 #include "data.h"
 #include "types.h"
+#include "game/lang.h"
 
 extern u8 g_FrIsValidWeapon;
 extern s32 g_FrWeaponNum;

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <limits.h>
+#include "gbiex.h"
 
 #include "preprocess/common.h"
 #include "preprocess/gbi.h"

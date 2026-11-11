@@ -51,10 +51,11 @@ void menuOpenDialog(struct menudialogdef *dialogdef, struct menudialog *arg1, st
 void menuPushDialog(struct menudialogdef *dialogdef);
 
 #if VERSION >= VERSION_NTSC_1_0
-bool func0f0f3220(s32 arg0);
+bool menuTrySave(s32 arg0);
 #else
-void func0f0f3220(s32 arg0);
+void menuTrySave(s32 arg0);
 #endif
+#define func0f0f3220 menuTrySave // rename shim: old spelling until every site moves
 
 void menuCloseDialog(void);
 void menuUpdateCurFrame(void);
@@ -77,10 +78,13 @@ void menuFindAvailableSize(s32 *xmin, s32 *ymin, s32 *xmax, s32 *ymax);
 
 void dialogCalculatePosition(struct menudialog *dialog);
 void menuClose(void);
-void func0f0f8120(void);
-void func0f0f820c(struct menudialogdef *dialogdef, s32 root);
+void menuPlayerCloseDialogsAndSave(void);
+void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root);
+#define func0f0f8120 menuPlayerCloseDialogsAndSave // rename shim: old spellings until every site moves
+#define func0f0f820c menuSaveAndRecordPrevMenuRoot
 void menuSetBackground(s32 bg);
-void func0f0f8300(void);
+void menuResetJoinFadeAlpha(void);
+#define func0f0f8300 menuResetJoinFadeAlpha // rename shim: old spelling until every site moves
 void menuPushRootDialog(struct menudialogdef *dialogdef, s32 arg1);
 void func0f0f85e0(struct menudialogdef *dialogdef, s32 root);
 Gfx *menuRenderDialog(Gfx *gdl, struct menudialog *dialog, struct menu *menu, bool lightweight);

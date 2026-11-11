@@ -12,6 +12,7 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "system.h"
+#include "mod.h"
 #endif
 
 /**

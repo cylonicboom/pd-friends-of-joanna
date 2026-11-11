@@ -4,6 +4,8 @@
 #include "game/lang.h"
 #include "game/mplayer/mplayer.h"
 #include "game/utils.h"
+#include "game/stagetable.h"
+#include "system.h"
 #include "bss.h"
 #include "lib/dma.h"
 #include "lib/main.h"

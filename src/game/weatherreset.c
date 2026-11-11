@@ -3,6 +3,7 @@
 #include "game/weather.h"
 #include "bss.h"
 #include "lib/memp.h"
+#include "system.h"
 #include "data.h"
 #include "types.h"
 

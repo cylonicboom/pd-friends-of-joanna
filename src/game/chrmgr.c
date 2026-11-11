@@ -1,4 +1,6 @@
+#include <string.h>
 #include <ultra64.h>
+#include "game/playermgr.h"
 #include "constants.h"
 #include "game/game_00b820.h"
 #include "game/title.h"
@@ -21,8 +23,8 @@ void chrmgrReset(void)
 	var80062978 = 0;
 	var8006297c = 0;
 	g_NextChrnum = 5000;
-	g_ChrSlots = NULL;
-	g_NumChrSlots = 0;
+	g_ChrSlotStore = NULL;
+	g_ChrSlotCount = 0;
 
 	g_ShieldHits = mempAlloc(sizeof(struct shieldhit) * 20, MEMPOOL_STAGE);
 
@@ -49,6 +51,7 @@ void chrmgrReset(void)
 	resetSomeStageThings();
 }
 
+// The one place the chr slot store is allocated; see game/chrslots.h.
 void chrmgrConfigure(s32 numchrs)
 {
 	s32 i;
@@ -63,10 +66,10 @@ void chrmgrConfigure(s32 numchrs)
 	}
 
 	g_NumChrs = 0;
-	g_Chrnums = mempAlloc(ALIGN16(g_NumChrSlots * sizeof(g_Chrnums[0])), MEMPOOL_STAGE);
-	g_ChrIndexes = mempAlloc(ALIGN16(g_NumChrSlots * sizeof(g_ChrIndexes[0])), MEMPOOL_STAGE);
+	g_Chrnums = mempAlloc(ALIGN16(g_ChrSlotCount * sizeof(g_Chrnums[0])), MEMPOOL_STAGE);
+	g_ChrIndexes = mempAlloc(ALIGN16(g_ChrSlotCount * sizeof(g_ChrIndexes[0])), MEMPOOL_STAGE);
 
-	for (i = 0; i < g_NumChrSlots; i++) {
+	for (i = 0; i < g_ChrSlotCount; i++) {
 		g_Chrnums[i] = -1;
 		g_ChrIndexes[i] = -1;
 	}

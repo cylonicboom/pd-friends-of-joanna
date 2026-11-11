@@ -9,6 +9,7 @@
 #include "game/bondgun.h"
 #include "game/debug.h"
 #include "game/game_0b0fd0.h"
+#include "game/playermgr.h"
 #include "game/player.h"
 #include "game/savebuffer.h"
 #include "game/menugfx.h"
@@ -16,6 +17,7 @@
 #include "game/mainmenu.h"
 #include "game/filemgr.h"
 #include "game/endscreen.h"
+#include "game/credits.h"
 #include "game/stagetable.h"
 #include "game/lv.h"
 #include "game/mplayer/ingame.h"
@@ -24,12 +26,14 @@
 #include "game/lang.h"
 #include "game/options.h"
 #include "game/mpstats.h"
+#include "game/mplayer/mplayer.h"
 #include "bss.h"
 #include "lib/vi.h"
 #include "lib/main.h"
 #include "lib/str.h"
 #include "data.h"
 #include "types.h"
+#include "system.h"
 
 MenuItemHandlerResult endscreenHandleDeclineMission(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -92,7 +96,7 @@ MenuDialogHandlerResult endscreenHandleRetryMission(s32 operation, struct menudi
 		}
 	}
 
-	return menudialog00103608(operation, dialogdef, data);
+	return endscreenAcceptMissionHandleDialog(operation, dialogdef, data);
 }
 
 char *endscreenMenuTitleRetryMission(struct menudialogdef *dialogdef)
@@ -1506,7 +1510,9 @@ void endscreenPrepare(void)
 				}
 			}
 
+			if (gamefileSoloIndexOk(g_MissionConfig.stageindex)) {
 			g_GameFile.autostageindex = g_MissionConfig.stageindex;
+			}
 			g_GameFile.autodifficulty = g_MissionConfig.difficulty;
 
 #if VERSION >= VERSION_NTSC_1_0 && defined(DEBUG)

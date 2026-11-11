@@ -49,6 +49,7 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "video.h"
+#include "system.h"
 #endif
 
 void rng2SetSeed(u32 seed);
@@ -75,14 +76,10 @@ u32 var8006297c = 0;
 u32 var80062980 = 0;
 s32 g_NextChrnum = 5000;
 
-struct chrdata *g_ChrSlots = NULL;
+// The chr slot store; see game/chrslots.h before touching it.
+struct chrdata *g_ChrSlotStore = NULL;
 
-s32 g_NumChrSlots = 0;
-
-s32 chrsGetNumSlots(void)
-{
-	return g_NumChrSlots;
-}
+s32 g_ChrSlotCount = 0;
 
 void chrSetChrnum(struct chrdata *chr, s16 chrnum)
 {

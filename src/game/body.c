@@ -13,15 +13,18 @@
 #include "game/pad.h"
 #include "game/propobj.h"
 #include "bss.h"
+#include "game/playermgr.h"
 #include "lib/memp.h"
 #include "lib/model.h"
 #include "lib/mema.h"
 #include "lib/rng.h"
 #include "lib/mtx.h"
 #include "lib/ailist.h"
+#include "system.h"
 #include "lib/anim.h"
 #include "lib/collision.h"
 #include "data.h"
+#include "mod.h"
 #include "types.h"
 
 s32 g_NumActiveHeadsPerGender;
@@ -506,7 +509,7 @@ void bodyAllocateChr(s32 stagenum, struct packedchr *packed, s32 cmdindex)
 			chr->myspecial = packed->chair;
 			chr->yvisang = packed->yvisang;
 
-			packed->chrindex = chr - g_ChrSlots;
+			packed->chrindex = chrslotIndexOf(chr);
 
 			chr->teamscandist = packed->teamscandist;
 			chr->convtalk = packed->convtalk;

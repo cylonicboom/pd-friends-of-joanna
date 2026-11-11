@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include <strings.h>
 #include "constants.h"
 #include "game/filelist.h"
 #include "game/tex.h"
@@ -9,6 +10,7 @@
 #include "game/game_1531a0.h"
 #include "game/gamefile.h"
 #include "game/lang.h"
+#include "game/mainmenu.h"
 #include "game/mplayer/mplayer.h"
 #include "game/pak.h"
 #include "game/utils.h"
@@ -856,10 +858,12 @@ bool filemgrAttemptOperation(s32 device, bool closeonsuccess)
 			filemgrHandleSuccess();
 		}
 
+		// Success dialog: Cool!
 		if (showfilesaved && errnum == 0) {
 			menuPushDialog(&g_FilemgrFileSavedMenuDialog);
 		}
 	} else {
+		// file load
 		if (errnum == 0) {
 			filemgrHandleSuccess();
 		}
@@ -946,6 +950,27 @@ bool filemgrSaveOrLoad(struct fileguid *guid, s32 fileop, uintptr_t playernum)
 	}
 
 	return true;
+}
+
+/**
+ * Saves multiplayer player profiles to storage.
+ *
+ * Iterates through all multiplayer player slots, temporarily setting the global
+ * player number to each index. For each player, if their file GUID is valid,
+ * invokes filemgrSaveOrLoad to save their profile data.
+ * Restores the previous global player number after completion.
+ */
+void filemgrSaveMpPlayers(void) {
+	struct fileguid *fileguid;
+	s32 prevplayernum = g_MpPlayerNum;
+	for (int i = 0; i < MAX_PLAYERS; i++) {
+		g_MpPlayerNum = i;
+		fileguid = &g_PlayerConfigsArray[i].fileguid;
+		if (fileguid->deviceserial != 0xffff && fileguid->fileid != 0xff00) {
+			filemgrSaveOrLoad(&g_PlayerConfigsArray[i].fileguid, FILEOP_SAVE_MPPLAYER, i);
+		}
+	}
+	g_MpPlayerNum = prevplayernum;
 }
 
 void filemgrDeleteCurrentFile(void)
@@ -2769,7 +2794,7 @@ MenuDialogHandlerResult filemgrMainMenuDialog(s32 operation, struct menudialogde
 		g_Menus[g_MpPlayerNum].fm.filetypeplusone = 0;
 
 		filelistCreate(0, FILETYPE_GAME);
-		mpInit(true);
+		mpInit(false);
 
 		// Set MP player names to "Player 1" through 4 if blank
 		for (i = 0; i < MAX_PLAYERS; i++) {
@@ -2779,7 +2804,7 @@ MenuDialogHandlerResult filemgrMainMenuDialog(s32 operation, struct menudialogde
 		}
 		break;
 	case MENUOP_CLOSE:
-		func0f110bf8();
+		fileListFreeAll();
 		break;
 #if VERSION < VERSION_NTSC_1_0
 	case MENUOP_TICK:
@@ -2791,6 +2816,7 @@ MenuDialogHandlerResult filemgrMainMenuDialog(s32 operation, struct menudialogde
 	return 0;
 }
 
+extern struct menudialogdef g_TeamMissionPlayerProfilesHubMenu;
 bool filemgrConsiderPushingFileSelectDialog(void)
 {
 	if (g_Menus[g_MpPlayerNum].openinhibit == 0) {

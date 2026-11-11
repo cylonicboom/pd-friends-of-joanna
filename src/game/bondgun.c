@@ -2,6 +2,7 @@
 #include "constants.h"
 #include "../lib/naudio/n_sndp.h"
 #include "game/bondmove.h"
+#include "game/bondwalk.h"
 #include "game/cheats.h"
 #include "game/chraction.h"
 #include "game/inv.h"
@@ -15,6 +16,7 @@
 #include "game/quaternion.h"
 #include "game/game_097aa0.h"
 #include "game/bondgun.h"
+#include "mod.h"
 #include "game/gunfx.h"
 #include "game/game_0b0fd0.h"
 #include "game/modeldef.h"
@@ -54,7 +56,9 @@
 #include "data.h"
 #include "types.h"
 #ifndef PLATFORM_N64
+#include "platform.h"
 #include "game/stagetable.h"
+#include "game/atan2f.h"
 #include "video.h"
 #include "platform.h"
 #endif
@@ -217,8 +221,8 @@ void bgunRumble(s32 handnum, s32 weaponnum)
 
 	if (optionsGetControlMode(g_Vars.currentplayerstats->mpindex) >= CONTROLMODE_21
 			&& contpad1 >= 0 && contpad2 >= 0) {
-		contpad1hasrumble = pakGetType(contpad1) == PAKTYPE_RUMBLE;
-		contpad2hasrumble = pakGetType(contpad2) == PAKTYPE_RUMBLE;
+		contpad1hasrumble = pakHasRumble(contpad1);
+		contpad2hasrumble = pakHasRumble(contpad2);
 
 		if (!weaponHasFlag(weaponnum, WEAPONFLAG_DUALWIELD)) {
 			singlewield = true;
@@ -263,8 +267,8 @@ void bgunRumble(s32 handnum, s32 weaponnum)
 	s32 controlmode = optionsGetControlMode(g_Vars.currentplayerstats->mpindex);
 
 	if (controlmode >= CONTROLMODE_21 && controlmode < CONTROLMODE_PC) {
-		contpad1hasrumble = pakGetType(g_Vars.currentplayernum) == PAKTYPE_RUMBLE;
-		contpad2hasrumble = pakGetType(g_Vars.currentplayernum + PLAYERCOUNT()) == PAKTYPE_RUMBLE;
+		contpad1hasrumble = pakHasRumble(g_Vars.currentplayernum);
+		contpad2hasrumble = pakHasRumble(g_Vars.currentplayernum + PLAYERCOUNT());
 
 		if (contpad1hasrumble && contpad2hasrumble) {
 			contpadtouse1 = g_Vars.currentplayernum;
@@ -1151,7 +1155,7 @@ bool bgun0f099008(s32 handnum)
 	return false;
 }
 
-bool bgun0f0990b0(struct weaponfunc *basefunc, struct weapon *weapon)
+bool bgunIsWeaponFuncUnusable(struct weaponfunc *basefunc, struct weapon *weapon)
 {
 	if (!basefunc) {
 		return true;
@@ -1190,7 +1194,7 @@ bool bgun0f0990b0(struct weaponfunc *basefunc, struct weapon *weapon)
 	return false;
 }
 
-bool bgun0f099188(struct hand *hand, s32 gunfunc)
+bool bgunCanUseWeaponFunc(struct hand *hand, s32 gunfunc)
 {
 	struct weaponfunc *func = weaponGetFunction(&hand->gset, gunfunc);
 	struct weapon *weapon = weaponFindById(hand->gset.weaponnum);
@@ -1199,7 +1203,7 @@ bool bgun0f099188(struct hand *hand, s32 gunfunc)
 		return false;
 	}
 
-	return bgun0f0990b0(func, weapon);
+	return bgunIsWeaponFuncUnusable(func, weapon);
 }
 
 s32 bgunTickIncIdle(struct handweaponinfo *info, s32 handnum, struct hand *hand, s32 lvupdate)
@@ -1467,7 +1471,7 @@ s32 bgunTickIncAutoSwitch(struct handweaponinfo *info, s32 handnum, struct hand 
 						ready = false;
 					}
 
-					if (bgun0f099188(otherhand, otherhand->gset.weaponfunc)) {
+					if (bgunCanUseWeaponFunc(otherhand, otherhand->gset.weaponfunc)) {
 						ready = true;
 					}
 				}
@@ -5896,7 +5900,7 @@ void bgunAutoSwitchWeapon(void)
 			weapon = weaponFindById(weaponnum);
 			func = weaponGetFunctionById(weaponnum, FUNC_PRIMARY);
 
-			if (!bgun0f0990b0(func, weapon) && (func->flags & FUNCFLAG_AUTOSWITCHUNSELECTABLE) == 0) {
+			if (!bgunIsWeaponFuncUnusable(func, weapon) && (func->flags & FUNCFLAG_AUTOSWITCHUNSELECTABLE) == 0) {
 				usable = true;
 			}
 
@@ -5905,7 +5909,7 @@ void bgunAutoSwitchWeapon(void)
 			} else {
 				func = weaponGetFunctionById(weaponnum, FUNC_SECONDARY);
 
-				if (!bgun0f0990b0(func, weapon) && (func->flags & FUNCFLAG_AUTOSWITCHUNSELECTABLE) == 0) {
+				if (!bgunIsWeaponFuncUnusable(func, weapon) && (func->flags & FUNCFLAG_AUTOSWITCHUNSELECTABLE) == 0) {
 					usable = true;
 				}
 			}

@@ -3,6 +3,7 @@
 #include <ultra64.h>
 #include "constants.h"
 #include "types.h"
+#include "fs.h"
 
 #ifdef PLATFORM_N64
 #define EXT_SEG
@@ -15,6 +16,7 @@
 #define bool s32
 #define ubool u32
 
+extern s32 g_StageNum;
 extern u8 *g_StackLeftAddrs[NUM_THREADS];
 extern u8 *g_StackRightAddrs[NUM_THREADS];
 extern u8 *g_StackAllocatedPos;
@@ -144,8 +146,7 @@ extern u32 var80062974;
 extern u32 var80062978;
 extern u32 var8006297c;
 extern s32 g_NextChrnum;
-extern struct chrdata *g_ChrSlots;
-extern s32 g_NumChrSlots;
+#include "game/chrslots.h" // chr slots: go through chrslotGet()
 extern struct shieldhit *g_ShieldHits;
 extern bool g_ShieldHitActive;
 extern s32 g_NumBondBodies;
@@ -493,7 +494,8 @@ extern struct menudialogdef g_HtmOptionsMenuDialog;
 extern struct menudialogdef g_PacOptionsMenuDialog;
 extern struct menudialogdef g_MpScenarioMenuDialog;
 extern struct menudialogdef g_MpQuickTeamScenarioMenuDialog;
-extern s32 var80087260;
+extern u32 g_MenuTransitionFlags;
+#define var80087260 g_MenuTransitionFlags // rename shim: old spelling until every site moves
 extern bool g_MpEnableMusicSwitching;
 extern struct mpweapon g_MpWeapons[NUM_MPWEAPONS];
 extern struct mphead g_MpHeads[VERSION == VERSION_JPN_FINAL ? 74 : 75];
@@ -532,6 +534,7 @@ extern struct menudialogdef g_HangarListMenuDialog;
 #ifndef PLATFORM_N64
 
 extern struct extplayerconfig g_PlayerExtCfg[MAX_PLAYERS];
+extern s32 g_NumProfiles;
 
 extern struct weathercfg g_WeatherConfig[WEATHERCFG_MAX_STAGES];
 extern const struct weathercfg g_DefaultWeatherConfig;
@@ -557,6 +560,8 @@ extern s32 g_TickRateDiv;
 extern s32 g_TickExtraSleep;
 extern s32 g_MusicDisableMpDeath;
 extern s32 g_BgunGeMuzzleFlashes;
+extern char g_DefaultProfile[64];
+extern char g_DefaultReality[64];
 extern s32 g_FileAutoSelect;
 
 extern u8 g_MpWeaponSetRandomFilters[NUM_MPWEAPONS];

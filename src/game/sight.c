@@ -2,6 +2,7 @@
 #include "constants.h"
 #include "game/chraction.h"
 #include "game/bondgun.h"
+#include "game/chr.h"
 #include "game/game_0b0fd0.h"
 #include "game/game_0b2150.h"
 #include "game/tex.h"
@@ -11,6 +12,7 @@
 #include "game/file.h"
 #include "game/gfxmemory.h"
 #include "game/lang.h"
+#include "game/lv.h"
 #include "game/options.h"
 #include "game/propobj.h"
 #include "bss.h"
@@ -22,6 +24,13 @@
 #ifndef PLATFORM_N64
 #include <math.h>
 #include "video.h"
+#include "platform.h"
+#include "config.h"
+#include "system.h"
+#include "savequeue.h"
+#include "game/camera.h"
+#include "game/bondmove.h"
+#include "lib/mtx.h"
 
 #define SIGHT_COLOUR ((PLAYER_EXTCFG().crosshairhealth >= CROSSHAIR_HEALTH_ON_GREEN) ? sightGetCrosshairHealthColor(g_Vars.currentplayer->bondhealth, g_Vars.currentplayer->prop->chr->cshield * 0.125f) : PLAYER_EXTCFG().crosshaircolour)
 #define SIGHT_SCALE PLAYER_EXTCFG().crosshairsize

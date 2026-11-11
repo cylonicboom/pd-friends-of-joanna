@@ -3,13 +3,21 @@
 #include <stdarg.h>
 #include <string.h>
 #include <ctype.h>
+#include <dirent.h> // model-swap overlay ROM folder scan
+#include <sys/stat.h>
 #include <PR/ultratypes.h>
+#include "gbiex.h"
 #include "lib/rzip.h"
+#include <zlib.h>
 #include "romdata.h"
 #include "fs.h"
 #include "system.h"
 #include "preprocess.h"
 #include "platform.h"
+#include "data.h"
+#include "mod.h"
+#include "bss.h"
+#include "constants.h"
 
 /**
  * asset files and ROM segments can be replaced by optional external files,

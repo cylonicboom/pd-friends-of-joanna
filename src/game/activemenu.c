@@ -18,6 +18,7 @@
 #include "game/mplayer/mplayer.h"
 #include "game/options.h"
 #include "bss.h"
+#include "game/playermgr.h"
 #include "lib/vi.h"
 #include "lib/main.h"
 #include "lib/mtx.h"

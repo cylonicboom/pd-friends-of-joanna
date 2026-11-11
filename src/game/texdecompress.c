@@ -13,6 +13,8 @@
 #ifndef PLATFORM_N64
 #include "mod.h"
 #include "platform.h"
+#include "romdata.h"
+#include "system.h"
 #endif
 
 struct texture *g_Textures;

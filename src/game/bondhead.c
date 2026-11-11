@@ -3,6 +3,7 @@
 #include "game/bondmove.h"
 #include "game/game_096b20.h"
 #include "game/bondhead.h"
+#include "game/player.h"
 #include "bss.h"
 #include "lib/rng.h"
 #include "lib/mtx.h"

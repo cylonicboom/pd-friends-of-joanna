@@ -5,6 +5,7 @@
 #include "game/fmb.h"
 #include "game/mainmenu.h"
 #include "game/challenge.h"
+#include "game/playermgr.h"
 #include "game/mplayer/mplayer.h"
 #include "game/mplayer/scenarios.h"
 #include "game/mplayer/setup.h"
@@ -19,7 +20,7 @@ MenuItemHandlerResult fmbHandleDropOut(s32 operation, struct menuitem *item, uni
 		menuPopDialog();
 
 		if (mpGetNumChrs() == 1) {
-			func0f0f820c(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
+			menuSaveAndRecordPrevMenuRoot(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
 		}
 	}
 
@@ -30,9 +31,9 @@ MenuItemHandlerResult fmdHandleAbortGame(s32 operation, struct menuitem *item, u
 {
 	if (operation == MENUOP_SET) {
 		if (g_Vars.stagenum == STAGE_4MBMENU) {
-			func0f0f820c(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
+			menuSaveAndRecordPrevMenuRoot(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
 		} else {
-			func0f0f820c(&g_SoloMissionPauseMenuDialog, MENUROOT_MAINMENU);
+			menuSaveAndRecordPrevMenuRoot(&g_SoloMissionPauseMenuDialog, MENUROOT_MAINMENU);
 		}
 	}
 
@@ -42,7 +43,7 @@ MenuItemHandlerResult fmdHandleAbortGame(s32 operation, struct menuitem *item, u
 MenuItemHandlerResult fmbHandleAdvancedSetup(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
-		func0f0f820c(&g_AdvancedSetup4MbMenuDialog, MENUROOT_4MBMAINMENU);
+		menuSaveAndRecordPrevMenuRoot(&g_AdvancedSetup4MbMenuDialog, MENUROOT_4MBMAINMENU);
 	}
 
 	return 0;
@@ -52,7 +53,7 @@ MenuItemHandlerResult fmbHandleAcceptChallenge(s32 operation, struct menuitem *i
 {
 	if (operation == MENUOP_SET) {
 		challengeSetCurrentBySlot(g_Menus[g_MpPlayerNum].main4mb.slotindex);
-		func0f0f820c(&g_MpQuickGo4MbMenuDialog, MENUROOT_4MBMAINMENU);
+		menuSaveAndRecordPrevMenuRoot(&g_MpQuickGo4MbMenuDialog, MENUROOT_4MBMAINMENU);
 	}
 
 	return 0;
@@ -65,7 +66,7 @@ void fmbReset(void)
 	g_MpPlayerNum = 0;
 
 	if (g_FileState != FILESTATE_UNSELECTED) {
-		if (var80087260 == 0) {
+		if (g_MenuTransitionFlags == 0) {
 			g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
 			menuPushRootDialog(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
 		}

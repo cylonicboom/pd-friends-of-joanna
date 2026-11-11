@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "system.h"
 #include "game/debug.h"
 #include "game/dlights.h"
 #include "game/game_006900.h"
@@ -48,6 +49,7 @@
 #include "system.h"
 #include "video.h"
 #include "platform.h"
+#include "mod.h"
 #endif
 
 #define BGCMD_END                               0x00

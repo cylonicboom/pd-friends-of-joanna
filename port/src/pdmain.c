@@ -1,78 +1,94 @@
 #include <stdlib.h>
+#include <ctype.h>
 
-#include <ultra64.h>
-#include <PR/ultrasched.h>
-#include "lib/sched.h"
-#include "lib/vars.h"
+#include "nametrace.h" // NAMETRACE: temporary
+#include "bss.h"
 #include "constants.h"
-#include "game/camdraw.h"
-#include "game/cheats.h"
-#include "game/debug.h"
-#include "game/file.h"
-#include "game/lang.h"
-#include "game/race.h"
+#include "data.h"
+#include "fs.h"
+#include "utils.h"
 #include "game/body.h"
+#include "game/camdraw.h"
+#include "game/challenge.h"
+#include "game/cheats.h"
+#include "game/chrai.h"
+#include "game/debug.h"
+#include "game/endscreen.h"
+#include "game/file.h"
+#include "game/game_1531a0.h"
+#include "game/game_175f90.h"
+#include "game/game_1a78b0.h"
+#include "game/gfxmemory.h"
+#include "game/lang.h"
+#include "game/lv.h"
+#include "game/mplayer/mplayer.h"
+#include "game/mplayer/setup.h"
+#include "game/mpstats.h"
+#include "game/music.h"
+#include "game/objectives.h"
+#include "game/pak.h"
+#include "game/pdmode.h"
+#include "game/player.h"
+#include "game/playermgr.h"
+#include "game/race.h"
+#include "game/smoke.h"
+#include "game/splat.h"
 #include "game/stubs/game_000840.h"
 #include "game/stubs/game_000850.h"
 #include "game/stubs/game_000860.h"
 #include "game/stubs/game_000870.h"
-#include "game/smoke.h"
 #include "game/stubs/game_0008e0.h"
 #include "game/stubs/game_0008f0.h"
 #include "game/stubs/game_000900.h"
 #include "game/stubs/game_000910.h"
-#include "game/tex.h"
 #include "game/stubs/game_00b180.h"
 #include "game/stubs/game_00b200.h"
-#include "game/challenge.h"
-#include "game/title.h"
-#include "game/pdmode.h"
-#include "game/objectives.h"
-#include "game/endscreen.h"
-#include "game/playermgr.h"
-#include "game/game_1531a0.h"
-#include "game/gfxmemory.h"
-#include "game/lang.h"
-#include "game/lv.h"
-#include "game/timing.h"
-#include "game/music.h"
 #include "game/stubs/game_175f50.h"
-#include "game/game_175f90.h"
-#include "game/zbuf.h"
-#include "game/game_1a78b0.h"
-#include "game/mplayer/mplayer.h"
-#include "game/pak.h"
-#include "game/splat.h"
+#include "game/tex.h"
+#include "game/timing.h"
+#include "game/title.h"
+#include "game/training.h"
 #include "game/utils.h"
-#include "bss.h"
-#include "lib/audiomgr.h"
+#include "game/zbuf.h"
+#include "input.h"
+#include "lib/anim.h"
 #include "lib/args.h"
+#include "lib/audiomgr.h"
 #include "lib/boot.h"
-#include "lib/vm.h"
-#include "lib/rzip.h"
-#include "lib/vi.h"
-#include "lib/fault.h"
 #include "lib/crash.h"
+#include "lib/debughud.h"
 #include "lib/dma.h"
+#include "lib/fault.h"
 #include "lib/joy.h"
+#include "lib/lib_2f490.h"
+#include "lib/lib_34d0.h"
 #include "lib/main.h"
-#include "lib/snd.h"
-#include "lib/memp.h"
 #include "lib/mema.h"
+#include "lib/memp.h"
 #include "lib/model.h"
 #include "lib/profile.h"
-#include "lib/videbug.h"
-#include "lib/debughud.h"
-#include "lib/anim.h"
 #include "lib/rdp.h"
-#include "lib/lib_34d0.h"
-#include "lib/lib_2f490.h"
 #include "lib/rmon.h"
 #include "lib/rng.h"
+#include "lib/rzip.h"
+#include "lib/sched.h"
+#include "lib/snd.h"
 #include "lib/str.h"
-#include "data.h"
-#include "types.h"
+#include "lib/vars.h"
+#include "lib/vi.h"
+#include "lib/videbug.h"
+#include "lib/vm.h"
+#include "mod.h"
+#include "mpsetups.h"
+#include <unistd.h>
 #include "system.h"
+#include "savequeue.h"
+#include "types.h"
+#include "video.h"
+#include <PR/ultrasched.h>
+#include <string.h>
+#include <ultra64.h>
+#include "prof.h"
 
 extern u8 *g_MempHeap;
 extern u32 g_MempHeapSize;
@@ -505,10 +521,28 @@ void mainLoop(void)
 				mainTick();
 				schedEndFrame(&g_Sched);
 			}
+
+      // The frame is presented and audio is queued; the loop is about to idle.
+      // If anything is waiting to be written, this is where it goes.
+      saveQueueTick();
+
+      // A close or a signal asked to quit; this is the end of a frame, so
+      // nothing is half-written. exit() runs main.c's cleanup, which flushes.
+      if (sysQuitRequested() != SYS_QUIT_NONE) {
+        nameTracef("quit honoured at end of frame, reason=%d", sysQuitRequested());
+        sysLogPrintf(LOG_NOTE, "quit: %s, leaving at the end of the frame",
+                     sysQuitRequested() == SYS_QUIT_SIGNAL ? "signal" : "window closed");
+        exit(0);
+      }
+
 			if (g_TickExtraSleep) {
 				sysSleep(EXTRA_SLEEP_TIME);
 			}
 		}
+
+    // saveQueueTick stops running for the duration of the teardown and load,
+    // which is far longer than the deadline, so commit before leaving.
+    saveQueueFlush();
 
 		lvStop();
 		mempDisablePool(MEMPOOL_STAGE);

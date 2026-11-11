@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include "system.h"
 #include "constants.h"
 #include "game/acosfasinf.h"
 #include "game/atan2f.h"
@@ -41,6 +42,7 @@
 #include "game/sparks.h"
 #include "game/stagetable.h"
 #include "game/tex.h"
+#include "game/title.h"
 #include "game/wallhit.h"
 #include "bss.h"
 #include "lib/joy.h"
@@ -56,6 +58,21 @@
 #include "lib/vi.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "prof.h"
+#else
+#define PROF_EVENT(e, id, value)
+#endif
+
+// fojo: a seat's handicap lives in its extended profile, bound when the seat
+// picks a file. A seat that never went through the menus (a netplay client's
+// stand-in config) has no pointer yet - read the default instead of NULL.
+static inline u8 chrPlayerHandicap(s32 mpindex)
+{
+	u8 *p = g_PlayerConfigsArray[mpindex].handicap;
+	return p ? *p : 0x80;
+}
+
 
 s32 g_RecentQuipsPlayed[5];
 u32 var8009cd84;
@@ -4549,9 +4566,9 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 			if (g_Vars.normmplayerisrunning) {
 #if VERSION >= VERSION_PAL_FINAL
 				// Fixing a @bug?
-				damage = damage * mpHandicapToDamageScale(g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex].handicap);
+				damage = damage * mpHandicapToDamageScale(chrPlayerHandicap(g_Vars.currentplayerstats->mpindex));
 #else
-				damage /= mpHandicapToDamageScale(g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex].handicap);
+				damage /= mpHandicapToDamageScale(chrPlayerHandicap(g_Vars.currentplayerstats->mpindex));
 #endif
 			}
 
@@ -4755,8 +4772,9 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 			s32 prevplayernum = g_Vars.currentplayernum;
 			setCurrentPlayerNum(playermgrGetPlayerNumByProp(vprop));
 
+
 			if (g_Vars.normmplayerisrunning) {
-				damage /= mpHandicapToDamageScale(g_PlayerConfigsArray[g_Vars.currentplayerstats->mpindex].handicap);
+				damage /= mpHandicapToDamageScale(chrPlayerHandicap(g_Vars.currentplayerstats->mpindex));
 			}
 
 			if (g_Vars.currentplayer->isdead == false && !g_PlayerInvincible) {

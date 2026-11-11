@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "system.h"
 #include "game/bondeyespy.h"
 #include "game/bondmove.h"
 #include "game/cheats.h"
@@ -19,6 +20,7 @@
 #include "game/bondgun.h"
 #include "game/env.h"
 #include "game/gunfx.h"
+#include "game/sight.h"
 #include "game/game_0b0fd0.h"
 #include "game/game_0b2150.h"
 #include "game/tex.h"
@@ -71,6 +73,7 @@
 #include "data.h"
 #include "types.h"
 #ifndef PLATFORM_N64
+#include "prof.h"
 #include "video.h"
 #include "input.h"
 #include "platform.h"
@@ -544,9 +547,9 @@ void playerStartNewLife(void)
 
 	playerResetBond(&g_Vars.currentplayer->bond2, &pos);
 
-	g_Vars.currentplayer->bond2.unk00.x = -sinf(angle);
-	g_Vars.currentplayer->bond2.unk00.y = 0;
-	g_Vars.currentplayer->bond2.unk00.z = cosf(angle);
+	g_Vars.currentplayer->bond2.heading.x = -sinf(angle);
+	g_Vars.currentplayer->bond2.heading.y = 0;
+	g_Vars.currentplayer->bond2.heading.z = cosf(angle);
 
 	g_Vars.currentplayer->prop->pos.f[0] = g_Vars.currentplayer->bondprevpos.f[0] = pos.f[0];
 	g_Vars.currentplayer->prop->pos.f[1] = g_Vars.currentplayer->bondprevpos.f[1] = pos.f[1];
@@ -557,8 +560,8 @@ void playerStartNewLife(void)
 	g_Vars.currentplayer->prop->rooms[0] = rooms[0];
 	g_Vars.currentplayer->prop->rooms[1] = -1;
 
-	playerSetCamPropertiesWithRoom(&pos, &g_Vars.currentplayer->bond2.unk28,
-			&g_Vars.currentplayer->bond2.unk1c, rooms[0]);
+	playerSetCamPropertiesWithRoom(&pos, &g_Vars.currentplayer->bond2.up,
+			&g_Vars.currentplayer->bond2.look, rooms[0]);
 
 	if (g_Vars.coopplayernum >= 0) {
 		u32 stack;
@@ -1156,21 +1159,21 @@ void playerSpawn(void)
 
 void playerResetBond(struct playerbond *pb, struct coord *pos)
 {
-	pb->unk10.x = pos->x;
-	pb->unk10.y = pos->y;
-	pb->unk10.z = pos->z;
+	pb->eyepos.x = pos->x;
+	pb->eyepos.y = pos->y;
+	pb->eyepos.z = pos->z;
 
-	pb->unk1c.x = 1;
-	pb->unk1c.y = 0;
-	pb->unk1c.z = 0;
+	pb->look.x = 1;
+	pb->look.y = 0;
+	pb->look.z = 0;
 
-	pb->unk28.x = 0;
-	pb->unk28.y = 1;
-	pb->unk28.z = 0;
+	pb->up.x = 0;
+	pb->up.y = 1;
+	pb->up.z = 0;
 
-	pb->unk00.x = 0;
-	pb->unk00.y = 0;
-	pb->unk00.z = 1;
+	pb->heading.x = 0;
+	pb->heading.y = 0;
+	pb->heading.z = 1;
 
 	pb->radius = 30;
 }
@@ -1394,14 +1397,14 @@ void playerTickChrBody(void)
 		if (!g_Vars.mplayerisrunning || (IS4MB() && PLAYERCOUNT() == 1)) {
 			// 1 player
 			if (g_Vars.currentplayer->gunmem2 == NULL) {
-				if (!var8009dfc0 && bgunChangeGunMem(GUNMEMOWNER_CHRBODY)) {
+				if (!g_IsModalMenuMode && bgunChangeGunMem(GUNMEMOWNER_CHRBODY)) {
 					g_Vars.currentplayer->gunmem2 = bgunGetGunMem();
 				} else {
-					if (var8009dfc0);
+					if (g_IsModalMenuMode);
 
 					g_Vars.currentplayer->haschrbody = false;
 
-					if (!var8009dfc0) {
+					if (!g_IsModalMenuMode) {
 						g_Vars.lockscreen = true;
 					}
 					return;
@@ -1676,13 +1679,13 @@ void playerTickMpSwirl(void)
 
 	angle = (g_MpSwirlAngleDegrees - g_Vars.currentplayer->vv_theta) * M_PI / 180.0f;
 
-	pos.x = sinf(angle) * g_MpSwirlDistance + g_Vars.currentplayer->bond2.unk10.x;
-	pos.y = g_Vars.currentplayer->bond2.unk10.y + g_MpSwirlDistance * 0.08f;
-	pos.z = cosf(angle) * g_MpSwirlDistance + g_Vars.currentplayer->bond2.unk10.z;
+	pos.x = sinf(angle) * g_MpSwirlDistance + g_Vars.currentplayer->bond2.eyepos.x;
+	pos.y = g_Vars.currentplayer->bond2.eyepos.y + g_MpSwirlDistance * 0.08f;
+	pos.z = cosf(angle) * g_MpSwirlDistance + g_Vars.currentplayer->bond2.eyepos.z;
 
-	look.x = g_Vars.currentplayer->bond2.unk10.x - pos.x;
-	look.y = g_Vars.currentplayer->bond2.unk10.y - pos.y;
-	look.z = g_Vars.currentplayer->bond2.unk10.z - pos.z;
+	look.x = g_Vars.currentplayer->bond2.eyepos.x - pos.x;
+	look.y = g_Vars.currentplayer->bond2.eyepos.y - pos.y;
+	look.z = g_Vars.currentplayer->bond2.eyepos.z - pos.z;
 
 	player0f0c1840(&pos, &up, &look, &g_Vars.currentplayer->prop->pos, g_Vars.currentplayer->prop->rooms);
 
@@ -2033,14 +2036,14 @@ void playerTickCutscene(bool arg0)
 
 		bmoveSetMode(MOVEMODE_WALK);
 
-		pos.x += sp104 * (g_Vars.bond->bond2.unk10.x - pos.x);
-		pos.y += sp104 * (g_Vars.bond->bond2.unk10.y - pos.y);
-		pos.z += sp104 * (g_Vars.bond->bond2.unk10.z - pos.z);
+		pos.x += sp104 * (g_Vars.bond->bond2.eyepos.x - pos.x);
+		pos.y += sp104 * (g_Vars.bond->bond2.eyepos.y - pos.y);
+		pos.z += sp104 * (g_Vars.bond->bond2.eyepos.z - pos.z);
 
 		mtx00016d58(&spc4, 0, 0, 0, -look.x, -look.y, -look.z, up.x, up.y, up.z);
 		mtx00016d58(&sp84, 0, 0, 0,
-				-g_Vars.bond->bond2.unk1c.x, -g_Vars.bond->bond2.unk1c.y, -g_Vars.bond->bond2.unk1c.z,
-				g_Vars.bond->bond2.unk28.x, g_Vars.bond->bond2.unk28.y, g_Vars.bond->bond2.unk28.z);
+				-g_Vars.bond->bond2.look.x, -g_Vars.bond->bond2.look.y, -g_Vars.bond->bond2.look.z,
+				g_Vars.bond->bond2.up.x, g_Vars.bond->bond2.up.y, g_Vars.bond->bond2.up.z);
 		quaternion0f097044(&spc4, sp74);
 		quaternion0f097044(&sp84, sp64);
 		quaternion0f0976c0(sp64, sp74);
@@ -2885,7 +2888,7 @@ bool playerHasSharedViewport(void)
 {
 	if ((g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0)
 			&& menuGetRoot() == MENUROOT_MPENDSCREEN
-			&& var8009dfc0 == 0) {
+			&& g_IsModalMenuMode == 0) {
 		return true;
 	}
 
@@ -3005,7 +3008,7 @@ s16 playerGetViewportHeight(void)
 			height = g_ViModes[g_ViRes].wideheight;
 		} else if (optionsGetEffectiveScreenSize() == SCREENSIZE_CINEMA) {
 			height = g_ViModes[g_ViRes].cinemaheight;
-		} else if (g_InCutscene && !var8009dfc0) {
+		} else if (g_InCutscene && !g_IsModalMenuMode) {
 			if (g_CutsceneTweenDuration60 >= 1) {
 				f32 a = g_ViModes[g_ViRes].wideheight;
 				f32 b = g_ViModes[g_ViRes].fullheight;
@@ -3114,7 +3117,7 @@ void playerUpdateShake(void)
 	struct coord coord = {0, 0, 0};
 
 	if (g_Vars.currentplayer->isdead == false) {
-		explosionsUpdateShake(&g_Vars.currentplayer->bond2.unk10, &g_Vars.currentplayer->bond2.unk1c, &coord);
+		explosionsUpdateShake(&g_Vars.currentplayer->bond2.eyepos, &g_Vars.currentplayer->bond2.look, &coord);
 	} else {
 		viShake(0);
 	}
@@ -3814,9 +3817,9 @@ void playerTick(bool arg0)
 		playerUpdateShake();
 		playerSetCameraMode(CAMERAMODE_DEFAULT);
 
-		spf4.x = g_Vars.currentplayer->bond2.unk10.x;
-		spf4.y = g_Vars.currentplayer->bond2.unk10.y;
-		spf4.z = g_Vars.currentplayer->bond2.unk10.z;
+		spf4.x = g_Vars.currentplayer->bond2.eyepos.x;
+		spf4.y = g_Vars.currentplayer->bond2.eyepos.y;
+		spf4.z = g_Vars.currentplayer->bond2.eyepos.z;
 
 		spf4.x = a + spf4.x;
 		spf4.y = b + spf4.y;
@@ -4089,9 +4092,9 @@ void playerTick(bool arg0)
 		bmoveTick(1, 1, arg0, 0);
 		playerUpdateShake();
 		playerSetCameraMode(CAMERAMODE_DEFAULT);
-		player0f0c1840(&g_Vars.currentplayer->bond2.unk10,
-				&g_Vars.currentplayer->bond2.unk28,
-				&g_Vars.currentplayer->bond2.unk1c,
+		player0f0c1840(&g_Vars.currentplayer->bond2.eyepos,
+				&g_Vars.currentplayer->bond2.up,
+				&g_Vars.currentplayer->bond2.look,
 				&g_Vars.currentplayer->prop->pos,
 				g_Vars.currentplayer->prop->rooms);
 	} else if (g_Vars.tickmode == TICKMODE_MPSWIRL) {
@@ -4125,8 +4128,8 @@ void playerTick(bool arg0)
 			pad.pos.x -= 100;
 		}
 
-		xdist = pad.pos.x - g_Vars.currentplayer->bond2.unk10.x;
-		zdist = pad.pos.z - g_Vars.currentplayer->bond2.unk10.z;
+		xdist = pad.pos.x - g_Vars.currentplayer->bond2.eyepos.x;
+		zdist = pad.pos.z - g_Vars.currentplayer->bond2.eyepos.z;
 		targetangle = atan2f(xdist, zdist);
 
 		if (targetangle > M_BADTAU) {
@@ -4137,7 +4140,7 @@ void playerTick(bool arg0)
 			targetangle += M_BADTAU;
 		}
 
-		oldangle = atan2f(g_Vars.currentplayer->bond2.unk00.x, g_Vars.currentplayer->bond2.unk00.z);
+		oldangle = atan2f(g_Vars.currentplayer->bond2.heading.x, g_Vars.currentplayer->bond2.heading.z);
 
 		if (oldangle > M_BADTAU) {
 			oldangle -= M_BADTAU;
@@ -4202,9 +4205,9 @@ void playerTick(bool arg0)
 		bmoveTick(1, 1, 0, 1);
 		playerUpdateShake();
 		playerSetCameraMode(CAMERAMODE_DEFAULT);
-		player0f0c1840(&g_Vars.currentplayer->bond2.unk10,
-				&g_Vars.currentplayer->bond2.unk28,
-				&g_Vars.currentplayer->bond2.unk1c,
+		player0f0c1840(&g_Vars.currentplayer->bond2.eyepos,
+				&g_Vars.currentplayer->bond2.up,
+				&g_Vars.currentplayer->bond2.look,
 				&g_Vars.currentplayer->prop->pos,
 				g_Vars.currentplayer->prop->rooms);
 	}

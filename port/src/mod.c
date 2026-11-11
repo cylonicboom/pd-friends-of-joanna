@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <PR/ultratypes.h>
 #include "platform.h"
 #include "system.h"
@@ -7,8 +8,17 @@
 #include "utils.h"
 #include "romdata.h"
 #include "mod.h"
+#include "config.h"
 #include "data.h"
+#include "bss.h"
+#include "game/body.h"
+#include "game/training.h"
 #include "game/stagetable.h"
+#include "game/env.h"
+#include "game/lang.h"
+#include "game/stagemusic.h"
+#include "game/mplayer/mplayer.h"
+#include "game/mplayer/setup.h"
 
 #define MOD_TEXTURES_DIR "textures"
 #define MOD_ANIMATIONS_DIR "animations"

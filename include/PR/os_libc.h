@@ -54,7 +54,6 @@ extern "C" {
  *
  */
 
-
 #endif /* defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS) */
 
 /**************************************************************************
@@ -62,7 +61,6 @@ extern "C" {
  * Global definitions
  *
  */
-
 
 #if defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS)
 
@@ -72,13 +70,11 @@ extern "C" {
  *
  */
 
-
 /**************************************************************************
  *
  * Extern variables
  *
  */
-
 
 /**************************************************************************
  *
@@ -90,7 +86,9 @@ extern "C" {
 
 #ifndef PLATFORM_OSX
 extern void     bcopy(const void *, void *, size_t);
+#endif
 extern int      bcmp(const void *, const void *, size_t);
+#ifndef PLATFORM_OSX
 extern void     bzero(void *, size_t);
 #endif
 
@@ -100,7 +98,6 @@ extern void     bzero(void *, size_t);
 extern int		sprintf(char *s, const char *fmt, ...);
 #endif
 extern void		osSyncPrintf(const char *fmt, ...);
-
 
 #endif  /* defined(_LANGUAGE_C) || defined(_LANGUAGE_C_PLUS_PLUS) */
 

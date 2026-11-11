@@ -6,6 +6,7 @@
 
 #include "preprocess/common.h"
 #include "preprocess/setup.h"
+#include "mod.h"
 
 extern u32 chraiGetAilistLength(u8 *list);
 

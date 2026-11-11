@@ -3,6 +3,7 @@
 #include "game/menu.h"
 #include "game/lv.h"
 #include "game/music.h"
+#include "game/mplayer/mplayer.h"
 #include "game/options.h"
 #include "game/stagemusic.h"
 #include "bss.h"

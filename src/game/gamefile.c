@@ -20,6 +20,9 @@
 #include "lib/str.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "system.h"
+#endif
 
 u8 *gamefileGetFlags(void)
 {
@@ -34,6 +37,19 @@ void gamefileSetFlag(u32 value)
 void gamefileUnsetFlag(u32 value)
 {
 	pakSetBitflag(value, g_GameFile.flags, false);
+}
+
+bool gamefileSoloIndexOk(s32 stageindex)
+{
+	if (stageindex >= 0 && stageindex < NUM_SOLOSTAGES) {
+		return true;
+	}
+
+#ifndef PLATFORM_N64
+	sysLogPrintf(LOG_ERROR, "gamefile: stage index %d is outside the %d rows the save holds; refusing the write",
+			stageindex, NUM_SOLOSTAGES);
+#endif
+	return false;
 }
 
 u32 gamefileHasFlag(u32 value)
@@ -294,8 +310,8 @@ const char var7f1b399c[] = "pdoptions.c";
 
 s32 gamefileLoad(s32 device)
 {
-	s32 p1index;
-	s32 p2index;
+	// s32 p1index;
+	// s32 p2index;
 	u32 volume;
 	s32 i;
 	s32 j;
@@ -303,8 +319,8 @@ s32 gamefileLoad(s32 device)
 	s32 ret;
 	u32 stack;
 
-	p1index = g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 ? 0 : 4;
-	p2index = g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 ? 1 : 5;
+	// p1index = g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 ? 0 : 4;
+	// p2index = g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0 ? 1 : 5;
 
 	if (device >= 0) {
 		savebufferClear(&buffer);
@@ -336,17 +352,18 @@ s32 gamefileLoad(s32 device)
 			optionsSetMusicVolume((volume & 0x1ff) * 128);
 
 			sndSetSoundMode(savebufferReadBits(&buffer, 2));
-			optionsSetControlMode(p1index, savebufferReadBits(&buffer, 3));
-			optionsSetControlMode(p2index, savebufferReadBits(&buffer, 3));
+			// preserve alignment of save file
+			// previously used for p1 and p2 data
+			savebufferReadBits(&buffer, 3);
+			savebufferReadBits(&buffer, 3);
 
 #ifndef PLATFORM_N64
 			// override with PC controls if enabled in the config
-			if (g_PlayerExtCfg[0].extcontrols) {
-				optionsSetControlMode(p1index, CONTROLMODE_PC);
-			}
-			if (g_PlayerExtCfg[1].extcontrols) {
-				optionsSetControlMode(p2index, CONTROLMODE_PC);
-			}
+			// for (int i = 0; i < MAX_PLAYERS; i++) {
+			// 	if (g_PlayerExtCfg[i].extcontrols) {
+			// 		optionsSetControlMode(g_Vars.playerstats[i].mpindex, CONTROLMODE_PC);
+			// 	}
+			// }
 #endif
 
 			for (i = 0; i < ARRAYCOUNT(g_GameFile.flags); i++) {
@@ -513,16 +530,16 @@ s32 gamefileSave(s32 device, s32 fileid, u16 deviceserial)
 		value = g_SoundMode;
 		savebufferOr(&buffer, value, 2);
 
-#ifdef PLATFORM_N64
-		savebufferOr(&buffer, optionsGetControlMode(p1index), 3);
-		savebufferOr(&buffer, optionsGetControlMode(p2index), 3);
-#else
 		// PC control mode is enabled in the .ini to avoid changing the save structure
-		s32 controlmode = optionsGetControlMode(p1index);
+		// s32 controlmode = optionsGetControlMode(p1index);
+		// savebufferOr(&buffer, ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode), 3);
+		// controlmode = optionsGetControlMode(p2index);
+		// savebufferOr(&buffer, ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode), 3);
+		s32 controlmode = optionsGetControlMode(g_Vars.playerstats[0].mpindex);
 		savebufferOr(&buffer, ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode), 3);
-		controlmode = optionsGetControlMode(p2index);
+		controlmode = optionsGetControlMode(g_Vars.playerstats[1].mpindex);
 		savebufferOr(&buffer, ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode), 3);
-#endif
+
 
 		for (i = 0; i < ARRAYCOUNT(g_GameFile.flags); i++) {
 			savebufferOr(&buffer, g_GameFile.flags[i], 8);

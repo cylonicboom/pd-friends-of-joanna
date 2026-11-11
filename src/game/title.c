@@ -19,7 +19,12 @@
 #include "game/lang.h"
 #include "game/propobj.h"
 #include "game/savebuffer.h"
+#include "game/menu.h"
+#include "game/filemgr.h"
+#include "game/mplayer/mplayer.h"
+#include "game/filelist.h"
 #include "bss.h"
+#include "input.h"
 #include "lib/crash.h"
 #include "lib/joy.h"
 #include "lib/vi.h"
@@ -33,6 +38,7 @@
 #include "string.h"
 #ifndef PLATFORM_N64
 #include "video.h"
+#include "system.h"
 #endif
 
 #ifdef PLATFORM_N64
@@ -2402,6 +2408,7 @@ void titleExitNoExpansion(void)
 }
 #endif
 
+#include "mod.h"
 #if VERSION >= VERSION_JPN_FINAL
 void titleTickNoExpansion(void)
 {

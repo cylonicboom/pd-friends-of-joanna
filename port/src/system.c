@@ -8,11 +8,13 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <signal.h>
 #include <sys/time.h>
 #include <SDL.h>
 #include <PR/ultratypes.h>
 #include "platform.h"
 #include "system.h"
+#include "fs.h"
 
 #ifdef PLATFORM_WIN32
 
@@ -132,6 +134,29 @@ const char *sysArgGetString(const char *arg)
 		if (!strcasecmp(sysArgv[i], arg)) {
 			if (i < sysArgc - 1) {
 				return sysArgv[i + 1];
+			}
+		}
+	}
+	return NULL;
+}
+
+s32 sysArgCount(void)
+{
+	return sysArgc;
+}
+
+const char *sysArgAt(s32 index)
+{
+	return (index >= 0 && index < sysArgc) ? sysArgv[index] : NULL;
+}
+
+// the token two after `arg`: `--asset ls <path>` wants the path
+const char *sysArgGetString2(const char *arg)
+{
+	for (s32 i = 1; i < sysArgc; ++i) {
+		if (!strcasecmp(sysArgv[i], arg)) {
+			if (i < sysArgc - 2) {
+				return sysArgv[i + 2];
 			}
 		}
 	}
@@ -314,4 +339,18 @@ void sysSleep(const s64 hns)
 void sysCpuRelax(void)
 {
 	DO_YIELD();
+}
+
+static volatile sig_atomic_t g_SysQuitRequested = SYS_QUIT_NONE;
+
+void sysRequestQuit(s32 reason)
+{
+	if (g_SysQuitRequested == SYS_QUIT_NONE) {
+		g_SysQuitRequested = reason;
+	}
+}
+
+s32 sysQuitRequested(void)
+{
+	return g_SysQuitRequested;
 }

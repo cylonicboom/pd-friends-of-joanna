@@ -1,26 +1,30 @@
-#include <ultra64.h>
-#include <stdlib.h>
+#include "game/mainmenu.h"
+#include "bss.h"
+#include "savequeue.h"
 #include "constants.h"
+#include "data.h"
 #include "game/bondgun.h"
 #include "game/bossfile.h"
 #include "game/challenge.h"
 #include "game/cheats.h"
 #include "game/debug.h"
 #include "game/filemgr.h"
+#include "game/fmb.h"
 #include "game/game_0b0fd0.h"
 #include "game/game_1531a0.h"
 #include "game/gamefile.h"
 #include "game/inv.h"
 #include "game/lang.h"
 #include "game/lv.h"
-#include "game/mainmenu.h"
 #include "game/menu.h"
 #include "game/mplayer/ingame.h"
 #include "game/mplayer/mplayer.h"
+#include "game/mplayer/setup.h"
 #include "game/objectives.h"
 #include "game/options.h"
 #include "game/pdmode.h"
 #include "game/player.h"
+#include "game/playermgr.h"
 #include "game/setup.h"
 #include "game/tex.h"
 #include "game/title.h"
@@ -29,10 +33,18 @@
 #include "lib/vi.h"
 #include "lib/joy.h"
 #include "lib/main.h"
+#include "lib/rng.h"
 #include "lib/snd.h"
 #include "lib/str.h"
 #include "data.h"
 #include "types.h"
+#include <stdlib.h>
+#include <ultra64.h>
+
+#ifndef PLATFORM_N64 // All Solos in Multi Mod
+#include "game/filelist.h"
+#include "romdata.h"
+#endif
 
 u8 g_InventoryWeapon;
 
@@ -49,8 +61,7 @@ char *menuTextCurrentStageName(struct menuitem *item)
 	return g_StringPointer;
 }
 
-char *soloMenuTextDifficulty(struct menuitem *item)
-{
+char *soloMenuTextDifficulty(struct menuitem *item) {
 #if VERSION >= VERSION_NTSC_1_0
 	if (g_MissionConfig.pdmode) {
 		return langGet(L_MPWEAPONS_221);
@@ -79,8 +90,10 @@ u16 g_ControlStyleOptions[] = {
 	L_OPTIONS_246, // "2.4"
 };
 
-MenuItemHandlerResult menuhandlerControlStyleImpl(s32 operation, struct menuitem *item, union handlerdata *data, s32 mpindex)
-{
+MenuItemHandlerResult menuhandlerControlStyleImpl(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data,
+                                                  s32 mpindex) {
 	u16 categories[] = {
 		L_OPTIONS_237, // "Single"
 		L_OPTIONS_238, // "Double"
@@ -116,7 +129,8 @@ MenuItemHandlerResult menuhandlerControlStyleImpl(s32 operation, struct menuitem
 		optionsSetControlMode(mpindex, data->list.value);
 		g_Vars.modifiedfiles |= MODFILE_GAME;
 #ifndef PLATFORM_N64
-		g_PlayerExtCfg[mpindex & 3].extcontrols = (data->list.value == CONTROLMODE_PC);
+    g_PlayerExtCfg[mpindex & 3].extcontrols =
+        (data->list.value == CONTROLMODE_PC);
 #endif
 		break;
 	case MENUOP_GETSELECTEDINDEX:
@@ -133,13 +147,13 @@ MenuItemHandlerResult menuhandlerControlStyleImpl(s32 operation, struct menuitem
 	return 0;
 }
 
-MenuItemHandlerResult menuhandler001024dc(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandler001024dc(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	return menuhandlerControlStyleImpl(operation, item, data, 4);
 }
 
-MenuItemHandlerResult menuhandler001024fc(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandler001024fc(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	return menuhandlerControlStyleImpl(operation, item, data, 5);
 }
 
@@ -208,8 +222,8 @@ MenuItemHandlerResult menuhandlerAimControl(s32 operation, struct menuitem *item
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerSoundMode(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerSoundMode(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	u16 options[] = {
 		L_OPTIONS_232, // "Mono"
 		L_OPTIONS_233, // "Stereo"
@@ -234,8 +248,9 @@ MenuItemHandlerResult menuhandlerSoundMode(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerScreenSize(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerScreenSize(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	u16 options[] = {
 		L_OPTIONS_220, // "Full"
 		L_OPTIONS_221, // "Wide"
@@ -259,8 +274,9 @@ MenuItemHandlerResult menuhandlerScreenSize(s32 operation, struct menuitem *item
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerScreenRatio(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerScreenRatio(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	u16 options[] = {
 		L_OPTIONS_223, // "Normal"
 		L_OPTIONS_224, // "16:9"
@@ -284,8 +300,8 @@ MenuItemHandlerResult menuhandlerScreenRatio(s32 operation, struct menuitem *ite
 }
 
 #if PAL
-MenuItemHandlerResult menuhandlerLanguage(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerLanguage(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	u16 labels[] = {
 		L_MPWEAPONS_262, // English
 		L_MPWEAPONS_263, // French
@@ -318,8 +334,9 @@ MenuItemHandlerResult menuhandlerLanguage(s32 operation, struct menuitem *item, 
 }
 #endif
 
-MenuItemHandlerResult menuhandlerScreenSplit(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerScreenSplit(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	u16 options[] = {
 		L_OPTIONS_225, // "Horizontal"
 		L_OPTIONS_226, // "Vertical"
@@ -423,11 +440,13 @@ MenuItemHandlerResult menuhandlerCutsceneSubtitles(s32 operation, struct menuite
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAlternativeTitle(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerAlternativeTitle(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
-		if (g_Vars.stagenum != STAGE_CITRAINING || (u8)g_AltTitleUnlocked == false) {
+    if (g_Vars.stagenum != STAGE_CITRAINING ||
+        (u8)g_AltTitleUnlocked == false) {
 			return true;
 		}
 		break;
@@ -441,8 +460,8 @@ MenuItemHandlerResult menuhandlerAlternativeTitle(s32 operation, struct menuitem
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerHiRes(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerHiRes(s32 operation, struct menuitem *item,
+                                       union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
 		if (IS4MB()) {
@@ -647,8 +666,9 @@ MenuItemHandlerResult menuhandlerAutoAim(s32 operation, struct menuitem *item, u
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMusicVolume(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMusicVolume(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = optionsGetMusicVolume();
@@ -661,8 +681,8 @@ MenuItemHandlerResult menuhandlerMusicVolume(s32 operation, struct menuitem *ite
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerSfxVolume(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerSfxVolume(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = VOLUME(g_SfxVolume);
@@ -675,11 +695,12 @@ MenuItemHandlerResult menuhandlerSfxVolume(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogBriefing(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogBriefing(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
-		if (g_Menus[g_MpPlayerNum].curdialog
-				&& g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
+    if (g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
 			struct menuinputs *inputs = data->dialog2.inputs;
 
 			if (inputs->start) {
@@ -714,8 +735,9 @@ struct menudialogdef g_PreAndPostMissionBriefingMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerAcceptMission(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		menuStop();
 
@@ -770,8 +792,7 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation, struct menuitem *i
 	return 0;
 }
 
-char *soloMenuTitleStageOverview(struct menudialogdef *dialogdef)
-{
+char *soloMenuTitleStageOverview(struct menudialogdef *dialogdef) {
 	if (dialogdef != g_Menus[g_MpPlayerNum].curdialog->definition) {
 		return langGet(L_OPTIONS_273); // "Overview"
 	}
@@ -783,8 +804,8 @@ char *soloMenuTitleStageOverview(struct menudialogdef *dialogdef)
 	return g_StringPointer;
 }
 
-MenuDialogHandlerResult menudialog00103608(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult endscreenAcceptMissionHandleDialog(
+    s32 operation, struct menudialogdef *dialogdef, union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_OPEN:
 		g_Menus[g_MpPlayerNum].menumodel.curparams = 0;
@@ -833,7 +854,7 @@ struct menudialogdef g_AcceptMissionMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	(uintptr_t)&soloMenuTitleStageOverview,
 	g_AcceptMissionMenuItems,
-	menudialog00103608,
+    endscreenAcceptMissionHandleDialog,
 	MENUDIALOGFLAG_STARTSELECTS | MENUDIALOGFLAG_DISABLEITEMSCROLL,
 	&g_PreAndPostMissionBriefingMenuDialog,
 };
@@ -847,17 +868,27 @@ f32 func0f1036ac(u8 value, s32 prop)
 	return mpHandicapToDamageScale(value);
 }
 
-MenuItemHandlerResult menuhandlerPdModeSetting(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerPdModeSetting(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
 	u8 *property;
 	f32 fvalue;
 
 	switch (item->param) {
-	case PDMODEPROP_REACTION: property = &g_MissionConfig.pdmodereaction; break;
-	case PDMODEPROP_HEALTH:   property = &g_MissionConfig.pdmodehealth;   break;
-	case PDMODEPROP_DAMAGE:   property = &g_MissionConfig.pdmodedamage;   break;
-	case PDMODEPROP_ACCURACY: property = &g_MissionConfig.pdmodeaccuracy; break;
-	default: return 0;
+  case PDMODEPROP_REACTION:
+    property = &g_MissionConfig.pdmodereaction;
+    break;
+  case PDMODEPROP_HEALTH:
+    property = &g_MissionConfig.pdmodehealth;
+    break;
+  case PDMODEPROP_DAMAGE:
+    property = &g_MissionConfig.pdmodedamage;
+    break;
+  case PDMODEPROP_ACCURACY:
+    property = &g_MissionConfig.pdmodeaccuracy;
+    break;
+  default:
+    return 0;
 	}
 
 	switch (operation) {
@@ -883,9 +914,12 @@ MenuItemHandlerResult menuhandlerAcceptPdModeSettings(s32 operation, struct menu
 {
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.pdmode = true;
-		g_MissionConfig.pdmodehealthf = func0f1036ac(g_MissionConfig.pdmodehealth, PDMODEPROP_HEALTH);
-		g_MissionConfig.pdmodedamagef = func0f1036ac(g_MissionConfig.pdmodedamage, PDMODEPROP_DAMAGE);
-		g_MissionConfig.pdmodeaccuracyf = func0f1036ac(g_MissionConfig.pdmodeaccuracy, PDMODEPROP_ACCURACY);
+    g_MissionConfig.pdmodehealthf =
+        func0f1036ac(g_MissionConfig.pdmodehealth, PDMODEPROP_HEALTH);
+    g_MissionConfig.pdmodedamagef =
+        func0f1036ac(g_MissionConfig.pdmodedamage, PDMODEPROP_DAMAGE);
+    g_MissionConfig.pdmodeaccuracyf =
+        func0f1036ac(g_MissionConfig.pdmodeaccuracy, PDMODEPROP_ACCURACY);
 		g_MissionConfig.difficulty = DIFF_PA;
 		lvSetDifficulty(g_MissionConfig.difficulty);
 		menuPopDialog();
@@ -959,10 +993,7 @@ struct menuitem g_PdModeSettingsMenuItems[] = {
 struct menudialogdef g_PdModeSettingsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPWEAPONS_221, // "Perfect Dark"
-	g_PdModeSettingsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_STARTSELECTS,
-	NULL,
+    g_PdModeSettingsMenuItems, NULL, MENUDIALOGFLAG_STARTSELECTS, NULL,
 };
 
 /**
@@ -971,8 +1002,7 @@ struct menudialogdef g_PdModeSettingsMenuDialog = {
  *
  * This function does not test for PD mode being unlocked.
  */
-bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty)
-{
+bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 	s32 s;
 	s32 d;
 
@@ -1112,8 +1142,9 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty)
 	return false;
 }
 
-MenuItemHandlerResult menuhandlerSoloDifficulty(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerSoloDifficulty(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_CHECKPREFOCUSED:
 #if VERSION >= VERSION_NTSC_1_0
@@ -1150,8 +1181,8 @@ MenuItemHandlerResult menuhandlerSoloDifficulty(s32 operation, struct menuitem *
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerPdMode(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerPdMode(s32 operation, struct menuitem *item,
+                                        union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		menuPushDialog(&g_PdModeSettingsMenuDialog);
@@ -1258,8 +1289,9 @@ struct menudialogdef g_SoloMissionDifficultyMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerBuddyOptionsContinue(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerBuddyOptionsContinue(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		menuPopDialog();
 		menuPushDialog(&g_AcceptMissionMenuDialog);
@@ -1273,8 +1305,7 @@ MenuItemHandlerResult menuhandlerBuddyOptionsContinue(s32 operation, struct menu
 }
 
 #if VERSION >= VERSION_NTSC_1_0
-s32 getMaxAiBuddies(void)
-{
+s32 getMaxAiBuddies(void) {
 	u32 stack;
 	s32 extra = 0;
 	s32 max = 1 - g_MissionConfig.difficulty;
@@ -1308,8 +1339,9 @@ s32 getMaxAiBuddies(void)
 }
 #endif
 
-MenuDialogHandlerResult menudialogCoopAntiOptions(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult
+menudialogCoopAntiOptions(s32 operation, struct menudialogdef *dialogdef,
+                          union handlerdata *data) {
 #if VERSION >= VERSION_NTSC_1_0
 	if (operation == MENUOP_OPEN) {
 		s32 max = getMaxAiBuddies();
@@ -1321,7 +1353,8 @@ MenuDialogHandlerResult menudialogCoopAntiOptions(s32 operation, struct menudial
 #endif
 
 	if (operation == MENUOP_TICK) {
-		if (g_Menus[g_MpPlayerNum].curdialog && g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
+    if (g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
 			struct menuinputs *inputs = data->dialog2.inputs;
 
 			if (inputs->start) {
@@ -1348,8 +1381,9 @@ MenuItemHandlerResult menuhandlerCoopRadar(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerCoopFriendlyFire(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerCoopFriendlyFire(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		return g_Vars.coopfriendlyfire;
@@ -1421,8 +1455,7 @@ MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
 		}
 #endif
 		break;
-	case MENUOP_GETOPTIONTEXT:
-		{
+  case MENUOP_GETOPTIONTEXT: {
 			s32 extra = 1;
 
 			if (joyGetConnectedControllers() & 2) {
@@ -1431,8 +1464,7 @@ MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
 
 			return (uintptr_t)langGet(labels[data->dropdown.value + extra]);
 		}
-	case MENUOP_SET:
-		{
+  case MENUOP_SET: {
 			s32 extra = 1;
 
 			if (joyGetConnectedControllers() & 2) {
@@ -1441,10 +1473,8 @@ MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
 
 			g_Vars.numaibuddies = data->dropdown.value + extra;
 			g_Vars.modifiedfiles |= MODFILE_GAME;
-		}
-		break;
-	case MENUOP_GETSELECTEDINDEX:
-		{
+  } break;
+  case MENUOP_GETSELECTEDINDEX: {
 			s32 extra = 1;
 
 			if (joyGetConnectedControllers() & 2) {
@@ -1456,8 +1486,7 @@ MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
 			}
 
 			data->dropdown.value = g_Vars.numaibuddies - extra;
-		}
-		break;
+  } break;
 	}
 
 	return 0;
@@ -1524,8 +1553,8 @@ struct menudialogdef g_CoopOptionsMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerAntiRadar(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerAntiRadar(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		return g_Vars.antiradaron;
@@ -1537,8 +1566,9 @@ MenuItemHandlerResult menuhandlerAntiRadar(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAntiPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerAntiPlayer(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	const u16 labels[] = {L_OPTIONS_271, L_OPTIONS_272};
 
 	switch (operation) {
@@ -1612,8 +1642,9 @@ struct menudialogdef g_AntiOptionsMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerCoopDifficulty(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerCoopDifficulty(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		g_MissionConfig.pdmode = false;
@@ -1801,8 +1832,7 @@ s32 getNumUnlockedSpecialStages(void)
 	return count + offsetforduel;
 }
 
-s32 func0f104720(s32 value)
-{
+s32 func0f104720(s32 value) {
 	s32 next = 0;
 	s32 d;
 
@@ -1896,7 +1926,9 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 		}
 
 		// Special stages have no dash and suffix, so just return the name
-		return (uintptr_t) langGet(g_SoloStages[func0f104720(data->list.value - data->list.unk04u32)].name1);
+    return (uintptr_t)langGet(
+        g_SoloStages[func0f104720(data->list.value - data->list.unk04u32)]
+            .name1);
 	case MENUOP_SET:
 		sp188 = data->list.value;
 		menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp178);
@@ -1924,7 +1956,8 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 		data->list.value = 0xfffff;
 		break;
 	case MENUOP_25:
-		if (data->list.unk04 == 0 && !g_MissionConfig.iscoop && !g_MissionConfig.isanti) {
+    if (data->list.unk04 == 0 && !g_MissionConfig.iscoop &&
+        !g_MissionConfig.isanti) {
 			data->list.value = g_GameFile.autostageindex;
 
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp168);
@@ -1993,13 +2026,16 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 		gDPSetTextureConvert(gdl++, G_TC_FILT);
 
 #if VERSION >= VERSION_NTSC_1_0
-		texSelect(&gdl, g_TexGeneralConfigs + 13 + stageindex, 2, 0, 2, true, NULL);
+      texSelect(&gdl, g_TexGeneralConfigs + 13 + stageindex, 2, 0, 2, true,
+                NULL);
 		gDPSetCycleType(gdl++, G_CYC_1CYCLE);
 		gDPSetCombineMode(gdl++, G_CC_CUSTOM_00, G_CC_CUSTOM_00);
 		gDPSetTextureFilter(gdl++, G_TF_POINT);
-		gDPSetEnvColorViaWord(gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 255 / 256));
+      gDPSetEnvColorViaWord(
+          gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 255 / 256));
 #else
-		texSelect(&gdl, g_TexGeneralConfigs + 13 + stageindex, 1, 0, 2, true, NULL);
+      texSelect(&gdl, g_TexGeneralConfigs + 13 + stageindex, 1, 0, 2, true,
+                NULL);
 		gDPSetCycleType(gdl++, G_CYC_1CYCLE);
 		gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
 		gDPSetTextureFilter(gdl++, G_TF_POINT);
@@ -2023,26 +2059,29 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 
 				if ((g_GameFile.coopcompletions[k] & (1 << stageindex)) == 0) {
 #if VERSION >= VERSION_NTSC_1_0
-					gDPSetEnvColorViaWord(gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 63 / 256));
+            gDPSetEnvColorViaWord(
+                gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 63 / 256));
 #else
 					gDPSetEnvColorViaWord(gdl++, 0xffffff3f);
 #endif
-					gDPSetCombineLERP(gdl++,
-							TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0,
-							TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0);
+            gDPSetCombineLERP(gdl++, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                              ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0,
+                              0, ENVIRONMENT, 0);
 				} else {
 #if VERSION >= VERSION_NTSC_1_0
-					gDPSetEnvColorViaWord(gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 207 / 256));
+            gDPSetEnvColorViaWord(
+                gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 207 / 256));
 #else
 					gDPSetEnvColorViaWord(gdl++, 0xffffffcf);
 #endif
 					gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
 				}
 
-				gSPTextureRectangle(gdl++,
-						((renderdata->x + relx) << 2) * g_ScaleX, (renderdata->y + 25) << 2,
-						((renderdata->x + relx + 14) << 2) * g_ScaleX, (renderdata->y + 39) << 2,
-						G_TX_RENDERTILE, 0x0010, 0x01c0, 1024 / g_ScaleX, -1024);
+          gSPTextureRectangle(gdl++, ((renderdata->x + relx) << 2) * g_ScaleX,
+                              (renderdata->y + 25) << 2,
+                              ((renderdata->x + relx + 14) << 2) * g_ScaleX,
+                              (renderdata->y + 39) << 2, G_TX_RENDERTILE,
+                              0x0010, 0x01c0, 1024 / g_ScaleX, -1024);
 			}
 		} else {
 			texSelect(&gdl, &g_TexGeneralConfigs[34], 2, 0, 2, true, NULL);
@@ -2052,7 +2091,8 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
 
 #if VERSION >= VERSION_NTSC_1_0
-			gDPSetEnvColorViaWord(gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 175 / 256));
+        gDPSetEnvColorViaWord(
+            gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 175 / 256));
 #else
 			gDPSetEnvColorViaWord(gdl++, 0xffffffaf);
 #endif
@@ -2069,13 +2109,14 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 				if (k == incompleteindex) {
 					// Set transparency
 #if VERSION >= VERSION_NTSC_1_0
-					gDPSetEnvColorViaWord(gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 63 / 256));
+            gDPSetEnvColorViaWord(
+                gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 63 / 256));
 #else
 					gDPSetEnvColorViaWord(gdl++, 0xffffff3f);
 #endif
-					gDPSetCombineLERP(gdl++,
-							TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0,
-							TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0);
+            gDPSetCombineLERP(gdl++, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                              ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0,
+                              0, ENVIRONMENT, 0);
 				}
 
 				gSPTextureRectangle(gdl++,
@@ -2198,8 +2239,7 @@ char *func0f105664(struct menuitem *item)
 	return (char *)menuhandler001024dc(MENUOP_GETOPTIONTEXT, item, &data);
 }
 
-char *func0f1056a0(struct menuitem *item)
-{
+char *func0f1056a0(struct menuitem *item) {
 	union handlerdata data;
 
 	menuhandler001024fc(MENUOP_GETSELECTEDINDEX, item, &data);
@@ -2207,8 +2247,9 @@ char *func0f1056a0(struct menuitem *item)
 	return (char *)menuhandler001024fc(MENUOP_GETOPTIONTEXT, item, &data);
 }
 
-MenuItemHandlerResult menuhandlerLangFilter(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerLangFilter(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		return g_Vars.langfilteron;
@@ -2220,8 +2261,9 @@ MenuItemHandlerResult menuhandlerLangFilter(s32 operation, struct menuitem *item
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerControlStyle(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerControlStyle(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		if (PLAYERCOUNT() >= 2) {
 			menuPushDialog(&g_2PMissionControlStyleMenuDialog);
@@ -2242,8 +2284,9 @@ MenuItemHandlerResult menuhandler001057ec(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerChangeAgent(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerChangeAgent(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		func0f0f820c(NULL, -7);
 	}
@@ -2252,8 +2295,8 @@ MenuItemHandlerResult menuhandlerChangeAgent(s32 operation, struct menuitem *ite
 }
 
 #ifndef PLATFORM_N64
-MenuItemHandlerResult menuhandlerExitGame(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerExitGame(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		exit(0);
 	}
@@ -2453,17 +2496,15 @@ struct menuitem g_AudioOptionsMenuItems[] = {
 struct menudialogdef g_AudioOptionsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_227, // "Audio Options"
-	g_AudioOptionsMenuItems,
-	NULL,
-	0,
-	NULL,
+    g_AudioOptionsMenuItems, NULL, 0, NULL,
 };
 
 struct menuitem g_2PMissionAudioOptionsVMenuItems[] = {
 	{
 		MENUITEMTYPE_SLIDER,
 		0,
-		MENUITEMFLAG_SLIDER_FAST | MENUITEMFLAG_SLIDER_HIDEVALUE | MENUITEMFLAG_SLIDER_ALTSIZE,
+        MENUITEMFLAG_SLIDER_FAST | MENUITEMFLAG_SLIDER_HIDEVALUE |
+            MENUITEMFLAG_SLIDER_ALTSIZE,
 		L_OPTIONS_228, // "Sound"
 #if VERSION >= VERSION_NTSC_1_0
 		L_MPMENU_000, // ""
@@ -2475,7 +2516,8 @@ struct menuitem g_2PMissionAudioOptionsVMenuItems[] = {
 	{
 		MENUITEMTYPE_SLIDER,
 		0,
-		MENUITEMFLAG_SLIDER_FAST | MENUITEMFLAG_SLIDER_HIDEVALUE | MENUITEMFLAG_SLIDER_ALTSIZE,
+        MENUITEMFLAG_SLIDER_FAST | MENUITEMFLAG_SLIDER_HIDEVALUE |
+            MENUITEMFLAG_SLIDER_ALTSIZE,
 		L_OPTIONS_229, // "Music"
 #if VERSION >= VERSION_NTSC_1_0
 		L_MPMENU_000, // ""
@@ -2661,10 +2703,7 @@ struct menuitem g_2PMissionVideoOptionsMenuItems[] = {
 struct menudialogdef g_VideoOptionsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_214, // "Video Options"
-	g_VideoOptionsMenuItems,
-	NULL,
-	0,
-	NULL,
+    g_VideoOptionsMenuItems, NULL, 0, NULL,
 };
 
 struct menudialogdef g_2PMissionVideoOptionsMenuDialog = {
@@ -3769,10 +3808,10 @@ struct menudialogdef g_2PMissionOptionsVMenuDialog = {
 
 u8 var80072d88 = 255;
 
-char *invMenuTextPrimaryFunction(struct menuitem *item)
-{
+char *invMenuTextPrimaryFunction(struct menuitem *item) {
 	struct weaponfunc *primaryfunc = weaponGetFunctionById(g_InventoryWeapon, 0);
-	struct weaponfunc *secondaryfunc = weaponGetFunctionById(g_InventoryWeapon, 1);
+  struct weaponfunc *secondaryfunc =
+      weaponGetFunctionById(g_InventoryWeapon, 1);
 
 	if (primaryfunc && secondaryfunc) {
 		return langGet(primaryfunc->name);
@@ -3781,10 +3820,10 @@ char *invMenuTextPrimaryFunction(struct menuitem *item)
 	return langGet(L_OPTIONS_003); // "\n"
 }
 
-char *invMenuTextSecondaryFunction(struct menuitem *item)
-{
+char *invMenuTextSecondaryFunction(struct menuitem *item) {
 	struct weaponfunc *primaryfunc = weaponGetFunctionById(g_InventoryWeapon, 0);
-	struct weaponfunc *secondaryfunc = weaponGetFunctionById(g_InventoryWeapon, 1);
+  struct weaponfunc *secondaryfunc =
+      weaponGetFunctionById(g_InventoryWeapon, 1);
 
 	if (secondaryfunc) {
 		return langGet(secondaryfunc->name);
@@ -3797,90 +3836,156 @@ char *invMenuTextSecondaryFunction(struct menuitem *item)
 	return langGet(L_OPTIONS_003); // "\n"
 }
 
-void func0f105948(s32 weaponnum)
-{
+void func0f105948(s32 weaponnum) {
 	f32 gunconfig[][5] = {
-		{ 23.299999237061f,   -16.799999237061f,  -153.39999389648f,  6.4140100479126f, 0.48769000172615f },
-		{ 22.299999237061f,   -13.5f,             -216.60000610352f,  6.443009853363f,  0.34057000279427f },
-		{ 19.5f,              -31.89999961853f,   -154.89999389648f,  6.3730101585388f, 0.41813001036644f },
-		{ -2.5f,              14.300000190735f,   16.200000762939f,   6.4340100288391f, 0.34057000279427f },
-		{ -2.4000000953674f,  21.0f,              -98.900001525879f,  5.7630100250244f, 0.32354000210762f },
-		{ -4.0999999046326f,  -30.5f,             -29.39999961853f,   6.3770098686218f, 0.37735998630524f },
-		{ 0.69999998807907f,  13.89999961853f,    23.10000038147f,    6.4730100631714f, 0.37735998630524f },
-		{ 0.69999998807907f,  13.89999961853f,    23.10000038147f,    6.4730100631714f, 0.37735998630524f },
-		{ -5.1999998092651f,  36.5f,              -370.39999389648f,  6.5040102005005f, 0.37735998630524f },
+      {23.299999237061f, -16.799999237061f, -153.39999389648f, 6.4140100479126f,
+       0.48769000172615f},
+      {22.299999237061f, -13.5f, -216.60000610352f, 6.443009853363f,
+       0.34057000279427f},
+      {19.5f, -31.89999961853f, -154.89999389648f, 6.3730101585388f,
+       0.41813001036644f},
+      {-2.5f, 14.300000190735f, 16.200000762939f, 6.4340100288391f,
+       0.34057000279427f},
+      {-2.4000000953674f, 21.0f, -98.900001525879f, 5.7630100250244f,
+       0.32354000210762f},
+      {-4.0999999046326f, -30.5f, -29.39999961853f, 6.3770098686218f,
+       0.37735998630524f},
+      {0.69999998807907f, 13.89999961853f, 23.10000038147f, 6.4730100631714f,
+       0.37735998630524f},
+      {0.69999998807907f, 13.89999961853f, 23.10000038147f, 6.4730100631714f,
+       0.37735998630524f},
+      {-5.1999998092651f, 36.5f, -370.39999389648f, 6.5040102005005f,
+       0.37735998630524f},
 		{ -5.5f,              -79.5f,             -661.0f,            6.3190097808838f, 0.214640006423f   },
-		{ -2.9000000953674f,  -57.200000762939f,  -110.09999847412f,  6.3170099258423f, 0.27739998698235f },
-		{ -6.1999998092651f,  -33.900001525879f,  101.40000152588f,   6.3320097923279f, 0.27739998698235f },
-		{ -23.5f,             -4.0999999046326f,  -209.60000610352f,  6.1110100746155f, 0.214640006423f   },
-		{ -3.9000000953674f,  -63.099998474121f,  -872.0f,            6.3720102310181f, 0.214640006423f   },
-		{ 218.19999694824f,   -56.299999237061f,  -210.89999389648f,  6.3500099182129f, 0.22594000399113f },
-		{ 0.5f,               -84.599998474121f,  -377.20001220703f,  6.1880102157593f, 0.18402999639511f },
-		{ -1.6000000238419f,  -68.400001525879f,  -874.5f,            6.3720102310181f, 0.214640006423f   },
+      {-2.9000000953674f, -57.200000762939f, -110.09999847412f,
+       6.3170099258423f, 0.27739998698235f},
+      {-6.1999998092651f, -33.900001525879f, 101.40000152588f, 6.3320097923279f,
+       0.27739998698235f},
+      {-23.5f, -4.0999999046326f, -209.60000610352f, 6.1110100746155f,
+       0.214640006423f},
+      {-3.9000000953674f, -63.099998474121f, -872.0f, 6.3720102310181f,
+       0.214640006423f},
+      {218.19999694824f, -56.299999237061f, -210.89999389648f, 6.3500099182129f,
+       0.22594000399113f},
+      {0.5f, -84.599998474121f, -377.20001220703f, 6.1880102157593f,
+       0.18402999639511f},
+      {-1.6000000238419f, -68.400001525879f, -874.5f, 6.3720102310181f,
+       0.214640006423f},
 		{ -3.7999999523163f,  -145.5f,            52.5f,              6.3170099258423f, 0.32354000210762f },
-		{ 117.19999694824f,   -13.800000190735f,  -177.60000610352f,  6.1730098724365f, 0.23782999813557f },
-		{ -69.699996948242f,  -135.10000610352f,  -146.10000610352f,  6.18901014328f,   0.16608999669552f },
-		{ 0.20000000298023f,  -176.60000610352f,  -276.29998779297f,  6.2660098075867f, 0.16608999669552f },
-		{ -0.80000001192093f, -21.200000762939f,  3.5999999046326f,   6.3030200004578f, 0.26352998614311f },
-		{ -94.800003051758f,  -13.300000190735f,  -307.70001220703f,  6.2500200271606f, 0.25034999847412f },
-		{ -2.2000000476837f,  -45.599998474121f,  -131.89999389648f,  6.3580098152161f, 0.19371999800205f },
-		{ -148.69999694824f,  26.10000038147f,    -251.69999694824f,  42.328819274902f, 0.32354000210762f },
+      {117.19999694824f, -13.800000190735f, -177.60000610352f, 6.1730098724365f,
+       0.23782999813557f},
+      {-69.699996948242f, -135.10000610352f, -146.10000610352f, 6.18901014328f,
+       0.16608999669552f},
+      {0.20000000298023f, -176.60000610352f, -276.29998779297f,
+       6.2660098075867f, 0.16608999669552f},
+      {-0.80000001192093f, -21.200000762939f, 3.5999999046326f,
+       6.3030200004578f, 0.26352998614311f},
+      {-94.800003051758f, -13.300000190735f, -307.70001220703f,
+       6.2500200271606f, 0.25034999847412f},
+      {-2.2000000476837f, -45.599998474121f, -131.89999389648f,
+       6.3580098152161f, 0.19371999800205f},
+      {-148.69999694824f, 26.10000038147f, -251.69999694824f, 42.328819274902f,
+       0.32354000210762f},
 		{ -4.0f,              -3.0f,              -157.60000610352f,  43.489791870117f, 0.48769000172615f },
 		{ -4.8000001907349f,  14.0f,              -89.0f,             43.927791595459f, 0.5688099861145f  },
-		{ -0.40000000596046f, -29.89999961853f,   -8.8000001907349f,  43.981800079346f, 0.73510998487473f },
-		{ -23.700000762939f,  -35.799999237061f,  -237.89999389648f,  43.153789520264f, 0.6983500123024f  },
-		{ -23.700000762939f,  -35.799999237061f,  -237.89999389648f,  43.153789520264f, 0.6983500123024f  },
-		{ 63.700000762939f,   53.0f,              -171.60000610352f,  43.153789520264f, 0.9025200009346f  },
-		{ 63.700000762939f,   53.0f,              -171.60000610352f,  43.153789520264f, 0.9025200009346f  },
-		{ 63.700000762939f,   53.0f,              -171.60000610352f,  43.153789520264f, 0.9025200009346f  },
+      {-0.40000000596046f, -29.89999961853f, -8.8000001907349f,
+       43.981800079346f, 0.73510998487473f},
+      {-23.700000762939f, -35.799999237061f, -237.89999389648f,
+       43.153789520264f, 0.6983500123024f},
+      {-23.700000762939f, -35.799999237061f, -237.89999389648f,
+       43.153789520264f, 0.6983500123024f},
+      {63.700000762939f, 53.0f, -171.60000610352f, 43.153789520264f,
+       0.9025200009346f},
+      {63.700000762939f, 53.0f, -171.60000610352f, 43.153789520264f,
+       0.9025200009346f},
+      {63.700000762939f, 53.0f, -171.60000610352f, 43.153789520264f,
+       0.9025200009346f},
 		{ 0.20000000298023f,  -1.5f,              1.0f,               43.288791656494f, 6.6717000007629f  },
-		{ -68.400001525879f,  14.699999809265f,   -92.5f,             44.255790710449f, 0.59876000881195f },
-		{ -2.9000000953674f,  33.5f,              61.400001525879f,   44.254791259766f, 0.48769000172615f },
-		{ -1.5f,              41.599998474121f,   -49.900001525879f,  44.198810577393f, 0.41813001036644f },
-		{ -2.5999999046326f,  -0.20000000298023f, -237.10000610352f,  44.029800415039f, 0.21465000510216f },
-		{ -1.2999999523163f,  13.39999961853f,    -43.700000762939f,  44.2587890625f,   0.34057000279427f },
-		{ 0.10000000149012f,  32.099998474121f,   -161.69999694824f,  44.111789703369f, 0.39722999930382f },
+      {-68.400001525879f, 14.699999809265f, -92.5f, 44.255790710449f,
+       0.59876000881195f},
+      {-2.9000000953674f, 33.5f, 61.400001525879f, 44.254791259766f,
+       0.48769000172615f},
+      {-1.5f, 41.599998474121f, -49.900001525879f, 44.198810577393f,
+       0.41813001036644f},
+      {-2.5999999046326f, -0.20000000298023f, -237.10000610352f,
+       44.029800415039f, 0.21465000510216f},
+      {-1.2999999523163f, 13.39999961853f, -43.700000762939f, 44.2587890625f,
+       0.34057000279427f},
+      {0.10000000149012f, 32.099998474121f, -161.69999694824f, 44.111789703369f,
+       0.39722999930382f},
 		{ -1.0f,              -31.89999961853f,   -300.0f,            44.034790039062f, 0.18402999639511f },
-		{ 0.30000001192093f,  -44.900001525879f,  45.099998474121f,   44.078788757324f, 0.27739998698235f },
+      {0.30000001192093f, -44.900001525879f, 45.099998474121f, 44.078788757324f,
+       0.27739998698235f},
 		{ -4.8000001907349f,  14.0f,              -89.0f,             43.927791595459f, 0.5688099861145f  },
-		{ -0.69999998807907f, -1.7000000476837f,  -9.3000001907349f,  44.255809783936f, 3.6051800251007f  },
+      {-0.69999998807907f, -1.7000000476837f, -9.3000001907349f,
+       44.255809783936f, 3.6051800251007f},
 		{ 16.0f,              -56.099998474121f,  7.5f,               44.468811035156f, 0.77380001544952f },
-		{ -0.69999998807907f, -1.7000000476837f,  -9.3000001907349f,  44.255809783936f, 3.6051800251007f  },
-		{ -1.3999999761581f,  -41.5f,             -120.30000305176f,  44.265800476074f, 0.3585000038147f  },
-		{ 1.6000000238419f,   3.5f,               -0.20000000298023f, 44.75479888916f,  0.48769000172615f },
+      {-0.69999998807907f, -1.7000000476837f, -9.3000001907349f,
+       44.255809783936f, 3.6051800251007f},
+      {-1.3999999761581f, -41.5f, -120.30000305176f, 44.265800476074f,
+       0.3585000038147f},
+      {1.6000000238419f, 3.5f, -0.20000000298023f, 44.75479888916f,
+       0.48769000172615f},
 		{ -5.0999999046326f,  -9.5f,              2.0f,               43.715789794922f, 0.44014000892639f },
-		{ -1.3999999761581f,  -41.5f,             -120.30000305176f,  44.265800476074f, 0.3585000038147f  },
-		{ -1.3999999761581f,  -41.5f,             -120.30000305176f,  44.265800476074f, 0.3585000038147f  },
+      {-1.3999999761581f, -41.5f, -120.30000305176f, 44.265800476074f,
+       0.3585000038147f},
+      {-1.3999999761581f, -41.5f, -120.30000305176f, 44.265800476074f,
+       0.3585000038147f},
 		{ -50.099998474121f,  20.0f,              -139.5f,            43.179790496826f, 0.69836002588272f },
-		{ 60.700000762939f,   27.60000038147f,    -146.30000305176f,  43.265789031982f, 0.81453001499176f },
-		{ 0.60000002384186f,  -1.6000000238419f,  -0.5f,              38.538738250732f, 0.90254002809525f },
-		{ 0.60000002384186f,  -1.6000000238419f,  -0.5f,              38.538738250732f, 0.90254002809525f },
-		{ 0.40000000596046f,  0.5f,               -0.60000002384186f, 38.68675994873f,  0.66345000267029f },
-		{ -22.700000762939f,  -1.7999999523163f,  -12.300000190735f,  5.8997898101807f, 0.25036001205444f },
-		{ 4.1999998092651f,   -13.199999809265f,  4.0999999046326f,   43.32479095459f,  0.21465000510216f },
-		{ -8.5f,              -8.1000003814697f,  10.199999809265f,   42.137790679932f, 0.16608999669552f },
-		{ -8.5f,              -8.1000003814697f,  10.199999809265f,   43.388809204102f, 0.54038000106812f },
-		{ -8.5f,              -8.1000003814697f,  10.199999809265f,   43.388809204102f, 0.54038000106812f },
-		{ -8.5f,              -8.1000003814697f,  10.199999809265f,   43.388809204102f, 0.54038000106812f },
+      {60.700000762939f, 27.60000038147f, -146.30000305176f, 43.265789031982f,
+       0.81453001499176f},
+      {0.60000002384186f, -1.6000000238419f, -0.5f, 38.538738250732f,
+       0.90254002809525f},
+      {0.60000002384186f, -1.6000000238419f, -0.5f, 38.538738250732f,
+       0.90254002809525f},
+      {0.40000000596046f, 0.5f, -0.60000002384186f, 38.68675994873f,
+       0.66345000267029f},
+      {-22.700000762939f, -1.7999999523163f, -12.300000190735f,
+       5.8997898101807f, 0.25036001205444f},
+      {4.1999998092651f, -13.199999809265f, 4.0999999046326f, 43.32479095459f,
+       0.21465000510216f},
+      {-8.5f, -8.1000003814697f, 10.199999809265f, 42.137790679932f,
+       0.16608999669552f},
+      {-8.5f, -8.1000003814697f, 10.199999809265f, 43.388809204102f,
+       0.54038000106812f},
+      {-8.5f, -8.1000003814697f, 10.199999809265f, 43.388809204102f,
+       0.54038000106812f},
+      {-8.5f, -8.1000003814697f, 10.199999809265f, 43.388809204102f,
+       0.54038000106812f},
 		{ -0.89999997615814f, -14.10000038147f,   1.7000000476837f,   0.0f,             1.0f              },
 		{ -0.89999997615814f, -14.10000038147f,   1.7000000476837f,   0.0f,             1.0f              },
-		{ -2.7000000476837f,  9.1000003814697f,   -2.9000000953674f,  43.391819000244f, 0.54038000106812f },
-		{ -6.0999999046326f,  -0.69999998807907f, -2.0f,              43.391819000244f, 0.69836002588272f },
-		{ 0.40000000596046f,  -7.0f,              1.7999999523163f,   43.211811065674f, 1.6702300310135f  },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
-		{ 281.89999389648f,   0.89999997615814f,  8.3999996185303f,   5.0027899742126f, 0.18402999639511f },
-		{ -1.8999999761581f,  0.89999997615814f,  -55.0f,             43.142780303955f, 0.14989000558853f },
+      {-2.7000000476837f, 9.1000003814697f, -2.9000000953674f, 43.391819000244f,
+       0.54038000106812f},
+      {-6.0999999046326f, -0.69999998807907f, -2.0f, 43.391819000244f,
+       0.69836002588272f},
+      {0.40000000596046f, -7.0f, 1.7999999523163f, 43.211811065674f,
+       1.6702300310135f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
+      {281.89999389648f, 0.89999997615814f, 8.3999996185303f, 5.0027899742126f,
+       0.18402999639511f},
+      {-1.8999999761581f, 0.89999997615814f, -55.0f, 43.142780303955f,
+       0.14989000558853f},
 #if VERSION >= VERSION_NTSC_1_0
-		{ -3.7999999523163f,  6.1999998092651f,   1.0f,               5.6747899055481f, 0.29199999570847f },
+      {-3.7999999523163f, 6.1999998092651f, 1.0f, 5.6747899055481f,
+       0.29199999570847f},
 #endif
-		{ -3.7999999523163f,  6.1999998092651f,   1.0f,               5.8997898101807f, 2.0506100654602f  },
+      {-3.7999999523163f, 6.1999998092651f, 1.0f, 5.8997898101807f,
+       2.0506100654602f},
 	};
 
 	s32 useindex;
@@ -3895,18 +4000,24 @@ void func0f105948(s32 weaponnum)
 		useindex = 0;
 	}
 
-	if (weaponHasFlag(weaponnum, WEAPONFLAG_HIDEMENUMODEL) == false && (u32)wantindex >= 0 && useindex >= 0) {
+  if (weaponHasFlag(weaponnum, WEAPONFLAG_HIDEMENUMODEL) == false &&
+      (u32)wantindex >= 0 && useindex >= 0) {
 		weapon = weaponFindById(weaponnum);
 
 		g_Menus[g_MpPlayerNum].menumodel.loaddelay = 8;
 		g_Menus[g_MpPlayerNum].menumodel.curparams = 0;
-		g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_FILENUM(weaponGetFileNum(weaponnum));
+    g_Menus[g_MpPlayerNum].menumodel.newparams =
+        MENUMODELPARAMS_SET_FILENUM(weaponGetFileNum(weaponnum));
 
-		g_Menus[g_MpPlayerNum].menumodel.curposx = g_Menus[g_MpPlayerNum].menumodel.newposx = 0;
-		g_Menus[g_MpPlayerNum].menumodel.curposy = g_Menus[g_MpPlayerNum].menumodel.newposy = 0;
-		g_Menus[g_MpPlayerNum].menumodel.curposz = g_Menus[g_MpPlayerNum].menumodel.newposz = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curposx =
+        g_Menus[g_MpPlayerNum].menumodel.newposx = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curposy =
+        g_Menus[g_MpPlayerNum].menumodel.newposy = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curposz =
+        g_Menus[g_MpPlayerNum].menumodel.newposz = 0;
 
-		g_Menus[g_MpPlayerNum].menumodel.currotz = g_Menus[g_MpPlayerNum].menumodel.newrotz = 0;
+    g_Menus[g_MpPlayerNum].menumodel.currotz =
+        g_Menus[g_MpPlayerNum].menumodel.newrotz = 0;
 
 		g_Menus[g_MpPlayerNum].menumodel.displacex = gunconfig[useindex][0];
 		g_Menus[g_MpPlayerNum].menumodel.displacey = gunconfig[useindex][1];
@@ -3915,7 +4026,8 @@ void func0f105948(s32 weaponnum)
 		g_Menus[g_MpPlayerNum].menumodel.newrotx = gunconfig[useindex][3];
 		g_Menus[g_MpPlayerNum].menumodel.currotx = gunconfig[useindex][3];
 
-		menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, gunconfig[useindex][4], MENUMODELFLAG_HASSCALE);
+    menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0,
+                       gunconfig[useindex][4], MENUMODELFLAG_HASSCALE);
 
 		g_Menus[g_MpPlayerNum].menumodel.curscale = 0;
 		g_Menus[g_MpPlayerNum].menumodel.partvisibility = weapon->partvisibility;
@@ -3924,19 +4036,24 @@ void func0f105948(s32 weaponnum)
 		// These indexes correspond to WEAPON_DISGUISE40 and WEAPON_DISGUISE41
 		if (wantindex == 0x3e || wantindex == 0x3f) {
 			if ((u32)wantindex == 0x3e) {
-				g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_MP_HEADBODY(MPHEAD_DARK_FROCK, MPBODY_DARKLAB);
+        g_Menus[g_MpPlayerNum].menumodel.newparams =
+            MENUMODELPARAMS_SET_MP_HEADBODY(MPHEAD_DARK_FROCK, MPBODY_DARKLAB);
 			} else {
-				g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_MP_HEADBODY(MPHEAD_DARK_COMBAT, MPBODY_DARK_AF1);
+        g_Menus[g_MpPlayerNum].menumodel.newparams =
+            MENUMODELPARAMS_SET_MP_HEADBODY(MPHEAD_DARK_COMBAT,
+                                            MPBODY_DARK_AF1);
 			}
 
 			g_Menus[g_MpPlayerNum].menumodel.partvisibility = NULL;
 			g_Menus[g_MpPlayerNum].menumodel.removingpiece = false;
 
-			menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1, MENUMODELFLAG_HASSCALE);
+      menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1,
+                         MENUMODELFLAG_HASSCALE);
 
 			g_Menus[g_MpPlayerNum].menumodel.rottimer60 = TICKS(60);
 			g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 = TICKS(120);
-			g_Menus[g_MpPlayerNum].menumodel.curroty = g_Menus[g_MpPlayerNum].menumodel.newroty = -0.2f;
+      g_Menus[g_MpPlayerNum].menumodel.curroty =
+          g_Menus[g_MpPlayerNum].menumodel.newroty = -0.2f;
 		}
 	} else {
 		g_Menus[g_MpPlayerNum].menumodel.bodymodeldef = NULL;
@@ -3945,13 +4062,17 @@ void func0f105948(s32 weaponnum)
 	}
 }
 
-MenuDialogHandlerResult inventoryMenuDialog(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult inventoryMenuDialog(s32 operation,
+                                            struct menudialogdef *dialogdef,
+                                            union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
-		if (g_Menus[g_MpPlayerNum].curdialog && g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
+    if (g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef) {
 			g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 -= g_Vars.diffframe60;
-			g_Menus[g_MpPlayerNum].menumodel.newroty = 18.849555969238f * g_20SecIntervalFrac;
-			g_Menus[g_MpPlayerNum].menumodel.curroty = 18.849555969238f * g_20SecIntervalFrac;
+      g_Menus[g_MpPlayerNum].menumodel.newroty =
+          18.849555969238f * g_20SecIntervalFrac;
+      g_Menus[g_MpPlayerNum].menumodel.curroty =
+          18.849555969238f * g_20SecIntervalFrac;
 			g_Menus[g_MpPlayerNum].menumodel.currotz = 0;
 			g_Menus[g_MpPlayerNum].menumodel.newrotz = 0;
 
@@ -3960,7 +4081,8 @@ MenuDialogHandlerResult inventoryMenuDialog(s32 operation, struct menudialogdef 
 				var80072d88 = g_InventoryWeapon;
 			}
 
-			if (g_InventoryWeapon == WEAPON_DISGUISE40 || g_InventoryWeapon == WEAPON_DISGUISE41) {
+      if (g_InventoryWeapon == WEAPON_DISGUISE40 ||
+          g_InventoryWeapon == WEAPON_DISGUISE41) {
 				g_Menus[g_MpPlayerNum].menumodel.newanimnum = ANIM_006A;
 				g_Menus[g_MpPlayerNum].menumodel.rottimer60 = TICKS(60);
 				g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 = TICKS(120);
@@ -3977,8 +4099,7 @@ MenuDialogHandlerResult inventoryMenuDialog(s32 operation, struct menudialogdef 
  * Return name, but if there is no manufacturer then return a blank value
  * because the name is being shown in the manufacturer slot.
  */
-char *invMenuTextWeaponName(struct menuitem *item)
-{
+char *invMenuTextWeaponName(struct menuitem *item) {
 	struct weapon *weapon = weaponFindById(g_InventoryWeapon);
 
 	if (weapon) {
@@ -3995,8 +4116,7 @@ char *invMenuTextWeaponName(struct menuitem *item)
 /**
  * Return manufacturer, with fallback to weapon name if manufacturer is blank.
  */
-char *invMenuTextWeaponManufacturer(struct menuitem *item)
-{
+char *invMenuTextWeaponManufacturer(struct menuitem *item) {
 	struct weapon *weapon = weaponFindById(g_InventoryWeapon);
 	u32 textid = L_GUN_000; // "\n"
 
@@ -4017,8 +4137,7 @@ char *invMenuTextWeaponManufacturer(struct menuitem *item)
 	return langGet(L_OPTIONS_003); // "\n"
 }
 
-char *invMenuTextWeaponDescription(struct menuitem *item)
-{
+char *invMenuTextWeaponDescription(struct menuitem *item) {
 	struct weapon *weapon = weaponFindById(g_InventoryWeapon);
 
 	if (weapon) {
@@ -4032,25 +4151,18 @@ char *invMenuTextWeaponDescription(struct menuitem *item)
 			}
 		}
 
-		if (g_InventoryWeapon == WEAPON_NECKLACE
-				&& g_Vars.stagenum == (VERSION >= VERSION_NTSC_1_0 ? STAGE_ATTACKSHIP : STAGE_SKEDARRUINS)
-				&& lvGetDifficulty() >= DIFF_PA) {
+    if (g_InventoryWeapon == WEAPON_NECKLACE &&
+        g_Vars.stagenum == (VERSION >= VERSION_NTSC_1_0 ? STAGE_ATTACKSHIP
+                                                        : STAGE_SKEDARRUINS) &&
+        lvGetDifficulty() >= DIFF_PA) {
 #if VERSION >= VERSION_NTSC_1_0
 			// Phrases included here to assist people searching the code for them:
 			// CDV780322
 			// I8MOZYM8NDI85
 
 			u8 username[] = {
-				'C' + 9 * 1,
-				'D' + 9 * 2,
-				'V' + 9 * 3,
-				'7' + 9 * 4,
-				'8' + 9 * 5,
-				'0' + 9 * 6,
-				'3' + 9 * 7,
-				'2' + 9 * 8,
-				'2' + 9 * 9,
-				'\0' + 9 * 10,
+          'C' + 9 * 1, 'D' + 9 * 2, 'V' + 9 * 3, '7' + 9 * 4, '8' + 9 * 5,
+          '0' + 9 * 6, '3' + 9 * 7, '2' + 9 * 8, '2' + 9 * 9, '\0' + 9 * 10,
 			};
 
 			u8 password[] = {
@@ -4115,7 +4227,8 @@ struct menuitem g_SoloMissionInventoryMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LABEL_ALTCOLOUR | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LABEL_ALTCOLOUR |
+            MENUITEMFLAG_SMALLFONT,
 		L_OPTIONS_003, // ""
 		(uintptr_t)&invMenuTextWeaponName,
 		NULL,
@@ -4167,7 +4280,8 @@ struct menuitem g_FrWeaponsAvailableMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_NEWCOLUMN | MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_NEWCOLUMN | MENUITEMFLAG_00000002 |
+            MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
 		L_OPTIONS_003, // ""
 		(uintptr_t)&invMenuTextWeaponManufacturer,
 		NULL,
@@ -4175,7 +4289,8 @@ struct menuitem g_FrWeaponsAvailableMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_LABEL_ALTCOLOUR | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_LABEL_ALTCOLOUR | MENUITEMFLAG_SMALLFONT,
 		L_OPTIONS_003, // ""
 		(uintptr_t)&invMenuTextWeaponName,
 		NULL,
@@ -4191,7 +4306,8 @@ struct menuitem g_FrWeaponsAvailableMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_SMALLFONT,
 		L_OPTIONS_003, // ""
 		(uintptr_t)&invMenuTextPrimaryFunction,
 		NULL,
@@ -4199,7 +4315,8 @@ struct menuitem g_FrWeaponsAvailableMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_SMALLFONT,
 		L_OPTIONS_003, // ""
 		(uintptr_t)&invMenuTextSecondaryFunction,
 		NULL,
@@ -4237,8 +4354,9 @@ struct menudialogdef g_FrWeaponsAvailableMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerFrInventoryList(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerFrInventoryList(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	static u8 g_FrFocusedSlotIndex = 0;
 
 	switch (operation) {
@@ -4270,16 +4388,19 @@ MenuItemHandlerResult menuhandlerFrInventoryList(s32 operation, struct menuitem 
 		// These items are labels
 		func0f0f139c(&g_SoloMissionInventoryMenuItems[1], -1.0f); // manufacturer
 		func0f0f139c(&g_SoloMissionInventoryMenuItems[2], -1.0f); // weapon name
-		func0f0f139c(&g_SoloMissionInventoryMenuItems[4], -1.0f); // primary function
-		func0f0f139c(&g_SoloMissionInventoryMenuItems[5], -1.0f); // secondary function
+    func0f0f139c(&g_SoloMissionInventoryMenuItems[4],
+                 -1.0f); // primary function
+    func0f0f139c(&g_SoloMissionInventoryMenuItems[5],
+                 -1.0f); // secondary function
 		break;
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerInventoryList(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerInventoryList(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->list.value = invGetCount();
@@ -4326,13 +4447,11 @@ MenuItemHandlerResult menuhandlerInventoryList(s32 operation, struct menuitem *i
 			}
 
 			var800711f0 = data->list.value;
-		}
-		break;
+  } break;
 	case MENUOP_GETSELECTEDINDEX:
 		data->list.value = invGetCurrentIndex();
 		break;
-	case MENUOP_GETLISTITEMCHECKBOX:
-		{
+  case MENUOP_GETLISTITEMCHECKBOX: {
 			s32 weaponnum = invGetWeaponNumByIndex(data->list.value);
 
 			if (weaponnum != WEAPON_NONE) {
@@ -4342,8 +4461,7 @@ MenuItemHandlerResult menuhandlerInventoryList(s32 operation, struct menuitem *i
 					data->list.unk04 = state;
 				}
 			}
-		}
-		break;
+  } break;
 	case MENUOP_LISTITEMFOCUS:
 		g_InventoryWeapon = invGetWeaponNumByIndex(data->list.value);
 		g_Menus[g_MpPlayerNum].training.weaponnum = g_InventoryWeapon;
@@ -4358,8 +4476,9 @@ MenuItemHandlerResult menuhandlerInventoryList(s32 operation, struct menuitem *i
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerAbortMission(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerAbortMission(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_Vars.currentplayer->aborted = true;
 		mainEndStage();
@@ -4368,8 +4487,9 @@ MenuItemHandlerResult menuhandlerAbortMission(s32 operation, struct menuitem *it
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogAbortMission(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogAbortMission(s32 operation,
+                                               struct menudialogdef *dialogdef,
+                                               union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
 		// empty
 	}
@@ -4408,10 +4528,7 @@ struct menuitem g_MissionAbortMenuItems[] = {
 struct menudialogdef g_MissionAbortMenuDialog = {
 	MENUDIALOGTYPE_DANGER,
 	L_OPTIONS_174, // "Warning"
-	g_MissionAbortMenuItems,
-	menudialogAbortMission,
-	0,
-	NULL,
+    g_MissionAbortMenuItems, menudialogAbortMission, 0, NULL,
 };
 
 struct menuitem g_2PMissionAbortVMenuItems[] = {
@@ -4451,8 +4568,9 @@ struct menudialogdef g_2PMissionAbortVMenuDialog = {
 	NULL,
 };
 
-MenuDialogHandlerResult soloMenuDialogPauseStatus(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult
+soloMenuDialogPauseStatus(s32 operation, struct menudialogdef *dialogdef,
+                          union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		struct briefingobj *briefing = g_BriefingObjs;
 		struct objective *objective;
@@ -4493,8 +4611,7 @@ MenuDialogHandlerResult soloMenuDialogPauseStatus(s32 operation, struct menudial
 	return 0;
 }
 
-char *soloMenuTitlePauseStatus(struct menudialogdef *dialogdef)
-{
+char *soloMenuTitlePauseStatus(struct menudialogdef *dialogdef) {
 	if (dialogdef != g_Menus[g_MpPlayerNum].curdialog->definition) {
 		return langGet(L_OPTIONS_172); // "Status"
 	}
@@ -4620,7 +4737,8 @@ struct cutscene g_Cutscenes[] = {
 
 u32 g_CutsceneCountsByMission[] = {
 	/* 0*/ 1,  // 0 missions completed => 1 cutscene available (Def intro)
-	/* 1*/ 3,  // 1 mission completed => 3 cutscenes available (Def intro, outro, Invest intro)
+    /* 1*/ 3, // 1 mission completed => 3 cutscenes available (Def intro, outro,
+              // Invest intro)
 	/* 2*/ 5,
 	/* 3*/ 7,
 #if VERSION >= VERSION_NTSC_1_0
@@ -4658,8 +4776,7 @@ u32 g_CutsceneCountsByMission[] = {
 #endif
 };
 
-s32 getNumCompletedMissions(void)
-{
+s32 getNumCompletedMissions(void) {
 	s32 s;
 	s32 d;
 	s32 count = 0;
@@ -4668,7 +4785,8 @@ s32 getNumCompletedMissions(void)
 		bool done = false;
 
 		for (d = 0; d != 3; d++) {
-			if (g_GameFile.besttimes[s][d] || (g_GameFile.coopcompletions[d] & (1 << s))) {
+      if (g_GameFile.besttimes[s][d] ||
+          (g_GameFile.coopcompletions[d] & (1 << s))) {
 				count++;
 				done = true;
 				break;
@@ -4688,28 +4806,22 @@ struct cutscenegroup {
 	u16 name;
 };
 
-MenuItemHandlerResult menuhandlerCinema(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerCinema(s32 operation, struct menuitem *item,
+                                        union handlerdata *data) {
 	struct cutscenegroup groups[] = {
 		{ /* 0*/  0, L_OPTIONS_436 }, // "Special"
 		{ /* 1*/  1, L_OPTIONS_438 }, // "Mission 1 - dataDyne Central"
 		{ /* 2*/  7, L_OPTIONS_439 },
 #if VERSION >= VERSION_NTSC_1_0
-		{ /* 3*/  9, L_OPTIONS_440 },
-		{ /* 4*/ 14, L_OPTIONS_441 },
-		{ /* 5*/ 21, L_OPTIONS_442 },
-		{ /* 6*/ 28, L_OPTIONS_443 },
-		{ /* 7*/ 33, L_OPTIONS_444 },
-		{ /* 8*/ 35, L_OPTIONS_445 },
+      {/* 3*/ 9, L_OPTIONS_440},  {/* 4*/ 14, L_OPTIONS_441},
+      {/* 5*/ 21, L_OPTIONS_442}, {/* 6*/ 28, L_OPTIONS_443},
+      {/* 7*/ 33, L_OPTIONS_444}, {/* 8*/ 35, L_OPTIONS_445},
 		{ /* 9*/ 37, L_OPTIONS_446 }, // "Mission 9 - Skedar Ruins"
 		{ /*10*/ 39, L_OPTIONS_447 }, // "Finale"
 #else
-		{ /* 3*/ 10, L_OPTIONS_440 },
-		{ /* 4*/ 15, L_OPTIONS_441 },
-		{ /* 5*/ 22, L_OPTIONS_442 },
-		{ /* 6*/ 29, L_OPTIONS_443 },
-		{ /* 7*/ 34, L_OPTIONS_444 },
-		{ /* 8*/ 36, L_OPTIONS_445 },
+      {/* 3*/ 10, L_OPTIONS_440}, {/* 4*/ 15, L_OPTIONS_441},
+      {/* 5*/ 22, L_OPTIONS_442}, {/* 6*/ 29, L_OPTIONS_443},
+      {/* 7*/ 34, L_OPTIONS_444}, {/* 8*/ 36, L_OPTIONS_445},
 		{ /* 9*/ 38, L_OPTIONS_446 }, // "Mission 9 - Skedar Ruins"
 		{ /*10*/ 40, L_OPTIONS_447 }, // "Finale"
 #endif
@@ -4773,10 +4885,7 @@ struct menuitem g_CinemaMenuItems[] = {
 struct menudialogdef g_CinemaMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_OPTIONS_490, // "Cinema"
-	g_CinemaMenuItems,
-	NULL,
-	MENUDIALOGFLAG_STARTSELECTS,
-	NULL,
+    g_CinemaMenuItems,      NULL, MENUDIALOGFLAG_STARTSELECTS, NULL,
 };
 
 struct menuitem g_SelectMissionMenuItems[] = {
@@ -4800,8 +4909,9 @@ struct menudialogdef g_SelectMissionMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerMainMenuSoloMissions(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMainMenuSoloMissions(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.iscoop = false;
 		g_MissionConfig.isanti = false;
@@ -4817,8 +4927,9 @@ MenuItemHandlerResult menuhandlerMainMenuSoloMissions(s32 operation, struct menu
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMainMenuCombatSimulator(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMainMenuCombatSimulator(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_Vars.bondplayernum = 0;
 		g_Vars.coopplayernum = -1;
@@ -4832,8 +4943,9 @@ MenuItemHandlerResult menuhandlerMainMenuCombatSimulator(s32 operation, struct m
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMainMenuCooperative(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMainMenuCooperative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_MissionConfig.iscoop = true;
 		g_MissionConfig.isanti = false;
@@ -4843,8 +4955,9 @@ MenuItemHandlerResult menuhandlerMainMenuCooperative(s32 operation, struct menui
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMainMenuCounterOperative(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMainMenuCounterOperative(s32 operation, struct menuitem *item,
+                                    union handlerdata *data) {
 	if (operation == MENUOP_CHECKDISABLED) {
 		if ((joyGetConnectedControllers() & 2) == 0) {
 			return true;
@@ -4878,8 +4991,7 @@ MenuDialogHandlerResult menudialogMainMenu(s32 operation, struct menudialogdef *
 	return false;
 }
 
-char *mainMenuTextLabel(struct menuitem *item)
-{
+char *mainMenuTextLabel(struct menuitem *item) {
 	u16 nocheats[] = {
 		L_OPTIONS_117, // "Solo Missions"
 		L_OPTIONS_118, // "Combat Simulator"
@@ -4954,7 +5066,8 @@ struct menuitem g_MainMenuMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT |
+            MENUITEMFLAG_LITERAL_TEXT,
 		(uintptr_t)"Exit Game",
 		0x00000007,
 		(void *)&g_ExitGameMenuDialog,
@@ -4981,8 +5094,7 @@ struct menudialogdef g_CiMenuViaPauseMenuDialog = {
 	&g_CiOptionsViaPauseMenuDialog,
 };
 
-bool soloChoosePauseDialog(void)
-{
+bool soloChoosePauseDialog(void) {
 	if (g_Menus[g_MpPlayerNum].openinhibit == 0) {
 		g_Menus[g_MpPlayerNum].playernum = 0;
 
@@ -5023,7 +5135,8 @@ bool soloChoosePauseDialog(void)
 					handled = true;
 				} else if (room == ROOM_DISH_FIRINGRANGE) {
 					if (frIsInTraining()) {
-						menuPushRootDialog(&g_FrTrainingInfoInGameMenuDialog, MENUROOT_TRAINING);
+            menuPushRootDialog(&g_FrTrainingInfoInGameMenuDialog,
+                               MENUROOT_TRAINING);
 					} else {
 						menuPushRootDialog(&g_FrWeaponListMenuDialog, MENUROOT_TRAINING);
 					}

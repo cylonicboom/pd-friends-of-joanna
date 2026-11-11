@@ -1,10 +1,14 @@
 #include <PR/ultratypes.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <SDL.h>
 #include "platform.h"
 #include "config.h"
 #include "audio.h"
 #include "system.h"
+#include "fs.h"
+#include "external/minimp3.h"
 
 static SDL_AudioDeviceID dev;
 static const s16 *nextBuf;

@@ -1,5 +1,7 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "game/playerreset.h"
+#include "game/playermgr.h"
 #include "bss.h"
 #include "data.h"
 #include "types.h"
@@ -9,6 +11,10 @@ u32 var8009e6b0[4];
 #endif
 
 struct g_vars g_Vars;
+bool g_NoFall[MAX_PLAYERS];
+
+struct fileguid g_GuidsToProcess[CONFIG_MAX_PROFILES] = {};
+u32 g_NumGuidsToProcess = 0;
 
 void varsInit(void)
 {

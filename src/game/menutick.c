@@ -9,6 +9,7 @@
 #include "game/menugfx.h"
 #include "game/menu.h"
 #include "game/filelist.h"
+#include "game/filemgr.h"
 #include "game/mainmenu.h"
 #include "game/endscreen.h"
 #include "game/playermgr.h"
@@ -93,7 +94,7 @@ void menuTick(void)
 		g_MenuData.nextbg = 0;
 	}
 
-	if (anyopen && g_MenuData.unk66e > 0 && var8009dfc0) {
+	if (anyopen && g_MenuData.unk66e > 0 && g_IsModalMenuMode) {
 		s32 bVar12 = 50;
 		s32 bVar11 = false;
 
@@ -145,7 +146,7 @@ void menuTick(void)
 			}
 
 			if (g_MenuData.nextbg == 0) {
-				var8009dfc0 = false;
+				g_IsModalMenuMode = false;
 
 				if (g_Vars.currentplayer->gunctrl.gunmemowner != GUNMEMOWNER_BONDGUN) {
 					g_Vars.currentplayer->gunctrl.loadall = true;
@@ -168,7 +169,7 @@ void menuTick(void)
 
 			if (g_MenuData.unk010 > 1) {
 				if (g_MenuData.nextbg) {
-					var8009dfc0 = true;
+					g_IsModalMenuMode = true;
 				}
 
 				g_MenuData.unk010 = 0;
@@ -197,10 +198,10 @@ void menuTick(void)
 			}
 
 			if (g_MenuData.nextbg == MENUBG_FAILURE) {
-				var8009dfc0 = true;
+				g_IsModalMenuMode = true;
 			}
 
-			if (var8009dfc0 && g_Vars.currentplayer->gunmem2) {
+			if (g_IsModalMenuMode && g_Vars.currentplayer->gunmem2) {
 				playerRemoveChrBody();
 
 				if (g_Vars.currentplayer->gunmem2);
@@ -208,7 +209,7 @@ void menuTick(void)
 		}
 	} else {
 		g_MenuData.unk010 = 0;
-		var8009dfc0 = g_MenuData.bg == 0 ? false : true;
+		g_IsModalMenuMode = g_MenuData.bg == 0 ? false : true;
 	}
 
 	// Check if returning from a multiplayer match
@@ -301,7 +302,7 @@ void menuTick(void)
 				if (g_Menus[i].curdialog) {
 					g_Menus[i].playernum = g_MpNumJoined++;
 
-					if (g_MenuData.prevmenuroot == -1) {
+					if (g_MenuData.prevmenuroot ==  MENUROOT_RESET) {
 						g_MpSetup.chrslots |= (1 << i);
 					}
 				}
@@ -366,7 +367,7 @@ void menuTick(void)
 					}
 
 					if (canjoin && (buttons & START_BUTTON)) {
-						g_PlayerConfigsArray[i].handicap = 128;
+						// g_PlayerConfigsArray[i].handicap = 128;
 
 						if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL) {
 							// Joining from a general area such as the Combat
@@ -501,7 +502,7 @@ void menuTick(void)
 
 	if ((g_MenuData.isdialogopen || g_MenuData.prevmenuroot != -1) && isdialogopen == false) {
 		if ((g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU)
-				&& g_MenuData.prevmenuroot == -1) {
+				&& g_MenuData.prevmenuroot == MENUROOT_RESET) {
 			if (g_Vars.mpsetupmenu == MPSETUPMENU_GENERAL) {
 				g_MenuData.prevmenuroot = MENUROOT_MAINMENU;
 				g_MenuData.prevmenudialog = IS4MB() ? &g_CiMenuViaPauseMenuDialog : &g_CiMenuViaPcMenuDialog;
@@ -514,8 +515,8 @@ void menuTick(void)
 			}
 		}
 
-		if (g_MenuData.prevmenuroot != -1) {
-			if (g_MenuData.prevmenuroot == -5) {
+		if (g_MenuData.prevmenuroot != MENUROOT_RESET) {
+			if (g_MenuData.prevmenuroot == MENUROOT_MPMATCHSTARTING) {
 				// Match is beginning
 				mpStartMatch();
 				menuStop();
@@ -524,7 +525,7 @@ void menuTick(void)
 					bossfileSave();
 					g_Vars.modifiedfiles &= ~MODFILE_MPSETUP;
 				}
-			} else if (g_MenuData.prevmenuroot == -6) {
+			} else if (g_MenuData.prevmenuroot == MENUROOT_MPMATCHENDING) {
 				// Match is ending
 				s32 playernum = 0;
 
@@ -604,7 +605,7 @@ void menuTick(void)
 			}
 
 			g_MenuData.prevmenudialog = NULL;
-			g_MenuData.prevmenuroot = -1;
+			g_MenuData.prevmenuroot = MENUROOT_RESET;
 		} else {
 			switch (g_MenuData.root) {
 			case MENUROOT_ENDSCREEN:

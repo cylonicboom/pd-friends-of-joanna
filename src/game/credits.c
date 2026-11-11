@@ -8,7 +8,9 @@
 #include "game/savebuffer.h"
 #include "game/menugfx.h"
 #include "game/menu.h"
+#include "game/playermgr.h"
 #include "game/credits.h"
+#include "game/endscreen.h"
 #include "game/game_1531a0.h"
 #include "game/file.h"
 #include "game/gfxmemory.h"
@@ -26,6 +28,7 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "input.h"
+#include "system.h"
 #endif
 
 /**

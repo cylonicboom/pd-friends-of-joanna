@@ -7,6 +7,7 @@
 #include "game/bondwalk.h"
 #include "game/cheats.h"
 #include "game/chraction.h"
+#include "game/debug.h"
 #include "game/footstep.h"
 #include "game/game_006900.h"
 #include "game/chr.h"
@@ -21,6 +22,7 @@
 #include "game/bondcutscene.h"
 #include "game/bondhead.h"
 #include "game/playermgr.h"
+#include "game/inv.h"
 #include "game/bg.h"
 #include "game/lv.h"
 #include "game/mplayer/ingame.h"
@@ -36,12 +38,16 @@
 #include "lib/rng.h"
 #include "lib/mtx.h"
 #include "lib/anim.h"
+#include "lib/model.h"
 #include "data.h"
 #include "types.h"
 #ifndef PLATFORM_N64
 #include <math.h>
+#include "game/propsnd.h"
 #include "input.h"
 #include "video.h"
+#include "system.h"
+#include "utils.h"
 
 static void bgunProcessQuickDetonate(struct movedata *data, u32 c1buttons, u32 c1buttonsthisframe, u32 buttons1, u32 buttons2) {
 	if ((((c1buttons & (buttons1)) && (c1buttonsthisframe & (buttons2)))

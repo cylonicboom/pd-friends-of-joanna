@@ -1763,6 +1763,13 @@
 #define MENUREPEATMODE_SLOW     0
 #define MENUREPEATMODE_FAST     1
 
+// negative numberes are used for liminal menu states
+// naming guide: liminal menu states refer to a game state transition that is happening (ie changing agent, starting match, etc)
+// actual menu roots are nouns
+#define  MENUROOT_CHANGINGAGENT    -7
+#define  MENUROOT_MPMATCHENDING    -6
+#define  MENUROOT_MPMATCHSTARTING  -5
+#define  MENUROOT_RESET            -1
 #define MENUROOT_ENDSCREEN    1
 #define MENUROOT_MAINMENU     2
 #define MENUROOT_MPSETUP      3
@@ -4760,6 +4767,42 @@ enum weaponnum {
 #define MPSETUP_MAXSETUPS 128
 #define MPSETUP_MAXNAME 17
 #define MPSETUP_BLOCKSIZE 80
+// Version 2 appends a 32-bit guid after the teams. Everything before it is the
+// N64 wad layout plus the port's additions, 570 bits in every block: name 144,
+// numsims 4, stagenum 7, scenario 3, scenario save 32 (koh and the default
+// both write 32), options 32, bots 8 x 25, weapons 6 x 7, random filters 64,
+// weapon set 8, time 6, score 7, team score 9, teams 4 x 3. A v1 block reads
+// the same and its guid reads as 0. mpsetupfileSaveWad checks the offset.
+#define MPSETUP_VERSION 2
+#define MPSETUP_VERSION_GUID 2
+#define MPSETUP_GUID_BITPOS 570
+
+#define PLAYERROLE_NONE 0
+#define PLAYERROLE_COOP 1
+#define PLAYERROLE_ANTI 2
+#define PLAYERROLE_BOND 3
+// fojo: a Perfect Buddy holds the seat. A chr, not a player: no player struct,
+// no viewport, no chrslot bit. Netplay does not carry it yet (netmsg reads
+// anything past BOND as NONE)
+#define PLAYERROLE_BUDDY 4
+// if controller pak-like support was added and everyone had 4 profiles, this is twice the max
+#define CONFIG_MAX_PROFILES ((MAX_PLAYERS * 4) * 2)
+
+#define CHRNUM_MATCHLEVEL_DEFAULT 0
+#define CHRNUM_MATCHLEVEL_ONLY    1
+#define CHRNUM_MATCHLEVEL_ANY     2
+#define CHRNUM_MATCHLEVEL_ALL     3
+
+
+// 0: Match is ending
+// 1:  and we want to drop to our setup screen
+// 2:  want to drop to team missions menu
+#define  MENU_TRANSITIONFLAG_MATCHENDING   0x0001
+#define  MENU_TRANSITIONFLAG_SETUPSCREEN   0x0002
+#define  MENU_TRANSITIONFLAG_TEAMMISSIONS  0x0004
+
+// if controller pak-like support was added and everyone had 4 profiles, this is twice the max
+#define CONFIG_MAX_PROFILES ((MAX_PLAYERS * 4) * 2)
 
 #endif
 

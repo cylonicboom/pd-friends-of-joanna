@@ -11,6 +11,7 @@
 #include "game/radar.h"
 #include "game/options.h"
 #include "bss.h"
+#include "game/playermgr.h"
 #include "lib/vi.h"
 #include "lib/mtx.h"
 #include "data.h"

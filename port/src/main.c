@@ -1,5 +1,8 @@
+#include "nametrace.h" // NAMETRACE: temporary
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+#include <signal.h>
 #include <PR/ultratypes.h>
 #include <PR/ultrasched.h>
 #include <PR/os_message.h>
@@ -14,9 +17,18 @@
 #include "fs.h"
 #include "romdata.h"
 #include "config.h"
+#include "savequeue.h"
+#include "seatprofile.h"
+#include "game/music.h"
 #include "mod.h"
+#include "game/menugfx.h"
+#include "lib/snd.h"
 #include "system.h"
+#include "savedump.h"
 #include "utils.h"
+#include "game/mplayer/setup.h"
+#include "mpk.h"
+#include "prof.h"
 
 u32 g_OsMemSize = 0;
 s32 g_OsMemSizeMb = 16;
@@ -39,6 +51,13 @@ s32 g_TickRateDiv = 1;
 s32 g_TickExtraSleep = true;
 
 s32 g_SkipIntro = false;
+s32 g_BootPreviewer = false; // --previewer: park the title on the head/body chooser
+s32 g_BootPreviewerCycle = 0;   // --previewer-cycle N: step the head every N ticks
+char g_BootPreviewerHead[64] = "";
+char g_BootPreviewerBody[64] = "";
+char g_BootBodyName[64] = "";   // --boot-body <name>: solo boots wear this body
+char g_DefaultProfile[64] = "";
+char g_DefaultReality[64] = "";
 
 s32 g_FileAutoSelect = -1;
 
@@ -87,10 +106,33 @@ static void cleanup(void)
 {
 	sysLogPrintf(LOG_NOTE, "shutdown");
 	inputSaveBinds();
-	configSave(CONFIG_PATH);
+	// inputSaveBinds only refreshes the in-memory bind strings the config
+	// table points at, so nothing has marked pd.ini dirty. Shutdown has
+	// always written it unconditionally; keep that.
+	saveQueueMarkConfig();
+	// Commits pd.ini and eeprom.bin together. eeprom needed nothing here
+	// before, because every block write had already hit the disk.
+	saveQueueFlush();
+	nameTraceDumpSeats("cleanup after flush");
 	videoShutdown();
 	crashShutdown();
 	// TODO: actually shut down all subsystems
+}
+
+/*
+ * Only ask (sysRequestQuit): the frame loop quits at the end of the frame.
+ * exit() from here ran the atexit flush from wherever the signal landed,
+ * pak writes included. A second signal while the first is still pending
+ * means the loop is stuck; leave without flushing - the files on disk are
+ * the last complete flush, which beats committing a half-written one.
+ */
+static void handleTermSignal(int sig)
+{
+	if (sysQuitRequested() != SYS_QUIT_NONE) {
+		_Exit(128 + sig);
+	}
+
+	sysRequestQuit(SYS_QUIT_SIGNAL);
 }
 
 int main(int argc, const char **argv)
@@ -104,8 +146,11 @@ int main(int argc, const char **argv)
 	sysInit();
 	fsInit();
 	configInit();
+	// before inputInit parses the binds it moves
+	seatProfileMigrateLegacy();
 	videoInit();
 	inputInit();
+	mpkInit();
 	audioInit();
 	romdataInit();
 
@@ -118,6 +163,9 @@ int main(int argc, const char **argv)
 	}
 
 	atexit(cleanup);
+
+	signal(SIGINT, handleTermSignal);
+	signal(SIGTERM, handleTermSignal);
 
 	bootCreateSched();
 
@@ -167,24 +215,10 @@ PD_CONSTRUCTOR static void gameConfigInit(void)
 	configRegisterInt("Game.TickRateDivisor", &g_TickRateDiv, 0, 10);
 	configRegisterInt("Game.ExtraSleep", &g_TickExtraSleep, 0, 1);
 	configRegisterInt("Game.SkipIntro", &g_SkipIntro, 0, 1);
+	configRegisterString("Game.DefaultProfile", g_DefaultProfile, sizeof(g_DefaultProfile));
+	configRegisterString("Game.DefaultReality", g_DefaultReality, sizeof(g_DefaultReality));
 	configRegisterInt("Game.DisableMpDeathMusic", &g_MusicDisableMpDeath, 0, 1);
 	configRegisterInt("Game.GEMuzzleFlashes", &g_BgunGeMuzzleFlashes, 0, 1);
 	configRegisterInt("Game.MaxExplosions", &g_MaxExplosions, 6, 96);
-	for (s32 j = 0; j < MAX_PLAYERS; ++j) {
-		const s32 i = j + 1;
-		configRegisterFloat(strFmt("Game.Player%d.FovY", i), &g_PlayerExtCfg[j].fovy, 5.f, 175.f);
-		configRegisterInt(strFmt("Game.Player%d.FovAffectsZoom", i), &g_PlayerExtCfg[j].fovzoom, 0, 1);
-		configRegisterInt(strFmt("Game.Player%d.MouseAimMode", i), &g_PlayerExtCfg[j].mouseaimmode, 0, 1);
-		configRegisterFloat(strFmt("Game.Player%d.MouseAimSpeedX", i), &g_PlayerExtCfg[j].mouseaimspeedx, 0.f, 10.f);
-		configRegisterFloat(strFmt("Game.Player%d.MouseAimSpeedY", i), &g_PlayerExtCfg[j].mouseaimspeedy, 0.f, 10.f);
-		configRegisterFloat(strFmt("Game.Player%d.RadialMenuSpeed", i), &g_PlayerExtCfg[j].radialmenuspeed, 0.f, 10.f);
-		configRegisterFloat(strFmt("Game.Player%d.CrosshairSway", i), &g_PlayerExtCfg[j].crosshairsway, 0.f, 10.f);
-		configRegisterFloat(strFmt("Game.Player%d.CrosshairEdgeBoundary", i), &g_PlayerExtCfg[j].crosshairedgeboundary, 0.0f, 1.0f);
-		configRegisterInt(strFmt("Game.Player%d.CrouchMode", i), &g_PlayerExtCfg[j].crouchmode, 0, CROUCHMODE_TOGGLE_ANALOG);
-		configRegisterInt(strFmt("Game.Player%d.ExtendedControls", i), &g_PlayerExtCfg[j].extcontrols, 0, 1);
-		configRegisterUInt(strFmt("Game.Player%d.CrosshairColour", i), &g_PlayerExtCfg[j].crosshaircolour, 0, 0xFFFFFFFF);
-		configRegisterUInt(strFmt("Game.Player%d.CrosshairSize", i), &g_PlayerExtCfg[j].crosshairsize, 0, 4);
-		configRegisterInt(strFmt("Game.Player%d.CrosshairHealth", i), &g_PlayerExtCfg[j].crosshairhealth, 0, CROSSHAIR_HEALTH_ON_WHITE);
-		configRegisterInt(strFmt("Game.Player%d.UseKeyReloads", i), &g_PlayerExtCfg[j].usereloads, 0, false);
+	// Game.Player<n>.* are per save file now: seatprofile.c
 	}
-}

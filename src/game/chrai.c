@@ -3,12 +3,15 @@
 #include "game/chraction.h"
 #include "game/chrai.h"
 #include "game/chraicommands.h"
+#include "game/chr.h" // chrFindByLiteralId for the bridge
 #include "bss.h"
 #include "lib/rng.h"
 #include "lib/ailist.h"
 #include "lib/model.h"
 #include "data.h"
 #include "types.h"
+#include "system.h" // sysLogPrintf/LOG_* for the ailist iteration cap
+#include "prof.h"
 
 bool (*g_CommandPointers[])(void) = {
 	/*0x0000*/ aiGoToNext,

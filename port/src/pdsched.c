@@ -25,6 +25,7 @@
 #include "audio.h"
 #include "input.h"
 #include "mixer.h"
+#include "prof.h"
 
 /*
  * private typedefs and defines

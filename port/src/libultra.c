@@ -8,6 +8,7 @@
 #include <PR/rcp.h>
 #include "platform.h"
 #include "system.h"
+#include "savequeue.h"
 #include "input.h"
 #include "video.h"
 #include "audio.h"
@@ -30,6 +31,7 @@ s32 osViClock = VI_NTSC_CLOCK;
 static u8 eeprom[EEPROM_SIZE];
 static char eepromPath[FS_MAXPATH + 1];
 static s32 eepromLoaded = 0;
+static s32 eepromDirty = 0;
 
 /* Time */
 
@@ -287,10 +289,16 @@ static inline void osEeepromLoad(const char *fname)
 
 static inline void osEeepromSave(const char *fname)
 {
-	FILE* fp = fsFileOpenWrite(fname);
+	// atomic: a crash mid-save keeps the previous gamepak rather than a
+	// truncated one (fsFileOpenWriteAtomic)
+	FILE* fp = fsFileOpenWriteAtomic(fname);
 	if (fp) {
-		fwrite(eeprom, 1, EEPROM_SIZE, fp);
-		fsFileFree(fp);
+		if (fwrite(eeprom, 1, EEPROM_SIZE, fp) != EEPROM_SIZE) {
+			fclose(fp);
+			sysLogPrintf(LOG_ERROR, "could not save EEPROM to `%s`: short write, kept the old file", fsFullPath(fname));
+			return;
+		}
+		fsFileCommitAtomic(fp, fname);
 	} else {
 		sysLogPrintf(LOG_ERROR, "could not save EEPROM to `%s`: %s", fsFullPath(fname), strerror(errno));
 	}
@@ -324,76 +332,35 @@ s32 osEepromLongWrite(OSMesgQueue *mq, u8 address, u8 *buffer, int nbytes)
 
 	memcpy(eeprom + address * 8, buffer, nbytes);
 
-	osEeepromSave(eepromPath);
+	// The shadow above is what every reader sees, so the file can lag behind
+	// it. Writing here meant a whole 2048-byte rewrite per 16-byte block -
+	// about seven per MP profile save. See port/include/savequeue.h.
+	eepromDirty = 1;
+	saveQueueMarkEeprom();
 
 	return 0;
+}
+
+void osEepromFlush(void)
+{
+	if (!eepromDirty) {
+		return;
+	}
+
+	eepromDirty = 0;
+
+	if (!eepromPath[0]) {
+		osEepromSetPath();
+	}
+
+	osEeepromSave(eepromPath);
 }
 
 /* Pfs */
 
-s32 osPfsIsPlug(OSMesgQueue *queue, u8 *pattern)
-{
-	if (pattern) {
-		*pattern = 0;
-		for (s32 i = 0; i < MAXCONTROLLERS; ++i) {
-			if (inputRumbleSupported(i)) {
-				*pattern |= 1 << i;
-			}
-		}
-	}
-	return 0;
-}
-
-s32 osPfsInitPak(OSMesgQueue *queue, OSPfs *pfs, s32 channel, s32 *arg3)
-{
-	// if rumble is supported, indicate that we have a rumble pak instead
-	return inputRumbleSupported(channel) ? PFS_ERR_DEVICE : PFS_ERR_NOPACK;
-}
-
-s32 osPfsChecker(OSPfs *pfs)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsFreeBlocks(OSPfs *pfs, s32 *remaining)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsNumFiles(OSPfs *pfs, s32 *max_files, s32 *files_used)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsAllocateFile(OSPfs *pfs, u16 company_code, u32 game_code, u8 *game_name, u8 *ext_name, int num_bytes, s32 *file_no)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsFindFile(OSPfs *pfs, u16 company_code, u32 game_code, u8 *game_name, u8 *ext_name, s32 *file_no)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsDeleteFile(OSPfs *pfs, u16 company_code, u32 game_code, u8 *game_name, u8 *ext_name)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsReSizeFile(OSPfs *pfs, u16 company_code, u32 game_code, u8 *game_name, u8 *ext_name, int length)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsFileState(OSPfs *pfs, s32 fileNo, OSPfsState *state)
-{
-	return PFS_ERR_NOPACK;
-}
-
-s32 osPfsReadWriteFile(OSPfs* pfs, s32 fileNo, u8 flag, int offset, int size, u8* data)
-{
-	return PFS_ERR_NOPACK;
-}
+// The real libultra pfs code (src/lib/ultra/io/pfs*.c, contpfs.c) is compiled
+// on PC now; port/src/mpk.c supplies its bottom (__osContRamRead/Write,
+// __osPfsGetStatus, osPfsIsPlug) over .mpk files.
 
 /* Gbpak */
 

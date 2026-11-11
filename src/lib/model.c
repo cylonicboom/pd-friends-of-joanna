@@ -1,5 +1,7 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "platform.h"
+#include "system.h"
 #include "game/game_096700.h"
 #include "game/acosfasinf.h"
 #include "game/quaternion.h"

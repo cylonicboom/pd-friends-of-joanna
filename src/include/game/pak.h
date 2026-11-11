@@ -18,6 +18,7 @@ bool pakDeleteFile(s8 device, s32 fileid);
 PakErr1 pakDeleteGameNote(s8 device, u16 company_code, u32 game_code, char *game_name, char *ext_name);
 PakErr1 pak0f1168c4(s8 device, struct pakdata **arg1);
 s32 pakGetType(s8 device);
+bool pakHasRumble(s32 device);
 s32 pakGetSerial(s8 device);
 void pak0f11698c(s8 device);
 void pak0f116994(void);
@@ -150,6 +151,13 @@ bool pakHasBitflag(u32 flagnum, u8 *stream);
 void pakClearAllBitflags(u8 *flags);
 void pakN64FontCodeToAscii(char *src, char *dst, s32 len);
 s8 pakFindBySerial(s32 deviceserial);
+#ifndef PLATFORM_N64
+s32 pakAddPage(void);
+#endif
+#ifndef PLATFORM_N64
+s8 pakFindDeviceForNewFile(u32 pakfiletype);
+#endif
+s8 pakFindMountedBySerial(s32 deviceserial);
 s32 pak0f11e750(s8 device);
 bool gbpakIsAnyPerfectDark(void);
 bool gbpakStrcmp(char *a, char *b);

@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "game/cheats.h"
 #include "game/camdraw.h"
 #include "game/title.h"
 #include "game/pdmode.h"
@@ -20,6 +21,10 @@
 #include "game/mplayer/mplayer.h"
 #include "game/pak.h"
 #include "bss.h"
+#include "savequeue.h"
+#ifndef PLATFORM_N64
+#include "nametrace.h" // NAMETRACE: temporary
+#endif
 #include "lib/args.h"
 #include "lib/vi.h"
 #include "lib/main.h"
@@ -31,6 +36,15 @@
 #include "fs.h"
 #include "system.h"
 #include "mpsetups.h"
+#include "config.h"
+#include "input.h"
+
+#ifndef PLATFORM_N64 // All in One Mod
+#include "system.h"
+#include "mod.h"
+#include "seatprofile.h"
+#include "mpk.h"
+#endif
 
 // bss
 struct chrdata *g_MpAllChrPtrs[MAX_MPCHRS];
@@ -47,6 +61,8 @@ u32 var800acc1c;
 struct mplockinfo g_MpLockInfo;
 struct modeldef *var800acc28[18];
 
+s32 g_NumProfiles = 0;
+
 // Forward declaractions
 struct mpweaponset g_MpWeaponSets[12];
 s32 g_MpWeaponSetNum;
@@ -60,7 +76,7 @@ s32 g_MpWeaponRandomFilterNum;
 const char var7f1b8a00[] = "||||||||||||| Starting game... players %d\n";
 #endif
 
-s32 var80087260 = 0x00000000;
+u32 g_MenuTransitionFlags = 0;
 bool g_MpEnableMusicSwitching = false;
 
 struct mpweapon g_MpWeapons[NUM_MPWEAPONS] = {
@@ -150,6 +166,305 @@ struct extplayerconfig g_PlayerExtCfg[MAX_PLAYERS] = {
 	PLAYER_EXT_CFG_DEFAULT,
 	PLAYER_EXT_CFG_DEFAULT,
 };
+
+#define PLAYER_EXT_PROFILE_DEFAULT                                             \
+  {                                                                            \
+      .fileguid = 0,                                                           \
+      .handicap_prop = {.u8 = 0x80},                                           \
+      .classicsight_prop = {.u8 = 0},                                          \
+      .showlives_prop = {.u8 = 0},                                             \
+      .ingamesubtitles_prop = {.u8 = 1},                                       \
+      .cutscenesubtitles_prop = {.u8 = 0},                                     \
+      .showmissiontime_prop = {.u8 = 0},                                       \
+      .showplayername_prop = {.u8 = 1},                                        \
+      .showoperativename_prop = {.u8 = 1},                                     \
+  };
+
+struct extplayerprofile g_ExtendedProfiles[CONFIG_MAX_PROFILES];
+
+struct extprofileproperty {
+  configtype type;
+  char *name;
+  union {
+    struct {
+      u8 initialvalue_u8;
+      s8 min_u8;
+      s8 max_u8;
+    };
+    struct {
+      s32 min_s32;
+      s32 initialvalue_s32;
+      s32 max_s32;
+    };
+    struct {
+      u32 max_u32;
+      u32 min_u32;
+      u32 initialvalue_u32;
+    };
+    struct {
+      f32 max_f32;
+      f32 min_f32;
+      f32 initialvalue_f32;
+    };
+    struct {
+      char initialvalue_str[128];
+      u32 max_str;
+    };
+  };
+  void (*initfunc)(s32, s32);
+};
+
+static void mpExtendedProfileInitHandicap(s32 profileindex, s32 playernum) {
+  g_PlayerConfigsArray[playernum].handicap =
+      &g_ExtendedProfiles[profileindex].handicap_prop.u8;
+}
+
+static void mpExtendedProfileInitClassicSight(s32 profileindex, s32 playernum) {
+  g_PlayerConfigsArray[playernum].classicsight =
+      &g_ExtendedProfiles[profileindex].classicsight_prop.u8;
+}
+
+static void mpExtendedProfileInitShowLives(s32 profileindex, s32 playernum) {
+  g_PlayerConfigsArray[playernum].showlives =
+      &g_ExtendedProfiles[profileindex].showlives_prop.u8;
+}
+
+static void mpExtendedProfileInitInGameSubtitles(s32 profileindex,
+                                                 s32 playernum) {
+  g_PlayerConfigsArray[playernum].ingamesubtitles =
+      &g_ExtendedProfiles[profileindex].ingamesubtitles_prop.u8;
+}
+
+static void mpExtendedProfileInitCutsceneSubtitles(s32 profileindex,
+                                                   s32 playernum) {
+  g_PlayerConfigsArray[playernum].cutscenesubtitles =
+      &g_ExtendedProfiles[profileindex].cutscenesubtitles_prop.u8;
+}
+
+static void mpExtendedProfileInitShowMissionTime(s32 profileindex,
+                                                 s32 playernum) {
+  g_PlayerConfigsArray[playernum].showmissiontime =
+      &g_ExtendedProfiles[profileindex].showmissiontime_prop.u8;
+}
+
+static void mpExtendedProfileInitShowPlayerName(s32 profileindex,
+                                                s32 playernum) {
+  g_PlayerConfigsArray[playernum].showplayername =
+      &g_ExtendedProfiles[profileindex].showplayername_prop.u8;
+}
+
+static void mpExtendedProfileInitShowOperativeName(s32 profileindex,
+                                                   s32 playernum) {
+  g_PlayerConfigsArray[playernum].showoperativename =
+      &g_ExtendedProfiles[profileindex].showoperativename_prop.u8;
+}
+
+struct extprofileproperty g_ExtendedProfileProperties[] = {
+    {CFG_U8, "Handicap", 0x80, 0, 255, &mpExtendedProfileInitHandicap},
+    {CFG_U8, "ClassicSight", 0, 0, 1, &mpExtendedProfileInitClassicSight},
+    {CFG_U8, "ShowLives", 0, 0, 1, &mpExtendedProfileInitShowLives},
+    {CFG_U8, "InGameSubtitles", 1, 0, 1, &mpExtendedProfileInitInGameSubtitles},
+    {CFG_U8, "CutsceneSubtitles", 0, 0, 1,
+     &mpExtendedProfileInitCutsceneSubtitles},
+    {CFG_U8, "ShowMissionTime", 0, 0, 1, &mpExtendedProfileInitShowMissionTime},
+    {CFG_U8, "ShowPlayerName", 1, 0, 1, &mpExtendedProfileInitShowPlayerName},
+    // No initfunc: nothing in g_PlayerConfigsArray points at these. They are
+    // read and written directly at file load and save, which is the only time
+    // they mean anything.
+    // Designated, and it has to be. The union's FIRST arm is the u8 one, so a
+    // positional row like {CFG_S32, "X", a, b, c} writes a/b/c into
+    // initialvalue_u8 / min_u8 / max_u8 and the CFG_S32 branch then reads
+    // min_s32 / initialvalue_s32 / max_s32 out of bytes nobody set. The one
+    // pre-existing CFG_S32 row, TeamAgentIndex, is positional and has that bug.
+    {CFG_S32, "HeadNameHash",
+     {.min_s32 = INT32_MIN, .initialvalue_s32 = 0, .max_s32 = INT32_MAX}, NULL},
+    {CFG_S32, "BodyNameHash",
+     {.min_s32 = INT32_MIN, .initialvalue_s32 = 0, .max_s32 = INT32_MAX}, NULL},
+    {CFG_U8, "ShowOperativeName", 1, 0, 1,
+     &mpExtendedProfileInitShowOperativeName},
+}; // these must be in the same order as the extendedprofile struct, ignoring
+   // the fileguid
+
+static inline s32
+getExtendedProfileIndexFromFileGuid(const struct fileguid *fileguid) {
+  s32 i;
+
+  // Was `!fileguid->fileid && !fileguid->fileid` - fileid tested twice and
+  // deviceserial never checked, so a zero fileid on a real device was treated
+  // as "no guid" and a nonzero fileid with no device was accepted.
+  if (!fileguid->fileid && !fileguid->deviceserial)
+    return -1;
+
+  for (i = 0; i < g_NumProfiles; i++) {
+    if (g_ExtendedProfiles[i].fileguid.fileid == fileguid->fileid &&
+        g_ExtendedProfiles[i].fileguid.deviceserial == fileguid->deviceserial) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+static inline s32 iniAllocateProfileSlot(struct fileguid *fileguid) {
+  s32 index = getExtendedProfileIndexFromFileGuid(fileguid);
+
+  if (index < 0) {
+    if (g_NumProfiles < CONFIG_MAX_PROFILES) {
+      index = g_NumProfiles++;
+    } else {
+      // The table is full. Alias the newcomer onto the last slot rather than
+      // writing one past the end of g_ExtendedProfiles.
+      index = CONFIG_MAX_PROFILES - 1;
+      sysLogPrintf(LOG_WARNING,
+                   "iniAllocateProfileSlot: more than %d profiles; %04x-%04x "
+                   "shares the last slot",
+                   CONFIG_MAX_PROFILES, fileguid->deviceserial,
+                   fileguid->fileid);
+    }
+
+    g_ExtendedProfiles[index] =
+        (struct extplayerprofile)PLAYER_EXT_PROFILE_DEFAULT;
+    g_ExtendedProfiles[index].fileguid.deviceserial = fileguid->deviceserial;
+    g_ExtendedProfiles[index].fileguid.fileid = fileguid->fileid;
+  }
+
+  return index;
+}
+
+static inline s32 mpPlayerGetIndexFromFileGuid(struct fileguid *fileguid) {
+  s32 i;
+
+  for (i = 0; i < MAX_PLAYERS; i++) {
+    if (g_PlayerConfigsArray[i].fileguid.fileid == fileguid->fileid &&
+        g_PlayerConfigsArray[i].fileguid.deviceserial ==
+            fileguid->deviceserial) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+static inline s32 iniBindProfileProperties(struct fileguid *fileguid, s32 arg0,
+                                           s32 playernum) {
+  s32 i;
+
+  char *playerslug = 0;
+  char playerbuf[128];
+
+  if (!fileguid->fileid && !fileguid->deviceserial) {
+    fileguid->deviceserial = 0xFFFF;
+    fileguid->fileid = 0xff00 | playernum;
+  }
+  if (arg0 & 1) {
+    sprintf(playerbuf, "MpPlayer.%x-%x", fileguid->deviceserial,
+            fileguid->fileid);
+    playerslug = playerbuf;
+  }
+
+  s32 configindex = iniAllocateProfileSlot(fileguid);
+
+  if (playernum < 0) {
+    s32 playernum = mpPlayerGetIndexFromFileGuid(fileguid);
+  }
+
+  if (playernum >= 0 && (fileguid->deviceserial == 0xFFFF)) {
+    sprintf(playerbuf, "MpPlayer.Player%x", playernum);
+    playerslug = playerbuf;
+  }
+
+  for (i = 0; i < ARRAYCOUNT(g_ExtendedProfileProperties); i++) {
+    char key[128];
+    sprintf(key, "%s.%s", playerslug, g_ExtendedProfileProperties[i].name);
+
+    switch (g_ExtendedProfileProperties[i].type) {
+    case CFG_U8:
+      if (playerslug) {
+        g_ExtendedProfiles[configindex].ptr[i + 1] =
+            (extplayerprop)g_ExtendedProfileProperties[i].initialvalue_u8;
+        configRegisterU8Int(
+            key, (u8 *)&g_ExtendedProfiles[configindex].ptr[i + 1].u8,
+            g_ExtendedProfileProperties[i].min_u8,
+            g_ExtendedProfileProperties[i].max_u8);
+      }
+      break;
+    case CFG_S32:
+      if (playerslug) {
+        g_ExtendedProfiles[configindex].ptr[i + 1] =
+            (extplayerprop)g_ExtendedProfileProperties[i].initialvalue_s32;
+        configRegisterInt(
+            key, (s32 *)&g_ExtendedProfiles[configindex].ptr[i + 1].s32,
+            g_ExtendedProfileProperties[i].min_s32,
+            g_ExtendedProfileProperties[i].max_s32);
+      }
+      break;
+    case CFG_U32:
+      if (playerslug) {
+        g_ExtendedProfiles[configindex].ptr[i + 1] =
+            (extplayerprop)g_ExtendedProfileProperties[i].initialvalue_u32;
+        configRegisterUInt(
+            key, (u32 *)&g_ExtendedProfiles[configindex].ptr[i + 1].u32,
+            g_ExtendedProfileProperties[i].min_u32,
+            g_ExtendedProfileProperties[i].max_u32);
+      }
+      break;
+    case CFG_F32:
+      if (playerslug) {
+        g_ExtendedProfiles[configindex].ptr[i + 1] =
+            (extplayerprop)g_ExtendedProfileProperties[i].initialvalue_f32;
+        configRegisterFloat(
+            key, (f32 *)&g_ExtendedProfiles[configindex].ptr[i + 1].f32,
+            g_ExtendedProfileProperties[i].min_f32,
+            g_ExtendedProfileProperties[i].max_f32);
+      }
+      break;
+    case CFG_STR:
+      if (playerslug) {
+        g_ExtendedProfiles[configindex].ptr[i + 1] =
+            (extplayerprop)g_ExtendedProfileProperties[i].initialvalue_str;
+        configRegisterString(
+            key, (char *)g_ExtendedProfiles[configindex].ptr[i + 1].string,
+            sizeof(g_ExtendedProfiles[configindex].ptr[i]));
+      }
+      break;
+    }
+  }
+
+  /*
+   * One parse for the whole section, after every key is registered.
+   *
+   * This used to be configLoadKey(CONFIG_PATH, key) inside the loop above,
+   * and configLoadKey re-opens and re-parses the entire ini each call - so
+   * binding one profile cost (number of properties) full passes over a file
+   * that grows with the number of profiles. The initfuncs had to move out
+   * too, because each one reads the value its key has just been given.
+   */
+  if (playerslug) {
+    configLoadSection(CONFIG_PATH, playerslug);
+  }
+
+  if (playernum >= 0) {
+    for (i = 0; i < ARRAYCOUNT(g_ExtendedProfileProperties); i++) {
+      if (g_ExtendedProfileProperties[i].initfunc) {
+        g_ExtendedProfileProperties[i].initfunc(configindex, playernum);
+      }
+    }
+  }
+
+  // A fileless seat's Game options and binds live under the same stand-in.
+  // A real file's are seated by mpplayerfileLoad / mpplayerfileSave, which
+  // know whether the file's values or the seat's should win.
+  if (playernum >= 0 && fileguid->deviceserial == 0xFFFF) {
+    seatProfileBind(playernum, fileguid);
+  }
+
+  return configindex;
+}
+
+
+s32 iniRegisterPlayerSave(struct fileguid *fileguid, s32 arg0, s32 playernum) {
+  return iniBindProfileProperties(fileguid, arg0, playernum);
+}
 
 #endif
 
@@ -428,10 +743,25 @@ void func0f187fec(void)
 	g_MpSetup.teamscorelimit = 19;
 }
 
-void mpPlayerSetDefaults(s32 playernum, bool autonames)
-{
+static inline void iniFlushRegistrationQueue() {
+  for (s32 i = 0; i < g_NumGuidsToProcess; i++) {
+    printf("Processing guid %x\n", g_GuidsToProcess[i].fileid);
+    iniBindProfileProperties(&g_GuidsToProcess[i], 1, -1);
+  }
+  g_NumGuidsToProcess = 0;
+}
+
+void iniProcessPendingProfiles(void) { iniFlushRegistrationQueue(); }
+
+void mpPlayerSetDefaults(s32 playernum, bool autonames) {
 	s32 i;
 	s32 j;
+
+#ifndef PLATFORM_N64
+  // The file is leaving the seat: back to the seat's stand-in options. First,
+  // because the control mode below is picked from ExtendedControls.
+  seatProfileBind(playernum, NULL);
+#endif
 
 	func0f187fbc(playernum);
 
@@ -458,7 +788,7 @@ void mpPlayerSetDefaults(s32 playernum, bool autonames)
 		| OPTION_ALWAYSSHOWTARGET
 		| OPTION_SHOWZOOMRANGE;
 
-	g_PlayerConfigsArray[playernum].handicap = 128;
+  iniProcessPendingProfiles();
 
 	switch (playernum) {
 	case 0:
@@ -530,25 +860,19 @@ void func0f1881d4(s32 index)
 	g_BotConfigsArray[index].difficulty = BOTDIFF_DISABLED;
 }
 
-void mpInit(bool resetplayers)
-{
+void mpInit(bool resetplayers) {
 	s32 i;
 	s32 j;
 
 	g_MpSetup.scenario = MPSCENARIO_COMBAT;
 	g_MpSetup.stagenum = STAGE_MP_SKEDAR;
-	g_MpSetup.options = MPOPTION_DISPLAYTEAM
-		| MPOPTION_KILLSSCORE
-		| MPOPTION_HTB_HIGHLIGHTBRIEFCASE
-		| MPOPTION_HTB_SHOWONRADAR
-		| MPOPTION_CTC_SHOWONRADAR
-		| MPOPTION_KOH_HILLONRADAR
-		| MPOPTION_KOH_MOBILEHILL
-		| MPOPTION_00010000
-		| MPOPTION_HTM_HIGHLIGHTTERMINAL
-		| MPOPTION_HTM_SHOWONRADAR
-		| MPOPTION_PAC_HIGHLIGHTTARGET
-		| MPOPTION_PAC_SHOWONRADAR;
+  g_MpSetup.options = MPOPTION_DISPLAYTEAM | MPOPTION_KILLSSCORE |
+                      MPOPTION_HTB_HIGHLIGHTBRIEFCASE |
+                      MPOPTION_HTB_SHOWONRADAR | MPOPTION_CTC_SHOWONRADAR |
+                      MPOPTION_KOH_HILLONRADAR | MPOPTION_KOH_MOBILEHILL |
+                      MPOPTION_00010000 | MPOPTION_HTM_HIGHLIGHTTERMINAL |
+                      MPOPTION_HTM_SHOWONRADAR | MPOPTION_PAC_HIGHLIGHTTARGET |
+                      MPOPTION_PAC_SHOWONRADAR;
 
 #ifndef PLATFORM_N64
 	g_MpSetup.options |= MPOPTION_FRIENDLYFIRE;
@@ -566,6 +890,11 @@ void mpInit(bool resetplayers)
 	if (resetplayers) {
 		for (i = 0; i < ARRAYCOUNT(g_PlayerConfigsArray); i++) {
 			mpPlayerSetDefaults(i, false);
+    }
+    for (i = 0; i < ARRAYCOUNT(g_PlayerConfigsArray); i++) {
+      for (j = 0; j < ARRAYCOUNT(g_PlayerConfigsArray[i].gunfuncs); j++) {
+        g_PlayerConfigsArray[i].gunfuncs[j] = 0;
+      }
 		}
 	}
 
@@ -591,12 +920,6 @@ void mpInit(bool resetplayers)
 	g_MpLockInfo.unk04 = -1;
 
 	challengeForceUnlockBotFeatures();
-
-	for (i = 0; i < ARRAYCOUNT(g_PlayerConfigsArray); i++) {
-		for (j = 0; j < ARRAYCOUNT(g_PlayerConfigsArray[i].gunfuncs); j++) {
-			g_PlayerConfigsArray[i].gunfuncs[j] = 0;
-		}
-	}
 
 	g_MpSetup.chrslots = 0;
 
@@ -725,15 +1048,14 @@ void mpApplyLimits(void)
  * The function also populates the placement an rankablescore values in the
  * mpchr structs and calculates the last winner and loser for the lock settings.
  */
-s32 mpGetPlayerRankings(struct ranking *rankings)
-{
+s32 mpGetPlayerRankings(struct ranking *rankings) {
 	s32 i;
 	s32 scores[MAX_MPCHRS];
 	u32 rankablescores[MAX_MPCHRS];
 	struct mpchrconfig *mpchrs[MAX_MPCHRS];
 	s32 chrnums[MAX_MPCHRS];
 	s32 count = 0;
-	s32 numteams;
+  s32 numteams = 0;
 	struct ranking teamrankings[MAX_MPCHRS];
 	s32 winner;
 	s32 loser;
@@ -834,7 +1156,8 @@ s32 mpGetPlayerRankings(struct ranking *rankings)
 
 			if (winner == -1) {
 				winner = chrnums[j];
-				if (1);
+        if (1)
+          ;
 			}
 		}
 	}
@@ -3464,19 +3787,26 @@ void mpplayerfileSaveGunFuncs(struct savebuffer *buffer, s32 playernum)
 	}
 }
 
-void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
-{
+void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2) {
 	struct fileguid guid;
 	u32 stack;
 	s32 i;
 	s32 j;
 
+#ifndef PLATFORM_N64
+  nameTraceBytes("loadwad raw", playernum, buffer->bytes, 0, 0, 0);
+#endif
 	savebufferReadString(buffer, g_PlayerConfigsArray[playernum].base.name, 1);
+#ifndef PLATFORM_N64
+  nameTraceSeat("loadwad got", playernum);
+#endif
 	g_PlayerConfigsArray[playernum].time = savebufferReadBits(buffer, 28);
 
 	if (arg2 != 0) {
-		g_PlayerConfigsArray[playernum].base.mpheadnum = savebufferReadBits(buffer, 7);
-		g_PlayerConfigsArray[playernum].base.mpbodynum = savebufferReadBits(buffer, 7);
+    g_PlayerConfigsArray[playernum].base.mpheadnum =
+        savebufferReadBits(buffer, 7);
+    g_PlayerConfigsArray[playernum].base.mpbodynum =
+        savebufferReadBits(buffer, 7);
 
 		savebufferReadGuid(buffer, &guid);
 
@@ -3485,7 +3815,8 @@ void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
 				if (g_MenuData.unk668 < 11) {
 					g_MenuData.unk668++;
 					g_MenuData.unk5d8[g_MenuData.unk668].fileguid.fileid = guid.fileid;
-					g_MenuData.unk5d8[g_MenuData.unk668].fileguid.deviceserial = guid.deviceserial;
+          g_MenuData.unk5d8[g_MenuData.unk668].fileguid.deviceserial =
+              guid.deviceserial;
 					g_MenuData.unk5d8[g_MenuData.unk668].unk08 = g_MpPlayerNum;
 					g_MenuData.unk5d8[g_MenuData.unk668].unk09 = g_MpPlayerNum;
 				}
@@ -3499,7 +3830,8 @@ void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
 		savebufferReadGuid(buffer, &guid);
 	}
 
-	g_PlayerConfigsArray[playernum].base.displayoptions = savebufferReadBits(buffer, 8);
+  g_PlayerConfigsArray[playernum].base.displayoptions =
+      savebufferReadBits(buffer, 8);
 	g_PlayerConfigsArray[playernum].kills = savebufferReadBits(buffer, 20);
 	g_PlayerConfigsArray[playernum].deaths = savebufferReadBits(buffer, 20);
 	g_PlayerConfigsArray[playernum].gamesplayed = savebufferReadBits(buffer, 19);
@@ -3511,10 +3843,14 @@ void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
 	g_PlayerConfigsArray[playernum].painreceived = savebufferReadBits(buffer, 26);
 	g_PlayerConfigsArray[playernum].headshots = savebufferReadBits(buffer, 20);
 	g_PlayerConfigsArray[playernum].ammoused = savebufferReadBits(buffer, 30);
-	g_PlayerConfigsArray[playernum].accuracymedals = savebufferReadBits(buffer, 18);
-	g_PlayerConfigsArray[playernum].headshotmedals = savebufferReadBits(buffer, 18);
-	g_PlayerConfigsArray[playernum].killmastermedals = savebufferReadBits(buffer, 18);
-	g_PlayerConfigsArray[playernum].survivormedals = savebufferReadBits(buffer, 16);
+  g_PlayerConfigsArray[playernum].accuracymedals =
+      savebufferReadBits(buffer, 18);
+  g_PlayerConfigsArray[playernum].headshotmedals =
+      savebufferReadBits(buffer, 18);
+  g_PlayerConfigsArray[playernum].killmastermedals =
+      savebufferReadBits(buffer, 18);
+  g_PlayerConfigsArray[playernum].survivormedals =
+      savebufferReadBits(buffer, 16);
 	g_PlayerConfigsArray[playernum].controlmode = savebufferReadBits(buffer, 2);
 	g_PlayerConfigsArray[playernum].options = savebufferReadBits(buffer, 12);
 
@@ -3527,7 +3863,8 @@ void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
 
 	for (i = 0; i < ARRAYCOUNT(g_MpChallenges); i++) {
 		for (j = 1; j < MAX_PLAYERS + 1; j++) {
-			challengeSetCompletedByPlayerWithNumPlayers(playernum, i, j, savebufferReadBits(buffer, 1));
+      challengeSetCompletedByPlayerWithNumPlayers(
+          playernum, i, j, savebufferReadBits(buffer, 1));
 		}
 	}
 
@@ -3536,12 +3873,14 @@ void mpplayerfileLoadWad(s32 playernum, struct savebuffer *buffer, s32 arg2)
 	mpplayerfileLoadGunFuncs(buffer, playernum);
 }
 
-void mpplayerfileSaveWad(s32 playernum, struct savebuffer *buffer)
-{
+void mpplayerfileSaveWad(s32 playernum, struct savebuffer *buffer) {
 	s32 i;
 	s32 j;
 	u32 stack;
 
+#ifndef PLATFORM_N64
+  nameTraceSeat("savewad from", playernum);
+#endif
 	savebufferWriteString(buffer, g_PlayerConfigsArray[playernum].base.name);
 
 	if (g_PlayerConfigsArray[playernum].time > 0x0fffffff) { // over 3106 days
@@ -3554,7 +3893,8 @@ void mpplayerfileSaveWad(s32 playernum, struct savebuffer *buffer)
 
 	if (g_PlayerConfigsArray[playernum].base.mpheadnum >= mpGetNumHeads2()) {
 		struct fileguid guid;
-		phGetGuid(g_PlayerConfigsArray[playernum].base.mpheadnum - mpGetNumHeads2(), &guid);
+    phGetGuid(g_PlayerConfigsArray[playernum].base.mpheadnum - mpGetNumHeads2(),
+              &guid);
 		savebufferWriteGuid(buffer, &guid);
 	} else {
 		struct fileguid guid;
@@ -3660,14 +4000,18 @@ void mpplayerfileSaveWad(s32 playernum, struct savebuffer *buffer)
 #else
 	// PC control mode is enabled in the .ini to avoid changing the save structure
 	const u32 controlmode = g_PlayerConfigsArray[playernum].controlmode;
-	savebufferOr(buffer, ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode), 2);
+  savebufferOr(buffer,
+               ((controlmode == CONTROLMODE_PC) ? CONTROLMODE_11 : controlmode),
+               2);
 #endif
 
 	savebufferOr(buffer, g_PlayerConfigsArray[playernum].options, 12);
 
 	for (i = 0; i < ARRAYCOUNT(g_MpChallenges); i++) {
 		for (j = 1; j < MAX_PLAYERS + 1; j++) {
-			savebufferOr(buffer, challengeIsCompletedByPlayerWithNumPlayers(playernum, i, j), 1);
+      savebufferOr(buffer,
+                   challengeIsCompletedByPlayerWithNumPlayers(playernum, i, j),
+                   1);
 		}
 	}
 
@@ -3684,8 +4028,220 @@ void mpplayerfileGetOverview(char *arg0, char *name, u32 *playtime)
 	*playtime = savebufferReadBits(&buffer, 28);
 }
 
-s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial)
-{
+// save: this should be called immediately after updating the file guid / device
+// serial load: this should be called immediately after loading the wad
+static inline void mpplayerBindExtendedProfile(s32 playernum) {
+  s32 configindex = getExtendedProfileIndexFromFileGuid(
+      &g_PlayerConfigsArray[playernum].fileguid);
+
+  // 0 is a real slot -- iniAllocateProfileSlot hands it to the first profile.
+  // Testing > 0 sent that profile down the register path on every load and
+  // save, which rewrites every extended property to its initial value and
+  // re-runs the inits, so its settings (the fojo operative among them) came
+  // back as defaults each time it was saved.
+  if (configindex >= 0) {
+    // old config is still saved to its own index, if any
+    // we just need to calculate the index of the config in the global array
+    // for the player we just loaded
+    g_PlayerConfigsArray[playernum].configindex = configindex;
+    configindex = iniBindProfileProperties(
+        &g_PlayerConfigsArray[playernum].fileguid, 0, -1);
+    g_PlayerConfigsArray[playernum].configindex = configindex;
+
+  } else {
+    // register new entry
+    // need table with cfgtype, slugname, defaultvalue for every extended
+    // profile property so the appriate init function can be called and config
+    // file setup
+    configindex = iniBindProfileProperties(
+        &g_PlayerConfigsArray[playernum].fileguid, 1, playernum);
+    g_PlayerConfigsArray[playernum].configindex = configindex;
+    // Force the pending profile registrations to flush to active memory
+    // immediately
+    iniProcessPendingProfiles();
+  }
+}
+
+void onUpdateExtendedMpProfileFileOperation(s32 playernum) {
+  mpplayerBindExtendedProfile(playernum);
+#ifndef PLATFORM_N64
+  // On a load this is already done (mpplayerfileLoad) and is a no-op. On a
+  // save to a new file the person in the seat is the same, so their current
+  // options go with them into the file.
+  seatProfileAdopt(playernum, &g_PlayerConfigsArray[playernum].fileguid);
+#endif
+}
+
+/*
+ * Read-only accessors for the overlay's Saves panel, plus one action.
+ *
+ * struct extprofileproperty stays private to this file - the panel wants
+ * property names and values, not the table's layout, and the layout has
+ * already caused one bug (the positional CFG_S32 rows). g_ExtendedProfiles
+ * itself is plain enough to read directly through its extplayerprop union,
+ * so only the property metadata needs accessors.
+ */
+s32 mpProfileDebugPropCount(void) {
+  return (s32)ARRAYCOUNT(g_ExtendedProfileProperties);
+}
+
+const char *mpProfileDebugPropName(s32 propindex) {
+  if (propindex < 0 || propindex >= (s32)ARRAYCOUNT(g_ExtendedProfileProperties)) {
+    return NULL;
+  }
+
+  return g_ExtendedProfileProperties[propindex].name;
+}
+
+bool mpProfileDebugPropIsS32(s32 propindex) {
+  if (propindex < 0 || propindex >= (s32)ARRAYCOUNT(g_ExtendedProfileProperties)) {
+    return false;
+  }
+
+  return g_ExtendedProfileProperties[propindex].type == CFG_S32;
+}
+
+/*
+ * The ini section this profile's keys are registered under. Built by the same
+ * rule iniBindProfileProperties uses, so what the panel prints is the section
+ * a person will actually find in pd.ini - the whole point of the readout.
+ */
+void mpProfileDebugSlug(s32 profileindex, char *out, s32 outlen) {
+  struct fileguid *guid;
+  s32 playernum;
+
+  if (!out || outlen <= 0) {
+    return;
+  }
+
+  out[0] = '\0';
+
+  if (profileindex < 0 || profileindex >= g_NumProfiles ||
+      profileindex >= CONFIG_MAX_PROFILES) {
+    return;
+  }
+
+  guid = &g_ExtendedProfiles[profileindex].fileguid;
+  playernum = mpPlayerGetIndexFromFileGuid(guid);
+
+  if (playernum >= 0 && guid->deviceserial == 0xFFFF) {
+    snprintf(out, outlen, "MpPlayer.Player%x", playernum);
+  } else {
+    snprintf(out, outlen, "MpPlayer.%x-%x", guid->deviceserial, guid->fileid);
+  }
+}
+
+/*
+ * Capture this player's current head and body as name hashes without going
+ * through a pak save. A profile with no pak binding never reaches
+ * mpplayerfileSave, so without this its hashes only ever hold whatever the
+ * last real save left there.
+ */
+/*
+ * Per-player "this profile has changed" bits.
+ *
+ * Changing your head in character select writes base.mpheadnum and nothing
+ * else - no hash stored, no pak write, no ini write. It only ever reached the
+ * disk if you went and saved the profile by hand in the file manager, or
+ * finished a match and let filemgrSaveMpPlayers do it. That is what made
+ * changing a character feel like it did not save: it did not.
+ *
+ * Marking is what turns a change into something the save queue can commit.
+ */
+static u8 g_MpProfileDirty[MAX_PLAYERS];
+
+void mpProfileMarkDirty(s32 playernum) {
+  if (playernum < 0 || playernum >= MAX_PLAYERS) {
+    return;
+  }
+
+  g_MpProfileDirty[playernum] = 1;
+
+#ifndef PLATFORM_N64
+  nameTracef("markdirty seat=%d caller=%p", playernum, __builtin_return_address(0));
+  nameTraceSeat("markdirty", playernum);
+#endif
+
+  // Wake the queue. It decides when; this only says that there is something.
+  saveQueueMarkConfig();
+}
+
+/*
+ * Called by the save queue when it has decided to commit. Stores each changed
+ * player's head and body as name hashes, and writes the profile back to its
+ * pak file if it has one. A player with no pak file still gets its hashes
+ * updated, which is the half of the state that lives in the ini.
+ */
+void mpProfileFlushDirty(void) {
+  s32 i;
+
+  for (i = 0; i < MAX_PLAYERS; i++) {
+    struct fileguid *guid;
+    s32 device;
+
+    if (!g_MpProfileDirty[i]) {
+      continue;
+    }
+
+    g_MpProfileDirty[i] = 0;
+
+    guid = &g_PlayerConfigsArray[i].fileguid;
+
+#ifndef PLATFORM_N64
+    nameTraceSeat("flushdirty", i);
+    nameTracef("flushdirty seat=%d device=%d", i,
+               (guid->fileid || guid->deviceserial) && guid->deviceserial != 0xFFFF
+                   ? pakFindBySerial(guid->deviceserial) : -99);
+#endif
+
+    if (!guid->fileid && !guid->deviceserial) {
+      continue;
+    }
+
+    mpProfileFlushSlotHashes(i);
+
+    if (guid->deviceserial == 0xFFFF) {
+      continue;
+    }
+
+    device = pakFindBySerial(guid->deviceserial);
+
+    if (device >= 0) {
+      mpplayerfileSave(i, device, guid->fileid, guid->deviceserial);
+    }
+  }
+}
+
+void mpProfileFlushSlotHashes(s32 playernum) {
+  const struct fileguid *guid;
+  s32 idx;
+
+  if (playernum < 0 || playernum >= MAX_PLAYERS) {
+    return;
+  }
+
+  idx = g_PlayerConfigsArray[playernum].configindex;
+  guid = &g_PlayerConfigsArray[playernum].fileguid;
+
+  // configindex is only ever assigned by mpplayerBindExtendedProfile, which
+  // runs on a profile file load or save. A player that has never loaded one
+  // still holds the zero it was born with, which names profile 0 - somebody
+  // else's. Storing this player's head there overwrites that profile's
+  // hashes, and because a vanilla head has no reservation name the value it
+  // writes is 0, so the other profile's head silently stops coming back.
+  // Only store when the profile this index names really is this player's.
+  if (idx < 0 || idx >= g_NumProfiles || idx >= CONFIG_MAX_PROFILES) {
+    return;
+  }
+
+  if (g_ExtendedProfiles[idx].fileguid.fileid != guid->fileid ||
+      g_ExtendedProfiles[idx].fileguid.deviceserial != guid->deviceserial) {
+    return;
+  }
+
+}
+
+s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial) {
 	s32 ret;
 	s32 newfileid;
 	struct savebuffer buffer;
@@ -3695,11 +4251,19 @@ s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial)
 		mpplayerfileSaveWad(playernum, &buffer);
 		var80075bd0[2] = true;
 
-		ret = pakSaveAtGuid(device, fileid, PAKFILETYPE_MPPLAYER, buffer.bytes, &newfileid, 0);
+    ret = pakSaveAtGuid(device, fileid, PAKFILETYPE_MPPLAYER, buffer.bytes,
+                        &newfileid, 0);
+
+#ifndef PLATFORM_N64
+    nameTracef("mpplayerfileSave seat=%d device=%d file=%x-%x ret=%d newfileid=%x",
+               playernum, device, deviceserial, fileid, ret, ret == 0 ? newfileid : -1);
+#endif
 
 		if (ret == 0) {
 			g_PlayerConfigsArray[playernum].fileguid.fileid = newfileid;
 			g_PlayerConfigsArray[playernum].fileguid.deviceserial = deviceserial;
+      onUpdateExtendedMpProfileFileOperation(playernum);
+      iniFlushRegistrationQueue();
 			return 0;
 		}
 
@@ -3710,22 +4274,38 @@ s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial)
 	return -1;
 }
 
-s32 mpplayerfileLoad(s32 playernum, s32 device, s32 fileid, u16 deviceserial)
-{
+s32 mpplayerfileLoad(s32 playernum, s32 device, s32 fileid, u16 deviceserial) {
 	s32 ret;
 	struct savebuffer buffer;
+
+  // iterate through g_GuidsToProcess and check if the fileid is already loaded
+  // the counter is g_NumGuidsToProcess
+  iniFlushRegistrationQueue();
 
 	if (device >= 0) {
 		savebufferClear(&buffer);
 
 		ret = pakReadBodyAtGuid(device, fileid, buffer.bytes, 0);
 
+#ifndef PLATFORM_N64
+    nameTracef("mpplayerfileLoad seat=%d device=%d file=%x-%x ret=%d",
+               playernum, device, deviceserial, fileid, ret);
+#endif
+
 		if (ret == 0) {
 			g_PlayerConfigsArray[playernum].fileguid.fileid = fileid;
 			g_PlayerConfigsArray[playernum].fileguid.deviceserial = deviceserial;
 
+#ifndef PLATFORM_N64
+      // Before the wad: mpplayerfileLoadWad reads ExtendedControls to pick
+      // the control mode, and that is the file's option now, not the seat's.
+      seatProfileBind(playernum, &g_PlayerConfigsArray[playernum].fileguid);
+#endif
+
 			mpplayerfileLoadWad(playernum, &buffer, 1);
-			g_PlayerConfigsArray[playernum].handicap = 0x80;
+
+      onUpdateExtendedMpProfileFileOperation(playernum);
+
 			return 0;
 		}
 
@@ -3935,15 +4515,17 @@ static void unpackWeaponSetRandomFilters(u64 packed)
 	}
 }
 
-void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version)
-{
+// Identity of the setup currently in g_MpSetup; see mpsetupfileLoadWad.
+u32 g_MpSetupGuid = 0;
+
+void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version) {
 	s32 i;
 	s32 j;
 
 	if (version > 0) {
-		savebufferReadString_ext(buffer, g_MpSetup.name, false, MPSETUP_MAXNAME + 1);
-	}
-	else {
+    savebufferReadString_ext(buffer, g_MpSetup.name, false,
+                             MPSETUP_MAXNAME + 1);
+  } else {
 		savebufferReadString(buffer, g_MpSetup.name, false);
 	}
 
@@ -3961,8 +4543,7 @@ void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version)
 
 	if (version > 0) {
 		g_MpSetup.options = savebufferReadBits(buffer, 32);
-	}
-	else {
+  } else {
 		g_MpSetup.options = savebufferReadBits(buffer, 21);
 	}
 
@@ -3974,7 +4555,8 @@ void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version)
 		g_BotConfigsArray[i].difficulty = savebufferReadBits(buffer, 3);
 
 		for (j = 0; j < MAX_PLAYERS; j++) {
-			g_MpSimulantDifficultiesPerNumPlayers[i][j] = g_BotConfigsArray[i].difficulty;
+      g_MpSimulantDifficultiesPerNumPlayers[i][j] =
+          g_BotConfigsArray[i].difficulty;
 		}
 
 		if (g_BotConfigsArray[i].difficulty != BOTDIFF_DISABLED) {
@@ -4009,11 +4591,21 @@ void mpsetupfileLoadWad(struct savebuffer *buffer, u8 version)
 		g_PlayerConfigsArray[i].base.team = savebufferReadBits(buffer, 3);
 	}
 
+  // Everything above is the N64 wad layout plus the port's own additions, and
+  // a reader that predates the guid stops here. The guid is the setup's
+  // identity in pd.ini - [MpSetup.<guid>] carries its level and its bots'
+  // heads and bodies by NAME, which is what survives when the numbers above
+  // move. See mpsetupBindExt in mpsetups.c.
+  if (version >= MPSETUP_VERSION_GUID) {
+    g_MpSetupGuid = savebufferReadBits(buffer, 32);
+  } else {
+    g_MpSetupGuid = 0;
+  }
+
 	challengeForceUnlockBotFeatures();
 }
 
-void mpsetupfileSaveWad(struct savebuffer *buffer)
-{
+void mpsetupfileSaveWad(struct savebuffer *buffer) {
 	s32 numsims = 0;
 	s32 mpbodynum;
 	s32 i;
@@ -4046,7 +4638,8 @@ void mpsetupfileSaveWad(struct savebuffer *buffer)
 		savebufferOr(buffer, g_BotConfigsArray[i].base.mpheadnum, 7);
 
 		if (g_BotConfigsArray[i].base.mpbodynum == 0xff) {
-			s32 profilenum = mpFindBotProfile(g_BotConfigsArray[i].type, g_BotConfigsArray[i].difficulty);
+      s32 profilenum = mpFindBotProfile(g_BotConfigsArray[i].type,
+                                        g_BotConfigsArray[i].difficulty);
 
 			if (profilenum < 0 || profilenum >= ARRAYCOUNT(g_BotProfiles)) {
 				profilenum = 0;
@@ -4076,10 +4669,34 @@ void mpsetupfileSaveWad(struct savebuffer *buffer)
 	for (i = 0; i < MAX_PLAYERS; i++) {
 		savebufferOr(buffer, g_PlayerConfigsArray[i].base.team, 3);
 	}
+
+  if (buffer->bitpos != MPSETUP_GUID_BITPOS) {
+    // mpsetupfilePeekGuid reads the guid at a fixed offset without decoding
+    // the block. If the layout above ever changes width, this is the line
+    // that says so; fix MPSETUP_GUID_BITPOS rather than the check.
+    sysLogPrintf(LOG_ERROR, "mpsetupfileSaveWad: guid lands at bit %u, MPSETUP_GUID_BITPOS says %u",
+        buffer->bitpos, MPSETUP_GUID_BITPOS);
 }
 
-void mpsetupfileGetOverview(char *arg0, char *filename, u16 *numsims, u16 *stagenum, u16 *scenarionum)
-{
+  savebufferOr(buffer, g_MpSetupGuid, 32);
+}
+
+// The guid of a saved block without decoding the rest of it, for binding
+// every setup's ini section when the file loads. 0 for a block written before
+// guids existed (its tail is zero-filled on read).
+u32 mpsetupfilePeekGuid(struct savebuffer *buffer) {
+  buffer->bitpos = MPSETUP_GUID_BITPOS;
+  return savebufferReadBits(buffer, 32);
+}
+
+// Stamp a guid into a block whose tail is still zero, in place.
+void mpsetupfilePokeGuid(struct savebuffer *buffer, u32 guid) {
+  buffer->bitpos = MPSETUP_GUID_BITPOS;
+  savebufferOr(buffer, guid, 32);
+}
+
+void mpsetupfileGetOverview(char *arg0, char *filename, u16 *numsims,
+                            u16 *stagenum, u16 *scenarionum) {
 	struct savebuffer buffer;
 
 	savebufferWriteData(&buffer, arg0, 22);

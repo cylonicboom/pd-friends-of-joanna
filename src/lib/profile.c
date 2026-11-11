@@ -3,6 +3,8 @@
 #include "bss.h"
 #include "data.h"
 #include "types.h"
+#include "lib/profile.h"
+#include "lib/memp.h"
 
 void profileInit(void)
 {

@@ -1,5 +1,6 @@
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
 #include <SDL.h>
 #include <PR/ultratypes.h>
 #include <PR/os_thread.h>
@@ -94,6 +95,11 @@ static f32 mouseSensY = 2.5f;
 static s32 lastKey = 0;
 static char lastChar = 0;
 static s32 textInput = 0;
+
+// set once inputInit has named the keys and parsed the bind strings; before
+// that, binds[] is empty and turning it back into strings would write NONE
+// over every control
+static s32 bindsReady = 0;
 
 static char *clipboardText = NULL;
 
@@ -622,6 +628,10 @@ void inputSaveBinds(void)
 {
 	char *bindstr;
 
+	if (!bindsReady) {
+		return;
+	}
+
 	for (s32 i = 0; i < MAXCONTROLLERS; ++i) {
 		for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
 			bindstr = bindStrs[i][ck];
@@ -659,13 +669,158 @@ static inline void inputParseBindString(const s32 ctrl, const u32 ck, char *bind
 	const char *tok = strtok(bindstr, ", ");
 	while (tok) {
 		if (tok[0]) {
-			const s32 vk = inputGetKeyByName(tok);
+			s32 vk = inputGetKeyByName(tok);
+			if (vk >= VK_JOY1_BEGIN && vk < VK_TOTAL_COUNT) {
+				// A joystick key carries its pad in the name (JOY2_A), and
+				// binds follow the profile now (seatprofile.c), so a file
+				// last saved at seat 2 would hand seat 1 pad 2's buttons:
+				// A/B dead, while the d-pad and sticks, read off the seat's
+				// own pad, still work. A seat's binds can only mean its
+				// own pad, so the pad in the name is rehomed to this seat.
+				const s32 button = (vk - VK_JOY1_BEGIN) % INPUT_MAX_CONTROLLER_BUTTONS;
+				const s32 homevk = VK_JOY1_BEGIN + ctrl * INPUT_MAX_CONTROLLER_BUTTONS + button;
+				if (homevk != vk) {
+					sysLogPrintf(LOG_NOTE, "binds: seat %d %s rehomed from %s to %s", ctrl + 1,
+							inputGetContKeyName(ck), inputGetKeyName(vk), inputGetKeyName(homevk));
+					vk = homevk;
+				}
+			}
 			if (vk > 0) {
 				inputKeyBind(ctrl, ck, -1, vk);
 			}
 		}
 		tok = strtok(NULL, ", ");
 	}
+}
+
+/**
+ * Move the right stick click off the jump and onto the combat roll, on a config
+ * that predates the roll existing.
+ *
+ * The roll's key was in the enum long before it meant anything, so every config
+ * ever written has a line for it, saying NONE - an explicit unbind, which the
+ * loader honours over the default. Left alone, that config keeps the right
+ * stick on the jump and gives the roll no button at all, and no amount of
+ * changing the defaults reaches it.
+ *
+ * The pair is the fingerprint: a roll with nothing bound to it and a right
+ * stick still sitting on CK_1000 can only have been written by a build where
+ * the roll did not exist. A fresh config gets the defaults instead of coming
+ * through here, and anyone who binds the roll to anything, or moves the jump
+ * off the right stick, has said what they want and is left with it.
+ */
+static void inputMigrateRollBind(s32 ctrl)
+{
+	const u32 rstick = VK_JOY_BEGIN + ctrl * INPUT_MAX_CONTROLLER_BUTTONS + SDL_CONTROLLER_BUTTON_RIGHTSTICK;
+	const u32 back = VK_JOY_BEGIN + ctrl * INPUT_MAX_CONTROLLER_BUTTONS + SDL_CONTROLLER_BUTTON_BACK;
+	s32 b;
+
+	for (b = 0; b < INPUT_MAX_BINDS; ++b) {
+		if (binds[ctrl][CK_0800][b]) {
+			// The roll has a button already.
+			return;
+		}
+	}
+
+	for (b = 0; b < INPUT_MAX_BINDS; ++b) {
+		if (binds[ctrl][CK_1000][b] == rstick) {
+			binds[ctrl][CK_1000][b] = back;
+			inputKeyBind(ctrl, CK_0800, -1, rstick);
+
+			// The keyboard half of the same default, for the player who has
+			// one, and only while nothing else has taken the key.
+			if (ctrl == 0) {
+				u32 ck;
+
+				for (ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
+					for (b = 0; b < INPUT_MAX_BINDS; ++b) {
+						if (binds[ctrl][ck][b] == SDL_SCANCODE_C) {
+							return;
+						}
+					}
+				}
+
+				inputKeyBind(ctrl, CK_0800, -1, SDL_SCANCODE_C);
+			}
+
+			return;
+		}
+	}
+}
+
+/*
+ * One seat's binds, for seatprofile.c, which moves them between save files.
+ * The strings are what the ini keys point at; binds[] is what the game reads.
+ */
+char *inputSeatBindStr(s32 seat, u32 ck)
+{
+	return bindStrs[seat][ck];
+}
+
+u32 inputSeatBindStrMax(void)
+{
+	return MAX_BIND_STR;
+}
+
+// binds[] -> strings, so a detach or a save keeps what the seat has now
+void inputSeatBindsCapture(s32 seat)
+{
+	char *bindstr;
+
+	if (!bindsReady || seat < 0 || seat >= MAXCONTROLLERS) {
+		return;
+	}
+
+	for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
+		bindstr = bindStrs[seat][ck];
+		bindstr[0] = '\0';
+		for (s32 b = 0; b < INPUT_MAX_BINDS; ++b) {
+			if (binds[seat][ck][b]) {
+				if (b) {
+					strncat(bindstr, ", ", MAX_BIND_STR - 1);
+				}
+				strncat(bindstr, inputGetKeyName(binds[seat][ck][b]), MAX_BIND_STR - 1);
+			}
+		}
+		if (!bindstr[0]) {
+			strcpy(bindstr, "NONE");
+		}
+	}
+}
+
+// defaults in binds[], empty strings - and an empty string parses as "keep
+// the default", so a file with no binds saved gets the defaults
+void inputSeatBindsReset(s32 seat)
+{
+	if (seat < 0 || seat >= MAXCONTROLLERS) {
+		return;
+	}
+
+	for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
+		bindStrs[seat][ck][0] = '\0';
+	}
+
+	if (bindsReady) {
+		inputSetDefaultKeyBinds(seat, 0);
+	}
+}
+
+// strings -> binds[]. Before inputInit there is nothing to parse into;
+// inputInit parses every seat itself.
+void inputSeatBindsApply(s32 seat)
+{
+	if (!bindsReady || seat < 0 || seat >= MAXCONTROLLERS) {
+		return;
+	}
+
+	for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
+		inputParseBindString(seat, ck, bindStrs[seat][ck]);
+	}
+
+	inputMigrateRollBind(seat);
+
+	// parsing cut the strings up; put them back whole
+	inputSeatBindsCapture(seat);
 }
 
 static inline void inputLoadBinds(void)
@@ -755,6 +910,11 @@ s32 inputInit(void)
 	}
 
 	inputLoadBinds();
+	bindsReady = 1;
+
+	// parsing tokenises the strings in place, leaving only each control's
+	// first key in them until something rebuilds them
+	inputSaveBinds();
 
 	return connectedMask;
 }
@@ -1525,11 +1685,11 @@ PD_CONSTRUCTOR static void inputConfigInit(void)
 	configRegisterInt("Input.UseHIDAPI", &useHIDAPI, 0, 1);
 	configRegisterInt("Input.UseRawInput", &useRawInput, 0, 1);
 
-	char secname[] = "Input.Player1.Binds";
-	char keyname[256] = { 0 };
+	// The binds are not here: they belong to the player's save file and are
+	// registered per seat by seatprofile.c, [MpPlayer.<file>.Binds].
+	char secname[] = "Input.Player1";
 	for (s32 c = 0; c < MAXCONTROLLERS; ++c) {
 		secname[12] = '1' + c;
-		secname[13] = '\0';
 		configRegisterFloat(strFmt("%s.RumbleScale", secname), &padsCfg[c].rumbleScale, 0.f, 1.f);
 		configRegisterInt(strFmt("%s.LStickDeadzoneX", secname), &padsCfg[c].deadzone[0], 0, 32767);
 		configRegisterInt(strFmt("%s.LStickDeadzoneY", secname), &padsCfg[c].deadzone[1], 0, 32767);
@@ -1543,10 +1703,5 @@ PD_CONSTRUCTOR static void inputConfigInit(void)
 		configRegisterInt(strFmt("%s.CancelCButtons", secname), &padsCfg[c].cancelCButtons, 0, 1);
 		configRegisterInt(strFmt("%s.SwapSticks", secname), &padsCfg[c].swapSticks, 0, 1);
 		configRegisterInt(strFmt("%s.ControllerIndex", secname), &padsCfg[c].deviceIndex, -1, 0x7FFFFFFF);
-		secname[13] = '.';
-		for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
-			snprintf(keyname, sizeof(keyname), "%s.%s", secname, inputGetContKeyName(ck));
-			configRegisterString(keyname, bindStrs[c][ck], MAX_BIND_STR);
 		}
 	}
-}

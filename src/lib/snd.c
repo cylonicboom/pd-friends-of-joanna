@@ -19,6 +19,7 @@
 #include "lib/lib_317f0.h"
 #include "lib/mp3.h"
 #include "lib/lib_39c80.h"
+#include "lib/lib_3e3e0.h"
 #include "lib/speaker.h"
 #include "data.h"
 #include "types.h"

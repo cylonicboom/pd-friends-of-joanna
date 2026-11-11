@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include "game/playermgr.h"
 #include "constants.h"
 #include "game/gfxmemory.h"
 #include "game/stubs/game_175f50.h"
