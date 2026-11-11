@@ -942,6 +942,9 @@ s32 inputInit(void)
 	// first key in them until something rebuilds them
 	inputSaveBinds();
 
+	// Explicitly stop text input to prevent key events being swallowed on certain Wayland systems
+	inputStopTextInput();
+
 	return connectedMask;
 }
 
@@ -1859,10 +1862,6 @@ s32 inputTextHandler(char *out, const u32 outSize, s32 *curCol, s32 oskCharsOnly
 			out[--*curCol] = '\0';
 		} else {
 			out[0] = '\0';
-		}
-	} else if (key == VK_RETURN) {
-		if (out[0] && *curCol) {
-			return 1;
 		}
 	} else if (key == VK_ESCAPE) {
 		return -1;
