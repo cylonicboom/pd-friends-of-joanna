@@ -7,7 +7,7 @@
 # bumps the pin.
 
 base = "upstream/port"
-pin  = "246d73766"
+pin  = "a4b58e6dd"
 
 [[component]]
 name   = "ext-ini"
