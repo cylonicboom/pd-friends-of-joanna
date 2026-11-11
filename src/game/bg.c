@@ -50,7 +50,10 @@
 #include "video.h"
 #include "platform.h"
 #include "mod.h"
+#include "texscope.h"
 #endif
+
+void *sysMemAlloc(const u32 size);
 
 #define BGCMD_END                               0x00
 #define BGCMD_PUSH                              0x01
@@ -93,6 +96,16 @@ u8 *g_BgPrimaryData;
 u32 var800a4920;
 u32 g_BgSection3;
 struct room *g_Rooms;
+
+#ifndef PLATFORM_N64
+/**
+ * How many rooms g_Rooms was actually allocated for. The array's own length,
+ * travelling with the array: everything else walks it by g_Vars.roomcount,
+ * which is a second copy of the same fact and the one a bad level file or a
+ * stray write gets at.
+ */
+s32 g_NumRoomsAllocated;
+#endif
 u8 *g_MpRoomVisibility;
 RoomNum g_BgForceOnscreenRooms[350];
 s32 g_BgNumForceOnscreenRooms;
@@ -102,6 +115,30 @@ u32 var800a4bf4;
 RoomNum g_GlareRooms[100];
 uintptr_t *g_BgPrimaryData2;
 struct bgroom *g_BgRooms;
+
+#ifndef PLATFORM_N64
+/*
+ * Room load accounting.
+ *
+ * bgLoadRoom has three paths that refuse a room and return WITHOUT A WORD - no
+ * allocation, the compressed data not fitting the allocation, and no inflate
+ * headroom. A level whose rooms are refused draws as a void, which by eye is
+ * indistinguishable from geometry that never loaded, from a bad spawn, and
+ * from a render bug. Each one warns now, and the totals sit on the Stage panel.
+ */
+s32 g_BgRoomsLoaded = 0;
+s32 g_BgRoomsRefused = 0;
+
+/**
+ * Whether the room geometry is drawn at all (port only, the Stage panel's
+ * "render bg"). Off, the portal walk, room loading and every prop still run
+ * exactly as they would; only the rooms' own display lists are skipped, so
+ * the tiles render (tilesrender.c) is left standing on its own - a level
+ * seen as its collision mesh, for blocking one out. Session state, like the
+ * tiles mode; nothing in a level or a mod touches it.
+ */
+s32 g_BgRenderEnabled = 1;
+#endif
 struct bgportal *g_BgPortals;
 struct portalmetric *g_PortalMetrics;
 u8 *g_BgPortalAlphas;
@@ -1042,6 +1079,9 @@ Gfx *bgRenderScene(Gfx *gdl)
 				|| stagenum == g_Stages[STAGEINDEX_EXTRACTION].id
 				|| stagenum == g_Stages[STAGEINDEX_MBR].id
 				|| stagenum == g_Stages[STAGEINDEX_TEST_OLD].id
+#ifndef PLATFORM_N64 // Suburb Mod
+				|| stagenum == g_Stages[STAGEINDEX_TEST_ARCH].id // Suburb
+#endif
 				|| stagenum == g_Stages[STAGEINDEX_ATTACKSHIP].id)) {
 		gdl = envStopFog(gdl);
 		gdl = vi0000ab78(gdl);
@@ -1064,7 +1104,13 @@ Gfx *bgRenderScene(Gfx *gdl)
 			roomnum = 0x01;
 		} else if (stagenum == g_Stages[STAGEINDEX_ATTACKSHIP].id) {
 			roomnum = 0x71;
+#ifdef PLATFORM_N64
 		}
+#else // Suburb Mod
+		} else if (stagenum == g_Stages[STAGEINDEX_TEST_ARCH].id) { // Suburb
+			roomnum = 0x01;
+		}
+#endif
 
 		if (PLAYERCOUNT() == 1
 				&& (stagenum == STAGE_DEFECTION
@@ -1072,6 +1118,9 @@ Gfx *bgRenderScene(Gfx *gdl)
 					|| stagenum == STAGE_TEST_OLD
 					|| stagenum == STAGE_INFILTRATION
 					|| stagenum == STAGE_ESCAPE
+#ifndef PLATFORM_N64  // Suburb Mod
+					|| stagenum == STAGE_TEST_ARCH // Suburb
+#endif
 					|| stagenum == STAGE_ATTACKSHIP)) {
 			gdl = text0f153628(gdl);
 
@@ -1461,6 +1510,21 @@ void bgVerifyLightSums(char *file, s32 line)
  * - 4 bytes pointer to light table
  * - 4 bytes null
  */
+#ifndef PLATFORM_N64
+// Who a stage's textures belong to: the bg file's owner when a mod declared
+// one, else the stage's claim, else vanilla. The bytes come from
+// g_Stages[g_StageIndex].bgfileid, so their texture numbers are in that
+// author's namespace; a mod that claims a stage without declaring a bgfile
+// (every stage in the working roster) leaves the vanilla id there and the
+// claim is what carries its retextures. Shared by the section-2 preload and
+// the room loop so the two resolve under one owner.
+static s32 bgTextureOwner(void)
+{
+	const s32 bgFileOwner = MOD_FILEID_MOD(g_Stages[g_StageIndex].bgfileid);
+	return (bgFileOwner >= 0) ? bgFileOwner : modNumFromStage(g_Vars.stagenum);
+}
+#endif
+
 void bgReset(s32 stagenum)
 {
 	u8 *header;
@@ -1586,9 +1650,19 @@ void bgReset(s32 stagenum)
 	preprocessBgSection2((u8 *)section2, inflatedsize);
 #endif
 
+#ifndef PLATFORM_N64
+	// The same owner the room loop below resolves under, so the preload and
+	// the room load one blob per texture number between them. Unscoped, the
+	// preload loaded the vanilla bytes for a number the room would then load
+	// again under the mod, and the LOD-size cache kept whichever came first.
+	texScopePushOwner(bgTextureOwner());
+#endif
 	for (i = 0; i ^ inflatedsize; i++) {
 		texLoadFromTextureNum(section2[i] & 0xffff & 0xffff & 0xffff & 0xffff & 0xffff & 0xffff & 0xffff & 0xffff, NULL);
 	}
+#ifndef PLATFORM_N64
+	texScopePop();
+#endif
 
 	if (1);
 
@@ -1625,6 +1699,12 @@ void bgReset(s32 stagenum)
 		for (j = 1; g_BgRooms[j].unk00 != 0; j++) {
 			g_Vars.roomcount++;
 		}
+
+#ifndef PLATFORM_N64
+		g_BgRoomsLoaded = 0;
+		g_BgRoomsRefused = 0;
+		sysLogPrintf(LOG_NOTE, "bgLoad: %d rooms", g_Vars.roomcount);
+#endif
 
 		g_BgPortals = (struct bgportal *)(g_BgPrimaryData2[2] + g_BgPrimaryData - 0x0f000000);
 
@@ -1679,6 +1759,10 @@ void bgBuildTables(s32 stagenum)
 
 	g_Rooms = mempAlloc(ALIGN16(g_Vars.roomcount * sizeof(struct room)), MEMPOOL_STAGE);
 	g_BgDrawSlotsByRoom = mempAlloc(ALIGN16(g_Vars.roomcount * sizeof(struct drawslotpointer)), MEMPOOL_STAGE);
+
+#ifndef PLATFORM_N64
+	g_NumRoomsAllocated = g_Rooms ? g_Vars.roomcount : 0;
+#endif
 
 	for (i = 0; i < g_Vars.roomcount; i++) {
 		g_BgDrawSlotsByRoom[i].updatedframe = 0xffff;
@@ -2851,6 +2935,12 @@ void bgLoadRoom(s32 roomnum)
 		fileoffset -= var8007fc54;
 
 		if (readlen > alloclen) {
+#ifndef PLATFORM_N64
+			g_BgRoomsRefused++;
+			sysLogPrintf(LOG_WARNING,
+					"bgLoadRoom: room %d refused - compressed %d does not fit allocation %d",
+					roomnum, readlen, alloclen);
+#endif
 			dyntexSetCurrentRoom(-1);
 			return;
 		}
@@ -2861,6 +2951,12 @@ void bgLoadRoom(s32 roomnum)
 		bgLoadFile(memaddr, fileoffset, readlen);
 
 		if (rzipIs1173(memaddr) && readlen + 0x20 > alloclen) {
+#ifndef PLATFORM_N64
+			g_BgRoomsRefused++;
+			sysLogPrintf(LOG_WARNING,
+					"bgLoadRoom: room %d refused - no inflate headroom, %d + 0x20 over allocation %d",
+					roomnum, readlen, alloclen);
+#endif
 			dyntexSetCurrentRoom(-1);
 			return;
 		}
@@ -2962,6 +3058,45 @@ void bgLoadRoom(s32 roomnum)
 		// changed to point to the written GBI.
 		itergdl2 = gfxblocks[0];
 
+#ifndef PLATFORM_N64
+		// Scope this room's texture loads, the same way modeldef scopes a model's
+		// loads. Without it, bg geometry resolves its texture numbers with
+		// g_TexModNum left at whatever the last model load set, so a mod's own
+		// level textures either miss or pick up another mod's slot.
+		//
+		// WHICH owner, though, was two different answers in this one function
+		// eleven lines apart: the room's BYTES come from
+		// g_Stages[g_StageIndex].bgfileid via bgLoadFile -> fileLoadPartToAddr ->
+		// romdataFileLoad, which resolves the owner from the id, while the
+		// TEXTURES were scoped by modNumFromStage(g_Vars.stagenum), which reads
+		// g_ModStageNums. They agreed only because a stage's claim and its
+		// bgfile are written by the same mod in every config shipped today.
+		//
+		// Derive from the bg file id first, because the texture numbers being
+		// resolved are read out of that file's bytes - they are in the namespace
+		// of whoever authored it, which is exactly the rule modeldef.c already
+		// uses (`g_TexModNum = MOD_FILEID_MOD(filenum)`). Reading the same
+		// g_Stages field bgLoadFile reads makes the bytes and their textures one
+		// answer by derivation rather than by two globals happening to agree.
+		//
+		// Fall back to the stage claim when the bg file has no owner, and NOT
+		// straight to -1. A mod that claims a stage without declaring a bgfile -
+		// every one of the 17 stages in the working roster, and mod_allinone's
+		// stage 0x18 in PD_AIO_March_2026 - leaves bgfileid at its vanilla ROM
+		// value, so the file id can say nothing about it. Dropping to -1 there
+		// would stop that mod's texture overrides reaching the vanilla geometry
+		// it claimed, which is a retexture mod's whole point; the fallback keeps
+		// today's behaviour for exactly those stages.
+		//
+		// Vanilla is preserved either way: an unclaimed stage's bgfileid is the
+		// hand-authored raw id in g_Stages, MOD_FILEID_MOD answers -1 for it,
+		// and modNumFromStage answers -1 too, so g_TexModNum stays -1 and the
+		// room loads as before. g_TexCurrentModelFileNum is deliberately left
+		// alone: bg has no model file id, and 0 is the right id for the EXT
+		// packet.
+		texScopePushOwner(bgTextureOwner());
+#endif
+
 		for (i = 0; i < numgdls; i++) {
 			s32 byteswritten;
 			len = gfxblocks[i + 1] - gfxblocks[i];
@@ -2972,6 +3107,10 @@ void bgLoadRoom(s32 roomnum)
 
 			itergdl2 = (u8 *) ALIGN8((uintptr_t) (itergdl2 + byteswritten));
 		}
+
+#ifndef PLATFORM_N64
+		texScopePop();
+#endif
 
 		gdlpointers[numgdls] = itergdl2;
 
@@ -2987,6 +3126,10 @@ void bgLoadRoom(s32 roomnum)
 		}
 
 		g_Rooms[roomnum].loaded240 = 1;
+
+#ifndef PLATFORM_N64
+		g_BgRoomsLoaded++;
+#endif
 
 #ifdef PLATFORM_N64
 		if (g_Rooms[roomnum].gfxdatalen != alloclen) {
@@ -4407,11 +4550,13 @@ bool bgTestHitInVtxBatch(struct coord *arg0, struct coord *arg1, struct coord *a
 												texturenum = *(s16 *) PHYS_TO_K0(tmp);
 											}
 
-#ifdef AVOID_UB
-											if (batch->type == VTXBATCHTYPE_XLU && texturenum >= 0 && g_Textures[texturenum].surfacetype == SURFACETYPE_DEFAULT) {
-#else
-											if (batch->type == VTXBATCHTYPE_XLU && g_Textures[texturenum].surfacetype == SURFACETYPE_DEFAULT) {
-#endif
+											// texturenum is read back out of the display list above, and level
+											// geometry now resolves mod-owned textures, so it can be a mod texture
+											// slot at 4096 or above; the SETTIMG walk also leaves it -1 when the
+											// batch has no texture at all. g_Textures[] covers vanilla only, so
+											// anything outside it has no vanilla surfacetype and the hit stands.
+											if (batch->type == VTXBATCHTYPE_XLU && texturenum >= 0 && texturenum < NUM_TEXTURES
+													&& g_Textures[texturenum].surfacetype == SURFACETYPE_DEFAULT) {
 												hit = false;
 											}
 
@@ -5860,6 +6005,9 @@ void bgTickPortals(void)
 							&& ((g_StageIndex != STAGEINDEX_INFILTRATION && g_StageIndex != STAGEINDEX_RESCUE && g_StageIndex != STAGEINDEX_ESCAPE) || room != 0xf)
 							&& (g_StageIndex != STAGEINDEX_SKEDARRUINS || room != 0x02)
 							&& ((g_StageIndex != STAGEINDEX_DEFECTION && g_StageIndex != STAGEINDEX_EXTRACTION) || room != 0x01)
+#ifndef PLATFORM_N64 // Suburb Mod
+							&& (g_StageIndex != STAGEINDEX_TEST_ARCH || room != 0x01) // Suburb
+#endif
 							&& (g_StageIndex != STAGEINDEX_ATTACKSHIP || room != 0x71)) {
 						bgSetRoomOnscreen(room, 0, &box);
 					}

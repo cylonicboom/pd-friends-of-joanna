@@ -50,6 +50,7 @@
 #ifndef PLATFORM_N64
 #include "video.h"
 #include "system.h"
+#include "skinmatch.h"
 #endif
 
 void rng2SetSeed(u32 seed);
@@ -3302,6 +3303,9 @@ void chrGetBloodColour(s16 bodynum, u8 *colour1, u32 *colour2)
 	case BODY_DRCAROLL:
 	case BODY_EYESPY:
 	case BODY_CHICROB:
+#ifndef PLATFORM_N64 // PD Plus Mod
+	case BODY_TESTCHR: // Dr. Caroll
+#endif
 		if (colour1) {
 			colour1[0] = 10;
 			colour1[1] = 10;
@@ -3317,6 +3321,9 @@ void chrGetBloodColour(s16 bodynum, u8 *colour1, u32 *colour2)
 	case BODY_SKEDAR:
 	case BODY_MINISKEDAR:
 	case BODY_SKEDARKING:
+#ifndef PLATFORM_N64 // PD Plus Mod
+	case BODY_PRESIDENT_CLONE: // Skedar
+#endif
 		if (colour1) {
 			colour1[0] = 0x40;
 			colour1[1] = 0x19;
@@ -3384,7 +3391,9 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 
 	chrGetBloodColour(chr->bodynum, spec, NULL);
 	chr0f0246e4(spec);
+#ifdef PLATFORM_N64 // All in One Mod
 	alpha *= objCalculateFadeDistOpacityFrac(prop, modelGetEffectiveScale(model));
+#endif
 
 	if (g_Vars.currentplayer->visionmode == VISIONMODE_XRAY) {
 		f32 fadedist;
@@ -4734,8 +4743,12 @@ void chrHit(struct shotdata *shotdata, struct hit *hit)
 				struct surfacetype *type;
 				s32 index;
 
-				// Create decal depending on the hat's surface type
-				if (hit->hitthing.texturenum < 0) {
+				// Create decal depending on the hat's surface type.
+				// The upper bound matches the body-hit case above: a texture
+				// number that is not a vanilla one has no entry in the
+				// vanilla-sized g_Textures[], and mod texture slots based at
+				// 4096 now reach hit records.
+				if (hit->hitthing.texturenum < 0 || hit->hitthing.texturenum >= NUM_TEXTURES) {
 					type = g_SurfaceTypes[0];
 				} else {
 					type = g_SurfaceTypes[g_Textures[hit->hitthing.texturenum].surfacetype];

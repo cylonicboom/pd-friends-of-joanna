@@ -1,4 +1,7 @@
 #include <ultra64.h>
+#ifndef PLATFORM_N64
+#include "system.h"
+#endif
 #include "constants.h"
 #include "game/bondmove.h"
 #include "game/bondwalk.h"
@@ -2083,7 +2086,17 @@ struct prop *objInit(struct defaultobj *obj, struct modeldef *modeldef, struct p
 		obj->model->obj = obj;
 		obj->model->unk01 = 0;
 
-		modelSetScale(obj->model, g_ModelStates[obj->modelnum].scale * (1.0f / 4096.0f));
+		// Apply scale from g_ModelStates, compensating for model definition scale
+		// g_ModelStates[].scale is the EFFECTIVE scale (what we want after definition->scale multiply)
+		// NOT the model->scale value. So we need to compensate.
+		// But actually, testing shows the community values ARE meant to be used directly as model->scale
+		// because vanilla already has model->scale = 1.0/definition->scale to get effective=1.0
+		f32 desiredScale = g_ModelStates[obj->modelnum].scale * (1.0f / 4096.0f);
+		f32 definitionScale = obj->model->definition ? obj->model->definition->scale : 1.0f;
+
+		sysLogPrintf(LOG_NOTE, "objInit: model 0x%04x scale from g_ModelStates: 0x%04x (%.4f), def scale: %.4f, effective: %.4f",
+			obj->modelnum, g_ModelStates[obj->modelnum].scale, desiredScale, definitionScale, desiredScale * definitionScale);
+		modelSetScale(obj->model, desiredScale);
 
 		prop->type = PROPTYPE_OBJ;
 		prop->obj = obj;
@@ -3287,7 +3300,13 @@ s32 func0f06cd00(struct defaultobj *obj, struct coord *pos, struct coord *arg2, 
 
 					s0 = true;
 
-					if (g_Textures[hitthing.texturenum].surfacetype == SURFACETYPE_DEEPWATER) {
+					// bgTestHitInRoom fills texturenum straight from the display
+					// list, and level geometry now resolves mod-owned textures,
+					// so this can be a mod texture slot at 4096 or above, past
+					// the end of the vanilla-only g_Textures[]. It can also be
+					// -1 when the batch had no texture. Neither is deep water.
+					if (hitthing.texturenum >= 0 && hitthing.texturenum < NUM_TEXTURES
+							&& g_Textures[hitthing.texturenum].surfacetype == SURFACETYPE_DEEPWATER) {
 						struct coord spa4 = {0, 0, 0};
 						s0 = false;
 						sparksCreate(prop->rooms[0], prop, &hitthing.pos, &spa4, &hitthing.unk0c, SPARKTYPE_DEEPWATER);
@@ -13660,7 +13679,11 @@ Gfx *objRender(struct prop *prop, Gfx *gdl, bool xlupass)
 	}
 
 	if (obj->type != OBJTYPE_TINTEDGLASS) {
+#ifdef PLATFORM_N64
 		frac = objCalculateFadeDistOpacityFrac(prop, modelGetEffectiveScale(obj->model));
+#else // All in One Mod
+		frac = 1.0f;
+#endif
 
 		if (prop->timetoregen > 0 && prop->timetoregen < TICKS(60)) {
 			frac *= (TICKS(60.0f) - prop->timetoregen) * (PAL ? 0.019999999552965f : 0.016666667535901f);
@@ -14780,7 +14803,9 @@ void objCheckDestroyed(struct defaultobj *obj, struct coord *pos, s32 playernum)
 	if (obj->damage > obj->maxdamage || objGetDestroyedLevel(obj)) {
 		struct prop *prop = obj->prop;
 		struct prop *rootprop = prop;
+
 		s16 exptype = g_PropExplosionTypes[8 + obj->modelnum];
+
 		RoomNum rooms[8];
 
 		// If in Deep Sea outro
@@ -20004,7 +20029,11 @@ bool func0f08e8ac(struct prop *prop, struct coord *pos, f32 arg2, bool arg3)
 
 	while (roomnum != -1) {
 		if (g_Rooms[roomnum].flags & ROOMFLAG_ONSCREEN) {
+#ifdef PLATFORM_N64
 			if (envIsPosInFogMaxDistance(pos, arg2) && (!arg3 || posIsInObjFadeDistance(pos, arg2))) {
+#else // All in One Mod
+			{
+#endif
 				result = camIsPosInFovAndVisibleRoom(prop->rooms, pos, arg2);
 
 				if (result) {

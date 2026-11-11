@@ -12,9 +12,11 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "mod.h"
+#include "texscope.h"
 #include "platform.h"
 #include "romdata.h"
 #include "system.h"
+#include "textrace.h"
 #endif
 
 struct texture *g_Textures;
@@ -184,7 +186,11 @@ s32 texInflateZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct texpoo
 		writetocache = true;
 
 		for (i = 0; i < g_TexCacheCount; i++) {
-			if (g_TexCacheItems[i].texturenum == pool->rightpos->texturenum) {
+			if (g_TexCacheItems[i].texturenum == pool->rightpos->texturenum
+#ifndef PLATFORM_N64
+					&& g_TexCacheItems[i].modnum == pool->rightpos->modnum
+#endif
+					) {
 				writetocache = false;
 			}
 		}
@@ -206,7 +212,7 @@ s32 texInflateZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct texpoo
 		if (lod == 0) {
 			pool->rightpos->width = width;
 			pool->rightpos->height = height;
-			pool->rightpos->unk0a = numcolours - 1;
+			pool->rightpos->numcolors = numcolours - 1;
 			pool->rightpos->gbiformat = g_TexFormatGbiMappings[format];
 			pool->rightpos->depth = g_TexFormatDepths[format];
 			pool->rightpos->lutmodeindex = g_TexFormatLutModes[format] >> G_MDSFT_TEXTLUT;
@@ -254,6 +260,9 @@ s32 texInflateZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct texpoo
 
 	if (writetocache) {
 		g_TexCacheItems[g_TexCacheCount].texturenum = pool->rightpos->texturenum;
+#ifndef PLATFORM_N64
+		g_TexCacheItems[g_TexCacheCount].modnum = pool->rightpos->modnum;
+#endif
 
 		g_TexCacheCount++;
 
@@ -302,6 +311,12 @@ s32 texInflateZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct texpoo
 		}
 	}
 
+	// make sure the colors start at an even addr
+	if (totalbytesout & 1)
+		totalbytesout++;
+
+	pool->rightpos->tlutoffset = totalbytesout;
+
 	for (i = 0; i < numcolours; i++) {
 		dst[totalbytesout + 0] = palette[i] >> 8;
 		dst[totalbytesout + 1] = palette[i] & 0xff;
@@ -316,7 +331,7 @@ s32 texInflateZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct texpoo
 		dst[totalbytesout + 0] = dst[totalbytesout - 2];
 		dst[totalbytesout + 1] = dst[totalbytesout - 1];
 		totalbytesout += 2;
-		pool->rightpos->unk0a++;
+		pool->rightpos->numcolors++;
 	}
 
 	totalbytesout = (totalbytesout + 7) & ~7;
@@ -345,15 +360,11 @@ s32 texAlignIndices(u8 *src, s32 width, s32 height, s32 format, u8 *dst)
 
 	for (y = 0; y < height; y++) {
 		for (x = 0; x < width; x += indicesperbyte) {
-			*outptr = *src;
-			outptr++;
-			src++;
+			*outptr++ = *src++;
+		}
 		}
 
-		outptr = (u8 *)(((uintptr_t)outptr + 7) & ~7);
-	}
-
-	return outptr - dst;
+	return ALIGN(width, 2) * height / indicesperbyte;
 }
 
 s32 texGetAverageRed(u16 colour1, u16 colour2, u16 colour3, u16 colour4)
@@ -453,8 +464,7 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 {
 	s32 j;
 	s32 i;
-	s32 alignedsrcwidth;
-	s32 aligneddstwidth;
+	s32 newdstwidth;
 	s32 dstheight = (srcheight + 1) >> 1;
 	u16 colour1;
 	u16 colour2;
@@ -474,13 +484,11 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 	switch (format) {
 	case TEXFORMAT_RGBA16_CI8:
 	case TEXFORMAT_IA16_CI8:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 7) & 0xff8;
-		alignedsrcwidth = (srcwidth + 7) & 0xff8;
+		newdstwidth = (srcwidth + 1) >> 1;
 		break;
 	case TEXFORMAT_RGBA16_CI4:
 	case TEXFORMAT_IA16_CI4:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 15) & 0xff0;
-		alignedsrcwidth = (srcwidth + 15) & 0xff0;
+		newdstwidth = (srcwidth + 1) >> 1;
 		break;
 	}
 
@@ -501,9 +509,9 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 	switch (format) {
 	case TEXFORMAT_RGBA16_CI8:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				colour1 = palette[src8[j]];
@@ -519,16 +527,16 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 				dst8[j >> 1] = texFindClosestColourIndexRGBA(palette32, numcolours, r, g, b, a);
 			}
 
-			dst8 += aligneddstwidth;
-			src8 += alignedsrcwidth * 2;
+			dst8 += newdstwidth;
+			src8 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth;
+		return dstheight * newdstwidth;
 	case TEXFORMAT_IA16_CI8:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				colour1 = palette[src8[j]];
@@ -542,16 +550,16 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 				dst8[j >> 1] = texFindClosestColourIndexIA(palette, numcolours, c, a);
 			}
 
-			dst8 += aligneddstwidth;
-			src8 += alignedsrcwidth * 2;
+			dst8 += newdstwidth;
+			src8 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth;
+		return dstheight * newdstwidth;
 	case TEXFORMAT_RGBA16_CI4:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth >> 1 : 0;
+			nextrow = i + 1 < srcheight ? (srcwidth + 1) >> 1 : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 4) {
+			for (j = 0; j < srcwidth; j += 4) {
 				colour1 = palette[(src8[j >> 1] >> 4) & 0xf];
 				colour2 = palette[src8[j >> 1] >> ((j + 1 < srcwidth ? 0 : 4)) & 0xf];
 				colour3 = palette[(src8[nextrow + (j >> 1)] >> 4) & 0xf];
@@ -564,6 +572,8 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 
 				dst8[j >> 2] = texFindClosestColourIndexRGBA(palette32, numcolours, r, g, b, a) << 4;
 
+				// the low nibble is the pad nibble when the dst width is odd
+				if (j + 2 < srcwidth) {
 				colour1 = palette[(src8[(j + 2) >> 1] >> 4) & 0xf];
 				colour2 = palette[(src8[(j + 2) >> 1] >> (j + 3 < srcwidth ? 0 : 4)) & 0xf];
 				colour3 = palette[(src8[nextrow + ((j + 2) >> 1)] >> 4) & 0xf];
@@ -576,47 +586,47 @@ s32 texShrinkPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format,
 
 				dst8[j >> 2] |= texFindClosestColourIndexRGBA(palette32, numcolours, r, g, b, a) & 0xff;
 			}
-
-			dst8 += aligneddstwidth >> 1;
-			src8 += alignedsrcwidth;
 		}
 
-		return (aligneddstwidth >> 1) * dstheight;
+			dst8 += (newdstwidth + 1) >> 1;
+			src8 += ((srcwidth + 1) >> 1) * 2;
+		}
+
+		return ((newdstwidth + 1) >> 1) * dstheight;
 	case TEXFORMAT_IA16_CI4:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth >> 1 : 0;
+			nextrow = i + 1 < srcheight ? (srcwidth + 1) >> 1 : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 4) {
-				// @bug: The brackets are wrong in colour2 and colour4 which
-				// causes the index shift to be part of the ternary condition.
-				// It's done correctly in TEXFORMAT_RGBA16_CI4 (above).
-				// This buggy calculation is repeated further below.
+			for (j = 0; j < srcwidth; j += 4) {
 				colour1 = palette[(src8[j >> 1] >> 4) & 0xf];
-				colour2 = palette[(src8[j >> 1] >> (j + 1 < srcwidth) ? 0 : 4) & 0xf];
+				colour2 = palette[src8[j >> 1] >> ((j + 1 < srcwidth) ? 0 : 4) & 0xf];
 				colour3 = palette[(src8[nextrow + (j >> 1)] >> 4) & 0xf];
-				colour4 = palette[(src8[nextrow + (j >> 1)] >> (j + 1 < srcwidth) ? 0 : 4) & 0xf];
+				colour4 = palette[src8[nextrow + (j >> 1)] >> ((j + 1 < srcwidth) ? 0 : 4) & 0xf];
 
 				c = ((((colour1 >> 8) & 0xff) + ((colour2 >> 8) & 0xff) + ((colour3 >> 8) & 0xff) + ((colour4 >> 8) & 0xff)) >> 2) & 0xff;
 				a = ((((colour1 >> 0) & 0xff) + ((colour2 >> 0) & 0xff) + ((colour3 >> 0) & 0xff) + ((colour4 >> 0) & 0xff) + 1) >> 2) & 0xff;
 
 				dst8[j >> 2] = texFindClosestColourIndexIA(palette, numcolours, c, a) << 4;
 
+				// the low nibble is the pad nibble when the dst width is odd
+				if (j + 2 < srcwidth) {
 				colour1 = palette[(src8[(j + 2) >> 1] >> 4) & 0xf];
-				colour2 = palette[(src8[(j + 2) >> 1] >> (j + 3 < srcwidth) ? 0 : 4) & 0xf];
+					colour2 = palette[(src8[(j + 2) >> 1] >> (j + 3 < srcwidth ? 0 : 4)) & 0xf];
 				colour3 = palette[(src8[nextrow + ((j + 2) >> 1)] >> 4) & 0xf];
-				colour4 = palette[(src8[nextrow + ((j + 2) >> 1)] >> (j + 3 < srcwidth) ? 0 : 4) & 0xf];
+					colour4 = palette[(src8[nextrow + ((j + 2) >> 1)] >> (j + 3 < srcwidth ? 0 : 4)) & 0xf];
 
 				c = ((((colour1 >> 8) & 0xff) + ((colour2 >> 8) & 0xff) + ((colour3 >> 8) & 0xff) + ((colour4 >> 8) & 0xff)) >> 2) & 0xff;
 				a = ((((colour1 >> 0) & 0xff) + ((colour2 >> 0) & 0xff) + ((colour3 >> 0) & 0xff) + ((colour4 >> 0) & 0xff) + 1) >> 2) & 0xff;
 
 				dst8[j >> 2] |= texFindClosestColourIndexIA(palette, numcolours, c, a) & 0xff;
 			}
-
-			dst8 += aligneddstwidth >> 1;
-			src8 += alignedsrcwidth;
 		}
 
-		return (aligneddstwidth >> 1) * dstheight;
+			dst8 += (newdstwidth + 1) >> 1;
+			src8 += ((srcwidth + 1) >> 1) * 2;
+		}
+
+		return ((newdstwidth + 1) >> 1) * dstheight;
 	}
 
 	return 0;
@@ -716,7 +726,11 @@ s32 texInflateNonZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct tex
 		writetocache = true;
 
 		for (i = 0; i < g_TexCacheCount; i++) {
-			if (g_TexCacheItems[i].texturenum == pool->rightpos->texturenum) {
+			if (g_TexCacheItems[i].texturenum == pool->rightpos->texturenum
+#ifndef PLATFORM_N64
+					&& g_TexCacheItems[i].modnum == pool->rightpos->modnum
+#endif
+					) {
 				writetocache = false;
 			}
 		}
@@ -819,7 +833,6 @@ s32 texInflateNonZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct tex
 			texSwizzle(&dst[totalbytesout], width, height, format);
 		}
 
-		imagebytesout = (imagebytesout + 7) & ~7;
 		totalbytesout += imagebytesout;
 
 		if (g_TexAccumNumBits == 0) {
@@ -831,6 +844,9 @@ s32 texInflateNonZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct tex
 
 	if (writetocache) {
 		g_TexCacheItems[g_TexCacheCount].texturenum = pool->rightpos->texturenum;
+#ifndef PLATFORM_N64
+		g_TexCacheItems[g_TexCacheCount].modnum = pool->rightpos->modnum;
+#endif
 
 		g_TexCacheCount++;
 
@@ -888,20 +904,25 @@ s32 texInflateNonZlib(u8 *src, u8 *dst, bool hasloddata, s32 numlods, struct tex
  *
  * If the source width is an odd number, the destination's final column is
  * calculated by sampling the final source column twice. Likewise for the height.
+ *
+ * Rows are packed: every row is exactly ceil(width * bpp / 8) bytes, with no
+ * TMEM line padding, in both the source and the destination. This matches
+ * what the writers in this file produce and what the renderer reads.
  */
 s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 format)
 {
 	s32 i;
 	s32 j;
-	s32 alignedsrcwidth;
-	s32 aligneddstwidth;
+	s32 dstwidth = (srcwidth + 1) >> 1;
+	s32 dstheight = (srcheight + 1) >> 1;
 	u32 *dst32 = (u32 *) dst;
 	u16 *dst16 = (u16 *) dst;
 	u8 *dst8 = dst;
 	u32 *src32 = (u32 *) src;
 	u16 *src16 = (u16 *) src;
 	u8 *src8 = src;
-	s32 dstheight = (srcheight + 1) >> 1;
+	s32 srcstride;
+	s32 dststride;
 	s32 r;
 	s32 g;
 	s32 b;
@@ -925,34 +946,10 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 	switch (format) {
 	case TEXFORMAT_RGBA32:
 	case TEXFORMAT_RGB24:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 3) & 0xffc;
-		alignedsrcwidth = (srcwidth + 3) & 0xffc;
-		break;
-	case TEXFORMAT_RGBA16:
-	case TEXFORMAT_RGB15:
-	case TEXFORMAT_IA16:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 3) & 0xffc;
-		alignedsrcwidth = (srcwidth + 3) & 0xffc;
-		break;
-	case TEXFORMAT_IA8:
-	case TEXFORMAT_I8:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 7) & 0xff8;
-		alignedsrcwidth = (srcwidth + 7) & 0xff8;
-		break;
-	case TEXFORMAT_IA4:
-	case TEXFORMAT_I4:
-		aligneddstwidth = (((srcwidth + 1) >> 1) + 15) & 0xff0;
-		alignedsrcwidth = (srcwidth + 15) & 0xff0;
-		break;
-	}
-
-	switch (format) {
-	case TEXFORMAT_RGBA32:
-	case TEXFORMAT_RGB24:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				tl32 = src32[j];
@@ -968,17 +965,17 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 				dst32[j >> 1] = r << 24 | g << 16 | b << 8 | a;
 			}
 
-			dst32 += aligneddstwidth;
-			src32 += alignedsrcwidth * 2;
+			dst32 += dstwidth;
+			src32 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth * 4;
+		return dstheight * dstwidth * 4;
 	case TEXFORMAT_RGBA16:
 	case TEXFORMAT_RGB15:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				tl16 = src16[j];
@@ -994,16 +991,16 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 				dst16[j >> 1] = r << 11 | g << 6 | b << 1 | a;
 			}
 
-			dst16 += aligneddstwidth;
-			src16 += alignedsrcwidth * 2;
+			dst16 += dstwidth;
+			src16 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth * 2;
+		return dstheight * dstwidth * 2;
 	case TEXFORMAT_IA16:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				tl16 = src16[j];
@@ -1038,16 +1035,16 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 				dst16[j >> 1] = c << 8 | a;
 			}
 
-			dst16 += aligneddstwidth;
-			src16 += alignedsrcwidth * 2;
+			dst16 += dstwidth;
+			src16 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth * 2;
+		return dstheight * dstwidth * 2;
 	case TEXFORMAT_IA8:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
 				tl8 = src8[j];
@@ -1080,24 +1077,24 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 				dst8[j >> 1] = c | a;
 			}
 
-			dst8 += aligneddstwidth;
-			src8 += alignedsrcwidth * 2;
+			dst8 += dstwidth;
+			src8 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth;
+		return dstheight * dstwidth;
 	case TEXFORMAT_I8:
 		for (i = 0; i < srcheight; i += 2) {
-			nextrow = i + 1 < srcheight ? alignedsrcwidth : 0;
+			nextrow = i + 1 < srcheight ? srcwidth : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 2) {
+			for (j = 0; j < srcwidth; j += 2) {
 				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
-				// @bug: The code reads from uninitialised variable br8.
-				// This is assumed to be due to a double write to bl8 as shown:
+				// The original reads an uninitialised br8 here (a double write
+				// to bl8). Sample the full 2x2 group instead.
 				tl8 = src8[j];
 				tr8 = src8[nextcol];
-				bl8 = src8[nextrow + j]; // optimised out
-				bl8 = src8[nextrow + nextcol];
+				bl8 = src8[nextrow + j];
+				br8 = src8[nextrow + nextcol];
 
 				c = (tl8 + tr8 + bl8 + br8 + 2) >> 2;
 
@@ -1112,54 +1109,73 @@ s32 texShrinkNonPaletted(u8 *src, u8 *dst, s32 srcwidth, s32 srcheight, s32 form
 				dst8[j >> 1] = c;
 			}
 
-			dst8 += aligneddstwidth;
-			src8 += alignedsrcwidth * 2;
+			dst8 += dstwidth;
+			src8 += srcwidth * 2;
 		}
 
-		return dstheight * aligneddstwidth;
+		return dstheight * dstwidth;
 	case TEXFORMAT_IA4:
+		srcstride = (srcwidth + 1) >> 1;
+		dststride = (dstwidth + 1) >> 1;
+
 		for (i = 0; i < srcheight; i += 2) {
-			nextcol = i + 1;
+			nextrow = i + 1 < srcheight ? srcstride : 0;
 
-			for (j = 0; j < alignedsrcwidth; j += 4) {
-				tl8 = src8[j >> 1];
-				tr8 = src8[(nextcol < srcheight ? (alignedsrcwidth >> 1) : 0) + (j >> 1)];
-				bl8 = src8[(j >> 1) + 1];
-				br8 = src8[(nextcol < srcheight ? (alignedsrcwidth >> 1) : 0) + (j >> 1) + 1];
+			for (j = 0; j < srcwidth; j += 2) {
+				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
-				c = (((((tl8 >> 5) & 7) + ((tl8 >> 1) & 7) + ((tr8 >> 5) & 7) + ((tr8 >> 1) & 7)) << 3) & 0xe0)
-					| (((((bl8 >> 5) & 7) + ((bl8 >> 1) & 7) + ((br8 >> 5) & 7) + ((br8 >> 1) & 7)) >> 1) & 0xe);
+				// each source pixel is a nibble: high nibble is the even column
+				tl8 = (src8[j >> 1] >> ((j & 1) ? 0 : 4)) & 0xf;
+				tr8 = (src8[nextcol >> 1] >> ((nextcol & 1) ? 0 : 4)) & 0xf;
+				bl8 = (src8[nextrow + (j >> 1)] >> ((j & 1) ? 0 : 4)) & 0xf;
+				br8 = (src8[nextrow + (nextcol >> 1)] >> ((nextcol & 1) ? 0 : 4)) & 0xf;
 
-				a = (((((tl8 >> 4) & 1) + (tl8 & 1) + ((tr8 >> 4) & 1) + (tr8 & 1) + 1) << 2) & 0x10)
-					| (((((bl8 >> 4) & 1) + (bl8 & 1) + ((br8 >> 4) & 1) + (br8 & 1) + 1) >> 2) & 1);
+				c = (((tl8 >> 1) & 7) + ((tr8 >> 1) & 7) + ((bl8 >> 1) & 7) + ((br8 >> 1) & 7)) >> 2;
+				a = ((tl8 & 1) + (tr8 & 1) + (bl8 & 1) + (br8 & 1) + 1) >> 2;
 
-				dst8[j >> 2] = c | a;
+				c = ((c & 7) << 1) | (a & 1);
+
+				if ((j >> 1) & 1) {
+					dst8[j >> 2] |= c;
+				} else {
+					dst8[j >> 2] = c << 4;
+				}
 			}
 
-			dst8 += aligneddstwidth >> 1;
-			src8 += alignedsrcwidth;
+			dst8 += dststride;
+			src8 += srcstride * 2;
 		}
 
-		return (aligneddstwidth >> 1) * dstheight;
+		return dststride * dstheight;
 	case TEXFORMAT_I4:
+		srcstride = (srcwidth + 1) >> 1;
+		dststride = (dstwidth + 1) >> 1;
+
 		for (i = 0; i < srcheight; i += 2) {
-			for (j = 0; j < alignedsrcwidth; j += 4) {
-				tl8 = src8[j >> 1];
-				tr8 = src8[(i + 1 < srcheight ? (alignedsrcwidth >> 1) : 0) + (j >> 1)];
-				bl8 = src8[(j >> 1) + 1];
-				br8 = src8[(i + 1 < srcheight ? (alignedsrcwidth >> 1) : 0) + (j >> 1) + 1];
+			nextrow = i + 1 < srcheight ? srcstride : 0;
 
-				c = ((((tl8 >> 4) & 0xf) + (tl8 & 0xf) + ((tr8 >> 4) & 0xf) + (tr8 & 0xf)) << 2) & 0xf0;
-				a = ((((bl8 >> 4) & 0xf) + (bl8 & 0xf) + ((br8 >> 4) & 0xf) + (br8 & 0xf)) >> 2) & 0xf;
+			for (j = 0; j < srcwidth; j += 2) {
+				nextcol = j + 1 < srcwidth ? j + 1 : j;
 
-				dst8[j >> 2] = c | a;
+				tl8 = (src8[j >> 1] >> ((j & 1) ? 0 : 4)) & 0xf;
+				tr8 = (src8[nextcol >> 1] >> ((nextcol & 1) ? 0 : 4)) & 0xf;
+				bl8 = (src8[nextrow + (j >> 1)] >> ((j & 1) ? 0 : 4)) & 0xf;
+				br8 = (src8[nextrow + (nextcol >> 1)] >> ((nextcol & 1) ? 0 : 4)) & 0xf;
+
+				c = ((tl8 + tr8 + bl8 + br8) >> 2) & 0xf;
+
+				if ((j >> 1) & 1) {
+					dst8[j >> 2] |= c;
+				} else {
+					dst8[j >> 2] = c << 4;
+				}
 			}
 
-			dst8 += aligneddstwidth >> 1;
-			src8 += alignedsrcwidth;
+			dst8 += dststride;
+			src8 += srcstride * 2;
 		}
 
-		return (aligneddstwidth >> 1) * dstheight;
+		return dststride * dstheight;
 	}
 
 	return 0;
@@ -1569,10 +1585,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGB24:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1580,10 +1596,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGBA16:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1591,10 +1607,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_IA16:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1602,10 +1618,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_RGB15:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1613,10 +1629,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_IA8:
 		for (y = 0; y < height; y++) {
 			if ((width + 7) & 0xff8);
@@ -1626,10 +1642,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst8 += (width + 7) & 0xff8;
+			dst8 += width;
 		}
 
-		return ((width + 7) & 0xff8) * height;
+		return width * height;
 	case TEXFORMAT_I8:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1637,13 +1653,12 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos++;
 			}
 
-			dst8 += (width + 7) & 0xff8;
+			dst8 += width;
 		}
 
-		return ((width + 7) & 0xff8) * height;
+		return width * height;
 	case TEXFORMAT_IA4:
 		for (y = 0; y < height; y++) {
-			if ((width + 15) & 0xff0);
 
 			for (x = 0; x < width; x += 2) {
 				dst8[x >> 1] = src[pos] << 5 | src[pos + mult * 3] << 4 | src[pos + 1] << 1 | src[pos + mult * 3 + 1];
@@ -1654,10 +1669,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos--;
 			}
 
-			dst8 += (width + 15) & 0xff0;
+			dst8 += (width + 1) / 2;
 		}
 
-		return (((width + 15) & 0xff0) >> 1) * height;
+		return ((width + 1) / 2) * height;
 	case TEXFORMAT_I4:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x += 2) {
@@ -1669,10 +1684,10 @@ s32 texChannelsToPixels(u8 *src, s32 width, s32 height, u8 *dst, s32 format)
 				pos--;
 			}
 
-			dst8 += ((width + 15) & 0xff0) >> 1;
+			dst8 += (width + 1) / 2;
 		}
 
-		return (((width + 15) & 0xff0) >> 1) * height;
+		return ((width + 1) / 2) * height;
 	}
 
 	return 0;
@@ -1711,20 +1726,20 @@ s32 texInflateLookup(s32 width, s32 height, u8 *dst, u8 *lookup, s32 numcolours,
 				dst32[x] = lookup32[texReadBits(bitspercolour)];
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGB24:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
 				dst32[x] = lookup32[texReadBits(bitspercolour)] << 8;
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGBA16:
 	case TEXFORMAT_IA16:
 		for (y = 0; y < height; y++) {
@@ -1732,20 +1747,20 @@ s32 texInflateLookup(s32 width, s32 height, u8 *dst, u8 *lookup, s32 numcolours,
 				dst16[x] = lookup16[texReadBits(bitspercolour)];
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_RGB15:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
 				dst16[x] = lookup16[texReadBits(bitspercolour)] << 1 | 1;
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_IA8:
 	case TEXFORMAT_I8:
 		for (y = 0; y < height; y++) {
@@ -1753,10 +1768,10 @@ s32 texInflateLookup(s32 width, s32 height, u8 *dst, u8 *lookup, s32 numcolours,
 				dst8[x] = lookup16[texReadBits(bitspercolour)];
 			}
 
-			dst8 += (width + 7) & 0xff8;
+			dst8 += width;
 		}
 
-		return ((width + 7) & 0xff8) * height;
+		return width * height;
 	case TEXFORMAT_IA4:
 	case TEXFORMAT_I4:
 		for (y = 0; y < height; y++) {
@@ -1768,10 +1783,10 @@ s32 texInflateLookup(s32 width, s32 height, u8 *dst, u8 *lookup, s32 numcolours,
 				}
 			}
 
-			dst8 += ((width + 15) & 0xff0) >> 1;
+			dst8 += (width + 1) / 2;
 		}
 
-		return (((width + 15) & 0xff0) >> 1) * height;
+		return ((width + 1) / 2) * height;
 	}
 
 	return 0;
@@ -1815,12 +1830,12 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 			src8 += width;
 			src16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGB24:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1831,12 +1846,12 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst32 += (width + 3) & 0xffc;
+			dst32 += width;
 			src8 += width;
 			src16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 4;
+		return width * height * 4;
 	case TEXFORMAT_RGBA16:
 	case TEXFORMAT_IA16:
 		for (y = 0; y < height; y++) {
@@ -1848,12 +1863,12 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 			src8 += width;
 			src16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_RGB15:
 		for (y = 0; y < height; y++) {
 			for (x = 0; x < width; x++) {
@@ -1864,17 +1879,15 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst16 += (width + 3) & 0xffc;
+			dst16 += width;
 			src8 += width;
 			src16 += width;
 		}
 
-		return ((width + 3) & 0xffc) * height * 2;
+		return width * height * 2;
 	case TEXFORMAT_IA8:
 	case TEXFORMAT_I8:
 		for (y = 0; y < height; y++) {
-			if ((width + 7) & 0xff8);
-
 			for (x = 0; x < width; x++) {
 				if (numcolours <= 256) {
 					dst8[x] = lookup16[src8[x]];
@@ -1883,12 +1896,12 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst8 += (width + 7) & 0xff8;
+			dst8 += width;
 			src8 += width;
 			src16 += width;
 		}
 
-		return ((width + 7) & 0xff8) * height;
+		return width * height;
 	case TEXFORMAT_IA4:
 	case TEXFORMAT_I4:
 		for (y = 0; y < height; y++) {
@@ -1900,12 +1913,12 @@ s32 texInflateLookupFromBuffer(u8 *src, s32 width, s32 height, u8 *dst, u8 *look
 				}
 			}
 
-			dst8 += ((width + 15) & 0xff0) >> 1;
+			dst8 += (width + 1) / 2;
 			src8 += width;
 			src16 += width;
 		}
 
-		return (((width + 15) & 0xff0) >> 1) * height;
+		return ((width + 1) / 2) * height;
 	}
 
 	return 0;
@@ -2109,6 +2122,11 @@ struct tex *texFindInPool(s32 texturenum, struct texpool *pool)
 	struct tex *cur;
 	s32 i;
 
+#ifndef PLATFORM_N64
+	extern s32 g_TexModNum;
+	u8 wantMod = (g_TexModNum >= 0) ? (u8)g_TexModNum : TEX_MODNUM_NONE;
+#endif
+
 	if (pool == NULL) {
 		pool = &g_TexSharedPool;
 	}
@@ -2117,7 +2135,11 @@ struct tex *texFindInPool(s32 texturenum, struct texpool *pool)
 		cur = pool->head;
 
 		while (cur) {
-			if (cur->texturenum == texturenum) {
+			if (cur->texturenum == texturenum
+#ifndef PLATFORM_N64
+					&& cur->modnum == wantMod
+#endif
+					) {
 				return cur;
 			}
 
@@ -2135,7 +2157,11 @@ struct tex *texFindInPool(s32 texturenum, struct texpool *pool)
 	cur = pool->rightpos;
 
 	while (cur < end) {
-		if (cur->texturenum == texturenum) {
+		if (cur->texturenum == texturenum
+#ifndef PLATFORM_N64
+				&& cur->modnum == wantMod
+#endif
+				) {
 			return cur;
 		}
 
@@ -2224,10 +2250,24 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 	struct tex *tail;
 	u32 freebytes;
 	u8 usingsharedpool = 0;
+#ifdef PLATFORM_N64
 	s8 buffer5kb[5 * 1024 + 0x40];
+#else
+	/*
+	 * The shared pool decodes onto this scratch and copies the result out to
+	 * the heap. Rare's 5 KB on the stack was enough for every vanilla
+	 * texture, but the inflaters write with no bound, and a mod's texture can
+	 * decode to more: GoldenEye X's 0x617 (Frost Valley) ran the pool 360
+	 * bytes past it and smashed texLoad's stack. texLoad does not re-enter,
+	 * so one static buffer with room for the largest texture the format can
+	 * describe serves every call; the check after the inflate catches a
+	 * texture that is larger still.
+	 */
+	static s8 buffer5kb[64 * 1024 + 0x40];
+#endif
 	s32 thisoffset;
 	s32 nextoffset;
-	s16 *texnumptr;
+	u16 *texnumptr;
 	s32 bytesout;
 
 	usingsharedpool = 0;
@@ -2246,12 +2286,50 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 
 		tex = texFindInPool(g_TexNumToLoad, pool);
 
+		// DIAG: probe whether cache hit serves stale (vanilla) bytes for our IDs of interest
+		{
+			u16 _n = g_TexNumToLoad;
+			if (_n == 0x0d31 || _n == 0x0d32 || _n == 0x0d33 || _n == 0x0d44 ||
+			    _n == 0x055d || _n == 0x055e || _n == 0x055f || _n == 0x0560 || _n == 0x098f) {
+				extern s32 g_TexModNum;
+				/* sysLogPrintf(LOG_NOTE, "texDecompress PROBE: tex=0x%04x pool=%p findInPool=%s g_TexModNum=%d cachedModnum=%d",
+					_n, pool, tex ? "HIT" : "MISS", g_TexModNum, tex ? tex->modnum : -1); */
+			}
+		}
+
 		if (tex == NULL) {
+			alignedcompbuffer = (u8 *) (((uintptr_t)compbuffer + 0xf) >> 4 << 4);
+
+#ifndef PLATFORM_N64
+			// Port-range texture IDs (>= NUM_TEXTURES) only have data via mods,
+			// since g_Textures[] only covers vanilla. Try modTextureLoad and skip
+			// the ROM dma path entirely.
+			if (g_TexNumToLoad >= NUM_TEXTURES) {
+				if (texScopeOwner() < 0) {
+					// Nothing past the ROM's table is vanilla's, so a load
+					// here with no owner is a loader that forgot its scope.
+					texScopeReportMissing(g_TexNumToLoad);
+				}
+				if (modTextureLoad(g_TexNumToLoad, alignedcompbuffer, 4096) > 0) {
+					compptr = alignedcompbuffer;
+					goto haveCompBytes;
+				}
+				{
+					extern s32 g_TexModNum;
+					TEXTRACE(TEXTRACE_PORTMISS, g_TexNumToLoad, g_TexModNum, usingsharedpool, 0, 0);
+				}
+				// static u32 s_oobLogged = 0;
+				// if (s_oobLogged < 16) {
+				// 	sysLogPrintf(LOG_WARNING, "texDecompress: g_TexNumToLoad=0x%x >= NUM_TEXTURES=%d and no mod provider, returning empty", g_TexNumToLoad, NUM_TEXTURES);
+				// 	++s_oobLogged;
+				// }
+				return;
+			}
+#else
 			if (g_TexNumToLoad >= NUM_TEXTURES) {
 				return;
 			}
-
-			alignedcompbuffer = (u8 *) (((uintptr_t)compbuffer + 0xf) >> 4 << 4);
+#endif
 
 			if (alignedcompbuffer);
 			if (tex);
@@ -2280,6 +2358,9 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 						((uintptr_t) (nextoffset - thisoffset) + 0x1f) >> 4 << 4);
 				compptr = (u8 *) alignedcompbuffer + (thisoffset & 7);
 			}
+#ifndef PLATFORM_N64
+haveCompBytes:
+#endif
 			thisoffset = 0;
 			hasloddata = (*compptr & 0x80) >> 7;
 			iszlib = (*compptr & 0x40) >> 6;
@@ -2302,6 +2383,9 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			}
 
 			if ((!iszlib && freebytes < 4300) || (iszlib && freebytes < 2600)) {
+#ifndef PLATFORM_N64
+				TEXTRACE(TEXTRACE_POOLFULL, g_TexNumToLoad, freebytes, iszlib, 0, 0);
+#endif
 				*updateword = osVirtualToPhysical(pool->start);
 				return;
 			}
@@ -2325,7 +2409,7 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			}
 
 			// Write the texturenum into the allocation
-			texnumptr = (s16 *) pool->leftpos;
+			texnumptr = (u16 *) pool->leftpos;
 			*texnumptr = g_TexNumToLoad;
 			pool->leftpos += 8;
 
@@ -2335,6 +2419,12 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			tex->texturenum = g_TexNumToLoad;
 			tex->data = pool->leftpos;
 			tex->unk0c_03 = false;
+#ifndef PLATFORM_N64
+			{
+				extern s32 g_TexModNum;
+				tex->modnum = (g_TexModNum >= 0) ? (u8)g_TexModNum : TEX_MODNUM_NONE;
+			}
+#endif
 
 			// Extract the texture data to the allocation (pool->leftpos)
 			if (iszlib) {
@@ -2342,6 +2432,13 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			} else {
 				bytesout = texInflateNonZlib(compptr, pool->leftpos, hasloddata, numlods, pool, unusedarg);
 			}
+
+#ifndef PLATFORM_N64
+			if (usingsharedpool && pool->leftpos + bytesout > (u8 *) buffer5kb + sizeof(buffer5kb)) {
+				sysLogPrintf(LOG_ERROR, "texLoad: texture 0x%04x decoded to %d bytes, past the %d-byte shared scratch; memory after it is corrupt",
+						g_TexNumToLoad, bytesout, (s32) sizeof(buffer5kb));
+			}
+#endif
 
 			// If we're using the shared pool, the data must be copied out of
 			// the stack and into the heap.
@@ -2375,6 +2472,26 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 
 			pool->leftpos += bytesout;
 
+#ifndef PLATFORM_N64
+			// Keep the next texture's data on an 8-byte boundary. bytesout is
+			// the exact decoded size and a multi-LOD 4-bit texture's is odd
+			// (a 2x3 mip is 3 bytes), so the texture allocated after it in a
+			// private pool started at an odd address. fast3d's seg_addr reads
+			// an odd pointer as a SEGMENTED address - seg from bits 24-27, the
+			// rest an offset into segmentPointers[seg] - so the next texture's
+			// gDPSetTextureImage resolved into whatever that segment held
+			// (the per-frame matrix buffer, during a chr draw) whenever ASLR
+			// put the pool under a live segment nibble. The shared pool never
+			// hit this: its data is copied out to a 16-aligned block below.
+			// On N64 the DMA needed this alignment and Rare's textures kept
+			// it; JPN-mounted heads do not. Measured on the CS Character box
+			// with CheadMikadoaquaZ: 0x100e at 0x32fef361, read through
+			// segment 3 as 0x32dea870 / 0x32e03070 on alternating frames.
+			if (!usingsharedpool) {
+				pool->leftpos = (u8 *)(((uintptr_t)pool->leftpos + 7) & ~(uintptr_t)7);
+			}
+#endif
+
 			if (!usingsharedpool) {
 				texGetPoolFreeBytes(pool);
 			}
@@ -2389,7 +2506,11 @@ void texLoadFromConfigs(struct textureconfig *configs, s32 numconfigs, struct te
 	s32 i;
 
 	for (i = 0; i < numconfigs; i++) {
-		if ((uintptr_t)configs[i].texturenum < NUM_TEXTURES) {
+		uintptr_t v = (uintptr_t)configs[i].texturenum;
+		// Treat any value that fits in 16 bits (i.e. no high pointer bits set) as a tex ID.
+		// This includes port-range IDs (>= NUM_TEXTURES) used by mods to bypass the
+		// vanilla DMA path; texLoad() routes those through modTextureLoad().
+		if (v < 0x10000) {
 			texLoad(&configs[i].texturenum, pool, true);
 			configs[i].unk0b = 1;
 		} else {

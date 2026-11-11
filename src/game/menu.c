@@ -56,7 +56,10 @@
 #include "input.h"
 #include "platform.h"
 #include "mod.h"
+#include "textrace.h"
 #include "system.h"
+
+
 #define BLUR_OFS 10
 #else
 #define BLUR_OFS 30
@@ -1623,8 +1626,7 @@ void menuPushDialog(struct menudialogdef *dialogdef)
 	}
 }
 
-#if VERSION >= VERSION_NTSC_1_0
-bool func0f0f3220(s32 arg0)
+bool menuTrySave(s32 arg0)
 {
 	bool save = true;
 	s32 i;
@@ -1671,33 +1673,6 @@ bool func0f0f3220(s32 arg0)
 
 	return save;
 }
-#else
-void func0f0f3220(s32 arg0)
-{
-	s32 i;
-
-	if (g_MenuData.unk669[arg0] == 4) {
-		s32 prevplayernum = g_MpPlayerNum;
-
-		for (i = ARRAYCOUNT(g_Menus) - 1; i >= 0; i--) {
-			if (g_Menus[i].curdialog) {
-				g_MpPlayerNum = i;
-			}
-		}
-
-		filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_SAVE_GAME_000, 0);
-
-		g_MpPlayerNum = prevplayernum;
-	} else if (g_MenuData.unk669[arg0] < 4) {
-		s32 prevplayernum = g_MpPlayerNum;
-		g_MpPlayerNum = g_MenuData.unk669[arg0];
-		filemgrSaveOrLoad(&g_PlayerConfigsArray[g_MpPlayerNum].fileguid, FILEOP_SAVE_MPPLAYER, g_MpPlayerNum);
-		g_MpPlayerNum = prevplayernum;
-	}
-
-	g_MenuData.unk66e--;
-}
-#endif
 
 void menuCloseDialog(void)
 {
@@ -1740,7 +1715,7 @@ void menuCloseDialog(void)
 		s32 value = g_MenuData.unk66e;
 
 		while (value >= 0) {
-			func0f0f3220(value);
+			menuTrySave(value);
 			value--;
 		}
 	}
@@ -1845,6 +1820,99 @@ void menuUnsetModel(struct menumodel *menumodel)
 Lights1 var80071468 = gdSPDefLights1(0x96, 0x96, 0x96, 0xff, 0xff, 0xff, 0xb2, 0x4d, 0x2e);
 
 /**
+ * Per-head scale hook for menu model previews. Mirrors the in-game
+ * chrHandleJointPositioned scale path so modconfig 'scale' on a HeadsAndBodies
+ * entry also applies to character previews in profile / buddy menus.
+ *
+ * Scales the neck joint (mtxindex 0 for SkelChr) so only the head subtree is
+ * affected. Other joints pass through unchanged.
+ */
+static struct menumodel *g_CurMenuModelForScale = NULL;
+static void (*g_PrevModelJointPositionedFunc)(s32, Mtxf *) = NULL;
+
+static void menuHandleJointPositionedForScale(s32 mtxindex, Mtxf *mtx)
+{
+	s32 hn;
+
+	if (g_CurMenuModelForScale == NULL) {
+		return;
+	}
+
+	// Apply only at the root joint so the entire head (or the head subtree
+	// of a head+body preview) is scaled uniformly.
+	if (mtxindex != 0) {
+		return;
+	}
+
+	hn = g_CurMenuModelForScale->headnum;
+
+	// Head-only preview path (head picker): headnum is -1 and the model
+	// loaded is identified by the filenum encoded in curparams. Resolve
+	// back to a HeadsAndBodies entry by matching filenum.
+	if (hn < 0) {
+		// curparams is a menu-model-params word, not a file id - but a
+		// head-only preview carries one verbatim, because
+		// MENUMODELPARAMS_SET_FILENUM is the identity macro
+		// (src/include/constants.h) and mainmenu.c / mplayer/setup.c store
+		// g_HeadsAndBodies[].filenum through it unchanged, tag bit and mod
+		// bits included. The other reading of the same u32 packs MP_HEADNUM
+		// into bits 16-23 and MP_BODYNUM into 24-31, with
+		// MENUMODELPARAMS_HAS_MASTER_HEADBODY in bit 31; those are only live
+		// when the low 16 bits are 0xffff, which a real file id never is, so
+		// the sentinel test below is what keeps the two encodings apart.
+		//
+		// MENUMODELPARAMS_GET_FILENUM() masks to 0xffff. That is the right
+		// extractor for the sentinel test and the wrong one for the compare:
+		// g_HeadsAndBodies[].filenum is mod-TAGGED, so a masked value could
+		// never equal it and this loop never matched a mod head at all -
+		// modconfig 'scale' silently did nothing for every mod head in the
+		// picker. Compare the identity the way port/include/mod.h defines it,
+		// as (owner, raw), instead of at two different widths.
+		const u32 params = g_CurMenuModelForScale->curparams;
+		const u32 rawfilenum = MENUMODELPARAMS_GET_FILENUM(params);
+
+		if (rawfilenum != 0 && rawfilenum != 0xffff
+				&& !MENUMODELPARAMS_HAS_MASTER_HEADBODY(params)) {
+			const s32 wantmod = MOD_FILEID_MOD(params);
+			s32 i;
+
+			for (i = 0; i < g_NumHeadsAndBodies; i++) {
+				const u32 slot = g_HeadsAndBodies[i].filenum;
+
+				if ((u32)MOD_FILEID_RAW(slot) == rawfilenum
+						&& MOD_FILEID_MOD(slot) == wantmod) {
+					hn = i;
+					break;
+				}
+			}
+		}
+	}
+
+	{
+		u32 filenum = MENUMODELPARAMS_GET_FILENUM(g_CurMenuModelForScale->curparams);
+		(void)filenum;
+	}
+	{
+		u32 filenum = MENUMODELPARAMS_GET_FILENUM(g_CurMenuModelForScale->curparams);
+		(void)filenum;
+	}
+	{
+		u32 filenum = MENUMODELPARAMS_GET_FILENUM(g_CurMenuModelForScale->curparams);
+		(void)filenum;
+	}
+	{
+		u32 filenum = MENUMODELPARAMS_GET_FILENUM(g_CurMenuModelForScale->curparams);
+		(void)filenum;
+	}
+	if (hn >= 0 && hn < g_NumHeadsAndBodies) {
+		f32 headscale = g_HeadsAndBodies[hn].scale;
+		if (headscale > 0.0f && headscale != 1.0f) {
+			mtx00015f04(headscale, mtx);
+		}
+	}
+}
+
+/**
  * Render the hudpiece as well as any models within dialogs.
  */
 Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
@@ -1859,8 +1927,8 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 	s32 totalfilelen;
 	struct texpool texpool;
 	s32 bodyfilelen2;
-	u16 bodyfilenum;
-	u16 headfilenum;
+	u32 bodyfilenum;
+	u32 headfilenum;
 	s32 bodynum;
 	s32 headnum;
 
@@ -1901,13 +1969,31 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 			menumodel->loaddelay--;
 
 			if (menumodel->loaddelay == 0) {
+#ifndef PLATFORM_N64
+				videoResetTextureCache();
+#endif
 				if (MENUMODELPARAMS_GET_FILENUM(menumodel->newparams) == 0xffff || MENUMODELPARAMS_HAS_MASTER_HEADBODY(menumodel->newparams)) {
-					if (MENUMODELPARAMS_HAS_MASTER_HEADBODY(menumodel->newparams)) {
+					// MENUMODELPARAMS_SET_MP_HEADBODY packs the mp body slot into
+					// bits 24-31 and HAS_MASTER_HEADBODY tests bit 31, so an mp body
+					// in slot 128 or above reads as a master head/body word and the
+					// previewer decodes head 0x3ff / body 0x3f out of the 0xffff
+					// sentinel - a fixed wrong body with an out-of-range head. The
+					// master encoding never carries the sentinel in its low half, so
+					// require that too. Same guard as Jonaeru's all-in-one branch.
+					if (MENUMODELPARAMS_HAS_MASTER_HEADBODY(menumodel->newparams)
+							&& MENUMODELPARAMS_GET_FILENUM(menumodel->newparams) != 0xffff) {
 						headnum = MENUMODELPARAMS_GET_MASTER_HEADNUM(menumodel->newparams);
 						bodynum = MENUMODELPARAMS_GET_MASTER_BODYNUM(menumodel->newparams);
 					} else {
 						s32 mpheadnum = MENUMODELPARAMS_GET_MP_HEADNUM(menumodel->newparams);
 						s32 mpbodynum = MENUMODELPARAMS_GET_MP_BODYNUM(menumodel->newparams);
+#ifndef PLATFORM_N64
+						// Degrade to the first slot rather than index past the roster.
+						if (mpbodynum < 0 || mpbodynum >= (s32)mpGetNumBodies()) {
+							sysLogPrintf(LOG_WARNING, "menu: mp body slot %d is past the roster (%d bodies); previewing slot 0", mpbodynum, mpGetNumBodies());
+							mpbodynum = 0;
+						}
+#endif
 						bodynum = mpGetBodyId(mpbodynum);
 
 						if (mpheadnum < mpGetNumHeads2()) {
@@ -1966,6 +2052,22 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 					menumodel->bodymodel.anim = &menumodel->bodyanim;
 
 					body0f02ce8c(bodynum, headnum, menumodel->bodymodeldef, menumodel->headmodeldef, totalfilelen * 0, &menumodel->bodymodel, false, 1);
+
+#ifndef PLATFORM_N64
+					// The body's expanded gdl, the head's expanded gdl and the
+					// private texpool all live in this one gunmem block. The pool
+					// starts at allocstart + totalfilelen and the head was given
+					// totalfilelen - bodyfilelen2 to expand into; if the head's
+					// final size runs past that, its gdl and the pool overlap.
+					TEXTRACE(TEXTRACE_MENUMODEL, menumodel->alloclen, totalfilelen, bodyfilelen2,
+							headnum < 0 ? 0 : fileGetLoadedSize(headfilenum),
+							(s32)((uintptr_t)texpool.leftpos - (uintptr_t)texpool.start));
+					TEXTRACE(TEXTRACE_MENUPOOL,
+							(s32)((uintptr_t)texpool.start - (uintptr_t)menumodel->allocstart),
+							(s32)((uintptr_t)texpool.leftpos - (uintptr_t)texpool.start),
+							(s32)((uintptr_t)texpool.rightpos - (uintptr_t)texpool.start),
+							(s32)((uintptr_t)texpool.end - (uintptr_t)texpool.start), 0);
+#endif
 				} else {
 					totalfilelen = ALIGN64(fileGetInflatedSize(menumodel->newparams, LOADTYPE_MODEL)) + 0x4000;
 					if (1);
@@ -1977,6 +2079,20 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 					menumodel->bodymodeldef = modeldefLoad(menumodel->newparams, menumodel->allocstart, totalfilelen, &texpool);
 
 					fileGetLoadedSize(menumodel->newparams);
+#ifndef PLATFORM_N64
+					// Single-file branch - this is the one the CS Character box
+					// takes (a head alone, no body). Same layout question as the
+					// head+body branch below: the file expands into totalfilelen
+					// (inflated estimate + 0x4000) and the pool starts right after.
+					TEXTRACE(TEXTRACE_MENUMODEL, menumodel->alloclen, totalfilelen, 0,
+							fileGetLoadedSize(menumodel->newparams),
+							(s32)((uintptr_t)texpool.leftpos - (uintptr_t)texpool.start));
+					TEXTRACE(TEXTRACE_MENUPOOL,
+							(s32)((uintptr_t)texpool.start - (uintptr_t)menumodel->allocstart),
+							(s32)((uintptr_t)texpool.leftpos - (uintptr_t)texpool.start),
+							(s32)((uintptr_t)texpool.rightpos - (uintptr_t)texpool.start),
+							(s32)((uintptr_t)texpool.end - (uintptr_t)texpool.start), 0);
+#endif
 					modelAllocateRwData(menumodel->bodymodeldef);
 					modelInit(&menumodel->bodymodel, menumodel->bodymodeldef, menumodel->rwdata, true);
 					animInit(&menumodel->bodyanim);
@@ -2367,8 +2483,18 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 
 		menumodel->bodymodel.matrices = matrices;
 
+		bool cananimate = menumodel->bodymodel.definition
+			&& menumodel->bodymodel.definition->rootnode
+			&& ((menumodel->bodymodel.definition->rootnode->type & 0xff) == MODELNODETYPE_CHRINFO)
+			&& menumodel->bodymodel.anim;
+
+		if (!cananimate) {
+			menumodel->newanimnum = 0;
+			menumodel->curanimnum = 0;
+		}
+
 		// Set new animation if requested
-		if (menumodel->newanimnum && menumodel->curanimnum != menumodel->newanimnum) {
+		if (cananimate && menumodel->newanimnum && menumodel->curanimnum != menumodel->newanimnum) {
 			if (menumodel->reverseanim) {
 				modelSetAnimation(&menumodel->bodymodel, menumodel->newanimnum, false, 0, PALUPF(-0.5f), 0.0f);
 				modelSetAnimFrame(&menumodel->bodymodel, modelGetNumAnimFrames(&menumodel->bodymodel));
@@ -2382,7 +2508,7 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 		menumodel->newanimnum = 0;
 
 		// Tick the animation, if any
-		if (menumodel->curanimnum != 0) {
+		if (cananimate && menumodel->curanimnum != 0) {
 			f32 frame;
 			u32 stack;
 
@@ -2404,7 +2530,17 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 		renderdata.unk00 = &menumodel->mtx;
 		renderdata.unk10 = menumodel->bodymodel.matrices;
 
+		// Install per-head scale hook (modconfig HeadsAndBodies 'scale'). The
+		// joint-positioned callback fires during matrix setup, not during the
+		// later modelRender, so we must wrap modelSetMatricesWithAnim.
+		g_PrevModelJointPositionedFunc = g_ModelJointPositionedFunc;
+		g_CurMenuModelForScale = menumodel;
+		g_ModelJointPositionedFunc = &menuHandleJointPositionedForScale;
+
 		modelSetMatricesWithAnim(&renderdata, &menumodel->bodymodel);
+
+		g_ModelJointPositionedFunc = g_PrevModelJointPositionedFunc;
+		g_CurMenuModelForScale = NULL;
 
 		if (menumodel->bodymodeldef->skel == &g_SkelHudPiece) {
 			// Update the hudpiece's liquid texture
@@ -3582,7 +3718,7 @@ void menuPlayerCloseDialogsAndSave(void)
 
 	if (g_MenuData.unk66e > 0) {
 		for (i = g_MenuData.unk66e; i >= 0; i--) {
-			func0f0f3220(i);
+			menuTrySave(i);
 		}
 	}
 
@@ -3612,7 +3748,7 @@ void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root)
 	for (i = 0; i < ARRAYCOUNT(g_Menus); i++) {
 		if (g_Menus[i].curdialog) {
 			g_MpPlayerNum = i;
-			func0f0f8120();
+			menuPlayerCloseDialogsAndSave();
 		}
 	}
 
@@ -5265,7 +5401,7 @@ void menuProcessInput(void)
 			break;
 		case MENUROOT_MPPAUSE:
 			if (g_InCutscene) {
-				func0f0f8120();
+				menuPlayerCloseDialogsAndSave();
 			}
 			g_Menus[g_MpPlayerNum].openinhibit = 10;
 			// fall-through
@@ -5275,7 +5411,7 @@ void menuProcessInput(void)
 		case MENUROOT_TRAINING:
 			if (inputs.start && !starttoselect && g_Menus[g_MpPlayerNum].curdialog
 					&& (dialog->definition->flags & MENUDIALOGFLAG_IGNOREBACK) == 0) {
-				func0f0f8120();
+				menuPlayerCloseDialogsAndSave();
 			}
 			break;
 		}

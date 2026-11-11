@@ -23,6 +23,7 @@
 #include "game/mplayer/ingame.h"
 #include "game/challenge.h"
 #include "game/gamefile.h"
+#include "game/missionrow.h"
 #include "game/lang.h"
 #include "game/options.h"
 #include "game/mpstats.h"
@@ -109,7 +110,7 @@ char *endscreenMenuTitleRetryMission(struct menudialogdef *dialogdef)
 	}
 
 	prefix = langGet(L_OPTIONS_296); // "Retry"
-	name = langGet(g_SoloStages[g_MissionConfig.stageindex].name3);
+	name = missionName3(g_MissionConfig.stageindex);
 
 	sprintf(g_StringPointer, "%s: %s\n", prefix, name);
 
@@ -126,7 +127,7 @@ char *endscreenMenuTitleNextMission(struct menudialogdef *dialogdef)
 	}
 
 	prefix = langGet(L_OPTIONS_297); // "Next Mission"
-	name = langGet(g_SoloStages[g_MissionConfig.stageindex].name3);
+	name = missionName3(g_MissionConfig.stageindex);
 
 	sprintf(g_StringPointer, "%s: %s\n", prefix, name);
 
@@ -136,8 +137,23 @@ char *endscreenMenuTitleNextMission(struct menudialogdef *dialogdef)
 MenuItemHandlerResult endscreenHandleReplayPreviousMission(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
+#ifndef PLATFORM_N64
+		if (getenv("PD_DEBUG_FILELOAD")) {
+			printf("endscreenHandleReplayPreviousMission: BEFORE decrement - stageindex=%d, g_MissionConfig.stagenum=0x%02x, g_Vars.stagenum=0x%02x\n",
+				g_MissionConfig.stageindex, g_MissionConfig.stagenum, g_Vars.stagenum);
+		}
+#endif
+		// A mod mission has no predecessor in the list; "previous" replays it.
+		if (!missionIsModRow(g_MissionConfig.stageindex)) {
 		g_MissionConfig.stageindex--;
-		g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
+		}
+		g_MissionConfig.stagenum = missionStagenum(g_MissionConfig.stageindex);
+#ifndef PLATFORM_N64
+		if (getenv("PD_DEBUG_FILELOAD")) {
+			printf("endscreenHandleReplayPreviousMission: AFTER decrement - stageindex=%d, g_MissionConfig.stagenum=0x%02x, g_Vars.stagenum=0x%02x\n",
+				g_MissionConfig.stageindex, g_MissionConfig.stagenum, g_Vars.stagenum);
+		}
+#endif
 	}
 
 	return menuhandlerAcceptMission(operation, NULL, data);
@@ -378,11 +394,11 @@ char *endscreenMenuTitleStageCompleted(struct menuitem *item)
 {
 #if VERSION >= VERSION_NTSC_1_0
 	sprintf(g_StringPointer, "%s: %s\n",
-			langGet(g_SoloStages[g_Menus[g_MpPlayerNum].endscreen.stageindex].name3),
+			missionName3(g_Menus[g_MpPlayerNum].endscreen.stageindex),
 			langGet(L_OPTIONS_276)); // "Completed"
 #else
 	sprintf(g_StringPointer, "%s: %s\n",
-			langGet(g_SoloStages[g_MissionConfig.stageindex].name3),
+			missionName3(g_MissionConfig.stageindex),
 			langGet(L_OPTIONS_276)); // "Completed"
 #endif
 
@@ -392,7 +408,7 @@ char *endscreenMenuTitleStageCompleted(struct menuitem *item)
 #if VERSION >= VERSION_NTSC_1_0
 char *endscreenMenuTextCurrentStageName3(struct menuitem *item)
 {
-	char *name = langGet(g_SoloStages[g_MissionConfig.stageindex].name3);
+	char *name = missionName3(g_MissionConfig.stageindex);
 	sprintf(g_StringPointer, "%s\n", name);
 
 	return g_StringPointer;
@@ -402,7 +418,7 @@ char *endscreenMenuTextCurrentStageName3(struct menuitem *item)
 char *endscreenMenuTitleStageFailed(struct menuitem *item)
 {
 	sprintf(g_StringPointer, "%s: %s\n",
-			langGet(g_SoloStages[g_MissionConfig.stageindex].name3),
+			missionName3(g_MissionConfig.stageindex),
 			langGet(L_OPTIONS_277)); // "Failed"
 
 	return g_StringPointer;
@@ -454,8 +470,12 @@ void endscreenResetModels(void)
 #if VERSION >= VERSION_NTSC_1_0
 MenuItemHandlerResult endscreenHandleReplayLastLevel(s32 operation, struct menuitem *item, union handlerdata *data)
 {
-	if (operation == MENUOP_SET) {
-		g_MissionConfig.stagenum = g_SoloStages[g_MissionConfig.stageindex].stagenum;
+	switch (operation) {
+	case MENUOP_CHECKDISABLED:
+	case MENUOP_CHECKHIDDEN:
+		return 0;
+	case MENUOP_SET:
+		g_MissionConfig.stagenum = missionStagenum(g_MissionConfig.stageindex);
 		return menuhandlerAcceptMission(operation, NULL, data);
 	}
 
@@ -1386,12 +1406,13 @@ void endscreenSetCoopCompleted(void)
 {
 	if (g_CheatsActiveBank0 == 0 && g_CheatsActiveBank1 == 0) {
 #if VERSION >= VERSION_NTSC_1_0
-		if (g_GameFile.coopcompletions[g_MissionConfig.difficulty] & (1 << g_MissionConfig.stageindex)) {
+		if (missionCoopDone(g_MissionConfig.stageindex, g_MissionConfig.difficulty)) {
 			g_Menus[g_MpPlayerNum].endscreen.isfirstcompletion = true;
 		}
 #endif
 
-		g_GameFile.coopcompletions[g_MissionConfig.difficulty] |= (1 << g_MissionConfig.stageindex);
+		// The save for a campaign row, the sidecar for a mod row.
+		missionSetCoopDone(g_MissionConfig.stageindex, g_MissionConfig.difficulty);
 	}
 }
 
@@ -1555,20 +1576,22 @@ void endscreenPrepare(void)
 				}
 
 				// Set best time
-				prevbest = g_GameFile.besttimes[g_MissionConfig.stageindex][g_MissionConfig.difficulty];
+				prevbest = missionBestTime(g_MissionConfig.stageindex, g_MissionConfig.difficulty);
 
 				if (prevbest == 0) {
 					g_Menus[g_MpPlayerNum].endscreen.isfirstcompletion = true;
 				}
 
 				if (secs < prevbest || prevbest == 0) {
-					g_GameFile.besttimes[g_MissionConfig.stageindex][g_MissionConfig.difficulty] = secs;
+					// The save for a campaign row, the sidecar for a mod row.
+					missionSetBestTime(g_MissionConfig.stageindex, g_MissionConfig.difficulty, secs);
 				}
 #else
-				prevbest = g_GameFile.besttimes[g_MissionConfig.stageindex][g_MissionConfig.difficulty];
+				prevbest = missionBestTime(g_MissionConfig.stageindex, g_MissionConfig.difficulty);
 
 				if (secs < prevbest || prevbest == 0) {
-					g_GameFile.besttimes[g_MissionConfig.stageindex][g_MissionConfig.difficulty] = secs;
+					// The save for a campaign row, the sidecar for a mod row.
+					missionSetBestTime(g_MissionConfig.stageindex, g_MissionConfig.difficulty, secs);
 				}
 #endif
 

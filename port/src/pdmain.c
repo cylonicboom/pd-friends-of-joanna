@@ -27,6 +27,7 @@
 #include "game/music.h"
 #include "game/objectives.h"
 #include "game/pak.h"
+#include "asset.h"
 #include "game/pdmode.h"
 #include "game/player.h"
 #include "game/playermgr.h"
@@ -80,6 +81,7 @@
 #include "lib/vm.h"
 #include "mod.h"
 #include "mpsetups.h"
+#include "soloprogress.h"
 #include <unistd.h>
 #include "system.h"
 #include "savequeue.h"
@@ -90,8 +92,10 @@
 #include <ultra64.h>
 #include "prof.h"
 
+extern u32 g_NumModDirs;
 extern u8 *g_MempHeap;
 extern u32 g_MempHeapSize;
+extern bool gfx_external_textures_enabled;
 
 void rngSetSeed(u32 seed);
 
@@ -114,6 +118,44 @@ u32 var8005dd4c = 0x00000000;
 u32 var8005dd50 = 0x00000000;
 s32 g_MainChangeToStageNum = -1;
 bool g_MainIsDebugMenuOpen = false;
+
+/*
+ * Per-stagenum allocation overrides, from a modconfig's `allocation` key. The
+ * string is duplicated once per stagenum and replaced, not leaked, on a
+ * re-parse. See the lookup below for how it is consulted.
+ */
+static char *g_ModStageAllocation[NUM_STAGENUMS];
+
+void stageSetModAllocation(s32 stagenum, const char *string)
+{
+	char *dup;
+
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS || !string) {
+		return;
+	}
+
+	if (g_ModStageAllocation[stagenum] && strcmp(g_ModStageAllocation[stagenum], string) == 0) {
+		return;
+	}
+
+	dup = strDuplicate(string);
+
+	if (!dup) {
+		return;
+	}
+
+	free(g_ModStageAllocation[stagenum]);
+	g_ModStageAllocation[stagenum] = dup;
+}
+
+const char *stageGetModAllocation(s32 stagenum)
+{
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS) {
+		return NULL;
+	}
+
+	return g_ModStageAllocation[stagenum];
+}
 
 struct stageallocation g_StageAllocations8Mb[] = {
 	{ STAGE_CITRAINING,    "-ml0 -me0 -mgfx120 -mvtx98 -ma400"             },
@@ -177,7 +219,42 @@ struct stageallocation g_StageAllocations8Mb[] = {
 	{ STAGE_TEST_LAM,      "-ml0 -me0 -mgfx120 -mvtx98 -ma400"             },
 	{ STAGE_TEST_ARCH,     "-ml0 -me0 -mgfx200 -mvtx200 -ma400"            },
 	{ STAGE_TEST_LEN,      "-ml0 -me0 -mgfx120 -mvtx98 -ma300"             },
-	{ STAGE_TITLE,         "-ml0 -me0 -mgfx80 -mvtx20 -ma001"              },
+    // fojo (#352): the title stage hosts the profile picker (a file manager,
+    // like CI) over the slow stars, not just logos. vanilla's -mvtx20 / -ma001
+    // were overrun every frame the picker was up; give it CI's budget.
+    {STAGE_TITLE, "-ml0 -me0 -mgfx120 -mvtx98 -ma400"},
+#ifndef PLATFORM_N64
+    // GoldenEye X Mod
+    {STAGE_EXTRA1, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Frigate
+    {STAGE_EXTRA2, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Complex
+    {STAGE_EXTRA3, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Train
+    {STAGE_EXTRA4, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Archives
+    {STAGE_EXTRA5, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Aztec
+    {STAGE_EXTRA6, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Tample
+    {STAGE_EXTRA7, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Icicle Pyramid
+    {STAGE_EXTRA8, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Caves
+    {STAGE_EXTRA9, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"},  // Library
+    {STAGE_EXTRA10, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Facility
+    {STAGE_EXTRA11, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Bunker
+    {STAGE_EXTRA12, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Caverns
+    {STAGE_EXTRA13, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Basement
+    {STAGE_EXTRA14, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Egyptian
+    {STAGE_EXTRA15, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Stack
+    {STAGE_EXTRA16, "-ml0 -me0 -mgfx110 -mgfxtra80 -mvtx100 -ma700"}, // Runway
+    {STAGE_EXTRA17, "-ml0 -me0 -mgfx110 -mgfxtra80 -mvtx100 -ma700"}, // Control
+    // Kakariko Village Mod
+    {STAGE_EXTRA18, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Tawfret Ruins
+    {STAGE_EXTRA19, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Targitzan's Temple
+    // Goldfinger 64 Mod
+    {STAGE_EXTRA20, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Junkyard
+    {STAGE_EXTRA21, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Steel Mill
+    {STAGE_EXTRA22, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Mall
+    {STAGE_EXTRA23, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Tunnels
+    // Additional
+    {STAGE_EXTRA24, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // Rogue
+    {STAGE_EXTRA25, "-ml0 -me0 -mgfx120 -mvtx200 -ma400"}, // Paradox
+    {STAGE_EXTRA26, "-ml0 -me0 -mgfx200 -mvtx200 -ma400"}, // War Colors
+#endif
 	{ 0,                   "-ml0 -me0 -mgfx120 -mvtx98 -ma300"             },
 };
 
@@ -211,7 +288,10 @@ struct stageallocation g_StageAllocations4Mb[] = {
 	{ STAGE_TEST_MP20,     "-ml0 -me0 -mgfx96 -mvtx96 -ma115"              },
 	{ STAGE_TEST_LEN,      "-ml0 -me0 -mgfx100 -mvtx96 -ma120"             },
 	{ STAGE_4MBMENU,       "-mgfx100 -mvtx50 -ma50"                        },
-	{ STAGE_TITLE,         "-ml0 -me0 -mgfx80 -mvtx20 -ma001"              },
+    // fojo (#352): the title stage hosts the profile picker (a file manager,
+    // like CI) over the slow stars, not just logos. vanilla's -mvtx20 / -ma001
+    // were overrun every frame the picker was up; give it CI's budget.
+    {STAGE_TITLE, "-ml0 -me0 -mgfx120 -mvtx98 -ma400"},
 	{ 0,                   "-ml0 -me0 -mgfx100 -mvtx96 -ma300"             },
 };
 
@@ -236,6 +316,11 @@ void mainInit(void)
 	dmaInit();
 	amgrInit();
 	varsInit();
+  // stagenum init for mod loading
+  for (s32 i = 0; i < ARRAYCOUNT(g_ModStageNums); ++i) {
+    // Assume any mod-specific stages use the master mod's ssettings
+    g_ModStageNums[i] = 0;
+  }
 	mempInit();
 	memaInit();
 	joyInit();
@@ -266,6 +351,30 @@ void mainInit(void)
 	challengesInit();
 	utilsInit();
 	texInit();
+  // capture vanilla surface types
+  // so we can restore them later if needed
+  extern struct texturesurfaceconfig g_VanillaTextures[NUM_TEXTURES];
+  for (s32 i = 0; i < NUM_TEXTURES; i++) {
+    g_VanillaTextures[i].surfacetype = g_Textures[i].surfacetype;
+    g_VanillaTextures[i].soundsurfacetype = g_Textures[i].soundsurfacetype;
+  }
+  if (fsGetModDir()) {
+    modInit();
+    // load all mods, then load mod 0 again
+    for (s32 i = 0; i < g_NumModDirs; ++i) {
+      g_ModNum = i;
+      modConfigLoad(MOD_CONFIG_FNAME);
+    }
+    g_ModNum = 0;
+    modConfigLoad(MOD_CONFIG_FNAME);
+  }
+
+  // Build the arena list once every modconfig has been read. With no
+  // mod-declared MP stage this leaves g_MpArenas on the vanilla table and
+  // g_NumMpArenaGroups at 0, which is the unmodded game's exact state.
+  mpArenasRebuild();
+  modStageRegReport();
+
 	langInit();
 	lvInit();
 	cheatsInit();
@@ -289,9 +398,581 @@ void mainInit(void)
 	g_MainIsBooting = 0;
 }
 
-void mainProc(void)
+/*
+ * The asset command line: the engine as a file tool.
+ *
+ *   pd --asset ls   <path>              one item per line: canonical path, size
+ *   pd --asset test <path>[,<path>...]  exit 0 if every path exists, 1 if not
+ *   pd --asset stat <path>[,<path>...]  one line per path: rc, path, owner, id, sub, exists, size
+ *   pd --asset get  <path> [--asset-out <file>]   the bytes, to the file or stdout
+ *   pd --asset get  <container> --asset-out <dir>  every item under it, one file each
+ *   pd --asset link <path>              what the path links to (stage field, head...)
+ *   pd --asset find <drive:[/owner/]glob>  names matching, * and ? wildcards, case-blind
+ *   pd --asset count <drive:[/owner]>   how many, and for file: how many per leading letter
+ *   pd --asset info                     the build, the ROM, the roster, the rom sources
+ *   --asset-json                        stat, ls, find and info emit JSON
+ *
+ * The verbs are `pdt rom`'s (list, files, extract, info, search, count) over
+ * every drive instead of one ROM image, so a Python ROM reader is not
+ * needed for anything the engine already knows.
+ *
+ * Runs once every table the drives read is populated and before any stage
+ * loads, then exits. Answers come off the live modloader - the roster, the
+ * mounted rom sources, the per-mod filetables - so they are the game's
+ * answers, not a ROM parser's. Logs go to stderr so stdout is the result.
+ * This is what `pdt asset` calls; --asset-probe is the older spelling of
+ * `stat` and stays for the scripts that use it.
+ */
+struct assetCliLsCtx {
+  s32 json;
+  s32 count;
+};
+
+static void assetCliJsonString(const char *s)
 {
+  putchar('"');
+  for (; s && *s; ++s) {
+    if (*s == '"' || *s == '\\') {
+      putchar('\\');
+    }
+    putchar(*s);
+  }
+  putchar('"');
+}
+
+static void assetCliStatLine(const char *given, s32 rc, const struct assetref *ref, s32 json)
+{
+  char path[160] = "";
+  u32 size = 0;
+  s32 exists = 0;
+  void *data = NULL;
+
+  if (rc == ASSET_OK) {
+    assetFormat(ref, path, sizeof(path));
+    exists = assetExists(ref);
+    data = assetLoad(ref, &size);
+  }
+
+  if (json) {
+    printf("{\"given\":");
+    assetCliJsonString(given);
+    printf(",\"rc\":%d,\"path\":", rc);
+    assetCliJsonString(path[0] ? path : NULL);
+    printf(",\"owner\":%d,\"id\":%d,\"sub\":%d,\"via\":%d,\"exists\":%d,\"load\":%s,\"size\":%u}\n",
+        ref->owner, ref->id, ref->sub, ref->via, exists, data ? "true" : "false", size);
+  } else {
+    printf("%s\trc=%d\tpath=%s\towner=%d\tid=%d\tsub=%d\texists=%d\tload=%s\tsize=%u\n",
+        given, rc, path[0] ? path : "-", ref->owner, ref->id, ref->sub, exists,
+        data ? "yes" : "no", size);
+  }
+}
+
+static s32 assetCliLsVisit(const struct assetref *ref, const char *name, void *vctx)
+{
+  struct assetCliLsCtx *ctx = (struct assetCliLsCtx *)vctx;
+  char path[160] = "";
+
+  assetFormat(ref, path, sizeof(path));
+  ctx->count++;
+
+  if (ctx->json) {
+    printf("{\"path\":");
+    assetCliJsonString(path);
+    printf(",\"name\":");
+    assetCliJsonString(name);
+    printf(",\"owner\":%d,\"id\":%d,\"sub\":%d}\n", ref->owner, ref->id, ref->sub);
+  } else {
+    printf("%s\n", path[0] ? path : name);
+  }
+
+  return 1;
+}
+
+/* walk a comma-separated list; fn returns 0 to make the whole run fail */
+static s32 assetCliEach(const char *list, s32 (*fn)(const char *path, void *ctx), void *ctx)
+{
+  char buf[2048];
+  char *cursor = buf;
+  s32 ok = 1;
+
+  snprintf(buf, sizeof(buf), "%s", list);
+
+  while (cursor && *cursor) {
+    char *comma = strchr(cursor, ',');
+
+    if (comma) {
+      *comma = '\0';
+    }
+
+    if (!fn(cursor, ctx)) {
+      ok = 0;
+    }
+
+    cursor = comma ? comma + 1 : NULL;
+  }
+
+  return ok;
+}
+
+static s32 assetCliStatOne(const char *path, void *ctx)
+{
+  struct assetref ref;
+  s32 rc = assetResolve(path, &ref);
+
+  assetCliStatLine(path, rc, &ref, *(s32 *)ctx);
+  return 1;
+}
+
+static s32 assetCliTestOne(const char *path, void *ctx)
+{
+  struct assetref ref;
+  s32 ok = assetResolve(path, &ref) == ASSET_OK && assetExists(&ref) == 1;
+
+  (void)ctx;
+  printf("%s\t%s\n", ok ? "yes" : "no", path);
+  return ok;
+}
+
+static s32 assetCliLinkOne(const char *path, void *ctx)
+{
+  struct assetref ref;
+  struct assetref target;
+  char out[160] = "";
+  s32 rc = assetResolve(path, &ref);
+
+  (void)ctx;
+
+  if (rc == ASSET_OK && assetLink(&ref, &target) == ASSET_OK) {
+    assetFormat(&target, out, sizeof(out));
+  }
+
+  printf("%s\t%s\n", path, out[0] ? out : "-");
+  return out[0] != '\0';
+}
+
+/* * and ? only, case-blind; no character classes, no escapes. Enough for
+ * "Chead*", "*setup*Z", "bg_mp?_*" and the like, and one function instead
+ * of fnmatch on a platform set that includes MSVC. */
+static s32 assetCliGlob(const char *pat, const char *s)
+{
+  while (*pat) {
+    if (*pat == '*') {
+      while (*pat == '*') {
+        pat++;
+      }
+
+      if (!*pat) {
+        return 1;
+      }
+
+      for (; *s; ++s) {
+        if (assetCliGlob(pat, s)) {
+          return 1;
+        }
+      }
+
+      return 0;
+    }
+
+    if (!*s) {
+      return 0;
+    }
+
+    if (*pat != '?' && tolower((unsigned char)*pat) != tolower((unsigned char)*s)) {
+      return 0;
+    }
+
+    pat++;
+    s++;
+  }
+
+  return *s == '\0';
+}
+
+struct assetCliFindCtx {
+  const char *glob;
+  s32 json;
+  s32 count;
+};
+
+static s32 assetCliFindVisit(const struct assetref *ref, const char *name, void *vctx)
+{
+  struct assetCliFindCtx *ctx = (struct assetCliFindCtx *)vctx;
+  const char *base = strrchr(name, '/');
+
+  /* match the whole name and, separately, its basename: a vanilla file is
+   * "bgdata/bg_mp8.seg" and a modder types "bg_mp8*" */
+  if (!assetCliGlob(ctx->glob, name) && !(base && assetCliGlob(ctx->glob, base + 1))) {
+    return 1;
+  }
+
+  {
+    struct assetCliLsCtx ls = { ctx->json, 0 };
+    assetCliLsVisit(ref, name, &ls);
+  }
+
+  ctx->count++;
+  return 1;
+}
+
+struct assetCliCountCtx {
+  s32 total;
+  s32 byLetter[128];
+};
+
+static s32 assetCliCountVisit(const struct assetref *ref, const char *name, void *vctx)
+{
+  struct assetCliCountCtx *ctx = (struct assetCliCountCtx *)vctx;
+  const char *base = strrchr(name, '/');
+  unsigned char c;
+
+  (void)ref;
+  ctx->total++;
+  c = (unsigned char)(base ? base[1] : name[0]);
+
+  if (c < 128) {
+    ctx->byLetter[c]++;
+  }
+
+  return 1;
+}
+
+struct assetCliGetAllCtx {
+  const char *dir;
+  s32 written;
+  s32 failed;
+};
+
+/* An item name can contain '/', and the part before it can itself be an
+ * item: mod_fojo has the head "CheadX" AND its textures "CheadX/0116.bin",
+ * which no filesystem can hold as a file and a directory of one name. So
+ * the export is flat and the '/' becomes "__": CheadX and CheadX__0116.bin
+ * side by side, every head's 0116.bin distinct. The same rule as pdt rom's
+ * extract, which is flat too. */
+static void assetCliFlatten(const char *name, char *dst, u32 len)
+{
+  u32 w = 0;
+
+  for (const char *r = name; *r && w + 3 < len; ++r) {
+    if (*r == '/') {
+      dst[w++] = '_';
+      dst[w++] = '_';
+    } else {
+      dst[w++] = *r;
+    }
+  }
+
+  dst[w] = '\0';
+}
+
+static s32 assetCliGetAllVisit(const struct assetref *ref, const char *name, void *vctx)
+{
+  struct assetCliGetAllCtx *ctx = (struct assetCliGetAllCtx *)vctx;
+  char out[FS_MAXPATH];
+  u32 size = 0;
+  void *data = assetLoad(ref, &size);
+  FILE *f;
+
+  if (!data) {
+    /* a stage row, a mod entry, a texture with nothing behind it: not
+     * bytes, not a failure */
+    return 1;
+  }
+
+  {
+    char flat[FS_MAXPATH];
+
+    assetCliFlatten(name, flat, sizeof(flat));
+    snprintf(out, sizeof(out), "%s/%s", ctx->dir, flat);
+  }
+
+  f = fopen(out, "wb");
+
+  if (!f || fwrite(data, 1, size, f) != size) {
+    fprintf(stderr, "--asset get: could not write %s\n", out);
+    ctx->failed++;
+  } else {
+    ctx->written++;
+  }
+
+  if (f) {
+    fclose(f);
+  }
+
+  return 1;
+}
+
+static s32 assetCliInfoCount(const char *root)
+{
+  struct assetCliCountCtx ctx;
+  memset(&ctx, 0, sizeof(ctx));
+  return assetEnumerate(root, assetCliCountVisit, &ctx) >= 0 ? ctx.total : 0;
+}
+
+static void assetCliInfo(s32 json)
+{
+  static const char *const roots[] = { "file:/vanilla", "file:", "tex:", "stage:", "head:", "body:", "hand:", "seg:", "rom:", "mod:" };
+  s32 counts[10];
+  const char *version =
+#ifdef VERSION_HASH
+    VERSION_BRANCH " " VERSION_HASH " (" VERSION_TARGET ")";
+#else
+    "unknown";
+#endif
+
+  for (u32 i = 0; i < 10; ++i) {
+    counts[i] = assetCliInfoCount(roots[i]);
+  }
+
+  if (json) {
+    printf("{\"version\":");
+    assetCliJsonString(version);
+    printf(",\"basedir\":");
+    assetCliJsonString(fsGetBaseDir());
+    printf(",\"rom\":{\"present\":%s,\"size\":%u},\"mods\":[", g_RomFile ? "true" : "false", g_RomFileSize);
+
+    for (u32 i = 0; i < g_NumModDirs; ++i) {
+      printf("%s", i ? "," : "");
+      assetCliJsonString(modDirs[i]);
+    }
+
+    printf("],\"romsources\":[");
+
+    for (s32 i = 0; i < romsourceCount(); ++i) {
+      const char *id = NULL;
+      const char *file = NULL;
+      u8 mounted = 0;
+
+      romsourceInfo(i, &id, &file, &mounted);
+      printf("%s{\"id\":", i ? "," : "");
+      assetCliJsonString(id);
+      printf(",\"file\":");
+      assetCliJsonString(file);
+      printf(",\"mounted\":%s}", mounted ? "true" : "false");
+    }
+
+    printf("],\"counts\":{");
+
+    for (u32 i = 0; i < 10; ++i) {
+      printf("%s", i ? "," : "");
+      assetCliJsonString(roots[i]);
+      printf(":%d", counts[i]);
+    }
+
+    printf("}}\n");
+    return;
+  }
+
+  printf("version\t%s\n", version);
+  printf("basedir\t%s\n", fsGetBaseDir());
+  printf("rom\t%s\t%u bytes\n", g_RomFile ? "loaded" : "none", g_RomFileSize);
+
+  for (u32 i = 0; i < g_NumModDirs; ++i) {
+    printf("mod\t%u\t%s\n", i, modDirs[i]);
+  }
+
+  for (s32 i = 0; i < romsourceCount(); ++i) {
+    const char *id = NULL;
+    const char *file = NULL;
+    u8 mounted = 0;
+
+    romsourceInfo(i, &id, &file, &mounted);
+    printf("romsource\t%s\t%s\t%s\n", id, mounted ? "mounted" : "missing", file);
+  }
+
+  for (u32 i = 0; i < 10; ++i) {
+    printf("count\t%s\t%d\n", roots[i], counts[i]);
+  }
+}
+
+static void assetCliFromArgs(void)
+{
+  const char *verb = sysArgGetString("--asset");
+  const char *probe = sysArgGetString("--asset-probe");
+  const char *out = sysArgGetString("--asset-out");
+  const s32 json = sysArgCheck("--asset-json");
+  const char *arg;
+  s32 status = 0;
+
+  if (probe && probe[0]) {
+    /* the older spelling: stat, text, and the name it had */
+    s32 j = json;
+    assetCliEach(probe, assetCliStatOne, &j);
+    fflush(stdout);
+    // _exit, not exit: the atexit cleanup writes pd.ini and this runs before
+    // the guest players' [MpPlayer.PlayerN] sections are bound, so their
+    // properties would be dropped. See mpsetupProbeFromArgs.
+    _exit(0);
+  }
+
+  if (!verb || !verb[0]) {
+    return;
+  }
+
+  arg = sysArgGetString2("--asset");
+
+  if (!strcmp(verb, "info")) {
+    assetCliInfo(json);
+    fflush(stdout);
+    _exit(0);
+  }
+
+  if (!arg) {
+    fprintf(stderr, "--asset %s: a path is required\n", verb);
+    _exit(2);
+  }
+
+  if (!strcmp(verb, "ls")) {
+    struct assetCliLsCtx ctx = { json, 0 };
+    s32 n = assetEnumerate(arg, assetCliLsVisit, &ctx);
+
+    if (n < 0) {
+      fprintf(stderr, "--asset ls %s: rc=%d\n", arg, n);
+      status = 1;
+    }
+  } else if (!strcmp(verb, "stat")) {
+    s32 j = json;
+    assetCliEach(arg, assetCliStatOne, &j);
+  } else if (!strcmp(verb, "test")) {
+    status = assetCliEach(arg, assetCliTestOne, NULL) ? 0 : 1;
+  } else if (!strcmp(verb, "link")) {
+    status = assetCliEach(arg, assetCliLinkOne, NULL) ? 0 : 1;
+  } else if (!strcmp(verb, "find")) {
+    /* drive:[/owner/]glob - the glob is the last segment unless the path
+     * is a bare drive, and the container it is searched under is the rest */
+    char root[256];
+    const char *slash = strrchr(arg, '/');
+    struct assetCliFindCtx ctx = { NULL, json, 0 };
+    s32 n;
+
+    if (slash && slash[1]) {
+      u32 len = (u32)(slash - arg);
+
+      if (len >= sizeof(root)) {
+        fprintf(stderr, "--asset find: path too long\n");
+        _exit(2);
+      }
+
+      memcpy(root, arg, len);
+      root[len] = '\0';
+      ctx.glob = slash + 1;
+
+      /* "file:/Chead*" - the segment before the glob was the drive, not an
+       * owner; assetEnumerate wants "file:" or "file:/" for the root and
+       * would otherwise read "Chead*" as an owner it cannot find */
+    } else {
+      snprintf(root, sizeof(root), "%s", arg);
+      ctx.glob = "*";
+    }
+
+    n = assetEnumerate(root, assetCliFindVisit, &ctx);
+
+    if (n < 0) {
+      /* the segment before the glob may have been an owner the enumerate
+       * could not split; try the whole thing as a root with no glob */
+      fprintf(stderr, "--asset find %s: rc=%d under %s\n", arg, n, root);
+      status = 1;
+    } else if (!ctx.count) {
+      status = 1;
+    }
+  } else if (!strcmp(verb, "count")) {
+    struct assetCliCountCtx ctx;
+    s32 n;
+
+    memset(&ctx, 0, sizeof(ctx));
+    n = assetEnumerate(arg, assetCliCountVisit, &ctx);
+
+    if (n < 0) {
+      fprintf(stderr, "--asset count %s: rc=%d\n", arg, n);
+      status = 1;
+    } else if (json) {
+      s32 first = 1;
+
+      printf("{\"path\":");
+      assetCliJsonString(arg);
+      printf(",\"total\":%d,\"byLetter\":{", ctx.total);
+
+      for (s32 c = 0; c < 128; ++c) {
+        if (ctx.byLetter[c]) {
+          printf("%s\"%c\":%d", first ? "" : ",", (char)c, ctx.byLetter[c]);
+          first = 0;
+        }
+      }
+
+      printf("}}\n");
+    } else {
+      printf("total\t%d\n", ctx.total);
+
+      for (s32 c = 0; c < 128; ++c) {
+        if (ctx.byLetter[c]) {
+          printf("%c\t%d\n", (char)c, ctx.byLetter[c]);
+        }
+      }
+    }
+  } else if (!strcmp(verb, "get") && out && out[0] && strcmp(out, "-") && assetEnumerate(arg, assetCliCountVisit, &(struct assetCliCountCtx){0}) > 0) {
+    /* a container: every item under it, one file each, into the dir */
+    struct assetCliGetAllCtx ctx = { out, 0, 0 };
+
+    /* mkdir's EEXIST is fine; a dir that cannot be made shows up as write
+     * failures below, one per file */
+    fsCreateDir(out);
+    assetEnumerate(arg, assetCliGetAllVisit, &ctx);
+    fprintf(stderr, "%s: %d file(s) -> %s%s\n", arg, ctx.written, out,
+        ctx.failed ? " (with failures)" : "");
+    status = ctx.failed ? 1 : 0;
+  } else if (!strcmp(verb, "get")) {
+    struct assetref ref;
+    u32 size = 0;
+    void *data = NULL;
+    s32 rc = assetResolve(arg, &ref);
+
+    if (rc == ASSET_OK) {
+      data = assetLoad(&ref, &size);
+    }
+
+    if (!data) {
+      fprintf(stderr, "--asset get %s: rc=%d, nothing to load\n", arg, rc);
+      status = 1;
+    } else if (out && out[0] && strcmp(out, "-")) {
+      FILE *f = fopen(out, "wb");
+
+      if (!f || fwrite(data, 1, size, f) != size) {
+        fprintf(stderr, "--asset get %s: could not write %s\n", arg, out);
+        status = 1;
+      } else {
+        fprintf(stderr, "%s: %u bytes -> %s\n", arg, size, out);
+      }
+
+      if (f) {
+        fclose(f);
+      }
+    } else {
+      fwrite(data, 1, size, stdout);
+    }
+  } else {
+    fprintf(stderr, "--asset %s: unknown verb (ls, stat, test, link, get, find, count, info)\n", verb);
+    status = 2;
+  }
+
+  fflush(stdout);
+  _exit(status);
+}
+
+void mainProc(void) {
 	mainInit();
+	modScanAllMods();
+  modCacheAllConfigs();
+  modStageDumpOwnership("scan");
+  for (s32 i = 0; i < g_NumModDirs; i++) {
+    sysLogPrintf(LOG_NOTE, "mainProc: initial modSwitch for mod %d", i);
+    modSwitch(i, -1);
+  }
+  sysLogPrintf(LOG_NOTE, "mainProc: caching all mod configs");
+  sysLogPrintf(LOG_NOTE, "mainProc: initial modSwitch for mod 0");
+  modSwitch(0, -1);
+  assetCliFromArgs();
+  mpsetupProbeFromArgs();
+  soloProgressProbeFromArgs();
 	rdpInit();
 	sndInit();
 
@@ -425,7 +1106,19 @@ void mainLoop(void)
 					}
 				}
 
+        // A modconfig's `allocation` for this stage wins over the table. The
+        // table has rows for STAGE_EXTRA1..26 only; a level row past that used
+        // to run on the terminator's string (-ma300), and the key was refused
+        // for it. Now the key stores here, and a level row with no entry and
+        // no key gets the MP string every authored MP row carries.
+        if (stageGetModAllocation(g_StageNum)) {
+          sysLogPrintf(LOG_NOTE, "stage 0x%02x allocation from its modconfig: %s", g_StageNum, stageGetModAllocation(g_StageNum));
+          argSetString((char *)stageGetModAllocation(g_StageNum));
+        } else if (g_StageAllocations8Mb[index].stagenum == 0 && g_StageNum < STAGE_TITLE) {
+          argSetString(STAGE_ALLOCATION_MP_DEFAULT);
+        } else {
 				argSetString(g_StageAllocations8Mb[index].string);
+        }
 			}
 		}
 
@@ -509,6 +1202,7 @@ void mainLoop(void)
 		joyReset();
 		dhudReset();
 		zbufReset(g_StageNum);
+    langReset(g_StageNum);
 		lvReset(g_StageNum);
 		viReset(g_StageNum);
 		frametimeCalculate();
@@ -551,7 +1245,27 @@ void mainLoop(void)
 		viBlack(true);
 		pak0f116994();
 
+    if (g_MainChangeToStageNum == STAGE_TITLE) {
+      // Switch to boot mod (mod_fojo)
+      s32 bootMod = 0;
+      for (s32 i = 0; i < g_NumModDirs; ++i) {
+        if (strstr(modDirs[i], "mod_fojo")) {
+          bootMod = i;
+          break;
+        }
+      }
+      modSwitch(bootMod, -1);
+    } else {
+      sysLogPrintf(LOG_NOTE, "mainLoop: switching to stage 0x%02x",
+                   g_MainChangeToStageNum);
+      // Switch to the mod that owns this stage
+      modSwitch(-1, g_MainChangeToStageNum);
+    }
+
 		g_StageNum = g_MainChangeToStageNum;
+    sysLogPrintf(LOG_NOTE,
+                 "mainLoop: clearing g_MainChangeToStageNum (was 0x%02x)",
+                 g_MainChangeToStageNum);
 		g_MainChangeToStageNum = -1;
 	}
 }
@@ -564,6 +1278,11 @@ void mainTick(void)
 	s32 i;
 
 	if (g_MainChangeToStageNum < 0) {
+    if (inputKeyJustPressed(VK_F2) && inputGetKeyModState() & KM_SHIFT) {
+      bool enabled = videoGetExternalTextures();
+      videoSetExternalTextures(!enabled);
+    }
+
 		frametimeCalculate();
 		profileReset();
 		profileSetMarker(PROFILE_MAINTICK_START);
@@ -662,6 +1381,23 @@ void mainEndStage(void)
 void mainChangeToStage(s32 stagenum)
 {
 	pak0f11c6d0();
+
+  // If returning to title screen, ensure we reload the boot mod (mod_fojo)
+  if (stagenum == STAGE_TITLE) {
+    // Find mod_fojo index
+    s32 fojoIndex = -1;
+    for (s32 i = 0; i < g_NumModDirs; ++i) {
+      if (strstr(modDirs[i], "mod_fojo")) {
+        fojoIndex = i;
+        break;
+      }
+    }
+
+    if (fojoIndex >= 0) {
+      // Switch to mod_fojo, no specific level (will go to title)
+      modSwitch(fojoIndex, -1);
+    }
+  }
 
 	g_MainChangeToStageNum = stagenum;
 }

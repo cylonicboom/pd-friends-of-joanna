@@ -17,6 +17,13 @@
 
 extern uintptr_t gfxFramebuffer;
 
+struct GfxTextureDebugInfo {
+    uint8_t type;
+    uint16_t id;
+    uint32_t texnum;
+    uint32_t texture_id;
+};
+
 struct GfxRenderingAPI;
 struct GfxWindowManagerAPI;
 
@@ -25,6 +32,8 @@ struct TextureCacheKey {
     const uint8_t* palette_addrs[2];
     uint8_t fmt, siz;
     uint8_t palette_index;
+    uint64_t ext_key;
+    uint16_t id_mask;
 
     bool operator==(const TextureCacheKey&) const noexcept = default;
 
@@ -43,6 +52,13 @@ struct TextureCacheValue {
     uint32_t texture_id;
     uint8_t cms, cmt;
     bool linear_filter;
+    // Actual dimensions passed to upload_texture() for this entry -- the single
+    // source of truth for UV normalization, since more than one code path can
+    // decide what to upload (tile rect vs TMEM line size, ext_tex, etc.).
+    uint32_t width, height;
+    // uploaded with a mip chain (drawn with G_TL_LOD, or three-point filtering
+    // on); only such an entry may be sampled with a *_MIPMAP_* min filter
+    bool mipmapped;
 
     std::list<struct TextureCacheMapIter>::iterator lru_location;
 };
@@ -54,6 +70,12 @@ struct TextureCacheMapIter {
 extern "C" {
 
 #include "gfx_api.h"
+
+uint32_t gfx_get_debug_texture_count(void);
+bool gfx_get_debug_texture(uint32_t index, struct GfxTextureDebugInfo *info);
+bool gfx_get_submitted_debug_texture(struct GfxTextureDebugInfo *info);
+void gfx_submit_debug_texture_gdl(Gfx *gdl);
+void gfx_forget_debug_texture_data(const void *data);
 
 }
 

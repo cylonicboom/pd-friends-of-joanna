@@ -32,6 +32,8 @@
 #include "platform.h"
 #include "system.h"
 
+#define DLIGHT(...) if (getenv("PD_DEBUG_DLIGHTS")) { sysLogPrintf(LOG_NOTE, "DLIGHT " __VA_ARGS__); }
+
 const char var7f1a78e0[] = "LIGHTS : Hit occured on light %d in room %d\n";
 const char var7f1a7910[] = "L2(%d) -> ";
 const char var7f1a791c[] = "L2 -> BUILD LIGHTS TRANSFER TABLE - Starting\n";
@@ -401,6 +403,9 @@ void roomInitLights(s32 roomnum)
 				&& roomnum == 0x000f) // freight elevator shaft
 			|| ((g_StageIndex == STAGEINDEX_DEFECTION || g_StageIndex == STAGEINDEX_EXTRACTION || g_StageIndex == STAGEINDEX_MBR)
 				&& roomnum == 0x0001) // moon
+#ifndef PLATFORM_N64 // Suburb Mod
+			|| (g_StageIndex == STAGEINDEX_TEST_ARCH && roomnum == 0x0001) // Suburb
+#endif
 			|| ((g_StageIndex == STAGEINDEX_SKEDARRUINS || g_StageIndex == STAGEINDEX_WAR)
 				&& roomnum == 0x0002) // fake sky
 			|| ((s32)g_StageIndex == STAGEINDEX_TEST_OLD
@@ -586,6 +591,8 @@ void func0f001c0c(void)
 
 	if (1);
 	for (g_NumPortals = 0; g_BgPortals[g_NumPortals].verticesoffset != 0; g_NumPortals++);
+	DLIGHT("portals count=%d ptr=%p firstOffset=0x%x rooms=%d",
+		g_NumPortals, g_BgPortals, g_BgPortals[0].verticesoffset, g_Vars.roomcount);
 
 	if (g_NumPortals == 0) {
 		return;
@@ -642,7 +649,13 @@ void func0f001c0c(void)
 		}
 	}
 
+#ifdef PLATFORM_N64
 	if (g_Vars.stagenum == STAGE_EXTRACTION || g_Vars.stagenum == STAGE_DEFECTION) {
+#else // Suburb Mod
+	if (g_Vars.stagenum == STAGE_EXTRACTION
+			|| g_Vars.stagenum == STAGE_DEFECTION
+			|| g_Vars.stagenum == STAGE_TEST_ARCH ) {
+#endif
 		var80061438[98] = false;
 		var80061438[100] = false;
 	}
@@ -1723,8 +1736,11 @@ void func0f004c6c(void)
 	}
 
 	s4 = align16(s4);
+	DLIGHT("dist begin portals=%d rowIndexBytes=%d rowDataBytes=%d",
+		g_NumPortals, sp38, s4);
 	ptr = mempAlloc(align16(s4), MEMPOOL_STAGE);
 	var80061430 = (void *)ptr;
+	DLIGHT("dist lookup ptr=%p allocated=%d", ptr, align16(s4));
 
 	ptr += sp38;
 
@@ -1746,6 +1762,8 @@ void func0f004c6c(void)
 	align16((s32)s4);
 
 	ptr = mempGetNextStageAllocation();
+	DLIGHT("dist workspace ptr=%p bytes=%d queueBytes=%d visibilityBytes=%d rowPointersBytes=%d matrixBytes=%d",
+		ptr, s4, sp44, sp40, sp38, g_NumPortals * sp34);
 	var8009cad0 = (void *)ptr;
 	ptr += sp44;
 
@@ -1772,6 +1790,7 @@ void func0f004c6c(void)
 			var8006142c[i][j] = 0x8009;
 		}
 	}
+	DLIGHT("dist rows initialized portals=%d rows=%p", g_NumPortals, var8006142c);
 
 	for (i = 0; i < g_NumPortals; i++) {
 		var8009cad8[i] = portalGetXluFrac(i) > 0.5f;

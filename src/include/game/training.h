@@ -71,6 +71,11 @@ struct chrbio *ciGetChrBioByBodynum(u32 bodynum);
 char *ciGetChrBioDescription(void);
 s32 ciGetNumUnlockedChrBios(void);
 s32 ciGetChrBioBodynumBySlot(s32 slot);
+
+static inline char *chrBioText(uintptr_t val, u32 flags)
+{
+	return (flags & CHRBIO_FLAG_LITERAL) ? (char *)val : langGet((u32)val);
+}
 struct miscbio *ciGetMiscBio(s32 index);
 bool ciIsMiscBioUnlocked(s32 index);
 s32 ciGetNumUnlockedMiscBios(void);

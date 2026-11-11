@@ -3845,7 +3845,12 @@ void chrChoke(struct chrdata *chr, s32 choketype)
 		}
 	}
 
-	if (g_HeadsAndBodies[chr->headnum].ismale) {
+	// headnum is a runtime index into an array a mod grows, so it is checked
+	// before it is used. An out of range one reads plausible garbage rather
+	// than crashing, and the only thing it decides here is which set of argh
+	// and cough samples the chr gets - which is exactly why nobody noticed.
+	if (chr->headnum >= 0 && chr->headnum < g_NumHeadsAndBodies
+			&& g_HeadsAndBodies[chr->headnum].ismale) {
 		male = true;
 	}
 
@@ -3868,6 +3873,37 @@ void chrChoke(struct chrdata *chr, s32 choketype)
 			if (nextindexdrcaroll >= ARRAYCOUNT(sounds)) {
 				nextindexdrcaroll = 0;
 			}
+		}
+	} else if (chr->bodynum == BODY_TESTCHR) { // Dr. Caroll
+																						 // // TODO: setup to use lookups
+		s16 sounds[] = {
+			SFX_ARGH_DRCAROLL_0240,
+			SFX_ARGH_DRCAROLL_024C,
+			SFX_ARGH_DRCAROLL_0250,
+			SFX_ARGH_DRCAROLL_0251,
+			SFX_ARGH_DRCAROLL_0259,
+			SFX_ARGH_DRCAROLL_025A,
+		};
+
+		soundnum = sounds[nextindexdrcaroll];
+		nextindexdrcaroll++;
+
+		if (nextindexdrcaroll >= ARRAYCOUNT(sounds)) {
+			nextindexdrcaroll = 0;
+		}
+	} else if (chr->bodynum == BODY_PRESIDENT_CLONE) { // Skedar
+																										 // todo: setup to use lookups
+		s16 sounds[] = {
+			SFX_SKEDAR_ROAR_052D,
+			SFX_SKEDAR_ROAR_052E,
+			SFX_SKEDAR_ROAR_052F,
+		};
+
+		soundnum = sounds[rngRandom() % 3];
+		nextindexskedar++;
+
+		if (nextindexskedar >= ARRAYCOUNT(sounds)) {
+			nextindexskedar = 0;
 		}
 	} else if (chr->headnum == HEAD_THEKING
 			|| chr->headnum == HEAD_ELVIS

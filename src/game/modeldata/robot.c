@@ -61,7 +61,7 @@ struct skeleton g_SkelRobot = {
 	SKEL_ROBOT, ARRAYCOUNT(g_SkelRobotJoints), g_SkelRobotJoints,
 };
 
-struct headorbody g_HeadsAndBodies[] = {
+struct headorbody g_HeadsAndBodiesOriginal[] = {
 	//           ismale
 	//           |                                  height
 	//           |                                  |
@@ -93,7 +93,11 @@ struct headorbody g_HeadsAndBodies[] = {
 	{ /*0x0012*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADMARK2,       1,    1,                0, 0                          },
 	{ /*0x0013*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADCHRIST,      1,    1,                0, 0                          },
 	{ /*0x0014*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADRUSS,        1,    1,                0, 0                          },
+#ifdef PLATFORM_N64
 	{ /*0x0015*/ 1, 1, 0, HEADBODYTYPE_MAIAN,       13,  FILE_CHEADGREY,        1,    1,                0, 0                          },
+#else // PD Plus Mod
+	{ /*0x0015*/ 0, 1, 0, HEADBODYTYPE_FEMALE,      13,  FILE_CHEADGREY,        1,    1,                0, 0                          }, // Joannna (JP version)
+#endif
 	{ /*0x0016*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADDARLING,     1,    1,                0, 0                          },
 	{ /*0x0017*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADROBERT,      1,    1,                0, 0                          },
 	{ /*0x0018*/ 1, 1, 0, HEADBODYTYPE_DEFAULT,     13,  FILE_CHEADBEAU,        1,    1,                0, 0                          },
@@ -233,6 +237,11 @@ struct headorbody g_HeadsAndBodies[] = {
 	{ /*0x0096*/ 0, 0, 0, HEADBODYTYPE_FEMALE,      159, FILE_CDARK_NEGOTIATOR, 1,    0.95305162668228, 0, FILE_GHAND_JOAF1           },
 	{ /*0x0097*/ 0, 0, 0, HEADBODYTYPE_DEFAULT,     0,   0,                     1,    0,                0, FILE_GCOMBATHANDSLOD       },
 };
+
+struct headorbody *g_HeadsAndBodies = g_HeadsAndBodiesOriginal;
+s32 g_NumHeadsAndBodies = ARRAYCOUNT(g_HeadsAndBodiesOriginal);
+const s32 g_NumHeadsAndBodies_Original = ARRAYCOUNT(g_HeadsAndBodiesOriginal);
+
 
 // [headnum][hattype]
 struct hatposition var8007dae4[1][6] = {

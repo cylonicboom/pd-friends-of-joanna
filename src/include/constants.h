@@ -10,6 +10,10 @@
 #define FALSE 0
 #define TRUE  1
 
+// most Team Missions operatives modconfig Operative blocks can declare
+// (mod.c); the operative picker is sized from it (NUM_TM_HEADS)
+#define MOD_OPERATIVES_MAX 32
+
 #define false 0
 #define true  1
 
@@ -37,6 +41,12 @@
 #define NUM_HOLOTESTS         7
 #define NUM_MPWEAPONSLOTS     6
 #define NUM_SOLOSTAGES        21
+// A mission the sidecar lists (a mod stage with kind solo|both) gets a
+// stageindex of SOLOSTAGEINDEX_MOD_BASE + its sidecar index. Nothing in the
+// save can hold it - gamefileSoloIndexOk refuses it - and every reader of
+// g_MissionConfig.stageindex goes through game/missionrow.h, which answers
+// from pd.ini for these. See solo-sidecar-plan.md.
+#define SOLOSTAGEINDEX_MOD_BASE 0x80
 #define NUM_TEXTURES          (VERSION == VERSION_JPN_FINAL ? 3511 : 3503)
 
 #define osSyncPrintf
@@ -2661,10 +2671,17 @@
 #define MPBODY_PRESIDENT_CLONE2 0x36
 #define MPBODY_PELAGIC_GUARD    0x37
 #define MPBODY_MAIAN_SOLDIER    0x38
+#ifdef PLATFORM_N64
 #define MPBODY_CONNERY          0x39
 #define MPBODY_MOORE            0x3a
 #define MPBODY_DALTON           0x3b
 #define MPBODY_DJBOND           0x3c
+#else // PD Plus Mod
+#define MPBODY_CONNERY          0x3b
+#define MPBODY_MOORE            0x3c
+#define MPBODY_DALTON           0x3d
+#define MPBODY_DJBOND           0x3e
+#endif
 
 #define MPCONFIG_TEMPLE      0x00
 #define MPCONFIG_PISTOLS     0x01
@@ -4038,10 +4055,95 @@
 #define STAGE_TEST_OLD      0x4e
 #define STAGE_DUEL          0x4f
 #define STAGE_TEST_LAM      0x50
-#define STAGE_TITLE         0x5a
-#define STAGE_BOOTPAKMENU   0x5b
-#define STAGE_CREDITS       0x5c
-#define STAGE_4MBMENU       0x5d
+/*
+ * THE STAGE NUMBER SPACE, and where its one real limit comes from.
+ *
+ * A stagenum escapes into exactly one persisted place: the multiplayer setup
+ * save, written `savebufferOr(buffer, g_MpSetup.stagenum, 7)`
+ * (mplayer/mplayer.c:4692) and read back at :4615. Seven bits, so 0..127, and
+ * that layout is positional and unversioned - widening the field shifts every
+ * value written after it. That cap is real and is not worth breaking saves for.
+ *
+ * Nothing else pins the space. Solo progress stores `autostageindex` in 5 bits
+ * (gamefile.c), which indexes g_SoloStages and is a different namespace with
+ * its own ceiling. The four ids below are NEVER persisted - every reference in
+ * the tree is a runtime comparison - so where they sit is free choice.
+ *
+ * They used to sit at 0x5c..0x5e, immediately above the last level, because
+ * that is where the table happened to end. g_ModStageNums was then sized
+ * `[STAGE_4MBMENU]`, which turned "where the menus were parked" into a hard cap
+ * on what a mod could claim. Moving them to the top of the 7-bit space costs
+ * nothing, changes no stored value, and hands the levels everything below.
+ */
+#define NUM_STAGENUMS       128 // the 7-bit save field, and the only real limit
+
+#define STAGE_TITLE         0x7c
+#define STAGE_BOOTPAKMENU   0x7d
+#define STAGE_CREDITS       0x7e
+#define STAGE_4MBMENU       0x7d
+
+#define STAGE_MP_RANDOM_MULTI 0x02
+#define STAGE_MP_RANDOM_SOLO  0x03
+#define STAGE_MP_RANDOM_GEX   0x04
+
+#define STAGE_EXTRA1  0x05 // Frigate
+#define STAGE_EXTRA2  0x06 // Complex
+#define STAGE_EXTRA3  0x07 // Train
+#define STAGE_EXTRA4  0x08 // Archives
+#define STAGE_EXTRA5  0x0a // Aztec
+#define STAGE_EXTRA6  0x0b // Tample
+#define STAGE_EXTRA7  0x0c // Icicle Pyramid
+#define STAGE_EXTRA8  0x0d // Caves
+#define STAGE_EXTRA9  0x0e // Library
+#define STAGE_EXTRA10 0x0f // Facility
+#define STAGE_EXTRA11 0x10 // Bunker
+#define STAGE_EXTRA12 0x11 // Caverns
+#define STAGE_EXTRA13 0x12 // Basement
+#define STAGE_EXTRA14 0x13 // Egyptian
+#define STAGE_EXTRA15 0x15 // Stack
+#define STAGE_EXTRA16 0x51 // Runway
+#define STAGE_EXTRA17 0x52 // Control
+#define STAGE_EXTRA18 0x53 // Tawfret Ruins
+#define STAGE_EXTRA19 0x54 // Targitzan's Temple
+#define STAGE_EXTRA20 0x55 // Junkyard
+#define STAGE_EXTRA21 0x56 // Steel Mill
+#define STAGE_EXTRA22 0x57 // Mall
+#define STAGE_EXTRA23 0x58 // Tunnels
+#define STAGE_EXTRA24 0x59 // Rogue (Rogue Control Center; AIO's LmpmenuE L_MPMENU_335 on this row)
+#define STAGE_EXTRA25 0x5a // Paradox (L_MPMENU_336)
+#define STAGE_EXTRA26 0x5b // War Colors
+#define STAGE_EXTRA27 0x5c
+#define STAGE_EXTRA28 0x5d
+#define STAGE_EXTRA29 0x5e
+#define STAGE_EXTRA30 0x5f
+#define STAGE_EXTRA31 0x60
+#define STAGE_EXTRA32 0x61
+#define STAGE_EXTRA33 0x62
+#define STAGE_EXTRA34 0x63  // extension space, freed by moving the menu ids to the top of the 7-bit field
+#define STAGE_EXTRA35 0x64
+#define STAGE_EXTRA36 0x65
+#define STAGE_EXTRA37 0x66
+#define STAGE_EXTRA38 0x67
+#define STAGE_EXTRA39 0x68
+#define STAGE_EXTRA40 0x69
+#define STAGE_EXTRA41 0x6a
+#define STAGE_EXTRA42 0x6b
+#define STAGE_EXTRA43 0x6c
+#define STAGE_EXTRA44 0x6d
+#define STAGE_EXTRA45 0x6e
+#define STAGE_EXTRA46 0x6f
+#define STAGE_EXTRA47 0x70
+#define STAGE_EXTRA48 0x71
+#define STAGE_EXTRA49 0x72
+#define STAGE_EXTRA50 0x73
+#define STAGE_EXTRA51 0x74
+#define STAGE_EXTRA52 0x75
+#define STAGE_EXTRA53 0x76
+#define STAGE_EXTRA54 0x77
+#define STAGE_EXTRA55 0x78
+#define STAGE_EXTRA56 0x79
+#define STAGE_EXTRA57 0x7a
+#define STAGE_EXTRA58 0x7b  // 0x7b is the last id below STAGE_TITLE: the level space is now fully rowed
 
 #define STAGEFLAG_CI_IN_TRAINING            0x00000001
 #define STAGEFLAG_CI_HOLO_FAILED            0x00000002
@@ -4832,4 +4934,66 @@ enum weaponnum {
 
 #endif
 
+#endif
+
+#ifndef PLATFORM_N64 // All in One Mod
+// Mod
+#define MOD_NONE -1
+#define MOD_NORMAL 0 // All-in-One Mod
+#define MOD_AIO MOD_NORMAL
+#define MOD_GEX 1    // GEX Mod
+#define MOD_KAKARIKO 2 // Kakariko Mod
+#define MOD_DARKNOON 3 // Dark Noon Mod
+#define MOD_GOLDFINGER_64 4  // Goldfinger 64 Mod
+#define MOD_FOJO 5 // Friends of Joanna Mod
+#endif
+
+#ifndef PLATFORM_N64
+// netplay (Kai be46717). The host is NETMODE_SERVER; gate server-only writes on
+// g_NetMode != NETMODE_CLIENT. LOCALPLAYERCOUNT is how many humans sit at THIS
+// machine - 1 in a net game, PLAYERCOUNT() otherwise.
+// Kai's three extra Combat Sim scenarios (ids 7/8 in its 3-bit field) are
+// not ported; the ids are reserved so the net layer's comparisons compile and
+// are simply never true here. Do not reuse 7 or 8 for a fojo scenario without
+// looking at what Kai's wire does with them.
+// Kai's Combat Sim option bits the net layer names. fojo's options word is
+// still u32 and these features are not ported, so each is 0: no bit is ever
+// set, every test on them is false, and the playlist parser reports them as
+// unknown. Giving them real bits is a fojo decision (they would collide with
+// fojo's jump bits at 0xe0000000 otherwise).
+#define MPOPTION_HOSTSPECTATOR          0ULL
+#define MPOPTION_SPECTATEONDEATH        0ULL
+#define MPOPTION_GOLDENEYE              0ULL
+#define MPOPTION_NOCULL                 0ULL
+#define MPOPTION_AUTOLIFTS              0ULL
+#define MPOPTION_KILLCAM                0ULL
+#define MPOPTION_LASTATTACKERKILL       0ULL
+#define MPOPTION_CONTROLLERS_ONLY       0ULL
+#define MPOPTION_CLASSIC_SNAPLEAN       0ULL
+#define MPOPTION_CLASSIC_NOCROUCHACC    0ULL
+#define MPOPTION_CLASSIC_RELOAD         0ULL
+#define MPOPTION_CLASSIC_LEDGEWALL      0ULL
+#define MPOPTION_CLASSIC_SIGHT          0ULL
+#define MPOPTION_CLASSIC_HIDESIGHT      0ULL
+#define MPOPTION_CLASSIC_GEHUD          0ULL
+#define MPOPTION_CLASSIC_NOSECONDARY    0ULL
+#define MPOPTION_CLASSIC_NOMIDCROUCH    0ULL
+#define MPOPTION_CLASSIC_NODUALWIELD    0ULL
+#define MPOPTION_CLASSIC_IFRAMES        0ULL
+#define MPOPTION_CLASSIC_NOBLUR         0ULL
+#define MPSCENARIO_COUNT (MPSCENARIO_CAPTURETHECASE + 1)
+#define MPSCENARIO_PAINTROOM 7
+#define MPSCENARIO_ZONES     8
+#define MPSCENARIO_RACE      8
+#define NETMODE_NONE 0
+#define NETMODE_SERVER 1
+#define NETMODE_CLIENT 2
+// prototype here so any user of the macro links without pulling game/player.h
+// (clang errors on an implicit declaration; gcc only warned).
+#ifdef __cplusplus
+extern "C" int playerGetLocalCount(void);
+#else
+int playerGetLocalCount(void);
+#endif
+#define LOCALPLAYERCOUNT() playerGetLocalCount()
 #endif

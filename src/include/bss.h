@@ -163,7 +163,7 @@ extern s16 g_CutsceneAnimNum;
 extern s32 g_CutsceneFrameOverrun240;
 extern bool g_CutsceneSkipRequested;
 extern f32 g_CutsceneCurTotalFrame60f;
-extern s16 g_SpawnPoints[];
+extern s16 g_SpawnPoints[24];
 extern s32 g_NumSpawnPoints;
 extern s32 var8009de90;
 extern s32 var8009de94;
@@ -219,6 +219,9 @@ extern s32 g_MaxShards;
 extern struct shard *g_Shards;
 extern Gfx *var800a4634;
 extern struct room *g_Rooms;
+#ifndef PLATFORM_N64
+extern s32 g_NumRoomsAllocated;
+#endif
 extern u8 *g_MpRoomVisibility;
 extern struct bgroom *g_BgRooms;
 extern struct bgportal *g_BgPortals;

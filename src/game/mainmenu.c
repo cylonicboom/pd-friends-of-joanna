@@ -29,14 +29,18 @@
 #include "game/tex.h"
 #include "game/title.h"
 #include "game/training.h"
-#include "bss.h"
-#include "lib/vi.h"
 #include "lib/joy.h"
 #include "lib/main.h"
 #include "lib/rng.h"
 #include "lib/snd.h"
 #include "lib/str.h"
-#include "data.h"
+#include "lib/vi.h"
+#include "mod.h"
+#include "game/missionrow.h"
+#ifndef PLATFORM_N64
+#include "soloprogress.h"
+#endif
+#include "system.h"
 #include "types.h"
 #include <stdlib.h>
 #include <ultra64.h>
@@ -357,9 +361,9 @@ MenuItemHandlerResult menuhandlerScreenSplit(s32 operation,
 			if (PLAYERCOUNT() > 1) {
 				u32 prevplayernum = g_MpPlayerNum;
 				g_MpPlayerNum = 0;
-				func0f0f8120();
+        menuPlayerCloseDialogsAndSave();
 				g_MpPlayerNum = 1;
-				func0f0f8120();
+        menuPlayerCloseDialogsAndSave();
 				g_MpPlayerNum = prevplayernum;
 			}
 		}
@@ -741,9 +745,22 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
 	if (operation == MENUOP_SET) {
 		menuStop();
 
+#ifndef PLATFORM_N64 // PC port: mod file slots are reset per mission
+    // Check if restarting the same level and set restartlevel BEFORE calling
+    // romdataResetActiveMod
 		if (g_Vars.stagenum == g_MissionConfig.stagenum) {
 			g_Vars.restartlevel = true;
 		}
+
+    if (getenv("PD_DEBUG_FILELOAD")) {
+      printf("menuhandlerAcceptMission: g_Vars.stagenum=0x%02x, "
+             "g_MissionConfig.stagenum=0x%02x, equal=%d, restartlevel=%d\n",
+             g_Vars.stagenum, g_MissionConfig.stagenum,
+             g_Vars.stagenum == g_MissionConfig.stagenum, g_Vars.restartlevel);
+    }
+
+    romdataResetActiveMod();
+#endif
 
 		titleSetNextStage(g_MissionConfig.stagenum);
 
@@ -798,7 +815,7 @@ char *soloMenuTitleStageOverview(struct menudialogdef *dialogdef) {
 	}
 
 	sprintf(g_StringPointer, "%s: %s\n",
-			langGet(g_SoloStages[g_MissionConfig.stageindex].name3),
+          missionName3(g_MissionConfig.stageindex),
 			langGet(L_OPTIONS_273));
 
 	return g_StringPointer;
@@ -1006,6 +1023,12 @@ bool isStageDifficultyUnlocked(s32 stageindex, s32 difficulty) {
 	s32 s;
 	s32 d;
 
+  // A mod mission (solo-sidecar-plan.md): every difficulty is open, for as
+  // long as the sidecar has the row. Nothing in a modconfig gates one yet.
+  if (missionIsModRow(stageindex)) {
+    return missionStagenum(stageindex) >= 0 && difficulty <= DIFF_PA;
+  }
+
 	// Handle special missions
 	if (stageindex > SOLOSTAGEINDEX_SKEDARRUINS) {
 #if VERSION >= VERSION_NTSC_1_0
@@ -1196,9 +1219,8 @@ MenuItemHandlerResult menuhandlerPdMode(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-char *soloMenuTextBestTime(struct menuitem *item)
-{
-	u16 time = g_GameFile.besttimes[g_MissionConfig.stageindex][item->param];
+char *soloMenuTextBestTime(struct menuitem *item) {
+  u16 time = missionBestTime(g_MissionConfig.stageindex, item->param);
 	s32 hours = time / 3600;
 
 	if (time == 0) {
@@ -1849,19 +1871,88 @@ s32 func0f104720(s32 value) {
 	return 20;
 }
 
-MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+/*
+ * The mission list's third segment.
+ *
+ * The list is the campaign rows the player has reached, then the unlocked
+ * special assignments (func0f104720 maps a position to its g_SoloStages
+ * index), and now the mod missions the sidecar bound for this reality
+ * (soloProgressBind). A mod mission has no g_SoloStages row and no place in
+ * the save, so every read the renderer makes goes through these, keyed by
+ * (stageindex, modidx): modidx < 0 is a vanilla row and reads the save as
+ * ever; modidx >= 0 is the modidx-th sidecar entry and reads pd.ini.
+ *
+ * Every place the handler derived "regular rows = total - specials" now
+ * subtracts the mod rows too (missionListNumExtra); the one loop that walks
+ * the specials by index keeps the special count alone.
+ */
+#ifndef PLATFORM_N64
+static s32 missionListNumMod(void) { return soloProgressCount(); }
+#else
+static s32 missionListNumMod(void) { return 0; }
+#endif
+
+static s32 missionListNumSpecial(void) {
+  return getNumUnlockedSpecialStages();
+}
+
+static s32 missionListNumExtra(void) {
+  return missionListNumSpecial() + missionListNumMod();
+}
+
+static s32 missionListBestTime(s32 stageindex, s32 modidx, s32 difficulty) {
+#ifndef PLATFORM_N64
+  if (modidx >= 0) {
+    s32 t = soloProgressBestTime(soloProgressStagenumAt(modidx), difficulty);
+    return t < 0 ? 0 : t;
+  }
+#endif
+  return g_GameFile.besttimes[stageindex][difficulty];
+}
+
+static bool missionListCoopDone(s32 stageindex, s32 modidx, s32 difficulty) {
+#ifndef PLATFORM_N64
+  if (modidx >= 0) {
+    return soloProgressCoopDone(soloProgressStagenumAt(modidx), difficulty);
+  }
+#endif
+  return (g_GameFile.coopcompletions[difficulty] & (1 << stageindex)) != 0;
+}
+
+static const char *missionListName1(s32 stageindex, s32 modidx) {
+#ifndef PLATFORM_N64
+  if (modidx >= 0) {
+    return soloProgressNameAt(modidx);
+  }
+#endif
+  return langGet(g_SoloStages[stageindex].name1);
+}
+
+static const char *missionListName2(s32 stageindex, s32 modidx) {
+  if (modidx >= 0) {
+    return "";
+  }
+  return langGet(g_SoloStages[stageindex].name2);
+}
+
+// The group header over the third segment. A plain string, not a lang id:
+// no text bank has one, and the menu returns whatever pointer it is given.
+static const char *missionListModGroupName(void) { return "Mod Missions"; }
+
+MenuItemHandlerResult menuhandlerMissionList(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	struct optiongroup groups[] = {
-		{  0, L_OPTIONS_123 }, // "Mission 1"
-		{  3, L_OPTIONS_124 }, // "Mission 2"
-		{  4, L_OPTIONS_125 }, // "Mission 3"
-		{  6, L_OPTIONS_126 }, // "Mission 4"
-		{  9, L_OPTIONS_127 }, // "Mission 5"
-		{ 12, L_OPTIONS_128 }, // "Mission 6"
-		{ 14, L_OPTIONS_129 }, // "Mission 7"
-		{ 15, L_OPTIONS_130 }, // "Mission 8"
-		{ 16, L_OPTIONS_131 }, // "Mission 9"
-		{ 99, L_OPTIONS_132 }, // "Special Assignments"
+      {0, L_OPTIONS_123, NULL},  // "Mission 1"
+      {3, L_OPTIONS_124, NULL},  // "Mission 2"
+      {4, L_OPTIONS_125, NULL},  // "Mission 3"
+      {6, L_OPTIONS_126, NULL},  // "Mission 4"
+      {9, L_OPTIONS_127, NULL},  // "Mission 5"
+      {12, L_OPTIONS_128, NULL}, // "Mission 6"
+      {14, L_OPTIONS_129, NULL}, // "Mission 7"
+      {15, L_OPTIONS_130, NULL}, // "Mission 8"
+      {16, L_OPTIONS_131, NULL}, // "Mission 9"
+      {99, L_OPTIONS_132, NULL}, // "Special Assignments"
 	};
 
 	s32 i;
@@ -1885,6 +1976,8 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 	char text[50];
 	s32 stageindex;
 	union handlerdata spdc;
+
+  g_ModNum = 0;
 
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
@@ -1911,7 +2004,7 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			}
 		}
 
-		data->list.value += getNumUnlockedSpecialStages();
+    data->list.value += missionListNumExtra();
 		break;
 	case MENUOP_GETOPTIONTEXT:
 		if (data->list.unk04u32 == 0) {
@@ -1925,6 +2018,11 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			return (uintptr_t) langGet(g_SoloStages[data->list.value].name1);
 		}
 
+    if (data->list.value >= data->list.unk04u32 + missionListNumSpecial()) {
+      // A mod mission, from the sidecar
+      return (uintptr_t)missionListName1(0, data->list.value - data->list.unk04u32 - missionListNumSpecial());
+    }
+
 		// Special stages have no dash and suffix, so just return the name
     return (uintptr_t)langGet(
         g_SoloStages[func0f104720(data->list.value - data->list.unk04u32)]
@@ -1932,15 +2030,20 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 	case MENUOP_SET:
 		sp188 = data->list.value;
 		menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp178);
-		sp178.list.value -= getNumUnlockedSpecialStages();
+    sp178.list.value -= missionListNumExtra();
 
-		if (data->list.value >= sp178.list.value) {
+    if (data->list.value >= sp178.list.value + missionListNumSpecial()) {
+      // A mod mission: its index is SOLOSTAGEINDEX_MOD_BASE + n, which no
+      // save array can hold and every stageindex reader answers from the
+      // sidecar (game/missionrow.h).
+      sp188 = SOLOSTAGEINDEX_MOD_BASE + (data->list.value - sp178.list.value - missionListNumSpecial());
+    } else if (data->list.value >= sp178.list.value) {
 			sp188 = func0f104720(data->list.value - sp178.list.value);
 		}
 
 		g_Vars.mplayerisrunning = false;
 		g_Vars.normmplayerisrunning = false;
-		g_MissionConfig.stagenum = g_SoloStages[sp188].stagenum;
+    g_MissionConfig.stagenum = missionStagenum(sp188);
 		g_MissionConfig.stageindex = sp188;
 
 		if (g_MissionConfig.iscoop) {
@@ -1961,10 +2064,10 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			data->list.value = g_GameFile.autostageindex;
 
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp168);
-			sp168.list.value -= getNumUnlockedSpecialStages();
+      sp168.list.value -= missionListNumExtra();
 
 			if (data->list.value >= sp168.list.value) {
-				sp164 = getNumUnlockedSpecialStages();
+        sp164 = missionListNumSpecial();
 
 				data->list.value = sp168.list.value - 1;
 
@@ -1978,7 +2081,7 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 		break;
 	case MENUOP_GETOPTGROUPCOUNT:
 		menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp150);
-		sp150.list.value -= getNumUnlockedSpecialStages();
+    sp150.list.value -= missionListNumExtra();
 
 		data->list.unk0c = 0;
 
@@ -1988,15 +2091,18 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			}
 		}
 
-		data->list.value = data->list.unk0c + 1;
+    data->list.value = data->list.unk0c + 1 + (missionListNumMod() > 0 ? 1 : 0);
 		break;
 	case MENUOP_GETOPTGROUPTEXT:
+    if (data->list.unk0c + 1 == data->list.value) {
+      return (uintptr_t)missionListModGroupName();
+    }
 		if (data->list.unk0c == data->list.value) {
-			return (uintptr_t) langGet(groups[9].name); // "Special Assignments"
+      return (uintptr_t)langGet(groups[9].langid); // "Special Assignments"
 		}
-		return (uintptr_t) langGet(groups[data->list.value].name);
+    return (uintptr_t)langGet(groups[data->list.value].langid);
 	case MENUOP_GETGROUPSTARTINDEX:
-		if (data->list.unk0c == data->list.value) {
+    if (data->list.unk0c + 1 == data->list.value) {
 			menuhandlerMissionList(MENUOP_GETOPTIONCOUNT, item, &sp13c);
 			data->list.groupstartindex = sp13c.list.value - getNumUnlockedSpecialStages();
 		} else {
@@ -2014,7 +2120,14 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			data->type19.unk0c = spdc.list.value - getNumUnlockedSpecialStages();
 		}
 
-		if (data->type19.unk04u32 >= data->type19.unk0c) {
+    s32 modidx = -1;
+
+    if (data->type19.unk04u32 >= data->type19.unk0c + missionListNumSpecial()) {
+      // A mod mission: its progress is in the sidecar, and stageindex must
+      // not reach the save arrays below.
+      modidx = data->type19.unk04u32 - data->type19.unk0c - missionListNumSpecial();
+      stageindex = 0;
+    } else if (data->type19.unk04u32 >= data->type19.unk0c) {
 			stageindex = func0f104720(data->type19.unk04u32 - data->type19.unk0c);
 		}
 
@@ -2057,7 +2170,7 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 			for (k = 0; k < 3; k++) {
 				s32 relx = 63 + k * 17;
 
-				if ((g_GameFile.coopcompletions[k] & (1 << stageindex)) == 0) {
+          if (!missionListCoopDone(stageindex, modidx, k)) {
 #if VERSION >= VERSION_NTSC_1_0
             gDPSetEnvColorViaWord(
                 gdl++, 0xffffff00 | ((renderdata->colour & 0xff) * 63 / 256));
@@ -2098,7 +2211,7 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 #endif
 
 			for (k = 0; k < 3; k++) {
-				if (g_GameFile.besttimes[stageindex][k] != 0) {
+          if (missionListBestTime(stageindex, modidx, k) != 0) {
 					incompleteindex = k + 1;
 				}
 			}
@@ -2132,14 +2245,14 @@ MenuItemHandlerResult menuhandlerMissionList(s32 operation, struct menuitem *ite
 		gdl = text0f153628(gdl);
 
 		// Draw first part of name
-		strcpy(text, langGet(g_SoloStages[stageindex].name1));
+    strcpy(text, missionListName1(stageindex, modidx));
 		strcat(text, "\n");
 
 		gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicMd, g_FontHandelGothicMd,
 				renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
 
 		// Draw last part of name
-		strcpy(text, langGet(g_SoloStages[stageindex].name2));
+    strcpy(text, missionListName2(stageindex, modidx));
 
 		gdl = textRenderProjected(gdl, &x, &y, text, g_CharsHandelGothicSm, g_FontHandelGothicSm,
 				renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
@@ -2288,7 +2401,7 @@ MenuItemHandlerResult menuhandlerChangeAgent(s32 operation,
                                              struct menuitem *item,
                                              union handlerdata *data) {
 	if (operation == MENUOP_SET) {
-		func0f0f820c(NULL, -7);
+    menuSaveAndRecordPrevMenuRoot(NULL, MENUROOT_CHANGINGAGENT);
 	}
 
 	return 0;
@@ -4617,7 +4730,7 @@ char *soloMenuTitlePauseStatus(struct menudialogdef *dialogdef) {
 	}
 
 	sprintf(g_StringPointer, "%s: %s\n",
-			langGet(g_SoloStages[g_MissionConfig.stageindex].name3),
+          missionName3(g_MissionConfig.stageindex),
 			langGet(L_OPTIONS_172));
 
 	return g_StringPointer;
@@ -4936,8 +5049,14 @@ menuhandlerMainMenuCombatSimulator(s32 operation, struct menuitem *item,
 		g_Vars.antiplayernum = -1;
 		challengeDetermineUnlockedFeatures();
 		g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
-		func0f0f820c(&g_CombatSimulatorMenuDialog, MENUROOT_MPSETUP);
-		func0f0f8300();
+    menuSaveAndRecordPrevMenuRoot(&g_CombatSimulatorMenuDialog,
+                                  MENUROOT_MPSETUP);
+    menuResetJoinFadeAlpha();
+#ifndef PLATFORM_N64 // PC port: mod file slots are reset on entering CS
+    // The next stage is not known yet here, so drop every loaded slot and let
+    // romdataFileLoad resolve afresh.
+    romdataResetActiveMod();
+#endif
 	}
 
 	return 0;

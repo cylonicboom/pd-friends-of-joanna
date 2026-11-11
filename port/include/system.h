@@ -16,8 +16,11 @@ enum LogLevel {
 void sysInitArgs(s32 argc, const char **argv);
 void sysInit(void);
 
+s32 getModDirCount(const char *arg, int max_values);
+
 s32 sysArgCheck(const char *arg);
 const char *sysArgGetString(const char *arg);
+const char *sysArgGetString2(const char *arg);
 s32 sysArgGetInt(const char *arg, s32 defval);
 
 // the raw command line, for flags that repeat and whose order matters
@@ -30,6 +33,17 @@ void sysFatalError(const char *fmt, ...) __attribute__((noreturn));
 
 s32 sysLogIsOpen(void);
 void sysLogPrintf(s32 level, const char *fmt, ...);
+
+// BRIEFDIAG (temporary): the null-briefing-buffer probe, card #364.
+// Goes through sysLogPrintf so it lands in pd.log when logging is on - a
+// tester's stdout is nowhere, and the second #364 report arrived with no
+// probe output for exactly that reason. sysLogPrintf opens, appends and
+// closes per line, so nothing is left in a buffer when the crash lands.
+// The #352 question: does a menu model buffer ever cover a live lang bank,
+// and do the MPMENU offsets the picker reads move between calls.
+void briefdiagCheck(const char *where);
+#define BRIEFDIAG(fmt, ...) sysLogPrintf(LOG_NOTE, "BRIEFDIAG: " fmt, ##__VA_ARGS__)
+extern u8 g_SysLogToStderr;
 
 void sysGetExecutablePath(char *outPath, const u32 outLen);
 void sysGetHomePath(char *outPath, const u32 outLen);

@@ -22,6 +22,319 @@
 #include "data.h"
 #include "types.h"
 #include "mpsetups.h"
+#ifndef PLATFORM_N64
+#include "soloprogress.h"
+#include "system.h"
+#include "mpk.h"
+#endif
+
+#ifndef PLATFORM_N64
+static s32 g_FilemgrDefaultProfileAttempted[4][MAX_PLAYERS];
+static s32 g_FilemgrDefaultProfileLoaded[MAX_PLAYERS];
+static s32 g_FilemgrDefaultRealityLoaded;
+static s32 g_FilemgrDefaultRealityLoading;
+
+#define DEFAULT_PROFILE_NOT_LOADED 0
+#define DEFAULT_PROFILE_LOADED 1
+#define DEFAULT_PROFILE_PENDING 2
+
+static void filemgrTrimProfileName(char *name)
+{
+	s32 len = strlen(name);
+
+	while (len > 0 && (name[len - 1] == '\n' || name[len - 1] == '\r'
+			|| name[len - 1] == ' ' || name[len - 1] == '\t')) {
+		name[--len] = '\0';
+	}
+}
+
+static void filemgrGetDefaultProfileListName(struct filelistfile *file, u8 filetype, char *name, size_t size)
+{
+	u32 playtime;
+
+	name[0] = '\0';
+
+	switch (filetype) {
+	case FILETYPE_GAME:
+		{
+			u8 stage;
+			u8 difficulty;
+			gamefileGetOverview(file->name, name, &stage, &difficulty, &playtime);
+		}
+		break;
+	case FILETYPE_MPPLAYER:
+		mpplayerfileGetOverview(file->name, name, &playtime);
+		break;
+	default:
+		return;
+	}
+
+	name[size - 1] = '\0';
+	filemgrTrimProfileName(name);
+}
+
+/*
+ * `wantdevice` narrows the match to the files on one device (a --player pak or
+ * the game pak), and there an all-digit `configured` is an index into that
+ * device's files of this type, in file list order. -1 matches by name on any
+ * device, which is the DefaultProfile / DefaultReality setting's rule.
+ */
+static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, u8 filetype, s32 playernum, s8 wantdevice)
+{
+	char wanted[64];
+	char name[32];
+	struct fileguid guid;
+	s32 wantindex = -1;
+	s32 index = 0;
+
+	if (!configured[0] || filetype >= ARRAYCOUNT(g_FilemgrDefaultProfileAttempted)
+			|| playernum < 0 || playernum >= MAX_PLAYERS) {
+		return DEFAULT_PROFILE_NOT_LOADED;
+	}
+
+	if (g_FilemgrDefaultProfileAttempted[filetype][playernum] < 0) {
+		return DEFAULT_PROFILE_NOT_LOADED;
+	}
+
+	if ((filetype == FILETYPE_MPPLAYER && g_FilemgrDefaultProfileLoaded[playernum])
+			|| (filetype == FILETYPE_GAME && g_FilemgrDefaultRealityLoaded)) {
+		return DEFAULT_PROFILE_LOADED;
+	}
+
+	strncpy(wanted, configured, sizeof(wanted) - 1);
+	wanted[sizeof(wanted) - 1] = '\0';
+	filemgrTrimProfileName(wanted);
+
+	if (!wanted[0]) {
+		return DEFAULT_PROFILE_NOT_LOADED;
+	}
+
+	if (wantdevice >= 0) {
+		wantindex = 0;
+
+		for (const char *c = wanted; *c && wantindex >= 0; c++) {
+			wantindex = (*c >= '0' && *c <= '9' && wantindex < 1000) ? wantindex * 10 + (*c - '0') : -1;
+		}
+	}
+
+	g_FilemgrDefaultProfileAttempted[filetype][playernum]++;
+
+	// a --player page comes up over a few frames like any controller pak
+	if (wantdevice >= SAVEDEVICE_CONTROLLERPAK1 && wantdevice <= SAVEDEVICE_CONTROLLERPAK4
+			&& !mempakIsReady(wantdevice)) {
+		// and it is this wait that brings it up. The pak state machine only
+		// probes a pak a menu or the game says it needs; the title's file
+		// select says so, the direct net boot (--host / --connect) never
+		// opens one, and the hub raises the game's need too late - so a
+		// --player page sat unprobed for all 60 tries and the player came up
+		// as "Player 1". Probe it the way a pak menu does.
+		pak0f1169c8(wantdevice, true);
+
+		if (!mempakIsReady(wantdevice)) {
+			if (g_FilemgrDefaultProfileAttempted[filetype][playernum] < 60) {
+				sysLogPrintf(LOG_NOTE, "Default %s '%s': waiting for controller pak %d (%d)", label,
+						wanted, wantdevice + 1, g_FilemgrDefaultProfileAttempted[filetype][playernum]);
+				return DEFAULT_PROFILE_PENDING;
+			}
+
+			sysLogPrintf(LOG_WARNING, "Default %s '%s': controller pak %d never came up; showing selection menu",
+					label, wanted, wantdevice + 1);
+			g_FilemgrDefaultProfileAttempted[filetype][playernum] = -1;
+			return DEFAULT_PROFILE_NOT_LOADED;
+		}
+	}
+
+	filelistCreate(0, filetype);
+
+	if (!g_FileLists[0]) {
+		sysLogPrintf(LOG_NOTE, "Default %s '%s': waiting for file list", label, wanted);
+		return DEFAULT_PROFILE_PENDING;
+	}
+
+	filelistUpdate(g_FileLists[0]);
+	g_FileLists[0]->updatedthisframe = true;
+
+	if (g_FileLists[0]->numfiles == 0 && g_FilemgrDefaultProfileAttempted[filetype][playernum] < 60) {
+		sysLogPrintf(LOG_NOTE, "Default %s '%s': waiting for files (%d)", label,
+				wanted, g_FilemgrDefaultProfileAttempted[filetype][playernum]);
+		return DEFAULT_PROFILE_PENDING;
+	}
+
+	for (s32 i = 0; i < g_FileLists[0]->numfiles; ++i) {
+		struct filelistfile *file = &g_FileLists[0]->files[i];
+		bool match;
+
+		if (wantdevice >= 0 && file->deviceserial != pakGetSerial(wantdevice)) {
+			continue;
+		}
+
+		filemgrGetDefaultProfileListName(file, filetype, name, sizeof(name));
+
+		if (wantindex >= 0) {
+			match = index++ == wantindex;
+		} else {
+			match = !strcasecmp(name, wanted);
+		}
+
+		if (match) {
+			guid.fileid = file->fileid;
+			guid.deviceserial = file->deviceserial;
+
+			if (filetype == FILETYPE_MPPLAYER) {
+				if (!filemgrSaveOrLoad(&guid, FILEOP_LOAD_MPPLAYER, playernum)) {
+					g_FilemgrDefaultProfileAttempted[filetype][playernum] = -1;
+					return DEFAULT_PROFILE_NOT_LOADED;
+				}
+				iniProcessPendingProfiles();
+				iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1, playernum);
+				g_FilemgrDefaultProfileLoaded[playernum] = true;
+			} else if (filetype == FILETYPE_GAME) {
+				g_GameFileGuid = guid;
+				g_FilemgrDefaultRealityLoading = true;
+				if (!filemgrSaveOrLoad(&g_GameFileGuid, FILEOP_LOAD_GAME, 0)) {
+					g_FilemgrDefaultRealityLoading = false;
+					g_FilemgrDefaultProfileAttempted[filetype][playernum] = -1;
+					return DEFAULT_PROFILE_NOT_LOADED;
+				}
+				mpsetupCopyAllFromPak();
+				mpsetupLoadCurrentFile();
+#ifndef PLATFORM_N64
+				soloProgressBind();
+#endif
+				g_FilemgrDefaultRealityLoaded = true;
+			} else {
+				g_FilemgrDefaultProfileAttempted[filetype][playernum] = -1;
+				return DEFAULT_PROFILE_NOT_LOADED;
+			}
+
+			fileListFreeAll();
+			sysLogPrintf(LOG_NOTE, "Default %s '%s' loaded", label, wanted);
+			return DEFAULT_PROFILE_LOADED;
+		}
+	}
+
+	sysLogPrintf(LOG_WARNING, "Default %s '%s' was not found among %d files; showing selection menu",
+			label, wanted, g_FileLists[0]->numfiles);
+	g_FilemgrDefaultProfileAttempted[filetype][playernum] = -1;
+	return DEFAULT_PROFILE_NOT_LOADED;
+}
+
+/*
+ * A seat's --player outranks the DefaultProfile setting. Seat 0's attempt
+ * also tries the other seats' --player each time, so `--player a.mpk
+ * --player b.mpk` seats both from the one place the boot asks for seat 0.
+ */
+s32 filemgrTryLoadDefaultProfile(s32 playernum)
+{
+	const char *query;
+	s8 device;
+	s32 result;
+
+	if (!mpkPlayerArg(playernum, &device, &query)) {
+		return filemgrTryLoadDefaultFile("profile", g_DefaultProfile, FILETYPE_MPPLAYER, playernum, -1);
+	}
+
+	result = filemgrTryLoadDefaultFile("--player", query, FILETYPE_MPPLAYER, playernum, device);
+
+	if (playernum == 0 && result == DEFAULT_PROFILE_LOADED) {
+		for (s32 seat = 1; seat < MAX_PLAYERS; seat++) {
+			if (mpkPlayerArg(seat, &device, &query)) {
+				filemgrTryLoadDefaultFile("--player", query, FILETYPE_MPPLAYER, seat, device);
+			}
+		}
+	}
+
+	return result;
+}
+
+/*
+ * One seat's --player and nothing else - no DefaultProfile fallback, no other
+ * seats. The direct net boot seats only the local player with it: a remote's
+ * seat holds that client's name, and must never hold a profile of ours.
+ */
+s32 filemgrTryLoadPlayerArg(s32 seat)
+{
+	const char *query;
+	s8 device;
+
+	if (!mpkPlayerArg(seat, &device, &query)) {
+		return DEFAULT_PROFILE_NOT_LOADED;
+	}
+
+	return filemgrTryLoadDefaultFile("--player", query, FILETYPE_MPPLAYER, seat, device);
+}
+
+/*
+ * The seat's file has been reset under it (mpInit), so a default profile
+ * already loaded there is gone: let the next try load it again.
+ */
+void filemgrForgetDefaultProfile(s32 seat)
+{
+	if (seat < 0 || seat >= MAX_PLAYERS) {
+		return;
+	}
+
+	g_FilemgrDefaultProfileLoaded[seat] = false;
+	g_FilemgrDefaultProfileAttempted[FILETYPE_MPPLAYER][seat] = 0;
+}
+
+s32 filemgrHasDefaultProfile(s32 playernum)
+{
+	const char *query;
+	s8 device;
+
+	return g_DefaultProfile[0] || mpkPlayerArg(playernum, &device, &query);
+}
+
+s32 filemgrTryLoadDefaultReality(void)
+{
+	return filemgrTryLoadDefaultFile("reality", g_DefaultReality, FILETYPE_GAME, 0, -1);
+}
+
+s32 filemgrDefaultProfileLoaded(s32 playernum)
+{
+	return playernum >= 0 && playernum < MAX_PLAYERS && g_FilemgrDefaultProfileLoaded[playernum];
+}
+
+s32 filemgrDefaultRealityLoaded(void)
+{
+	return g_FilemgrDefaultRealityLoaded;
+}
+#else
+s32 filemgrTryLoadDefaultProfile(s32 playernum)
+{
+	return false;
+}
+
+s32 filemgrHasDefaultProfile(s32 playernum)
+{
+	return false;
+}
+
+s32 filemgrTryLoadPlayerArg(s32 seat)
+{
+	return false;
+}
+
+void filemgrForgetDefaultProfile(s32 seat)
+{
+}
+
+s32 filemgrTryLoadDefaultReality(void)
+{
+	return false;
+}
+
+s32 filemgrDefaultProfileLoaded(s32 playernum)
+{
+	return false;
+}
+
+s32 filemgrDefaultRealityLoaded(void)
+{
+	return false;
+}
+#endif
 
 // bss
 struct fileguid g_FilemgrFileToCopy;
@@ -556,10 +869,12 @@ void filemgrHandleSuccess(void)
 		g_Vars.bossdeviceserial = g_Menus[g_MpPlayerNum].fm.deviceserial;
 		bossfileSave();
 
-		if (IS4MB()) {
-			func0f0f820c(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
+		if (g_FilemgrDefaultRealityLoading) {
+			g_FilemgrDefaultRealityLoading = false;
+		} else if (IS4MB()) {
+			menuSaveAndRecordPrevMenuRoot(&g_MainMenu4MbMenuDialog, MENUROOT_4MBMAINMENU);
 		} else {
-			func0f0f820c(&g_CiMenuViaPcMenuDialog, MENUROOT_MAINMENU);
+			menuSaveAndRecordPrevMenuRoot(&g_CiMenuViaPcMenuDialog, MENUROOT_MAINMENU);
 		}
 		break;
 	case FILEOP_READ_GAME:
@@ -2762,6 +3077,9 @@ MenuItemHandlerResult filemgrChooseAgentListMenuHandler(s32 operation, struct me
 				// load the setup file when loading the agent
 				mpsetupCopyAllFromPak();
 				mpsetupLoadCurrentFile();
+#ifndef PLATFORM_N64
+				soloProgressBind();
+#endif
 			}
 		}
 		break;

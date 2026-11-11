@@ -8618,6 +8618,17 @@ bool aiIfSavefileFlagIsUnset(void)
 }
 
 /**
+ * @cmd 0194
+ */
+bool aiDetectAIO(void)
+{
+	// Detection is now done in mainInit/main
+	// Just advance the offset
+	g_Vars.aioffset += 2;
+	return false;
+}
+
+/**
  * @cmd 019e
  */
 bool aiIfObjHealthLessThan(void)

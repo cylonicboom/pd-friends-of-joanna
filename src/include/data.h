@@ -43,6 +43,10 @@ extern s32 g_MainIsEndscreen;
 extern s32 g_MainIsBooting;
 extern bool g_MainIsDebugMenuOpen;
 extern bool g_SndDisabled;
+extern bool g_DebugEndscreen;
+extern bool g_DebugMenu;
+extern bool g_DebugModels;
+extern bool g_DebugSplit;
 extern u16 g_SfxVolume;
 extern s32 g_SoundMode;
 extern s32 g_SndNumPlaying;
@@ -397,7 +401,8 @@ extern struct skeleton g_SkelSkedar;
 extern struct skeleton g_SkelDrCaroll;
 extern struct skeleton g_Skel22;
 extern struct skeleton g_SkelRobot;
-extern struct headorbody g_HeadsAndBodies[152];
+extern struct headorbody *g_HeadsAndBodies;
+extern s32 g_NumHeadsAndBodies;
 extern struct hatposition var8007dae4[1][6];
 extern f32 g_SkyCloudOffset;
 extern f32 g_SkyWindSpeed;
@@ -439,7 +444,8 @@ extern struct drawslot *g_BgSpecialDrawSlot;
 extern u16 g_BgFrameCount;
 extern s32 g_BgNumPortalCameraCacheItems;
 extern f32 var8007fcb4;
-extern struct stagetableentry g_Stages[61];
+extern struct stagetableentry g_Stages[119];
+extern const char *const g_StageNames[119];
 extern s32 g_RoomMtxNumSlots;
 extern u32 g_GfxNumSwaps;
 extern s32 g_NumReasonsToEndMpMatch;
@@ -464,7 +470,12 @@ extern struct menudialogdef g_2PMissionInventoryVMenuDialog;
 extern struct menudialogdef g_MpEndscreenChallengeCheatedMenuDialog;
 extern struct menudialogdef g_MpEndscreenChallengeFailedMenuDialog;
 extern struct menudialogdef g_MpDropOutMenuDialog;
-extern struct mparena g_MpArenas[];
+extern struct mparena* g_MpArenas;
+extern struct mparena *g_MpArenas_AIO;
+extern s32 g_NumMpArenas_AIO;
+extern struct mparena g_MpArenas_Vanilla[];
+extern struct mparenagroup *g_MpArenaGroups;
+extern s32 g_NumMpArenaGroups;
 extern struct menudialogdef g_MpWeaponsMenuDialog;
 extern struct menudialogdef g_MpPlayerOptionsMenuDialog;
 extern struct menudialogdef g_MpControlMenuDialog;
@@ -498,9 +509,11 @@ extern u32 g_MenuTransitionFlags;
 #define var80087260 g_MenuTransitionFlags // rename shim: old spelling until every site moves
 extern bool g_MpEnableMusicSwitching;
 extern struct mpweapon g_MpWeapons[NUM_MPWEAPONS];
-extern struct mphead g_MpHeads[VERSION == VERSION_JPN_FINAL ? 74 : 75];
+extern struct mphead *g_MpHeads;
+extern s32 g_NumMpHeads;
 extern struct botprofile g_BotProfiles[18];
-extern struct mpbody g_MpBodies[61];
+extern struct mpbody *g_MpBodies;
+extern s32 g_NumMpBodies;
 extern struct mppreset g_MpPresets[];
 extern u32 g_TeamColours[];
 extern u32 var80087ce4[];
@@ -564,6 +577,8 @@ extern char g_DefaultProfile[64];
 extern char g_DefaultReality[64];
 extern s32 g_FileAutoSelect;
 
+extern s32 g_AIOPresent;
+
 extern u8 g_MpWeaponSetRandomFilters[NUM_MPWEAPONS];
 extern s32 g_MpWeaponRandomFilterNum;
 
@@ -575,6 +590,17 @@ extern s16 g_MpCurrentSetup;
 
 #define TEX_FILTER_2D g_TexFilter2D
 #define ADJUST_ZOOM_FOV(x) ((x) * PLAYER_EXTCFG().fovzoommult)
+
+// Mod Switch
+// 0: Normal
+// 1: GoldenEye X Mod
+// 2: Kakariko Village Mod
+extern s32 g_ModNum;
+
+extern s32 g_ModStageNums[NUM_STAGENUMS];
+
+extern char modDirs[64][FS_MAXPATH + 1];        // mod directories
+
 
 #else // PLATFORM_N64
 

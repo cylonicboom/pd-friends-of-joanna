@@ -27,11 +27,14 @@
 #include "savedump.h"
 #include "utils.h"
 #include "game/mplayer/setup.h"
+#include "ext_tex.h"
+#include "skinmatch.h"
 #include "mpk.h"
+#include "textrace.h"
 #include "prof.h"
 
 u32 g_OsMemSize = 0;
-s32 g_OsMemSizeMb = 16;
+s32 g_OsMemSizeMb = 256;
 u8 g_Is4Mb = 0;
 s8 g_Resetting = false;
 OSSched g_Sched;
@@ -60,6 +63,21 @@ char g_DefaultProfile[64] = "";
 char g_DefaultReality[64] = "";
 
 s32 g_FileAutoSelect = -1;
+
+// Game.LuaAiMode: 0 = off, 1 = on, 2 = auto, on exactly when a Lua script
+// is detected. Not Game.LuaAi: builds that had that key wrote LuaAi=0 as
+// their default, which would now read as forced off. Kept apart from
+// g_LuaAiEnabled, which --lua-ai / --no-lua-ai force for one run and which
+// must not be written back to pd.ini.
+#define LUA_AI_CONFIG_OFF  0
+#define LUA_AI_CONFIG_ON   1
+#define LUA_AI_CONFIG_AUTO 2
+static s32 g_LuaAiConfig = LUA_AI_CONFIG_AUTO;
+
+bool g_DebugEndscreen = false;
+bool g_DebugMenu = false;
+bool g_DebugModels = false;
+bool g_DebugSplit = false;
 
 extern s32 g_StageNum;
 
@@ -158,9 +176,6 @@ int main(int argc, const char **argv)
 
 	gameInit();
 
-	if (fsGetModDir()) {
-		modConfigLoad(MOD_CONFIG_FNAME);
-	}
 
 	atexit(cleanup);
 
@@ -187,8 +202,10 @@ int main(int argc, const char **argv)
 	if (g_StageNum == STAGE_TITLE && (sysArgCheck("--skip-intro") || g_SkipIntro)) {
 		// shorthand for --boot-stage 0x26
 		g_StageNum = STAGE_CITRAINING;
-	} else if (g_StageNum < 0x01 || g_StageNum > 0x5d) {
-		// stage num out of range
+	} else if (g_StageNum < 0x01 || g_StageNum >= STAGE_TITLE) {
+		// stage num out of range. 0x5d was the old STAGE_4MBMENU, back when
+		// the menus sat directly above the last level; the levels now run
+		// up to STAGE_TITLE - 1, so --boot-stage has to as well.
 		g_StageNum = STAGE_TITLE;
 	}
 
@@ -202,6 +219,9 @@ int main(int argc, const char **argv)
 	}
 
 	mainProc();
+
+	// Mod Switch
+	g_ModNum = 0;
 
 	return 0;
 }

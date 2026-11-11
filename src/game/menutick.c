@@ -29,6 +29,14 @@
 #include "data.h"
 #include "types.h"
 
+#define DEBUG_MENU(fmt, ...) \
+	do { if (g_DebugMenu) printf(fmt, ##__VA_ARGS__); } while (0)
+
+#ifndef PLATFORM_N64 // All in One Mod
+#include "system.h"
+#include "mod.h"
+#endif
+
 u8 g_FileState = 0;
 u8 var80062944 = 0;
 u8 var80062948 = 0;
@@ -113,7 +121,7 @@ void menuTick(void)
 		}
 
 		if (g_MenuData.unk66f > bVar12 || !bVar11) {
-			func0f0f3220(g_MenuData.unk66e - 1);
+			menuTrySave(g_MenuData.unk66e - 1);
 		} else {
 			g_MenuData.unk66f++;
 		}
@@ -270,6 +278,24 @@ void menuTick(void)
 		g_PlayersWithControl[0] = false;
 
 		if (g_Vars.lvframenum > 30 && g_Vars.tickmode != TICKMODE_CUTSCENE) {
+			s32 defaultprofileresult = filemgrTryLoadDefaultProfile(0);
+
+			if (defaultprofileresult == 2) {
+				return;
+			}
+
+			s32 defaultrealityresult = filemgrTryLoadDefaultReality();
+
+			if (defaultrealityresult == 1 || filemgrDefaultRealityLoaded()) {
+				g_FileState = FILESTATE_SELECTED;
+				g_PlayersWithControl[0] = true;
+				return;
+			}
+
+			if (defaultrealityresult == 2) {
+				return;
+			}
+
 			g_Menus[0].openinhibit = 0;
 			g_Menus[1].openinhibit = 0;
 			g_Menus[2].openinhibit = 0;
@@ -469,7 +495,7 @@ void menuTick(void)
 
 		if (sp340 &&
 				(g_MenuData.root == MENUROOT_MPSETUP || g_MenuData.root == MENUROOT_4MBMAINMENU)) {
-			func0f0f820c(NULL, -5);
+			menuSaveAndRecordPrevMenuRoot(NULL, MENUROOT_MPMATCHSTARTING);
 		}
 	} else {
 		var8006294c = 0;
@@ -568,7 +594,7 @@ void menuTick(void)
 						playernum++;
 					}
 				}
-			} else if (g_MenuData.prevmenuroot == -7) {
+			} else if (g_MenuData.prevmenuroot == MENUROOT_CHANGINGAGENT) {
 				menuStop();
 				g_FileState = FILESTATE_CHANGINGAGENT;
 				gamefileLoadDefaults(&g_GameFile);

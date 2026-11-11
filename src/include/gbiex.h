@@ -74,6 +74,13 @@
 	_g->words.w1 = _SHIFTL(0x06, 24, 8) | _SHIFTL((c), 14, 10) | _SHIFTL((d), 2, 10);       \
 }
 
+#define	gDPLoadTLUT07(pkt, a, b)				             \
+{                                                            \
+	Gfx *_g = (Gfx *)pkt;                                    \
+	_g->words.w0 = _SHIFTL(G_LOADTLUT2, 24, 8);              \
+	_g->words.w1 = _SHIFTL((a), 16, 16) | _SHIFTL((b), 0, 16); \
+}
+
 /**
  * Like gDPSetPrimColor, but is useful when the input colour is already in
  * RGBA format. It avoids unnecessary bitshifting and masking.
@@ -197,6 +204,37 @@
 #define G_RDPFLUSH_EXT               0x43
 #define G_CLEAR_DEPTH_EXT            0x44
 #define G_SETSUBPIXELOFFSET_EXT      0x45
+#define G_LOADTLUT2                  0x46
+#define G_SETTEXINFO_EXT             0x47
+
+// pd.* fx effects (Lua API; from the Perfect Dark Kai fork, be46717, where
+// they are 0x4c-0x4e and documented in docs/PORT_CHAOS.md). Honoured by the
+// fast3d renderer; the game emits them only while the matching effect is on.
+//
+// Scoped wireframe bracket ("wireframe enemies"): draws issued while the scope
+// is set render as polygon outlines. w1 = 1 begin / 0 end. Emitted around
+// hostile chr models in prop.c's render dispatch; the renderer flushes on
+// toggle, and force-clears the scope each gfx_start_frame so a lost END can't
+// leak.
+#define G_CHRWIREFRAME_EXT           0x48
+// HUDVD: every subsequent 2D rect is translated by the renderer-owned offset
+// of the slot in w0's low 16 bits until a slot of -1 ends the bracket.
+// Emitted around each HUD element so they bounce DVD-style in independent
+// directions; force-cleared each gfx_start_frame.
+#define G_HUDOFFSET_EXT              0x49
+// "iPod Ad": while the silhouette mode is active, set the flat fill colour
+// used for subsequent depth-tested 3D geometry (w0 low bit = 1, colour in w1),
+// or reset to the standing wall default (bit 0). Emitted around each prop
+// class in propRender and around the viewmodel.
+#define G_FLATFILL_EXT               0x4a
+// Skin match: bracket a chr's body draws with the head whose skin the body
+// texture's masked texels should take. w0 low 16 = head model file number
+// (untagged), w1 = 1 begin / 0 end. Emitted by chrRender around modelRender
+// only when the setting is on and both body and head pass the eligibility
+// switches in port/src/skinmatch.c; the renderer flushes on toggle and
+// force-clears the scope each gfx_start_frame. Allocated unilaterally in the
+// band both forks are stamping (board #162) - one define and one case to move.
+#define G_SKINMATCH_EXT              0x4b
 
 /* G_EXTRAGEOMETRYMODE flags */
 
@@ -208,10 +246,22 @@
 #define G_ASPECT_MODE_EXT        (G_ASPECT_CENTER_EXT | G_ASPECT_WIDE_EXT)
 #define G_NO_CLIPPING_EXT        0x00000100
 #define G_MODULATE_EXT           0x00000200 // this should really go into OTHERMODE_H, but for some reason I can't get it to work
+// Geometry tagged with this bit is exempt from the pd.* fx vertex effects
+// (screen roll, wobble, shiny). Kai (be46717) uses it to keep 2D UI drawn as
+// 3D geometry un-mirrored under its mirror cheat, which this port lacks; the
+// renderer honours it the same way.
+#define G_NOMIRROR_EXT           0x00000400
 
 /* Extra texture filtering mode */
 
 #define G_TF_BLUR_EXT (1 << G_MDSFT_TEXTFILT)
+
+/* Texture Info Types */
+
+#define G_TEXTYPE_NONE        0x00
+#define G_TEXTYPE_GENERAL     0x01
+#define G_TEXTYPE_FONT        0x02
+#define G_TEXTYPE_MODEL       0x03
 
 /* Extended command macros */
 
@@ -324,5 +374,128 @@
 #define gSPTextureRectangleEXT gSPTextureRectangle
 
 #endif // PLATFORM_N64
+
+/**
+ * The two texture slots inside the repurposed G_NOOP (0xc0) command.
+ *
+ * THIS IS THE ONLY PLACE THE LAYOUT IS WRITTEN DOWN. Every reader and every
+ * writer in the engine and in the tools goes through these. If the measurement
+ * below ever turns out wrong for some asset, moving to different spare bits is
+ * an edit to the two shift macros and nothing else - not a hunt through six
+ * files that each open-coded a mask.
+ *
+ * A slot used to be 12 bits, wholly inside w1, which capped a texture id at
+ * 4095. The shipped mod set already wants 633 slots against the 496 that left
+ * available, so a slot is now 15 bits: the low 12 stay where they were and
+ * three more come from w0.
+ *
+ * WHERE THE w0 BITS COME FROM. w0 is cmd:8 | unk08:2 | unk0a:2 | unk0c:2 |
+ * unk0e:4 | unk12:4 | flags:7 | subcmd:3, so `flags` is w0 bits 9..3. Only
+ * flags bit 9 is read anywhere in the tree (tex.c tests w0 & 0x200); bits 8..3
+ * are read nowhere. Across all 31,148 0xc0 commands in vanilla ntsc/jpn/pal
+ * ROM data - 686 model files and 60 bgdata stages, extracted and tree-walked -
+ * `flags` takes exactly two values, 0 and 64, i.e. bit 9 or nothing. Bits 8..3
+ * are zero in 31,148 of 31,148, so vanilla data decodes byte-identically under
+ * the wider layout.
+ *
+ * w1 bits 31..24 are NOT spare: that is unk20, the RDP prim min-LOD, which
+ * tex.c reads on both subcmds and emits into a real G_SETPRIMCOLOR.
+ *
+ * This is the engine's own asset encoding, not a port concern, so it is not
+ * guarded by PLATFORM_N64. The N64 build decodes the same bytes.
+ *
+ * `slot` is 0 or 1 and is evaluated more than once; every call site passes a
+ * constant or a loop index.
+ */
+#define G_NOOP_TEXSLOT_W1_SHIFT(slot) ((slot) ? 12 : 0)
+#define G_NOOP_TEXSLOT_W0_SHIFT(slot) ((slot) ? 3 : 6)
+
+/* Widest id a slot can name. */
+#define G_NOOP_TEXSLOT_MAX 0x7fffu
+
+/* Read slot `slot` out of a command's two words. */
+#define G_NOOP_TEXSLOT(w0, w1, slot)                                          \
+    ((((unsigned int)(w1) >> G_NOOP_TEXSLOT_W1_SHIFT(slot)) & 0xfffu)         \
+        | ((((unsigned int)(w0) >> G_NOOP_TEXSLOT_W0_SHIFT(slot)) & 0x7u) << 12))
+
+/* The command's subcmd, w0 bits 2..0: 1 is the two-texture form. */
+#define G_NOOP_SUBCMD(w0) ((unsigned int)(w0) & 0x7u)
+
+/* Read slot `slot` the way a model may have written it.
+ *
+ * Two encodings of an id past 0x0fff exist in a single-texture bind. Ours
+ * keeps bits 12-14 in w0 (above); Jonaeru's all-in-one engine, and so every
+ * model its packs ship, keeps bits 12-15 in w1 (his tex.c reads w1 & 0xffff
+ * unless subcmd is 1). In vanilla those w1 bits are unused for subcmd 0/2
+ * and our writer never sets them, so a bind with w1[12..15] set and w0's
+ * slot-0 high bits clear can only be the all-in-one form, and the id is
+ * w1's low sixteen. A two-texture bind is 12 bits per slot in both engines.
+ *
+ * Every reader of a model's binds goes through this - the texture loader,
+ * the inspector - so an all-in-one hand binding 0x1074 is 0x1074 everywhere
+ * and never vanilla's 0x074. This used to be a fold inside modeldefLoad's
+ * remap pass, which the gun loader did not go through; that hand drew lava. */
+#define G_NOOP_TEXSLOT_READ(w0, w1, slot)                                     \
+    (((slot) == 0 && G_NOOP_SUBCMD(w0) != 1                                   \
+        && ((unsigned int)(w1) & 0xf000u) != 0                                \
+        && (((unsigned int)(w0) >> G_NOOP_TEXSLOT_W0_SHIFT(0)) & 0x7u) == 0)  \
+        ? ((unsigned int)(w1) & 0xffffu)                                       \
+        : G_NOOP_TEXSLOT(w0, w1, slot))
+
+/* The two halves of a write. Each returns the whole updated word, leaving
+ * every bit outside its own three or twelve alone, so a caller that needs to
+ * rewrite one slot of a command does:
+ *
+ *     w0 = G_NOOP_SET_TEXSLOT_W0(w0, slot, id);
+ *     w1 = G_NOOP_SET_TEXSLOT_W1(w1, slot, id);
+ *
+ * and must do both, or it writes the low 12 bits of a 15-bit id.
+ *
+ * Both are x ^ ((x ^ new) & mask) rather than the more obvious
+ * (x & ~mask) | new, because a Gfx word is uintptr_t and on a 64-bit host that
+ * is 64 bits wide. ~mask would be computed as a 32-bit unsigned, then
+ * zero-extended, and the write would silently clear the top half of the word.
+ * The XOR form never forms a complement, so it preserves a word of any width
+ * and works unchanged in the 32-bit host tools. */
+#define G_NOOP_SET_TEXSLOT_W1(w1, slot, id)                                   \
+    ((w1) ^ (((w1) ^ (((unsigned int)(id) & 0xfffu)                           \
+            << G_NOOP_TEXSLOT_W1_SHIFT(slot)))                                \
+        & (0xfffu << G_NOOP_TEXSLOT_W1_SHIFT(slot))))
+
+#define G_NOOP_SET_TEXSLOT_W0(w0, slot, id)                                   \
+    ((w0) ^ (((w0) ^ ((((unsigned int)(id) >> 12) & 0x7u)                     \
+            << G_NOOP_TEXSLOT_W0_SHIFT(slot)))                                \
+        & (0x7u << G_NOOP_TEXSLOT_W0_SHIFT(slot))))
+
+/* The owning mod of the texture rides in w0 bits 16-23 as owner + 1, so the
+ * packets that never knew about owners (a static gsDP in textureconfig.c,
+ * the preprocess MODEL tag) read as "no owner" rather than as mod 0. The
+ * renderer decodes it back to -1..63 and keys its cache and the png lookup
+ * on it; this is how a texture's provenance crosses from the game thread to
+ * the renderer without either side reading a global. */
+#define G_TEXOWNER_WIRE(owner) ((u32)(((s32)(owner) < 0) ? 0 : ((s32)(owner) + 1)) & 0xffu)
+
+#define gSetTexInfoOwnedEXT(pkt, cmd, type, owner, id, texnum, idmask) \
+{                                                                 \
+    Gfx *_g = (Gfx *)(pkt);                                       \
+                                                                  \
+    _g->words.w0 = _SHIFTL(cmd, 24, 8) | _SHIFTL(G_TEXOWNER_WIRE(owner), 16, 8) \
+		| _SHIFTL(idmask, 8, 8) | _SHIFTL(type, 0, 8);            \
+    _g->words.w1 = _SHIFTL(id, 20, 12) | _SHIFTL(texnum, 0, 20);  \
+}
+
+#define gSetTexInfoEXT(pkt, cmd, type, id, texnum, idmask) \
+	gSetTexInfoOwnedEXT(pkt, cmd, type, -1, id, texnum, idmask)
+
+#define gsSetTexInfoEXT(cmd, type, id, texnum, idmask) \
+{                                                      \
+    _SHIFTL(cmd, 24, 8) | _SHIFTL(idmask, 8, 8)        \
+		| _SHIFTL(type, 0, 8),                         \
+    _SHIFTL(id, 20, 12) | _SHIFTL(texnum, 0, 20)       \
+}
+
+#define gDPSetTextureInfoEXT(pkt, type, id, texnum, idmask) gSetTexInfoEXT(pkt, G_SETTEXINFO_EXT, type, id, texnum, idmask)
+#define gDPSetTextureInfoOwnedEXT(pkt, type, owner, id, texnum, idmask) gSetTexInfoOwnedEXT(pkt, G_SETTEXINFO_EXT, type, owner, id, texnum, idmask)
+#define gsDPSetTextureInfoEXT(type, id, texnum, idmask)     gsSetTexInfoEXT(G_SETTEXINFO_EXT, type, id, texnum, idmask)
 
 #endif

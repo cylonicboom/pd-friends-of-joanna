@@ -1132,7 +1132,16 @@ struct chrdata {
 	/*0x002*/ s8 accuracyrating;
 	/*0x003*/ s8 speedrating; // 0-100
 	/*0x004*/ u8 firecount[2];
-	/*0x006*/ s8 headnum;
+  // Widened from the N64's s8. g_HeadsAndBodiesOriginal is 159 rows and
+  // modConfigParseHeadsAndBodies appends every mod-declared head past the end
+  // of it, so a modded head index starts at 159 and the shipped mods reach
+  // roughly 300 - all of which wrapped negative in an s8 and indexed
+  // g_HeadsAndBodies out of bounds. The offset comments from here to `hidden`
+  // are the N64's and no longer describe this struct; they already did not,
+  // because 64-bit pointers move everything from `prop` on (measured: `prop`
+  // is at 0x020, not 0x01c) and AVOID_UB reshapes structs in this header
+  // anyway. Nothing serialises a chrdata, so no layout is owed to a file.
+  /*0x006*/ s16 headnum;
 	/*0x007*/ s8 actiontype;
 	/*0x008*/ s8 sleep;
 	/*0x009*/ s8 invalidmove;
@@ -1346,6 +1355,62 @@ struct chrdata {
 	/*0x362*/ u8 drcarollimage_left : 4;
 	/*0x362*/ u8 drcarollimage_right : 4;
 	/*0x364*/ struct prop *lift;
+#ifndef PLATFORM_N64
+  // Which swing of the melee combo the next attack is, and the frame the last
+  // one was thrown on; a combo left alone for long enough starts over, so the
+  // two are read together. Out here rather than in the action union, because
+  // bots melee without ever being in ACT_BONDMULTI - they hold whichever
+  // action their AI is running, and the union belongs to that.
+  /*ext*/ s32 punchstep;
+  /*ext*/ s32 punchtime60;
+  // Editor hold: while set, chrTick skips this chr's chraiExecute and the
+  // list stands still; the global pause (chraiSetPaused) does the same
+  // for everyone. Set only from the debugger's inspector.
+  /*ext*/ u8 aipaused;
+  // The animation number of the one shot the third person body is part way
+  // through - a punch, a roll, a flinch, a throw - or 0 for none.
+  // playerChooseThirdPersonAnimation() leaves the body alone while this is
+  // still running, and the walk it would otherwise have chosen is never one
+  // of these, so a stale value cannot hold the body hostage either.
+  /*ext*/ s16 oneshotanim;
+  // The blow a swing has started but not yet landed, and the frame of the
+  // animation it lands on. A guard's punch already worked this way - ACT_ANIM
+  // holds the same three values and chrTickAnim() reads them - but a player and
+  // a bot are not in ACT_ANIM, so they carry theirs out here beside the
+  // animation that decides the timing. punchhitframe of 0 means nothing is
+  // owed. punchhithand is the hand for a player's swing, or -1 for a bot's,
+  // which is the only thing that differs between the two blows.
+  /*ext*/ s16 punchhitframe;
+  /*ext*/ s16 punchhitdamage;
+  /*ext*/ s16 punchhitrange;
+  /*ext*/ s8 punchhithand;
+  // The death animation the body was given for where the fatal shot landed,
+  // or 0 if it was not given one. Not a one shot: a death is never handed
+  // back, because its last frame is the corpse, so this is held for as long
+  // as the body is playing it rather than until an end frame.
+  /*ext*/ s16 deathanim;
+  // Non-uniform VERTICAL render scale (chaos pd.chr_yscale). 1.0 = normal;
+  // 0.4 = 40% as tall but full width/depth. Applied every frame in
+  // modelUpdateChrNodeMtx by scaling the chr root matrix's world-Y column
+  // about the ground plane, so the feet stay planted. Purely visual
+  // (hitbox/AI unchanged). chrInit resets it to 1.0. (Kai be46717.)
+  /*ext*/ f32 yscale;
+  // Accumulated chaos UNIFORM-scale multiplier (chaos pd.chr_scale). 1.0 =
+  // none. Distinct from model->scale, which also carries the body's base
+  // scale: this tracks only the runtime chaos delta so
+  // modelUpdateChrNodeMtx can re-anchor just that delta to the ground plane.
+  // chrInit resets it to 1.0. (Kai be46717.)
+  /*ext*/ f32 groundmult;
+#endif
+  /*ext*/ s32
+      hiddenelsemask; // used by aiSetHiddenElseMask and aiIfChrActivatedObject
+  /*ext*/ s32
+      coopplayernum; // used to lock onto specific coop partner in team missions
+#ifndef PLATFORM_N64
+  // netplay (Kai be46717): client-side pose ring, see struct chrnetsnap.
+  /*net*/ struct chrnetsnap *netsnaps;
+  /*net*/ u32 netsnaphead; // newest netsnaps[] entry (meaningless while NULL)
+#endif
 };
 
 // This appears to be misnamed. Not only is it projectiles such as grenades and
@@ -2329,6 +2394,13 @@ struct texpool {
 struct fileinfo {
 	u32 loadedsize;
 	u32 allocsize;
+#ifndef PLATFORM_N64
+  // The encoded (mod-tagged) filenum whose inflated size loadedsize holds.
+  // g_FileInfo is indexed by the RAW id, and raw ids are mod-local, so
+  // mod_fojo's 2019 and mod_aio_characters' 2019 share this row: a cached
+  // size from one is not the size of the other.
+  s32 sizedfor;
+#endif
 };
 
 struct gunctrl {
@@ -2349,14 +2421,19 @@ struct gunctrl {
 	/*0x1590*/ struct modeldef *gunmodeldef;
 	/*0x1594*/ struct modeldef *handmodeldef;
 	/*0x1598*/ struct modeldef *cartmodeldef;
-	/*0x159c*/ u16 handfilenum;
+  // handfilenum/loadfilenum are u32, not the u16 the ROM used: both receive
+  // file ids from g_HeadsAndBodies[], which are mod-tagged, and a u16 dropped
+  // the owner on the way in. The hex offsets below still describe the N64
+  // layout, which this no longer matches; nothing in the port build depends on
+  // it (MATCHING is hard-wired 0 and PLATFORM_N64 is never defined).
+  /*0x159c*/ u32 handfilenum;
 	/*0x15a0*/ u8 *handmemloadptr;
 	/*0x15a4*/ s32 handmemloadremaining;
 	/*0x15a8*/ u8 *memloadptr;
 	/*0x15ac*/ u32 memloadremaining;
 	/*0x15b0*/ u8 masterloadstate;
 	/*0x15b1*/ u8 gunloadstate;
-	/*0x15b2*/ u16 loadfilenum;
+  /*0x15b2*/ u32 loadfilenum;
 	/*0x15b4*/ struct modeldef **loadtomodeldef;
 	/*0x15b8*/ uintptr_t *loadmemptr;
 	/*0x15bc*/ uintptr_t*loadmemremaining;
@@ -3087,11 +3164,12 @@ struct headorbody {
 	/*0x00*/ u16 canvaryheight : 1;
 	/*0x00*/ u16 type : 3;
 	/*0x00*/ u16 height : 8;
-	/*0x02*/ u16 filenum;
+  /*0x02*/ u32 filenum;
 	/*0x04*/ f32 scale;
 	/*0x08*/ f32 animscale;
 	/*0x0c*/ struct modeldef *modeldef;
-	/*0x10*/ u16 handfilenum;
+  /*0x10*/ u32 handfilenum;
+  s32 yoffset;
 };
 
 struct stagetableentry {
@@ -3101,11 +3179,32 @@ struct stagetableentry {
 	/*0x04*/ u8 light_width;
 	/*0x05*/ u8 light_height;
 	/*0x06*/ u16 unk06;
-	/*0x08*/ u16 bgfileid;
-	/*0x0a*/ u16 tilefileid;
-	/*0x0c*/ u16 padsfileid;
-	/*0x0e*/ u16 setupfileid;
-	/*0x10*/ u16 mpsetupfileid;
+  // The five file id fields are u32, not the u16 the ROM used, so a mod-tagged
+  // id survives being stored here. MOD_FILEID_MAKE puts the owning mod in bits
+  // 16+, and everything these fields feed already takes s32 and carries the
+  // tag: fileLoadToNew, fileLoadPartToAddr, romdataFileLoad. Storage was the
+  // only 16-bit step left, so an id went in tagged and came out belonging to
+  // whichever mod happened to be active - romdataFileLoad falls back to
+  // g_ModNum for an untagged id.
+  //
+  // Unconditional, like modelstate.fileid and gunctrl.hand/loadfilenum, and
+  // for the same measured reason: there is no build to protect. MATCHING is
+  // hard-wired 0 at CMakeLists.txt:174 and appears nowhere else in the build,
+  // and PLATFORM_N64 is defined by no CMakeLists, .cmake or Makefile in the
+  // tree. A #ifdef PLATFORM_N64 here would be a second, disagreeing answer to
+  // a question the file already answers a few thousand lines up.
+  //
+  // The offsets above are the N64 layout and are documentation, not a
+  // constraint: g_Stages is a hand-authored static table with a positional
+  // initialiser, walked by pointer increment. Nothing takes
+  // sizeof(struct stagetableentry), nothing memcpys or serialises g_Stages,
+  // and nothing reads it as bytes - checked before widening. sizeof goes
+  // 60 -> 68 and every offset from 0x14 on moves.
+  /*0x08*/ u32 bgfileid;
+  /*0x0a*/ u32 tilefileid;
+  /*0x0c*/ u32 padsfileid;
+  /*0x0e*/ u32 setupfileid;
+  /*0x10*/ u32 mpsetupfileid;
 	/*0x14*/ f32 unk14;
 	/*0x18*/ f32 unk18;
 	/*0x1c*/ f32 unk1c;
@@ -3881,6 +3980,12 @@ struct menumodel {
 	/*0x002*/ s16 headnum;
 	/*0x004*/ u8 *allocstart;
 	/*0x008*/ u32 alloclen;
+  // Whether allocstart is this model's own allocation rather than a loan of
+  // gunmem. A borrowed buffer has to be given back and the pointer dropped
+  // when the gun wants it; an owned one is held for the life of the stage and
+  // must not be, or menuTick() drops it every tick and it is allocated again
+  // every frame.
+  /*ext*/ bool ownsalloc;
 	/*0x00c*/ u32 newparams;
 	/*0x010*/ u32 curparams;
 	/*0x014*/ Mtxf mtx;
@@ -4104,6 +4209,9 @@ struct missionconfig {
 	/*0x0c*/ f32 pdmodehealthf;
 	/*0x10*/ f32 pdmodedamagef;
 	/*0x14*/ f32 pdmodeaccuracyf;
+  u8 isteam;
+  /*ext*/ s8 lives; // -1 to 100: lives mode (-1=unlimited, 0=standard, 1+=that
+                    // many lives)
 };
 
 struct mpsetup {
@@ -4148,10 +4256,18 @@ struct savebuffer {
 	u8 bytes[220];
 };
 
+struct mparenagroup {
+  char *name;
+  u16 langid;
+  s32 startindex;
+};
+
 struct mparena {
 	s16 stagenum;
 	u8 requirefeature;
 	u16 name;
+  char *customname;
+  char *group;
 };
 
 struct filelistfile {
@@ -4621,7 +4737,11 @@ struct chrnumaction {
 
 struct modelstate {
 	struct modeldef *modeldef;
-	u16 fileid;
+  // u32, not u16: modconfig's ModelStates block stores a mod-tagged file id
+  // here (modConfigParseModelStates in port/src/mod.c), and a u16 truncated
+  // the owner away before anything could read it. Widening costs nothing -
+  // the struct is 16 bytes either way, the 2 bytes come out of tail padding.
+  u32 fileid;
 	u16 scale;
 };
 
@@ -4689,11 +4809,19 @@ struct hangarbio {
 	u32 unk0c;
 };
 
+#define CHRBIO_FLAG_LITERAL 0x1
+
 struct chrbio {
-	u32 name;
-	u32 race;
-	u32 age;
-	u32 description;
+  uintptr_t name;
+  uintptr_t race;
+  uintptr_t age;
+  uintptr_t description;
+  u32 flags;
+};
+
+struct biocharid {
+  u32 bodynum;
+  s32 mpheadnum; // -1 = use default head for body
 };
 
 struct ranking {
@@ -5248,7 +5376,8 @@ struct healthdamagetype {
 
 struct optiongroup {
 	s32 offset;
-	u16 name;
+  u16 langid;
+  char *customname;
 };
 
 struct musicevent {
@@ -6073,26 +6202,49 @@ struct awardmetrics {
 };
 
 struct tex {
-	/*0x00*/ u16 texturenum : 12;
+  /*0x00*/ u16 texturenum : 16;
 	/*0x04*/ u8 *data;
 	/*0x08*/ u8 width;
 	/*0x09*/ u8 height;
-	/*0x0a*/ u8 unk0a;
+  /*0x0a*/ u8 numcolors;
 	/*0x0b*/ u8 numlods : 3;
 	/*0x0b*/ u8 gbiformat : 3;
 	/*0x0b*/ u8 depth : 2;
 	/*0x0c*/ u32 lutmodeindex : 2;
 	/*0x0c*/ u32 hasloddata : 1;
 	/*0x0c*/ u32 unk0c_03 : 1;
+#ifndef PLATFORM_N64
+  /*0x0c*/ u32 modnum : 8; // 0-based g_TexModNum of whoever loaded it, so it
+                           // disambiguates cache hits when two mods share a
+                           // texturenum. TEX_MODNUM_NONE is vanilla, or any
+                           // other load with no mod context. This used to be
+                           // 0, which meant vanilla, mod 0 and no-context
+                           // shared one bucket and whichever reached a given
+                           // texturenum first answered for the others; the
+                           // owner tag in port/include/mod.h is what lets
+                           // MOD_FILEID_MOD tell vanilla from mod 0 and so
+                           // lets these be separate buckets.
+#endif
 #ifdef PLATFORM_N64
 	/*0x0c*/ u32 next : 24;
 #else
 	/*0x0c*/ uintptr_t next;
+  u16 tlutoffset;
 #endif
 };
 
+// 0xff, because a mod index cannot reach it: modSwitch bounds g_ModNum to
+// < 64 and modDirs[] is 64 entries, so the widest a real owner can be is 63.
+#define TEX_MODNUM_NONE 0xff
+// A pool entry's owner as the EXT packet and ext_tex want it: -1 for vanilla
+// or no context, else the mod index.
+#define TEX_OWNER(tex) (((tex)->modnum == TEX_MODNUM_NONE) ? -1 : (s32)(tex)->modnum)
+
 struct texcacheitem {
-	s16 texturenum;
+  u16 texturenum;
+#ifndef PLATFORM_N64
+  u8 modnum; // the pool entry's owner, so two mods' LOD sizes at one number are two rows
+#endif
 	u8 widths[7];
 	u8 heights[7];
 };

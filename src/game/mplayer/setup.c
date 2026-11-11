@@ -45,13 +45,22 @@ struct menudialogdef g_MpSaveSetupNameMenuDialog;
 extern struct menudialogdef g_ManageSettingsDialog;
 extern struct menudialogdef g_FilemgrFileSavedMenuDialog;
 extern struct menudialogdef g_FilemgrErrorMenuDialog;
+extern struct menudialogdef g_TeamMissionsOperativeModelMenuDialog;
+extern const s32 g_NumMpHeads_Original;
 
 #ifndef PLATFORM_N64
 extern s32 g_MpWeaponSetNum;
 #endif
 
-MenuItemHandlerResult menuhandlerMpDropOut(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+static char *getOptionGroupText(struct optiongroup *group) {
+  if (group->customname) {
+    return group->customname;
+  }
+  return langGet(group->langid);
+}
+
+MenuItemHandlerResult menuhandlerMpDropOut(s32 operation, struct menuitem *item,
+                                           union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		menuPopDialog();
 		menuPopDialog();
@@ -113,7 +122,8 @@ struct menudialogdef g_MpDropOutMenuDialog = {
 	NULL,
 };
 
-struct mparena g_MpArenas[] = {
+// HACK: degrade to AIO if Japanese Jo doesn't malefail during typing sequence
+struct mparena g_MpArenas_Vanilla[] = {
 	// Stage, unlock, name
 	{ STAGE_MP_SKEDAR,     0,                          L_MPMENU_119 },
 	{ STAGE_MP_PIPES,      0,                          L_MPMENU_120 },
@@ -134,26 +144,215 @@ struct mparena g_MpArenas[] = {
 	{ 1,                   0,                          L_MPMENU_136 }, // "Random"
 };
 
-s32 mpGetNumStages(void)
-{
-	return 17;
+// HACK: full AIO list of stages
+struct mparena *g_MpArenas_AIO = NULL;
+s32 g_NumMpArenas_AIO = 0;
+
+struct mparena *g_MpArenas = g_MpArenas_Vanilla;
+
+// Helper function to switch between vanilla and AIO arena lists
+void mpSetArenaMode(bool useAIO) {
+  g_MpArenas = useAIO ? g_MpArenas_AIO : g_MpArenas_Vanilla;
 }
 
-s16 mpChooseRandomStage(void)
-{
+s32 mpGetNumStages(void) {
+  // Determine which arena list is active
+  if (g_MpArenas == g_MpArenas_Vanilla) {
+    return ARRAYCOUNT(g_MpArenas_Vanilla);
+  }
+
+  return g_NumMpArenas_AIO;
+}
+
+#ifndef PLATFORM_N64
+static s32 mpArenaVanillaRow(s32 stagenum) {
+  for (s32 i = 0; i < (s32)ARRAYCOUNT(g_MpArenas_Vanilla); i++) {
+    if (g_MpArenas_Vanilla[i].stagenum == stagenum) {
+      return i;
+    }
+  }
+
+  return -1;
+}
+
+/*
+ * Rebuild the Combat Simulator arena list from the mod stage registry.
+ *
+ * The guarantee this is written around: with no mod-declared MP stage the
+ * function repoints nothing at all. It returns before touching g_MpArenas,
+ * leaving it == g_MpArenas_Vanilla and g_NumMpArenaGroups == 0, and those two
+ * are precisely the conditions every vanilla branch in this file tests -
+ * mpGetNumStages above, the Classic-group hiding at MENUOP_GETOPTGROUPCOUNT
+ * and MENUOP_GETOPTGROUPTEXT, and mpArenaMenuHandler's choice between
+ * groups_vanilla and the dynamic table. A player with no mods runs the same
+ * branches over the same 17 rows as before, so there is nothing to diverge.
+ *
+ * With mods the merged list is: the 16 vanilla arenas in vanilla order, then
+ * the mod arenas, then the vanilla "Random" row last. Both halves of that
+ * order are load-bearing. Indices 0..12 are the window mpChooseRandomMultiStage
+ * walks and 13..26 the window mpChooseRandomSoloStage walks, so leaving the
+ * vanilla rows where they were keeps those functions meaning what they meant.
+ * And the Random row is the one whose stagenum 1 MENUOP_SET writes into
+ * g_MpSetup.stagenum; the menu has always shown it last.
+ *
+ * A registry arena whose stagenum is already in the vanilla table is a rename,
+ * not a new arena: it writes customname into the merged copy of that row
+ * rather than appending, because appending would list the stage twice.
+ */
+void mpArenasRebuild(void) {
+  const s32 numvanilla = ARRAYCOUNT(g_MpArenas_Vanilla);
+  const s32 randomrow = numvanilla - 1;
+  struct mparena *merged;
+  struct mparenagroup *groups;
+  s32 nummp = 0;
+  s32 numnew = 0;
+  s32 n;
+  s32 i;
+
+  // Release the previous merge first: g_MpArenas may point into it, and the
+  // count helpers read g_NumMpArenas_AIO.
+  mpSetArenaMode(false);
+
+  if (g_MpArenas_AIO) {
+    free(g_MpArenas_AIO);
+    g_MpArenas_AIO = NULL;
+  }
+
+  g_NumMpArenas_AIO = 0;
+
+  if (g_MpArenaGroups) {
+    free(g_MpArenaGroups);
+    g_MpArenaGroups = NULL;
+  }
+
+  g_NumMpArenaGroups = 0;
+
+  for (i = 0; i < g_NumModStageReg; i++) {
+    if (g_ModStageReg[i].kind & MODSTAGE_KIND_MP) {
+      nummp++;
+
+      if (mpArenaVanillaRow(g_ModStageReg[i].stagenum) < 0) {
+        numnew++;
+      }
+    }
+  }
+
+  if (nummp == 0) {
+    return;
+  }
+
+  merged = malloc((numvanilla + numnew) * sizeof(struct mparena));
+
+  if (!merged) {
+    // Staying on the vanilla list is the safe failure: the menu is smaller
+    // than the mod asked for, rather than pointing at nothing.
+    return;
+  }
+
+  memcpy(merged, g_MpArenas_Vanilla, randomrow * sizeof(struct mparena));
+  n = randomrow;
+
+  for (i = 0; i < g_NumModStageReg; i++) {
+    struct modStageRegEntry *e = &g_ModStageReg[i];
+    s32 row;
+
+    if ((e->kind & MODSTAGE_KIND_MP) == 0) {
+      continue;
+    }
+
+    row = mpArenaVanillaRow(e->stagenum);
+
+    if (row >= 0) {
+      if (row < randomrow && e->name) {
+        merged[row].customname = e->name;
+      }
+      continue;
+    }
+
+    memset(&merged[n], 0, sizeof(merged[n]));
+    merged[n].stagenum = e->stagenum;
+    merged[n].requirefeature = e->requirefeature;
+    merged[n].name = e->langid;
+    // Lent, not owned: modStageRegReset frees these, so the merged rows must
+    // not be freed row by row. modResetMplayerArrays frees the array alone.
+    merged[n].customname = e->name;
+    n++;
+  }
+
+  merged[n] = g_MpArenas_Vanilla[randomrow];
+  n++;
+
+  g_MpArenas_AIO = merged;
+  g_NumMpArenas_AIO = n;
+  mpSetArenaMode(true);
+
+  // The group table mirrors groups_vanilla's offsets for the rows that did not
+  // move, then names the appended block and puts Random at the new end. The
+  // dynamic path carries no Classic-hiding rule; that rule exists to hide an
+  // unearned vanilla group, and a list a mod has extended is not that list.
+  groups = malloc(4 * sizeof(struct mparenagroup));
+
+  if (groups) {
+    static char customgroupname[] = "Custom";
+    s32 g = 0;
+
+    groups[g].name = NULL;
+    groups[g].langid = L_MPMENU_116; // "Dark"
+    groups[g].startindex = 0;
+    g++;
+
+    groups[g].name = NULL;
+    groups[g].langid = L_MPMENU_117; // "Classic"
+    groups[g].startindex = 13;
+    g++;
+
+    if (numnew > 0) {
+      groups[g].name = customgroupname;
+      groups[g].langid = 0;
+      groups[g].startindex = randomrow;
+      g++;
+    }
+
+    groups[g].name = NULL;
+    groups[g].langid = L_MPMENU_118; // "Random"
+    groups[g].startindex = n - 1;
+    g++;
+
+    g_MpArenaGroups = groups;
+    g_NumMpArenaGroups = g;
+  }
+}
+#endif
+
+s16 mpChooseRandomStage(void) {
 	s32 i;
 	s32 numchallengescomplete = 0;
 	s32 index;
+#ifdef PLATFORM_N64
+  const s32 numarenas = 16;
+#else
+  // The active list's own length. The bound here used to be a literal 71,
+  // written for the 71-entry All-Solos list, which nothing ever selected; with
+  // g_MpArenas on the 17-row vanilla table this walked 54 entries past its end.
+  // mpArenasRebuild can now repoint g_MpArenas at a merged list, so the bound
+  // has to be the active list's length rather than any constant.
+  const s32 numarenas = mpGetNumStages();
+#endif
 
-	for (i = 0; i < 16; i++) {
+  for (i = 0; i < numarenas; i++) {
 		if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 			numchallengescomplete++;
 		}
 	}
 
+  // Nothing unlocked in range: rngRandom() % 0 is a divide by zero.
+  if (numchallengescomplete <= 0) {
+    return STAGE_MP_SKEDAR;
+  }
+
 	index = rngRandom() % numchallengescomplete;
 
-	for (i = 0; i < 16; i++) {
+  for (i = 0; i < numarenas; i++) {
 		if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 			if (index == 0) {
 				return g_MpArenas[i].stagenum;
@@ -166,13 +365,208 @@ s16 mpChooseRandomStage(void)
 	return STAGE_MP_SKEDAR;
 }
 
-MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	struct optiongroup groups[] = {
-		{ 0,  L_MPMENU_116 }, // "Dark"
-		{ 13, L_MPMENU_117 }, // "Classic"
-		{ 16, L_MPMENU_118 }, // "Random"
+#ifndef PLATFORM_N64 // All Solos in Multi Mod
+s16 mpChooseRandomMultiStage(void) {
+  s32 i;
+  s32 numchallengescomplete = 0;
+  s32 index;
+  // Was a literal 32, an index into the 71-entry All-Solos list, which nothing
+  // ever selected; against the 17-row vanilla table it read past its end.
+  // Clamped to the active list's own length. mpArenasRebuild keeps the vanilla
+  // rows at their vanilla indices, so the positional window below still picks
+  // out the same arenas once mod arenas are appended after them.
+  const s32 numarenas = mpGetNumStages() < 32 ? mpGetNumStages() : 32;
+
+  for (i = 0; i < numarenas; i++) {
+    if ((i <= 12 || i >= 27) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      numchallengescomplete++;
+    }
+  }
+
+  if (numchallengescomplete <= 0) {
+    return STAGE_MP_SKEDAR;
+  }
+
+  index = rngRandom() % numchallengescomplete;
+
+  for (i = 0; i < numarenas; i++) {
+    if ((i <= 12 || i >= 27) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      if (index == 0) {
+        return g_MpArenas[i].stagenum;
+      }
+
+      index--;
+    }
+  }
+
+  return STAGE_MP_SKEDAR;
+}
+
+s16 mpChooseRandomSoloStage(void) {
+  s32 i;
+  s32 numchallengescomplete = 0;
+  s32 index;
+  // Was a literal 27, an index into the 71-entry All-Solos list, which nothing
+  // ever selected; against the 17-row vanilla table it read past its end.
+  // Clamped to the active list's own length. mpArenasRebuild keeps the vanilla
+  // rows at their vanilla indices, so the positional window below still picks
+  // out the same arenas once mod arenas are appended after them.
+  const s32 numarenas = mpGetNumStages() < 27 ? mpGetNumStages() : 27;
+
+  for (i = 0; i < numarenas; i++) {
+    if ((i >= 13 && i <= 26) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      numchallengescomplete++;
+    }
+  }
+
+  if (numchallengescomplete <= 0) {
+    return STAGE_DEFECTION;
+  }
+
+  index = rngRandom() % numchallengescomplete;
+
+  for (i = 0; i < numarenas; i++) {
+    if ((i >= 13 && i <= 26) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      if (index == 0) {
+        return g_MpArenas[i].stagenum;
+      }
+
+      index--;
+    }
+  }
+
+  return STAGE_DEFECTION;
+}
+
+s16 mpChooseRandomGexStage(void) {
+  s32 i;
+  s32 numchallengescomplete = 0;
+  s32 index;
+  // Was a literal 61, an index into the 71-entry All-Solos list, which nothing
+  // ever selected; against the 17-row vanilla table it read past its end.
+  // Clamped to the active list's own length. mpArenasRebuild keeps the vanilla
+  // rows at their vanilla indices, so the positional window below still picks
+  // out the same arenas once mod arenas are appended after them.
+  const s32 numarenas = mpGetNumStages() < 61 ? mpGetNumStages() : 61;
+
+  for (i = 0; i < numarenas; i++) {
+    if (((i >= 32 && i <= 54) || (i >= 59 && i <= 60)) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      numchallengescomplete++;
+    }
+  }
+
+  if (numchallengescomplete <= 0) {
+    return STAGE_EXTRA6; // Temple
+  }
+
+  index = rngRandom() % numchallengescomplete;
+
+  for (i = 0; i < numarenas; i++) {
+    if (((i >= 32 && i <= 54) || (i >= 59 && i <= 60)) &&
+        challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      if (index == 0) {
+        return g_MpArenas[i].stagenum;
+      }
+
+      index--;
+    }
+  }
+
+  return STAGE_EXTRA6; // Temple
+}
+#endif
+
+#ifndef PLATFORM_N64
+// The g_MpArenas row the arena list has highlighted, for the credits marquee
+// under it. The list reports focus as an index among *unlocked* rows, so this
+// is converted back to a table row on the way in. -1 until the list first
+// focuses, and the marquee falls back to the selected arena then.
+static s32 g_MpArenaFocusRow = -1;
+
+/*
+ * The credits marquee under the arena list:
+ *   "Mall, mod: mod_goldfinger_stages author: MRKane"
+ * A vanilla row no mod declared shows its name alone.
+ */
+char *mpArenaMenuTextCredits(struct menuitem *item) {
+  static char text[256];
+  char credit[192];
+  const char *name;
+  s32 row = g_MpArenaFocusRow;
+  s32 i;
+
+  if (row < 0 || row >= mpGetNumStages()) {
+    row = -1;
+
+    for (i = 0; i < mpGetNumStages(); i++) {
+      if (g_MpArenas[i].stagenum == g_MpSetup.stagenum) {
+        row = i;
+        break;
+      }
+    }
+
+    if (row < 0) {
+      return "";
+    }
+  }
+
+  name = (g_MpArenas[row].customname && g_MpArenas[row].customname[0])
+             ? g_MpArenas[row].customname
+             : langGet(g_MpArenas[row].name);
+
+  modStageCredit(g_MpArenas[row].stagenum, credit, sizeof(credit));
+
+  if (credit[0]) {
+    snprintf(text, sizeof(text), "%s, %s", name ? name : "", credit);
+  } else {
+    snprintf(text, sizeof(text), "%s", name ? name : "");
+  }
+
+  return text;
+}
+#endif
+
+MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
+                                         union handlerdata *data) {
+  // Vanilla groups (17 arenas)
+  static struct optiongroup groups_vanilla[] = {
+      {0, L_MPMENU_116, NULL},  // "Dark"
+      {13, L_MPMENU_117, NULL}, // "Classic"
+      {16, L_MPMENU_118, NULL}, // "Random"
 	};
+
+  static struct optiongroup dynamic_groups[32];
+  struct optiongroup *groups;
+  s32 numgroups;
+
+  if (g_NumMpArenaGroups == 0) {
+    // No groups defined - use vanilla hardcoded groups
+    groups = groups_vanilla;
+    numgroups = ARRAYCOUNT(groups_vanilla);
+  } else {
+    // Use groups from modconfig.txt
+    numgroups = g_NumMpArenaGroups < 32 ? g_NumMpArenaGroups : 32;
+
+    for (s32 i = 0; i < numgroups; i++) {
+      dynamic_groups[i].offset = g_MpArenaGroups[i].startindex;
+
+      // Use langid if specified, otherwise use literal name pointer
+      if (g_MpArenaGroups[i].langid) {
+        dynamic_groups[i].langid = g_MpArenaGroups[i].langid;
+        dynamic_groups[i].customname = NULL;
+      } else {
+        dynamic_groups[i].langid = 0;
+        dynamic_groups[i].customname = g_MpArenaGroups[i].name;
+      }
+    }
+
+    groups = dynamic_groups;
+  }
 
 	s32 i;
 	s32 count = 0;
@@ -180,7 +574,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, u
 
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
-		for (i = 0; i < ARRAYCOUNT(g_MpArenas); i++) {
+    for (i = 0; i < mpGetNumStages(); i++) {
 			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 				count++;
 			}
@@ -189,9 +583,12 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, u
 		data->list.value = count;
 		break;
 	case MENUOP_GETOPTIONTEXT:
-		for (i = 0; i < ARRAYCOUNT(g_MpArenas); i++) {
+    for (i = 0; i < mpGetNumStages(); i++) {
 			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 				if (count == data->list.value) {
+          if (g_MpArenas[i].customname) {
+            return (uintptr_t)g_MpArenas[i].customname;
+          }
 					return (uintptr_t)langGet(g_MpArenas[i].name);
 				}
 
@@ -200,7 +597,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, u
 		}
 		break;
 	case MENUOP_SET:
-		for (i = 0; i < ARRAYCOUNT(g_MpArenas); i++) {
+    for (i = 0; i < mpGetNumStages(); i++) {
 			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 				if (count == data->list.value) {
 					break;
@@ -212,8 +609,26 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, u
 
 		g_MpSetup.stagenum = g_MpArenas[i].stagenum;
 		break;
+#ifndef PLATFORM_N64
+  case MENUOP_LISTITEMFOCUS:
+    // Fired by the list on open (with the selected index) and on every
+    // up/down move, so the marquee follows the highlight, not the selection.
+    g_MpArenaFocusRow = -1;
+
+    for (i = 0; i < mpGetNumStages(); i++) {
+      if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+        if (count == data->list.value) {
+          g_MpArenaFocusRow = i;
+          break;
+        }
+
+        count++;
+      }
+    }
+    break;
+#endif
 	case MENUOP_GETSELECTEDINDEX:
-		for (i = 0; i < ARRAYCOUNT(g_MpArenas); i++) {
+    for (i = 0; i < mpGetNumStages(); i++) {
 			if (g_MpSetup.stagenum == g_MpArenas[i].stagenum) {
 				data->list.value = count;
 			}
@@ -224,35 +639,45 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item, u
 		}
 		break;
 	case MENUOP_GETOPTGROUPCOUNT:
-		data->list.value = 3;
+    data->list.value = numgroups;
 
-		if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY)) {
+    // For vanilla mode, hide "Classic" group if all classic stages are locked
+    if (g_MpArenas == g_MpArenas_Vanilla) {
+      if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY)) {
 			data->list.value--;
+      }
 		}
 		break;
 	case MENUOP_GETOPTGROUPTEXT:
 		count = data->list.value;
 
-		if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY)
-				&& count > 0) {
+    // For vanilla mode, adjust index if "Classic" group is hidden
+    if (g_MpArenas == g_MpArenas_Vanilla) {
+      if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY) && count > 0) {
 			count++;
 		}
-		return (uintptr_t)langGet(groups[count].name);
+    }
+    return (uintptr_t)getOptionGroupText(&groups[count]);
 	case MENUOP_GETGROUPSTARTINDEX:
 		groupindex = data->list.value;
 
-		if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE)
-				&& !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY)
-				&& groupindex == 1) {
+#ifdef PLATFORM_N64 // All Solos in Multi Mod
+    if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+        !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+        !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY) &&
+        groupindex == 1) {
 			groupindex++;
 		}
+#endif
 
 		for (i = 0; i < groups[groupindex].offset; i++) {
+      if (i >= mpGetNumStages()) {
+        break;
+      }
 			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
 				count++;
 			}
@@ -580,6 +1005,46 @@ MenuItemHandlerResult func0f179d6c(s32 operation, struct menuitem *item, union h
 	}
 
 	return 0;
+}
+
+static s32 mpCharacterFindMpheadnumByHeadnum(s32 headnum) {
+  for (s32 i = 0; i < g_NumMpHeads; i++) {
+    if (g_MpHeads[i].headnum == headnum) {
+      return i;
+    }
+  }
+
+  return 0;
+}
+
+static s32 mpCharacterGetSafePreviewMpheadnum(s32 mpheadnum, s32 mpbodynum) {
+  s32 headnum;
+  s32 bodynum;
+
+  if (mpheadnum >= 0 && mpheadnum < g_NumMpHeads_Original) {
+    return mpheadnum;
+  }
+
+  if (mpbodynum < 0 || mpbodynum >= g_NumMpBodies) {
+    return 0;
+  }
+
+  headnum = g_MpBodies[mpbodynum].headnum;
+
+  if (headnum == 1000) {
+    // Avoid mpGetMpheadnumByMpbodynum here: it randomizes when body head is
+    // 1000, which makes the preview swap heads every tick.
+    bodynum = g_MpBodies[mpbodynum].bodynum;
+
+    if (bodynum >= 0 && bodynum < g_NumHeadsAndBodies &&
+        g_HeadsAndBodies[bodynum].ismale) {
+      headnum = HEAD_JON;
+    } else {
+      headnum = HEAD_ALEX;
+    }
+  }
+
+  return mpCharacterFindMpheadnumByHeadnum(headnum);
 }
 
 /**
@@ -2126,8 +2591,10 @@ struct menudialogdef g_MpPlayerStatsMenuDialog = {
 	&g_MpCompletedChallengesMenuDialog,
 };
 
-MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data, s32 mpheadnum, bool arg4)
-{
+MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data,
+                                                 s32 mpheadnum, bool arg4) {
 	f32 diffframe;
 	s32 headnum;
 
@@ -2140,13 +2607,16 @@ MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem 
 
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
+    // Filter HEAD_GREY (index 0x4b/75) when AIO not detected
 		data->carousel.value = mpGetNumHeads2();
 		break;
 	case MENUOP_11:
 #if VERSION >= VERSION_PAL_BETA
-		diffframe = g_Menus[g_MpPlayerNum].menumodel.curroty + 0.01f * g_Vars.diffframe60freal;
+    diffframe = g_Menus[g_MpPlayerNum].menumodel.curroty +
+                0.01f * g_Vars.diffframe60freal;
 #else
-		diffframe = g_Menus[g_MpPlayerNum].menumodel.curroty + 0.01f * g_Vars.diffframe60f;
+    diffframe =
+        g_Menus[g_MpPlayerNum].menumodel.curroty + 0.01f * g_Vars.diffframe60f;
 #endif
 
 		g_Menus[g_MpPlayerNum].menumodel.newroty = diffframe;
@@ -2155,22 +2625,31 @@ MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem 
 		if (mpheadnum < mpGetNumHeads2()) {
 			headnum = mpGetHeadId(mpheadnum);
 
-			g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
+      g_Menus[g_MpPlayerNum].menumodel.newparams =
+          MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
 			g_Menus[g_MpPlayerNum].menumodel.isperfecthead = false;
 		} else {
 			headnum = mpGetBeauHeadId(func0f14a9f8(mpheadnum - mpGetNumHeads2()));
 
-			g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
+      g_Menus[g_MpPlayerNum].menumodel.newparams =
+          MENUMODELPARAMS_SET_FILENUM(g_HeadsAndBodies[headnum].filenum);
 			g_Menus[g_MpPlayerNum].menumodel.isperfecthead = true;
-			g_Menus[g_MpPlayerNum].menumodel.perfectheadnum = mpheadnum - mpGetNumHeads2();
+      g_Menus[g_MpPlayerNum].menumodel.perfectheadnum =
+          mpheadnum - mpGetNumHeads2();
 		}
+
+    // Head preview uses a head-only model file. Clear any stale body anim
+    // requests that may have been queued by the body carousel preview.
+    g_Menus[g_MpPlayerNum].menumodel.newanimnum = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curanimnum = 0;
 
 		g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 = 0;
 		g_Menus[g_MpPlayerNum].menumodel.partvisibility = visibility;
 		g_Menus[g_MpPlayerNum].menumodel.zoom = 30;
 		break;
 	case MENUOP_21:
-		if (!challengeIsFeatureUnlocked(mpGetHeadRequiredFeature(data->carousel.value))) {
+    if (!challengeIsFeatureUnlocked(
+            mpGetHeadRequiredFeature(data->carousel.value))) {
 			return 1;
 		}
 		break;
@@ -2185,7 +2664,8 @@ MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem 
 
 		mpGetNumHeads2();
 
-		menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1, MENUMODELFLAG_HASSCALE);
+    menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1,
+                       MENUMODELFLAG_HASSCALE);
 
 		g_Menus[g_MpPlayerNum].menumodel.curposx = 0;
 		g_Menus[g_MpPlayerNum].menumodel.curposy = 0;
@@ -2199,6 +2679,8 @@ MenuItemHandlerResult mpCharacterHeadMenuHandler(s32 operation, struct menuitem 
 		g_Menus[g_MpPlayerNum].menumodel.newroty = -0.3f;
 
 		g_Menus[g_MpPlayerNum].menumodel.newscale = 1;
+    g_Menus[g_MpPlayerNum].menumodel.newanimnum = 0;
+    g_Menus[g_MpPlayerNum].menumodel.curanimnum = 0;
 		g_Menus[g_MpPlayerNum].menumodel.zoom = 30;
 		break;
 	}
@@ -2219,18 +2701,38 @@ MenuItemHandlerResult menuhandlerMpCharacterHead(s32 operation,
       1);
 }
 
-char *mpMenuTextBodyName(struct menuitem *item)
-{
-	return mpGetBodyName(g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum);
+char *mpMenuTextBodyName(struct menuitem *item) {
+  static char buffer[32];
+  u8 mpbodynum = g_PlayerConfigsArray[g_MpPlayerNum].base.mpbodynum;
+  s32 bodyIdx =
+      (mpbodynum < g_NumMpBodies) ? g_MpBodies[mpbodynum].bodynum : -1;
+  const char *modName = modGetNameForHeadBodyIndex(bodyIdx);
+  if (modName) {
+    return (char *)modName;
+  }
+  sprintf(buffer, "0x%02x", mpbodynum);
+  return buffer;
 }
 
-void func0f17b8f0(void)
-{
-	func0f0f139c(g_MpCharacterMenuItems, -0.4f);
+char *mpMenuTextHeadIndex(struct menuitem *item) {
+  static char buffer[32];
+  s32 mpheadnum = g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum;
+  s32 headIdx = (mpheadnum >= 0 && mpheadnum < g_NumMpHeads)
+                    ? g_MpHeads[mpheadnum].headnum
+                    : -1;
+  const char *modName = modGetNameForHeadBodyIndex(headIdx);
+  if (modName) {
+    return (char *)modName;
+  }
+  sprintf(buffer, "0x%02x", mpheadnum);
+  return buffer;
 }
 
-MenuItemHandlerResult mpPlayerNameMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+void func0f17b8f0(void) { func0f0f139c(g_MpCharacterMenuItems, -0.4f); }
+
+MenuItemHandlerResult mpPlayerNameMenuHandler(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	char *name = data->keyboard.string;
 	s32 i;
 
@@ -2334,8 +2836,7 @@ MenuItemHandlerResult mpLoadSettingsMenuHandler(s32 operation, struct menuitem *
 	return 0;
 }
 
-char *mpMenuTextMpconfigMarquee(struct menuitem *item)
-{
+char *mpMenuTextMpconfigMarquee(struct menuitem *item) {
 	char filename[MPSETUP_MAXNAME+1];
 	u16 numsims;
 	u16 stagenum;
@@ -2343,39 +2844,52 @@ char *mpMenuTextMpconfigMarquee(struct menuitem *item)
 	s32 arenanum;
 	s32 i;
 
-	if (g_Menus[g_MpPlayerNum].mpsetup.slotindex < 0xffff && g_MpSetupFile.numsetups > 0) {
+  if (g_Menus[g_MpPlayerNum].mpsetup.slotindex < 0xffff &&
+      g_MpSetupFile.numsetups > 0) {
 #if VERSION >= VERSION_NTSC_1_0
 		arenanum = -1;
 #else
 		arenanum = 0;
 #endif
 
-		mpsetupfileGetOverview(g_MpSetupFile.setups[g_Menus[g_MpPlayerNum].mpsetup.slotindex].bytes,
+    mpsetupfileGetOverview(
+        g_MpSetupFile.setups[g_Menus[g_MpPlayerNum].mpsetup.slotindex].bytes,
 				filename, &numsims, &stagenum, &scenarionum);
 
-		for (i = 0; i < ARRAYCOUNT(g_MpArenas); i++) {
+    for (i = 0; i < mpGetNumStages(); i++) {
 			if (g_MpArenas[i].stagenum == stagenum) {
 				arenanum = i;
 			}
 		}
 
 #if VERSION >= VERSION_NTSC_1_0
-		if (scenarionum <= 5 && arenanum != -1 && numsims >= 0 && filename[0] != '\0' && numsims <= MAX_BOTS) {
+    if (scenarionum <= 5 && arenanum != -1 && numsims >= 0 &&
+        filename[0] != '\0' && numsims <= MAX_BOTS) {
 			// "%s:  Scenario: %s   Arena: %s    Simulants: %d"
-			sprintf(g_StringPointer, langGet(L_MPMENU_140),
-					filename,
-					langGet(g_MpScenarioOverviews[scenarionum].name),
-					langGet(g_MpArenas[arenanum].name),
+      char *arenaName;
+      if (g_MpArenas[arenanum].customname) {
+        arenaName = g_MpArenas[arenanum].customname;
+      } else {
+        arenaName = langGet(g_MpArenas[arenanum].name);
+      }
+
+      sprintf(g_StringPointer, langGet(L_MPMENU_140), filename,
+              langGet(g_MpScenarioOverviews[scenarionum].name), arenaName,
 					numsims);
 		} else {
 			return "";
 		}
 #else
 		// "%s:  Scenario: %s   Arena: %s    Simulants: %d"
-		sprintf(g_StringPointer, langGet(L_MPMENU_140),
-				filename,
-				langGet(g_MpScenarioOverviews[scenarionum].name),
-				langGet(g_MpArenas[arenanum].name),
+    char *arenaName;
+    if (g_MpArenas[arenanum].customname) {
+      arenaName = g_MpArenas[arenanum].customname;
+    } else {
+      arenaName = langGet(g_MpArenas[arenanum].name);
+    }
+
+    sprintf(g_StringPointer, langGet(L_MPMENU_140), filename,
+            langGet(g_MpScenarioOverviews[scenarionum].name), arenaName,
 				numsims);
 #endif
 
@@ -2631,7 +3145,17 @@ struct menuitem g_MpCharacterMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_DARKERBG,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SELECTABLE_CENTRE |
+            MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_DARKERBG,
+        (uintptr_t)&mpMenuTextHeadIndex,
+        0,
+        NULL,
+    },
+    {
+        MENUITEMTYPE_LABEL,
+        0,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SELECTABLE_CENTRE |
+            MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_DARKERBG,
 		(uintptr_t)&mpMenuTextBodyName,
 		0,
 		NULL,
@@ -2797,6 +3321,16 @@ struct menuitem g_MpArenaMenuItems[] = {
 		0x0000004d,
 		mpArenaMenuHandler,
 	},
+#ifndef PLATFORM_N64
+    {
+        MENUITEMTYPE_MARQUEE,
+        0,
+        MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_MARQUEE_FADEBOTHSIDES,
+        (uintptr_t)&mpArenaMenuTextCredits,
+        0,
+        NULL,
+    },
+#endif
 	{ MENUITEMTYPE_END },
 };
 
@@ -2960,14 +3494,15 @@ struct menudialogdef g_MpReadyMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult mpAddChangeSimulantMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpAddChangeSimulantMenuHandler(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	s32 i;
 	s32 count = 0;
 
 	struct optiongroup groups[] = {
-		{ 0, L_MPMENU_103 }, // "Normal Simulants"
-		{ 6, L_MPMENU_104 }, // "Special Simulants"
+      {0, L_MPMENU_103, NULL}, // "Normal Simulants"
+      {6, L_MPMENU_104, NULL}, // "Special Simulants"
 	};
 
 	s32 botnum;
@@ -3048,7 +3583,7 @@ MenuItemHandlerResult mpAddChangeSimulantMenuHandler(s32 operation, struct menui
 		data->list.value = 2;
 		break;
 	case MENUOP_GETOPTGROUPTEXT:
-		return (uintptr_t)langGet(groups[data->list.value].name);
+    return (uintptr_t)getOptionGroupText(&groups[data->list.value]);
 	case MENUOP_GETGROUPSTARTINDEX:
 		for (i = 0; i < groups[data->list.value].offset; i++) {
 			if (challengeIsFeatureUnlocked(g_BotProfiles[i].requirefeature)) {
@@ -5112,14 +5647,24 @@ MenuItemHandlerResult menuhandlerMpSaveSettings(s32 operation, struct menuitem *
 	return 0;
 }
 
-char *mpMenuTextArenaName(struct menuitem *item)
-{
+char *mpMenuTextArenaName(struct menuitem *item) {
 	s32 i;
 
-	for (i = 0; i != ARRAYCOUNT(g_MpArenas); i++) {
+  for (i = 0; i != mpGetNumStages(); i++) {
 		if (g_MpArenas[i].stagenum == g_MpSetup.stagenum) {
+      if (g_MpArenas[i].customname && g_MpArenas[i].customname[0]) {
+        return g_MpArenas[i].customname;
+      }
 			return langGet(g_MpArenas[i].name);
 		}
+  }
+
+  // No match found - return first arena name as default
+  if (mpGetNumStages() > 0) {
+    if (g_MpArenas[0].customname && g_MpArenas[0].customname[0]) {
+      return g_MpArenas[0].customname;
+    }
+    return langGet(g_MpArenas[0].name);
 	}
 
 	return "\n";

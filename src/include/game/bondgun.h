@@ -31,7 +31,6 @@ bool bgunIsWeaponFuncUnusable(struct weaponfunc *basefunc, struct weapon *weapon
 bool bgunScopeCoversView(s32 weaponnum);
 bool weaponIsAGun(s32 weaponnum);
 bool bgunCanUseWeaponFunc(struct hand *hand, s32 gunfunc);
-#define bgun0f099188 bgunCanUseWeaponFunc // rename shim: old spelling until every site moves
 s32 bgunTickIncIdle(struct handweaponinfo *info, s32 handnum, struct hand *hand, s32 lvupdate);
 void bgunSetArmPitch(struct hand *hand, f32 angle);
 s32 bgunTickIncAutoSwitch(struct handweaponinfo *info, s32 handnum, struct hand *hand, s32 lvupdate);

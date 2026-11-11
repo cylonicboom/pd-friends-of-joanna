@@ -77,6 +77,10 @@
 #include "video.h"
 #include "input.h"
 #include "platform.h"
+#ifndef PLATFORM_N64
+#include "mod.h"
+extern char g_BootBodyName[64];
+#endif
 #endif
 
 s32 g_DefaultWeapons[2];
@@ -468,6 +472,17 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 
 		dstangle = slangles[p];
 	} else {
+#ifdef AVOID_UB
+		if (numpads <= 0) {
+			// Nothing to choose from, and the modulo below would divide by zero.
+			// Leave the caller a terminated room list rather than a torn one.
+			dstrooms[0] = -1;
+			dstpos->x = 0;
+			dstpos->y = 0;
+			dstpos->z = 0;
+			return 0;
+		}
+#endif
 		// No shortlisted pads, so pick a random one from the full selection
 		padUnpack(pads[rngRandom() % numpads], PADFIELD_POS | PADFIELD_LOOK | PADFIELD_ROOM, &pad);
 
@@ -899,7 +914,11 @@ bool playerSpawnAnti(struct chrdata *hostchr, bool force)
 
 		if (hostchr->bodynum == BODY_SKEDAR) {
 			g_Vars.antiheadnum = HEAD_MRBLONDE;
+#ifdef PLATFORM_N64
 			g_Vars.antibodynum = BODY_MRBLONDE;
+#else // PD Plus Mod
+			g_Vars.antibodynum = BODY_PRESIDENT_CLONE; // Skedar
+#endif
 		} else {
 			g_Vars.antiheadnum = hostchr->headnum;
 			g_Vars.antibodynum = hostchr->bodynum;
@@ -1461,6 +1480,9 @@ void playerTickChrBody(void)
 			if (headnum >= 0) {
 				headmodeldef = modeldefLoad(g_HeadsAndBodies[headnum].filenum, allocation + offset1, offset2 - offset1, &texpool);
 				offset1 = ALIGN64(fileGetLoadedSize(g_HeadsAndBodies[headnum].filenum) + offset1);
+				// sysLogPrintf(LOG_NOTE, "DEBUG player.c 1P path: loaded headnum=%d bodynum=%d yoffset=%d, calling bodyCalculateHeadOffset",
+				//	headnum, bodynum, g_HeadsAndBodies[headnum].yoffset);
+				bodyCalculateHeadOffset(headmodeldef, headnum, bodynum);
 			}
 
 			modelAllocateRwData(bodymodeldef);
@@ -1500,19 +1522,21 @@ void playerTickChrBody(void)
 			} else if (sp60) {
 				headmodeldef = func0f18e57c(headnum, &headnum);
 			} else if (g_Vars.normmplayerisrunning && IS8MB()) {
+				// sysLogPrintf(LOG_NOTE, "DEBUG player.c: normmplay+8MB path headnum=%d bodynum=%d yoffset=%d", headnum, bodynum, g_HeadsAndBodies[headnum].yoffset);
 				g_HeadsAndBodies[headnum].modeldef = modeldefLoadToNew(g_HeadsAndBodies[headnum].filenum);
 				headmodeldef = g_HeadsAndBodies[headnum].modeldef;
-				g_FileInfo[g_HeadsAndBodies[headnum].filenum].loadedsize = 0;
+				g_FileInfo[g_HeadsAndBodies[headnum].filenum & 0xFFFF].loadedsize = 0;
 				bodyCalculateHeadOffset(headmodeldef, headnum, bodynum);
 			} else {
-				if (g_HeadsAndBodies[headnum].modeldef == NULL) {
+				// sysLogPrintf(LOG_NOTE, "DEBUG player.c: else path headnum=%d bodynum=%d yoffset=%d", headnum, bodynum, g_HeadsAndBodies[headnum].yoffset);
 					g_HeadsAndBodies[headnum].modeldef = modeldefLoadToNew(g_HeadsAndBodies[headnum].filenum);
-				}
-
 				headmodeldef = g_HeadsAndBodies[headnum].modeldef;
+				bodyCalculateHeadOffset(headmodeldef, headnum, bodynum);
 			}
 		}
 
+		// sysLogPrintf(LOG_NOTE, "DEBUG player.c: about to call body0f02ce8c bodynum=%d headnum=%d bodymodeldef=%p headmodeldef=%p",
+		//	bodynum, headnum, (void *)bodymodeldef, (void *)headmodeldef);
 		g_Vars.currentplayer->model00d4 = body0f02ce8c(bodynum, headnum, bodymodeldef, headmodeldef, false, model, true, true);
 
 		chr0f020b14(g_Vars.currentplayer->prop, g_Vars.currentplayer->model00d4, &g_Vars.currentplayer->prop->pos,
@@ -1625,7 +1649,13 @@ void playersBeginMpSwirl(void)
 	g_MpSwirlForwardSpeed = 0;
 	g_MpSwirlDistance = 80;
 
+#ifdef PLATFORM_N64 // GoldenEye X Mod
 	envChooseAndApply(mainGetStageNum(), false);
+#else
+	s32 stagenum;
+	stagenum = mainGetStageNum();
+	envChooseAndApply(stagenum, false);
+#endif
 }
 
 void playerTickMpSwirl(void)
@@ -4971,7 +5001,7 @@ void playerDieByShooter(u32 shooter, bool force)
 	{
 		u32 prevplayernum = g_MpPlayerNum;
 		g_MpPlayerNum = g_Vars.currentplayerstats->mpindex;
-		func0f0f8120();
+		menuPlayerCloseDialogsAndSave();
 		g_MpPlayerNum = prevplayernum;
 
 		hudmsgsRemoveForDeadPlayer(g_Vars.currentplayernum);

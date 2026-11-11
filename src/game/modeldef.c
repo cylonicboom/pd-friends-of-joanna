@@ -27,6 +27,14 @@
 #include "gbiex.h"
 #include "types.h"
 
+#ifndef PLATFORM_N64
+#include "mod.h"
+#include "texscope.h"
+#include "romdata.h"
+#include "textrace.h"
+#include "ext_tex.h"
+#endif
+
 struct skeleton *g_Skeletons[] = {
 	&g_SkelChr,
 	&g_SkelClassicGun,
@@ -112,7 +120,7 @@ struct skeleton *g_Skeletons[] = {
 #endif
 };
 
-void modeldef0f1a7560(struct modeldef *modeldef, u16 filenum, u32 arg2, struct modeldef *modeldef2, struct texpool *texpool, bool arg5)
+void modeldef0f1a7560(struct modeldef *modeldef, s32 filenum, u32 arg2, struct modeldef *modeldef2, struct texpool *texpool, bool arg5)
 {
 	s32 allocsize;
 	s32 loadedsize;
@@ -128,6 +136,15 @@ void modeldef0f1a7560(struct modeldef *modeldef, u16 filenum, u32 arg2, struct m
 	allocsize = fileGetAllocationSize(filenum);
 	loadedsize = fileGetLoadedSize(filenum);
 	node = NULL;
+
+#ifndef PLATFORM_N64
+	// Scope this model's texture loads to whoever owns it. The owner rule
+	// (tag first, then the running stage's claim, then vanilla) and the
+	// reasons for it live with texScopePush. This is the one bracket the
+	// gun loader also passes through, so a gun or hand model gets its
+	// scope here whether or not it came in through modeldefLoad.
+	texScopePush(filenum);
+#endif
 
 	modelIterateDisplayLists(modeldef, &node, (Gfx **)&gdl);
 
@@ -168,6 +185,10 @@ void modeldef0f1a7560(struct modeldef *modeldef, u16 filenum, u32 arg2, struct m
 
 		fileSetSize(filenum, modeldef, (((uintptr_t)modeldef + (UNSEGADDR(s5) & 0xffffff)) - (uintptr_t)modeldef + 0xf) & ~0xf, arg5);
 	}
+
+#ifndef PLATFORM_N64
+	texScopePop();
+#endif
 }
 
 void modelPromoteTypeToPointer(struct modeldef *modeldef)
@@ -184,7 +205,7 @@ void modelPromoteTypeToPointer(struct modeldef *modeldef)
 	}
 }
 
-struct modeldef *modeldefLoad(u16 fileid, u8 *dst, s32 size, struct texpool *arg3)
+struct modeldef *modeldefLoad(s32 fileid, u8 *dst, s32 size, struct texpool *arg3)
 {
 	struct modeldef *modeldef;
 
@@ -196,19 +217,40 @@ struct modeldef *modeldefLoad(u16 fileid, u8 *dst, s32 size, struct texpool *arg
 		modeldef = fileLoadToNew(fileid, FILELOADMETHOD_EXTRAMEM, LOADTYPE_MODEL);
 	}
 
+	if (!modeldef) {
+		sysLogPrintf(LOG_ERROR, "modeldefLoad: fileLoad returned NULL for fileid=0x%08x", fileid);
+		return NULL;
+	}
+
 	modelPromoteTypeToPointer(modeldef);
 	modelPromoteOffsetsToPointers(modeldef, 0x5000000, (uintptr_t) modeldef);
+
+#ifndef PLATFORM_N64
+	{
+		// A mod model's texture ids are read as the model wrote them: the
+		// load scope says which mod's filetable they name, and the pool
+		// keeps one entry per (id, owner). Nothing is rewritten here any
+		// more; the gun loader, which never came through this function,
+		// gets the same treatment for free.
+		texScopePush(fileid);
+		TEXTRACE(TEXTRACE_MODELDEF, fileid, MOD_FILEID_MOD(fileid), g_TexCurrentModelFileNum, 0, 0);
 	modeldef0f1a7560(modeldef, fileid, 0x5000000, modeldef, arg3, dst == NULL);
+		TEXTRACE(TEXTRACE_MODELDEF_END, fileid, fileGetLoadedSize(fileid), 0, 0, 0);
+		texScopePop();
+	}
+#else
+	modeldef0f1a7560(modeldef, fileid, 0x5000000, modeldef, arg3, dst == NULL);
+#endif
 
 	return modeldef;
 }
 
-struct modeldef *modeldefLoadToNew(u16 fileid)
+struct modeldef *modeldefLoadToNew(s32 fileid)
 {
 	return modeldefLoad(fileid, NULL, 0, NULL);
 }
 
-struct modeldef *modeldefLoadToAddr(u16 fileid, u8 *dst, s32 size)
+struct modeldef *modeldefLoadToAddr(s32 fileid, u8 *dst, s32 size)
 {
 	return modeldefLoad(fileid, dst, size, NULL);
 }

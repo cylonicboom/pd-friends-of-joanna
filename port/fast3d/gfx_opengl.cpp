@@ -19,6 +19,7 @@
 #include "gfx_cc.h"
 #include "gfx_rendering_api.h"
 #include "gfx_pc.h"
+#include "gfx_retro.h"
 
 using namespace std;
 
@@ -33,6 +34,13 @@ struct ShaderProgram {
     GLint frame_count_location;
     GLint noise_scale_location;
     GLint three_point_filter_locations[2];
+    GLint wireframe_color_location; // pd.* fx flat fill / wire colour (rgb, a > 0.5 = on)
+    // skin match (SHADER_OPT_SKINMATCH), -1 when the program has no such uniform
+    GLint skin_body_location;
+    GLint skin_head_location;
+    GLint skin_gain_location;
+    GLint skin_off_location;
+    GLint skin_params_location;
 };
 
 struct Framebuffer {
@@ -55,6 +63,8 @@ static std::vector<Framebuffer> framebuffers;
 static size_t current_framebuffer;
 static float current_noise_scale;
 static FilteringMode current_filter_mode = FILTER_LINEAR;
+static MipmapFilteringMode current_mipmap_filter_mode = MIPMAP_LINEAR;
+static int current_anisotropy_level = 1;
 static bool current_textures_linear_filter[2] = {false, false};
 
 static int gl_glsl_version = 130;
@@ -62,6 +72,13 @@ static char gl_glsl_version_str[16] = "130";
 static GLenum gl_mirror_clamp = GL_MIRROR_CLAMP_TO_EDGE;
 static bool gl_es = false;
 static bool gl_core_profile = false;
+
+// pd.* fx (wireframe enemies, iPod Ad silhouette; from the Perfect Dark Kai
+// fork, be46717): the program the next draw uses, and whether that draw is
+// depth-tested. Only depth-tested (3D) geometry is ever outlined or filled,
+// never the 2D HUD/menus.
+static struct ShaderProgram* gfx_current_shader_program = NULL;
+static bool s_fx_depth_test = false;
 
 static int gfx_opengl_get_max_texture_size() {
     GLint max_texture_size;
@@ -119,6 +136,7 @@ static void gfx_opengl_unload_shader(struct ShaderProgram* old_prg) {
 static void gfx_opengl_load_shader(struct ShaderProgram* new_prg) {
     // if (!new_prg) return;
     glUseProgram(new_prg->opengl_program_id);
+    gfx_current_shader_program = new_prg;
     gfx_opengl_vertex_array_set_attribs(new_prg);
     gfx_opengl_set_uniforms(new_prg);
 }
@@ -266,13 +284,6 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
             vs_len += sprintf(vs_buf + vs_len, "INPUT vec2 aTexCoord%d;\n", i);
             vs_len += sprintf(vs_buf + vs_len, "OUTPUT vec2 vTexCoord%d;\n", i);
             num_floats += 2;
-            for (int j = 0; j < 2; j++) {
-                if (cc_features.clamp[i][j]) {
-                    vs_len += sprintf(vs_buf + vs_len, "INPUT float aTexClamp%s%d;\n", j == 0 ? "S" : "T", i);
-                    vs_len += sprintf(vs_buf + vs_len, "OUTPUT float vTexClamp%s%d;\n", j == 0 ? "S" : "T", i);
-                    num_floats += 1;
-                }
-            }
         }
     }
     if (cc_features.opt_fog) {
@@ -297,12 +308,6 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
     for (int i = 0; i < 2; i++) {
         if (cc_features.used_textures[i]) {
             vs_len += sprintf(vs_buf + vs_len, "    vTexCoord%d = aTexCoord%d;\n", i, i);
-            for (int j = 0; j < 2; j++) {
-                if (cc_features.clamp[i][j]) {
-                    vs_len += sprintf(vs_buf + vs_len, "    vTexClamp%s%d = aTexClamp%s%d;\n", j == 0 ? "S" : "T", i,
-                                      j == 0 ? "S" : "T", i);
-                }
-            }
         }
     }
     if (cc_features.opt_fog) {
@@ -350,11 +355,6 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
     for (int i = 0; i < 2; i++) {
         if (cc_features.used_textures[i]) {
             fs_len += sprintf(fs_buf + fs_len, "INPUT vec2 vTexCoord%d;\n", i);
-            for (int j = 0; j < 2; j++) {
-                if (cc_features.clamp[i][j]) {
-                    fs_len += sprintf(fs_buf + fs_len, "INPUT float vTexClamp%s%d;\n", j == 0 ? "S" : "T", i);
-                }
-            }
         }
     }
     if (cc_features.opt_fog) {
@@ -380,6 +380,74 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
 
     append_line(fs_buf, &fs_len, "uniform int frame_count;");
     append_line(fs_buf, &fs_len, "uniform float noise_scale;");
+    // pd.* fx flat colour: rgb = colour, a > 0.5 enables the override.
+    append_line(fs_buf, &fs_len, "uniform vec4 wireframe_color;");
+
+    const bool skinmatch = cc_features.opt_skinmatch && cc_features.used_textures[0];
+    if (skinmatch) {
+        // Skin match: texel0 is remapped before the combiner sees it, so N64
+        // lighting, vertex colours and fog still apply on top. uSkinMask is the
+        // companion texture (R = skin weight, G = garment layer id / 255),
+        // sampled at texel0's own coordinates. Body/head are Oklab dark,light
+        // pairs; gain/off are the per-layer sheer-garment affine in linear RGB.
+        append_line(fs_buf, &fs_len, "uniform sampler2D uSkinMask;");
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinBody[2];");
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinHead[2];");
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinGain[4];");
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinOff[4];");
+        append_line(fs_buf, &fs_len, "uniform vec2 uSkinParams;"); // x strength, y detail
+        // The mask is stored nearest (G is a layer id and must not blend), so
+        // the skin weight in R is filtered by hand: four fetches at texel
+        // centres, bilinear on .r, .g from the nearest. Edges feather over a
+        // texel instead of stepping; a 2x/4x mask makes that texel smaller.
+        if (gl_glsl_version >= 130) {
+            append_line(fs_buf, &fs_len, "vec4 skinMaskSample(vec2 uv) {");
+            append_line(fs_buf, &fs_len, "    vec2 sz = vec2(textureSize(uSkinMask, 0));");
+            append_line(fs_buf, &fs_len, "    vec2 p = uv * sz - 0.5;");
+            append_line(fs_buf, &fs_len, "    vec2 f = fract(p);");
+            append_line(fs_buf, &fs_len, "    vec2 b = (floor(p) + 0.5) / sz;");
+            append_line(fs_buf, &fs_len, "    vec2 d = 1.0 / sz;");
+            append_line(fs_buf, &fs_len, "    float r00 = texture(uSkinMask, b).r, r10 = texture(uSkinMask, b + vec2(d.x, 0.0)).r;");
+            append_line(fs_buf, &fs_len, "    float r01 = texture(uSkinMask, b + vec2(0.0, d.y)).r, r11 = texture(uSkinMask, b + d).r;");
+            append_line(fs_buf, &fs_len, "    float r = mix(mix(r00, r10, f.x), mix(r01, r11, f.x), f.y);");
+            append_line(fs_buf, &fs_len, "    return vec4(r, texture(uSkinMask, uv).g, 0.0, 1.0);");
+            append_line(fs_buf, &fs_len, "}");
+        } else {
+            append_line(fs_buf, &fs_len, "vec4 skinMaskSample(vec2 uv) { return SAMPLE_TEX(uSkinMask, uv); }");
+        }
+        append_line(fs_buf, &fs_len, "vec3 skinSrgbToLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }");
+        append_line(fs_buf, &fs_len, "vec3 skinLinToSrgb(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }");
+        append_line(fs_buf, &fs_len, "vec3 skinLinToOklab(vec3 c) {");
+        append_line(fs_buf, &fs_len, "    float l = pow(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 1.0 / 3.0);");
+        append_line(fs_buf, &fs_len, "    float m = pow(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 1.0 / 3.0);");
+        append_line(fs_buf, &fs_len, "    float s = pow(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 1.0 / 3.0);");
+        append_line(fs_buf, &fs_len, "    return vec3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);");
+        append_line(fs_buf, &fs_len, "}");
+        append_line(fs_buf, &fs_len, "vec3 skinOklabToLin(vec3 c) {");
+        append_line(fs_buf, &fs_len, "    float l = c.x + 0.3963377774 * c.y + 0.2158037573 * c.z;");
+        append_line(fs_buf, &fs_len, "    float m = c.x - 0.1055613458 * c.y - 0.0638541728 * c.z;");
+        append_line(fs_buf, &fs_len, "    float s = c.x - 0.0894841775 * c.y - 1.2914855480 * c.z;");
+        append_line(fs_buf, &fs_len, "    l = l * l * l; m = m * m * m; s = s * s * s;");
+        append_line(fs_buf, &fs_len, "    return vec3(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);");
+        append_line(fs_buf, &fs_len, "}");
+        append_line(fs_buf, &fs_len, "vec3 skinMatch(vec3 srgb, vec4 mask) {");
+        append_line(fs_buf, &fs_len, "    int layer = int(mask.g * 255.0 + 0.5);");
+        append_line(fs_buf, &fs_len, "    float w = layer > 0 ? 1.0 : mask.r;");
+        append_line(fs_buf, &fs_len, "    if (w <= 0.0) return srgb;");
+        append_line(fs_buf, &fs_len, "    vec3 gain = vec3(1.0), off = vec3(0.0);");
+        append_line(fs_buf, &fs_len, "    if (layer > 0) { int li = min(layer, 4) - 1; gain = max(uSkinGain[li], vec3(0.02)); off = uSkinOff[li]; }");
+        append_line(fs_buf, &fs_len, "    vec3 lin = skinSrgbToLin(srgb);");
+        append_line(fs_buf, &fs_len, "    if (layer > 0) lin = (lin - off) / gain;"); // undo the garment: bare skin drives t
+        append_line(fs_buf, &fs_len, "    vec3 lab = skinLinToOklab(max(lin, vec3(0.0)));");
+        append_line(fs_buf, &fs_len, "    float span = max(0.02, uSkinBody[1].x - uSkinBody[0].x);");
+        append_line(fs_buf, &fs_len, "    float t = clamp((lab.x - uSkinBody[0].x) / span, -0.25, 1.25);");
+        append_line(fs_buf, &fs_len, "    vec3 bl = mix(uSkinBody[0], uSkinBody[1], t);");
+        append_line(fs_buf, &fs_len, "    vec3 hl = mix(uSkinHead[0], uSkinHead[1], t);");
+        append_line(fs_buf, &fs_len, "    vec3 nl = skinOklabToLin(hl + (lab - bl) * uSkinParams.y);"); // detail: how much of the texel's own deviation survives
+        append_line(fs_buf, &fs_len, "    if (layer > 0) nl = nl * gain + off;"); // re-garment over the new skin
+        append_line(fs_buf, &fs_len, "    return mix(srgb, skinLinToSrgb(nl), w * uSkinParams.x);");
+        append_line(fs_buf, &fs_len, "}");
+    }
 
     append_line(fs_buf, &fs_len, "float random(in vec3 value) {");
     append_line(fs_buf, &fs_len, "    float random = dot(sin(value), vec3(12.9898, 78.233, 37.719));");
@@ -446,32 +514,15 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
 
             fs_len += sprintf(fs_buf + fs_len, "    vec2 texSize%d = vec2(textureSize(uTex%d, 0));\n", i, i);
 
-            if (!s && !t) {
-                fs_len += sprintf(fs_buf + fs_len, "    vec2 vTexCoordAdj%d = vTexCoord%d;\n", i, i);
-            } else {
-                if (s && t) {
-                    fs_len += sprintf(fs_buf + fs_len,
-                                      "    vec2 vTexCoordAdj%d = clamp(vTexCoord%d, 0.5 / texSize%d, "
-                                      "vec2(vTexClampS%d, vTexClampT%d));\n",
-                                      i, i, i, i, i);
-                } else if (s) {
-                    fs_len += sprintf(fs_buf + fs_len,
-                                      "    vec2 vTexCoordAdj%d = vec2(clamp(vTexCoord%d.s, 0.5 / "
-                                      "texSize%d.s, vTexClampS%d), vTexCoord%d.t);\n",
-                                      i, i, i, i, i);
-                } else {
-                    fs_len += sprintf(fs_buf + fs_len,
-                                      "    vec2 vTexCoordAdj%d = vec2(vTexCoord%d.s, clamp(vTexCoord%d.t, "
-                                      "0.5 / texSize%d.t, vTexClampT%d));\n",
-                                      i, i, i, i, i);
+            if (current_filter_mode == FILTER_THREE_POINT)
+                fs_len += sprintf(fs_buf + fs_len, "    vec4 texVal%d = hookTexture2D(uTex%d, vTexCoord%d, texSize%d, three_point_filter%d);\n", i, i, i, i, i);
+            else
+                fs_len += sprintf(fs_buf + fs_len, "    vec4 texVal%d = hookTexture2D(uTex%d, vTexCoord%d, texSize%d);\n", i, i, i, i);
                 }
             }
 
-            if (current_filter_mode == FILTER_THREE_POINT)
-                fs_len += sprintf(fs_buf + fs_len, "    vec4 texVal%d = hookTexture2D(uTex%d, vTexCoordAdj%d, texSize%d, three_point_filter%d);\n", i, i, i, i, i);
-            else
-                fs_len += sprintf(fs_buf + fs_len, "    vec4 texVal%d = hookTexture2D(uTex%d, vTexCoordAdj%d, texSize%d);\n", i, i, i, i);
-        }
+    if (skinmatch) {
+        append_line(fs_buf, &fs_len, "    texVal0.rgb = skinMatch(texVal0.rgb, skinMaskSample(vTexCoord0));");
     }
 
     append_line(fs_buf, &fs_len, cc_features.opt_alpha ? "    vec4 texel;" : "    vec3 texel;");
@@ -523,6 +574,9 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
         append_line(fs_buf, &fs_len, "    vec3 new_texel = vGrayscaleColor.rgb * intensity;");
         append_line(fs_buf, &fs_len, "    texel.rgb = mix(texel.rgb, new_texel, vGrayscaleColor.a);");
     }
+
+    // pd.* fx: replace the surface colour with a flat colour when enabled.
+    append_line(fs_buf, &fs_len, "    if (wireframe_color.a > 0.5) texel.rgb = wireframe_color.rgb;");
 
     if (cc_features.opt_alpha) {
         if (cc_features.opt_alpha_threshold) {
@@ -596,15 +650,6 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
             prg->attrib_locations[cnt] = glGetAttribLocation(shader_program, name);
             prg->attrib_sizes[cnt] = 2;
             ++cnt;
-
-            for (int j = 0; j < 2; j++) {
-                if (cc_features.clamp[i][j]) {
-                    sprintf(name, "aTexClamp%s%d", j == 0 ? "S" : "T", i);
-                    prg->attrib_locations[cnt] = glGetAttribLocation(shader_program, name);
-                    prg->attrib_sizes[cnt] = 1;
-                    ++cnt;
-                }
-            }
         }
     }
 
@@ -650,6 +695,21 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
     prg->noise_scale_location = glGetUniformLocation(shader_program, "noise_scale");
     prg->three_point_filter_locations[0] = glGetUniformLocation(shader_program, "three_point_filter0");
     prg->three_point_filter_locations[1] = glGetUniformLocation(shader_program, "three_point_filter1");
+    prg->wireframe_color_location = glGetUniformLocation(shader_program, "wireframe_color");
+    prg->skin_body_location = -1;
+    prg->skin_head_location = -1;
+    prg->skin_gain_location = -1;
+    prg->skin_off_location = -1;
+    prg->skin_params_location = -1;
+    if (skinmatch) {
+        GLint sampler_location = glGetUniformLocation(shader_program, "uSkinMask");
+        glUniform1i(sampler_location, 2);
+        prg->skin_body_location = glGetUniformLocation(shader_program, "uSkinBody");
+        prg->skin_head_location = glGetUniformLocation(shader_program, "uSkinHead");
+        prg->skin_gain_location = glGetUniformLocation(shader_program, "uSkinGain");
+        prg->skin_off_location = glGetUniformLocation(shader_program, "uSkinOff");
+        prg->skin_params_location = glGetUniformLocation(shader_program, "uSkinParams");
+    }
 
     gfx_opengl_load_shader(prg);
 
@@ -673,6 +733,7 @@ static void gfx_opengl_clear_shaders(void) {
         glDeleteProgram(pair.second.opengl_program_id);
     }
     shader_program_pool.clear();
+    gfx_current_shader_program = NULL;
 }
 
 static GLuint gfx_opengl_new_texture(void) {
@@ -692,8 +753,47 @@ static void gfx_opengl_select_texture(int tile, GLuint texture_id, bool linear_f
     current_textures_linear_filter[tile] = linear_filter;
 }
 
-static void gfx_opengl_upload_texture(const uint8_t* rgba32_buf, uint32_t width, uint32_t height) {
+static void gfx_opengl_upload_texture(const uint8_t* rgba32_buf, uint32_t width, uint32_t height, bool gen_mipmaps) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
+    if (gen_mipmaps || current_filter_mode == FILTER_THREE_POINT) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+}
+
+// Skin match companion mask. Lives on GL_TEXTURE2 so it never disturbs the
+// texel0/texel1 bindings the cache tracks; the active unit is restored to 0
+// because upload_texture and the sampler setters act on whatever is active.
+static uint32_t gfx_opengl_skinmask_upload(uint32_t texture_id, const uint8_t* rgba32_buf, uint32_t width, uint32_t height) {
+    GLuint id = texture_id;
+    if (id == 0) {
+        glGenTextures(1, &id);
+    }
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glActiveTexture(GL_TEXTURE0);
+    return id;
+}
+
+static uint32_t gfx_cm_to_opengl(uint32_t val);
+
+static void gfx_opengl_set_skinmatch(const struct SkinMatchUniforms* u) {
+    struct ShaderProgram* prg = gfx_current_shader_program;
+    if (!prg || prg->skin_body_location < 0) {
+        return;
+    }
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, u->mask_texture_id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(u->cms));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gfx_cm_to_opengl(u->cmt));
+    glActiveTexture(GL_TEXTURE0);
+    glUniform3fv(prg->skin_body_location, 2, u->body);
+    glUniform3fv(prg->skin_head_location, 2, u->head);
+    glUniform3fv(prg->skin_gain_location, 4, u->gain);
+    glUniform3fv(prg->skin_off_location, 4, u->off);
+    glUniform2fv(prg->skin_params_location, 1, u->params);
 }
 
 static uint32_t gfx_cm_to_opengl(uint32_t val) {
@@ -710,16 +810,38 @@ static uint32_t gfx_cm_to_opengl(uint32_t val) {
     return 0;
 }
 
-static void gfx_opengl_set_sampler_parameters(int tile, bool linear_filter, uint32_t cms, uint32_t cmt) {
-    const GLint filter = linear_filter && (current_filter_mode == FILTER_LINEAR) ? GL_LINEAR : GL_NEAREST;
+static void gfx_opengl_set_sampler_parameters(int tile, bool linear_filter, uint32_t cms, uint32_t cmt, bool mipmaps) {
+    static const GLint min_filters[3][3] = {
+        // MIPMAP_DISABLED          MIPMAP_NEAREST              MIPMAP_LINEAR
+        { GL_NEAREST,               GL_NEAREST_MIPMAP_NEAREST,  GL_NEAREST_MIPMAP_LINEAR }, // FILTER_NONE
+        { GL_LINEAR,                GL_LINEAR_MIPMAP_NEAREST,   GL_LINEAR_MIPMAP_LINEAR },  // FILTER_LINEAR
+        { GL_LINEAR_MIPMAP_LINEAR,  GL_LINEAR_MIPMAP_LINEAR,    GL_LINEAR_MIPMAP_LINEAR },  // FILTER_THREE_POINT
+    };
+    static const GLint min_filters_nomips[3] = { GL_NEAREST, GL_LINEAR, GL_LINEAR };
+
+    // mipmaps says the texture has a chain; without one a *_MIPMAP_* min
+    // filter makes it incomplete (samples black), so fall back to level 0 --
+    // framebuffer textures and anything uploaded before the flag was set
+    const bool use_mips = mipmaps && current_mipmap_filter_mode != MIPMAP_DISABLED;
+    const int mip_idx = use_mips ? current_mipmap_filter_mode : 0;
+    GLint min_filter = GL_NEAREST;
+    if (linear_filter) {
+        min_filter = mipmaps ? min_filters[current_filter_mode][mip_idx] : min_filters_nomips[current_filter_mode];
+    }
+    const GLint mag_filter = linear_filter && (current_filter_mode != FILTER_NONE) ? GL_LINEAR : GL_NEAREST;
+
     glActiveTexture(GL_TEXTURE0 + tile);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter);
+    if (use_mips && (GLAD_GL_ARB_texture_filter_anisotropic || GLAD_GL_EXT_texture_filter_anisotropic)) {
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, (GLfloat)current_anisotropy_level);
+    }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gfx_cm_to_opengl(cmt));
 }
 
 static void gfx_opengl_set_depth_mode(bool depth_test, bool depth_update, bool depth_compare, bool depth_source_prim, uint16_t zmode) {
+    s_fx_depth_test = depth_test;
     if (depth_test) {
         glEnable(GL_DEPTH_TEST);
         glDepthMask(depth_update ? GL_TRUE : GL_FALSE);
@@ -792,7 +914,45 @@ static void gfx_opengl_set_use_alpha(bool use_alpha, bool modulate) {
 static void gfx_opengl_draw_triangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
     // printf("flushing %d tris\n", buf_vbo_num_tris);
     glBufferData(GL_ARRAY_BUFFER, sizeof(float) * buf_vbo_len, buf_vbo, GL_STREAM_DRAW);
+
+    // pd.* fx "wireframe enemies": draw the bracketed depth-tested 3D geometry
+    // as polygon outlines. Skipped for 2D HUD/menus (no depth test) and on
+    // GL ES (glPolygonMode is desktop-GL only).
+    const bool wireframe = gfx_wireframe_scope && s_fx_depth_test && !gl_es;
+    // pd.* fx "iPod Ad": flat-fill depth-tested 3D geometry with the current
+    // scope colour (walls bright, chrs black, objects/weapons white). Not
+    // while wireframe outlines are on.
+    const bool sil_fill = gfx_silhouette && !wireframe && s_fx_depth_test
+            && gfx_current_shader_program && gfx_current_shader_program->wireframe_color_location >= 0;
+    if (wireframe) {
+        glLineWidth(gfx_wireframe_line_width);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    }
+    if (sil_fill) {
+        glUniform4f(gfx_current_shader_program->wireframe_color_location,
+                gfx_silhouette_color[0], gfx_silhouette_color[1], gfx_silhouette_color[2], 1.0f);
+    }
+
     glDrawArrays(GL_TRIANGLES, 0, 3 * buf_vbo_num_tris);
+
+    if (sil_fill && gfx_silhouette_edges && !gl_es) {
+        // White wireframe edges over the flat fill (walls only; chrs, objects
+        // and weapons stay clean silhouettes): a second pass in line mode.
+        glLineWidth(gfx_wireframe_line_width);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+        glUniform4f(gfx_current_shader_program->wireframe_color_location, 1.0f, 1.0f, 1.0f, 1.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 3 * buf_vbo_num_tris);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glLineWidth(1.0f);
+    }
+    if (sil_fill) {
+        // Reset so later draws sharing this program (e.g. the HUD) are unaffected.
+        glUniform4f(gfx_current_shader_program->wireframe_color_location, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+    if (wireframe) {
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glLineWidth(1.0f);
+    }
 }
 
 typedef void (APIENTRY *DEBUGPROC)(GLenum source,
@@ -1244,6 +1404,36 @@ FilteringMode gfx_opengl_get_texture_filter(void) {
     return current_filter_mode;
 }
 
+void gfx_opengl_set_mipmap_filter(MipmapFilteringMode mode) {
+    current_mipmap_filter_mode = mode;
+}
+
+static int gfx_opengl_get_max_anisotropy_level(void) {
+    if (!GLAD_GL_ARB_texture_filter_anisotropic && !GLAD_GL_EXT_texture_filter_anisotropic) {
+        return 1;
+    }
+    GLfloat max_aniso_level = 1.f;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &max_aniso_level);
+    return max_aniso_level < 1.f ? 1 : (int)max_aniso_level;
+}
+
+static void gfx_opengl_set_anisotropy_level(int level) {
+    // 0 from the config/slider means off; GL's floor is 1
+    current_anisotropy_level = level < 1 ? 1 : level;
+}
+
+// pd.* fx post filter (from the Perfect Dark Kai fork, be46717).
+// gfx_retro.cpp does the work and saves/restores every piece of GL state it
+// touches. Desktop GL only: the capture path needs FBOs and blits.
+static void gfx_opengl_retro_filter(int pixw, int pixh, int cmode, int clevels, int fx, float warp) {
+    if (gl_es || gl_glsl_version < 130 || !gfx_framebuffers_enabled) {
+        return;
+    }
+    const Framebuffer& fb = framebuffers[current_framebuffer];
+    gfx_retro_filter(pixw, pixh, cmode, clevels, fx, warp, fb.fbo, (int)fb.width, (int)fb.height,
+                     gl_glsl_version_str);
+}
+
 struct GfxRenderingAPI gfx_opengl_api = { 
     gfx_opengl_get_name,
     gfx_opengl_get_max_texture_size,
@@ -1279,5 +1469,11 @@ struct GfxRenderingAPI gfx_opengl_api = {
     gfx_opengl_select_texture_fb,
     gfx_opengl_delete_texture,
     gfx_opengl_set_texture_filter,
-    gfx_opengl_get_texture_filter
+    gfx_opengl_get_texture_filter,
+    gfx_opengl_retro_filter,
+    gfx_opengl_skinmask_upload,
+    gfx_opengl_set_skinmatch,
+    gfx_opengl_set_mipmap_filter,
+    gfx_opengl_set_anisotropy_level,
+    gfx_opengl_get_max_anisotropy_level
 };

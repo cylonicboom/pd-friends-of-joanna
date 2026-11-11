@@ -505,16 +505,15 @@ void func0f187838(struct mpchrconfig *mpchr)
 	mpchr->unk40 = 0;
 }
 
-void mpStartMatch(void)
-{
+void mpStartMatch(void) {
 	s32 i;
 	s32 numplayers = 0;
 	s32 stagenum;
 
 #ifndef PLATFORM_N64
 	if (g_MpSetup.options & MPOPTION_AUTORANDOMWEAPON_START) {
-		if (g_MpWeaponSetNum == WEAPONSET_RANDOM
-				|| g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
+    if (g_MpWeaponSetNum == WEAPONSET_RANDOM ||
+        g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
 			mpApplyWeaponSet();
 		}
 	}
@@ -541,6 +540,20 @@ void mpStartMatch(void)
 	if (g_MpSetup.stagenum == STAGE_MP_RANDOM) {
 		stagenum = mpChooseRandomStage();
 	}
+#ifndef PLATFORM_N64 // All Solos in Multi Mod
+  else if (g_MpSetup.stagenum == STAGE_MP_RANDOM_MULTI) {
+    stagenum = mpChooseRandomMultiStage();
+  } else if (g_MpSetup.stagenum == STAGE_MP_RANDOM_SOLO) {
+    stagenum = mpChooseRandomSoloStage();
+  } else if (g_MpSetup.stagenum == STAGE_MP_RANDOM_GEX) {
+    stagenum = mpChooseRandomGexStage();
+  }
+
+  sysLogPrintf(LOG_NOTE, "mpStartMatch: calling modSwitch(-1, 0x%02x)",
+               stagenum);
+  modSwitch(-1, stagenum);
+  // Set textures surfacetype (Resets when multiplayer ends)
+#endif
 
 	titleSetNextStage(stagenum);
 	mainChangeToStage(stagenum);
@@ -2080,7 +2093,7 @@ struct mphead g_MpBeauHeads[] = {
 	{ HEAD_BEAU6, 0 },
 };
 
-struct mphead g_MpHeads[] = {
+struct mphead g_MpHeadsOriginal[] = {
 	// head, require feature
 	{ /*0x00*/ HEAD_DARK_COMBAT,  0                          },
 	{ /*0x01*/ HEAD_DARK_FROCK,   MPFEATURE_CHR_CI           },
@@ -2159,7 +2172,15 @@ struct mphead g_MpHeads[] = {
 	{ /*0x49*/ HEAD_MOTO,         0                          },
 #endif
 	{ /*0x4a*/ HEAD_WINNER,       0                          },
+#ifndef PLATFORM_N64 // PD Plus Mod
+// { /*0x4b*/ HEAD_GREY,         0                          }, // Joanna (JP
+// version)
+#endif
 };
+
+struct mphead *g_MpHeads = g_MpHeadsOriginal;
+s32 g_NumMpHeads = ARRAYCOUNT(g_MpHeadsOriginal);
+const s32 g_NumMpHeads_Original = ARRAYCOUNT(g_MpHeadsOriginal);
 
 u32 g_BotHeads[] = {
 	MPHEAD_JON,
@@ -2241,28 +2262,44 @@ struct botprofile g_BotProfiles[] = {
 	{ BOTTYPE_VENGE,   BOTDIFF_NORMAL,  L_MISC_105, MPBODY_ALASKAN_GUARD, 0                         },
 };
 
-struct mpbody g_MpBodies[] = {
-	// global body ID,                name,            head,             require feature
+struct mpbody g_MpBodiesOriginal[] = {
+    // global body ID,                name,            head,             require
+    // feature
 	/*0x00*/ { BODY_DARK_COMBAT,      L_OPTIONS_016,   HEAD_DARK_COMBAT, 0                          },
-	/*0x01*/ { BODY_DARK_TRENCH,      L_OPTIONS_017,   HEAD_DARK_COMBAT, MPFEATURE_CHR_JOTRENCH     },
-	/*0x02*/ { BODY_DARK_FROCK,       L_OPTIONS_018,   HEAD_DARK_FROCK,  MPFEATURE_CHR_CI           },
-	/*0x03*/ { BODY_DARK_RIPPED,      L_OPTIONS_019,   HEAD_DARK_FROCK,  MPFEATURE_CHR_CI           },
-	/*0x04*/ { BODY_DARK_AF1,         L_OPTIONS_020,   HEAD_DARK_COMBAT, MPFEATURE_CHR_AF1          },
-	/*0x05*/ { BODY_DARK_LEATHER,     L_MPWEAPONS_156, HEAD_DARK_COMBAT, MPFEATURE_CHR_G5           },
-	/*0x06*/ { BODY_DARK_NEGOTIATOR,  L_MPWEAPONS_157, HEAD_DARK_COMBAT, MPFEATURE_CHR_VILLACHRS    },
-	/*0x07*/ { BODY_DARKWET,          L_OPTIONS_021,   HEAD_DARKAQUA,    MPFEATURE_CHR_PELAGIC      },
-	/*0x08*/ { BODY_DARKAQUALUNG,     L_OPTIONS_022,   HEAD_DARKAQUA,    MPFEATURE_CHR_PELAGIC      },
-	/*0x09*/ { BODY_DARKSNOW,         L_OPTIONS_023,   HEAD_DARK_SNOW,   MPFEATURE_CHR_DARKSNOW     },
-	/*0x0a*/ { BODY_DARKLAB,          L_OPTIONS_024,   HEAD_DARK_COMBAT, MPFEATURE_CHR_INFILTRATION },
+    /*0x01*/
+    {BODY_DARK_TRENCH, L_OPTIONS_017, HEAD_DARK_COMBAT, MPFEATURE_CHR_JOTRENCH},
+    /*0x02*/
+    {BODY_DARK_FROCK, L_OPTIONS_018, HEAD_DARK_FROCK, MPFEATURE_CHR_CI},
+    /*0x03*/
+    {BODY_DARK_RIPPED, L_OPTIONS_019, HEAD_DARK_FROCK, MPFEATURE_CHR_CI},
+    /*0x04*/
+    {BODY_DARK_AF1, L_OPTIONS_020, HEAD_DARK_COMBAT, MPFEATURE_CHR_AF1},
+    /*0x05*/
+    {BODY_DARK_LEATHER, L_MPWEAPONS_156, HEAD_DARK_COMBAT, MPFEATURE_CHR_G5},
+    /*0x06*/
+    {BODY_DARK_NEGOTIATOR, L_MPWEAPONS_157, HEAD_DARK_COMBAT,
+     MPFEATURE_CHR_VILLACHRS},
+    /*0x07*/
+    {BODY_DARKWET, L_OPTIONS_021, HEAD_DARKAQUA, MPFEATURE_CHR_PELAGIC},
+    /*0x08*/
+    {BODY_DARKAQUALUNG, L_OPTIONS_022, HEAD_DARKAQUA, MPFEATURE_CHR_PELAGIC},
+    /*0x09*/
+    {BODY_DARKSNOW, L_OPTIONS_023, HEAD_DARK_SNOW, MPFEATURE_CHR_DARKSNOW},
+    /*0x0a*/
+    {BODY_DARKLAB, L_OPTIONS_024, HEAD_DARK_COMBAT, MPFEATURE_CHR_INFILTRATION},
 	/*0x0b*/ { BODY_THEKING,          L_OPTIONS_025,   HEAD_ELVIS,       MPFEATURE_CHR_ELVIS        },
 	/*0x0c*/ { BODY_ELVIS1,           L_OPTIONS_026,   HEAD_ELVIS,       MPFEATURE_CHR_ELVIS        },
-	/*0x0d*/ { BODY_ELVISWAISTCOAT,   L_MPWEAPONS_158, HEAD_ELVIS,       MPFEATURE_CHR_ELVIS        },
+    /*0x0d*/
+    {BODY_ELVISWAISTCOAT, L_MPWEAPONS_158, HEAD_ELVIS, MPFEATURE_CHR_ELVIS},
 	/*0x0e*/ { BODY_CARRINGTON,       L_OPTIONS_027,   HEAD_CARRINGTON,  0                          },
-	/*0x0f*/ { BODY_CARREVENINGSUIT,  L_OPTIONS_028,   HEAD_CARRINGTON,  MPFEATURE_CHR_CI           },
-	/*0x10*/ { BODY_MRBLONDE,         L_OPTIONS_029,   HEAD_MRBLONDE,    MPFEATURE_CHR_MRBLONDE     },
+    /*0x0f*/
+    {BODY_CARREVENINGSUIT, L_OPTIONS_028, HEAD_CARRINGTON, MPFEATURE_CHR_CI},
+    /*0x10*/
+    {BODY_MRBLONDE, L_OPTIONS_029, HEAD_MRBLONDE, MPFEATURE_CHR_MRBLONDE},
 	/*0x11*/ { BODY_CASSANDRA,        L_OPTIONS_030,   HEAD_CASSANDRA,   0                          },
 	/*0x12*/ { BODY_TRENT,            L_OPTIONS_031,   HEAD_TRENT,       MPFEATURE_CHR_TRENT        },
-	/*0x13*/ { BODY_JONATHAN,         L_OPTIONS_032,   HEAD_JONATHAN,    MPFEATURE_CHR_JONATHAN     },
+    /*0x13*/
+    {BODY_JONATHAN, L_OPTIONS_032, HEAD_JONATHAN, MPFEATURE_CHR_JONATHAN},
 	/*0x14*/ { BODY_CILABTECH,        L_OPTIONS_033,   1000,             0                          },
 	/*0x15*/ { BODY_CIFEMTECH,        L_OPTIONS_034,   1000,             0                          },
 	/*0x16*/ { BODY_CISOLDIER,        L_OPTIONS_035,   1000,             0                          },
@@ -2272,15 +2309,19 @@ struct mpbody g_MpBodies[] = {
 	/*0x1a*/ { BODY_DD_GUARD,         L_OPTIONS_039,   1000,             0                          },
 	/*0x1b*/ { BODY_DD_SHOCK_INF,     L_OPTIONS_040,   1000,             0                          },
 	/*0x1c*/ { BODY_SECRETARY,        L_OPTIONS_041,   1000,             0                          },
-	/*0x1d*/ { BODY_OFFICEWORKER,     L_OPTIONS_042,   1000,             MPFEATURE_CHR_OFFICEWORKER },
-	/*0x1e*/ { BODY_OFFICEWORKER2,    L_OPTIONS_043,   1000,             MPFEATURE_CHR_OFFICEWORKER },
+    /*0x1d*/
+    {BODY_OFFICEWORKER, L_OPTIONS_042, 1000, MPFEATURE_CHR_OFFICEWORKER},
+    /*0x1e*/
+    {BODY_OFFICEWORKER2, L_OPTIONS_043, 1000, MPFEATURE_CHR_OFFICEWORKER},
 	/*0x1f*/ { BODY_NEGOTIATOR,       L_OPTIONS_044,   1000,             MPFEATURE_CHR_VILLACHRS    },
-	/*0x20*/ { BODY_DDSNIPER,         L_OPTIONS_045,   HEAD_DDSNIPER,    MPFEATURE_CHR_VILLACHRS    },
+    /*0x20*/
+    {BODY_DDSNIPER, L_OPTIONS_045, HEAD_DDSNIPER, MPFEATURE_CHR_VILLACHRS},
 	/*0x21*/ { BODY_G5_GUARD,         L_OPTIONS_046,   1000,             MPFEATURE_CHR_G5           },
 	/*0x22*/ { BODY_G5_SWAT_GUARD,    L_OPTIONS_047,   1000,             MPFEATURE_CHR_G5           },
 	/*0x23*/ { BODY_CIAGUY,           L_OPTIONS_048,   1000,             MPFEATURE_CHR_CIAFBI       },
 	/*0x24*/ { BODY_FBIGUY,           L_OPTIONS_049,   1000,             MPFEATURE_CHR_CIAFBI       },
-	/*0x25*/ { BODY_AREA51GUARD,      L_OPTIONS_050,   1000,             MPFEATURE_CHR_INFILTRATION },
+    /*0x25*/
+    {BODY_AREA51GUARD, L_OPTIONS_050, 1000, MPFEATURE_CHR_INFILTRATION},
 	/*0x26*/ { BODY_A51TROOPER,       L_OPTIONS_051,   1000,             MPFEATURE_CHR_INFILTRATION },
 	/*0x27*/ { BODY_A51AIRMAN,        L_OPTIONS_052,   1000,             MPFEATURE_CHR_INFILTRATION },
 	/*0x28*/ { BODY_OVERALL,          L_OPTIONS_053,   1000,             MPFEATURE_CHR_INFILTRATION },
@@ -2289,22 +2330,31 @@ struct mpbody g_MpBodies[] = {
 	/*0x2b*/ { BODY_FEMLABTECH,       L_OPTIONS_056,   1000,             MPFEATURE_CHR_LABTECH      },
 	/*0x2c*/ { BODY_DD_LABTECH,       L_OPTIONS_057,   1000,             MPFEATURE_CHR_LABTECH      },
 	/*0x2d*/ { BODY_BIOTECH,          L_OPTIONS_058,   HEAD_BIOTECH,     MPFEATURE_CHR_BIOTECH      },
-	/*0x2e*/ { BODY_ALASKAN_GUARD,    L_OPTIONS_059,   1000,             MPFEATURE_CHR_ALASKANGUARD },
+    /*0x2e*/
+    {BODY_ALASKAN_GUARD, L_OPTIONS_059, 1000, MPFEATURE_CHR_ALASKANGUARD},
 	/*0x2f*/ { BODY_PILOTAF1,         L_OPTIONS_060,   1000,             MPFEATURE_CHR_AF1          },
 	/*0x30*/ { BODY_STEWARD,          L_OPTIONS_061,   1000,             MPFEATURE_CHR_AF1          },
 	/*0x31*/ { BODY_STEWARDESS,       L_OPTIONS_062,   1000,             MPFEATURE_CHR_AF1          },
 	/*0x32*/ { BODY_STEWARDESS_COAT,  L_OPTIONS_063,   1000,             MPFEATURE_CHR_AF1          },
 	/*0x33*/ { BODY_PRESIDENT,        L_OPTIONS_064,   HEAD_PRESIDENT,   MPFEATURE_CHR_CI           },
 	/*0x34*/ { BODY_NSA_LACKEY,       L_OPTIONS_065,   1000,             MPFEATURE_CHR_NSALACKEY    },
-	/*0x35*/ { BODY_PRES_SECURITY,    L_OPTIONS_066,   1000,             MPFEATURE_CHR_PRESSECURITY },
-	/*0x36*/ { BODY_PRESIDENT_CLONE2, L_OPTIONS_067,   HEAD_PRESIDENT,   MPFEATURE_CHR_PRESCLONE    },
+    /*0x35*/
+    {BODY_PRES_SECURITY, L_OPTIONS_066, 1000, MPFEATURE_CHR_PRESSECURITY},
+    /*0x36*/
+    {BODY_PRESIDENT_CLONE2, L_OPTIONS_067, HEAD_PRESIDENT,
+     MPFEATURE_CHR_PRESCLONE},
 	/*0x37*/ { BODY_PELAGIC_GUARD,    L_OPTIONS_068,   1000,             MPFEATURE_CHR_PELAGIC      },
-	/*0x38*/ { BODY_MAIAN_SOLDIER,    L_OPTIONS_069,   HEAD_MAIAN_S,     MPFEATURE_CHR_ELVIS        },
+    /*0x38*/
+    {BODY_MAIAN_SOLDIER, L_OPTIONS_069, HEAD_MAIAN_S, MPFEATURE_CHR_ELVIS},
 	/*0x39*/ { BODY_CONNERY,          L_OPTIONS_070,   1000,             MPFEATURE_8BOTS            },
 	/*0x3a*/ { BODY_MOORE,            L_OPTIONS_070,   1000,             MPFEATURE_8BOTS            },
 	/*0x3b*/ { BODY_DALTON,           L_OPTIONS_070,   1000,             MPFEATURE_8BOTS            },
 	/*0x3c*/ { BODY_DJBOND,           L_OPTIONS_070,   1000,             MPFEATURE_8BOTS            },
 };
+
+struct mpbody *g_MpBodies = g_MpBodiesOriginal;
+s32 g_NumMpBodies = ARRAYCOUNT(g_MpBodiesOriginal);
+const s32 g_NumMpBodies_Original = ARRAYCOUNT(g_MpBodiesOriginal);
 
 u32 g_MpMaleHeads[] = {
 	HEAD_JON,
@@ -2874,15 +2924,9 @@ void mpEndMatch(void)
 	func0f0f820c(NULL, -6);
 }
 
-s32 mpGetNumHeads2(void)
-{
-	return ARRAYCOUNT(g_MpHeads);
-}
+s32 mpGetNumHeads2(void) { return g_NumMpHeads; }
 
-s32 mpGetNumHeads(void)
-{
-	return ARRAYCOUNT(g_MpHeads);
-}
+s32 mpGetNumHeads(void) { return g_NumMpHeads; }
 
 s32 mpGetHeadId(u8 headnum)
 {
@@ -2904,19 +2948,15 @@ s32 mpGetNumBeauHeads(void)
 	return ARRAYCOUNT(g_MpBeauHeads);
 }
 
-u32 mpGetNumBodies(void)
-{
-	return ARRAYCOUNT(g_MpBodies);
-}
+u32 mpGetNumBodies(void) { return g_NumMpBodies; }
 
-s32 mpGetBodyId(u8 bodynum)
-{
+s32 mpGetBodyId(u8 bodynum) {
 	/**
 	 * @bug: bodynum 61 (0x3d) would cause an array overflow.
 	 * ARRAYCOUNT(g_MpBodies) is 61.
 	 */
-	if (bodynum > ARRAYCOUNT(g_MpBodies)) {
-		if (bodynum == ARRAYCOUNT(g_MpBodies) + 1) {
+  if (bodynum > g_NumMpBodies) {
+    if (bodynum == g_NumMpBodies + 1) {
 			return BODY_DRCAROLL;
 		}
 
@@ -2926,15 +2966,14 @@ s32 mpGetBodyId(u8 bodynum)
 	return g_MpBodies[bodynum].bodynum;
 }
 
-s32 mpGetMpbodynumByBodynum(u16 bodynum)
-{
+s32 mpGetMpbodynumByBodynum(u16 bodynum) {
 	s32 i;
 
 	if (bodynum == BODY_DRCAROLL) {
-		return ARRAYCOUNT(g_MpBodies) + 1;
+    return g_NumMpBodies + 1;
 	}
 
-	for (i = 0; i < ARRAYCOUNT(g_MpBodies); i++) {
+  for (i = 0; i < g_NumMpBodies; i++) {
 		if (g_MpBodies[i].bodynum == bodynum) {
 			return i;
 		}
@@ -2943,33 +2982,40 @@ s32 mpGetMpbodynumByBodynum(u16 bodynum)
 	return g_MpBodies[0].bodynum;
 }
 
-char *mpGetBodyName(u8 mpbodynum)
-{
+char *mpGetBodyName(u8 mpbodynum) {
 	// @bug: This should be >=
-	if (mpbodynum > ARRAYCOUNT(g_MpBodies)) {
+  if (mpbodynum > g_NumMpBodies) {
 		mpbodynum = 0;
 	}
 
+#ifndef PLATFORM_N64
+  // a modconfig `label` beats the lang id - see g_MpBodyLabels in port/src/mod.c
+  const char *label = modBodyLabel(mpbodynum);
+  if (label) {
+    return (char *)label;
+  }
+#endif
 	return langGet(g_MpBodies[mpbodynum].name);
 }
 
-u8 mpGetBodyRequiredFeature(u8 mpbodynum)
-{
+u8 mpGetBodyRequiredFeature(u8 mpbodynum) {
 	// @bug: This should be >=
-	if (mpbodynum > ARRAYCOUNT(g_MpBodies)) {
+  if (mpbodynum > g_NumMpBodies) {
 		mpbodynum = 0;
 	}
 
 	return g_MpBodies[mpbodynum].requirefeature;
 }
 
-s32 mpGetMpheadnumByMpbodynum(s32 mpbodynum)
-{
+s32 mpGetMpheadnumByMpbodynum(s32 mpbodynum) {
 	s32 headnum;
 	s32 index = 0;
 	s32 i;
 
-	if (mpbodynum >= HEAD_VD) {
+  // Bound on the body list, not on HEAD_VD. Stock's 0x3e happened to sit one
+  // past its 61 bodies; with mod bodies appended past it, every one of them
+  // was answered with body 0's pairing here.
+  if (mpbodynum < 0 || mpbodynum >= g_NumMpBodies) {
 		mpbodynum = 0;
 	}
 
@@ -2983,7 +3029,7 @@ s32 mpGetMpheadnumByMpbodynum(s32 mpbodynum)
 		}
 	}
 
-	for (i = 0; i != ARRAYCOUNT(g_MpHeads); i++) {
+  for (i = 0; i != g_NumMpHeads; i++) {
 		if (g_MpHeads[i].headnum == headnum) {
 			index = i;
 		}
@@ -2992,8 +3038,7 @@ s32 mpGetMpheadnumByMpbodynum(s32 mpbodynum)
 	return index;
 }
 
-void mpFindUnusedHeadAndBody(u8 *mpheadnum, u8 *mpbodynum)
-{
+void mpFindUnusedHeadAndBody(u8 *mpheadnum, u8 *mpbodynum) {
 	struct mpchrconfig *mpchr;
 	bool available;
 	u8 trympheadnum;
@@ -3002,8 +3047,8 @@ void mpFindUnusedHeadAndBody(u8 *mpheadnum, u8 *mpbodynum)
 
 	do {
 		available = true;
-		trympheadnum = rngRandom() % ARRAYCOUNT(g_MpHeads);
-		trympbodynum = rngRandom() % ARRAYCOUNT(g_MpBodies);
+    trympheadnum = rngRandom() % g_NumMpHeads;
+    trympbodynum = rngRandom() % g_NumMpBodies;
 
 		for (i = 0; i < MAX_MPCHRS; i++) {
 			if (g_MpSetup.chrslots & (1 << i)) {
@@ -3020,7 +3065,8 @@ void mpFindUnusedHeadAndBody(u8 *mpheadnum, u8 *mpbodynum)
 		}
 	} while (!available);
 
-	if (1);
+  if (1)
+    ;
 
 	*mpheadnum = trympheadnum;
 	*mpbodynum = trympbodynum;
@@ -4073,6 +4119,66 @@ void onUpdateExtendedMpProfileFileOperation(s32 playernum) {
 }
 
 /*
+ * Record which head and body a profile is wearing, by NAME rather than by index.
+ *
+ * mpheadnum and mpbodynum are saved in 7 bits each (mpplayerfileSaveWad), so a
+ * slot above 127 cannot survive the round trip - it truncates, silently, into
+ * whatever head happens to sit at the low bits. Mod heads are allocated from
+ * g_NumMpHeads_Original upward, which is 75 in a vanilla roster, leaving about
+ * 53 storable slots; three character mods already spend more than that. 25 of
+ * the 78 head reservations in the shipped basedir are past the field.
+ *
+ * The index is an allocation detail anyway - it moves when the roster changes -
+ * so the durable identity is the reservation name, and its hash is what gets
+ * written. The extended profile is keyed by the player file's own fileguid, so
+ * this rides with the profile rather than being global.
+ *
+ * The 7-bit field is still written, unchanged, and is still correct for every
+ * slot at or below 127. This only overrides it when a hash is present.
+ */
+static void mpProfileStoreSlotHashes(s32 playernum) {
+  const s32 idx = g_PlayerConfigsArray[playernum].configindex;
+  const char *name;
+
+  if (idx < 0 || idx >= CONFIG_MAX_PROFILES) {
+    return;
+  }
+
+  name = modHeadSlotName(g_PlayerConfigsArray[playernum].base.mpheadnum);
+  g_ExtendedProfiles[idx].headnamehash_prop.s32 = (s32)modSlotNameHash(name);
+
+  name = modBodySlotName(g_PlayerConfigsArray[playernum].base.mpbodynum);
+  g_ExtendedProfiles[idx].bodynamehash_prop.s32 = (s32)modSlotNameHash(name);
+}
+
+/*
+ * The other half: if the profile recorded a name hash, it outranks the 7-bit
+ * field. A hash that resolves to nothing means the mod that supplied that head
+ * is not loaded this session - leave the truncated value alone rather than
+ * inventing one, so the existing "head does not exist" handling deals with it.
+ */
+static void mpProfileApplySlotHashes(s32 playernum) {
+  const s32 idx = g_PlayerConfigsArray[playernum].configindex;
+  s32 slot;
+
+  if (idx < 0 || idx >= CONFIG_MAX_PROFILES) {
+    return;
+  }
+
+  slot = modHeadSlotForHash((u32)g_ExtendedProfiles[idx].headnamehash_prop.s32);
+
+  if (slot >= 0) {
+    g_PlayerConfigsArray[playernum].base.mpheadnum = slot;
+  }
+
+  slot = modBodySlotForHash((u32)g_ExtendedProfiles[idx].bodynamehash_prop.s32);
+
+  if (slot >= 0) {
+    g_PlayerConfigsArray[playernum].base.mpbodynum = slot;
+  }
+}
+
+/*
  * Read-only accessors for the overlay's Saves panel, plus one action.
  *
  * struct extprofileproperty stays private to this file - the panel wants
@@ -4239,6 +4345,7 @@ void mpProfileFlushSlotHashes(s32 playernum) {
     return;
   }
 
+  mpProfileStoreSlotHashes(playernum);
 }
 
 s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial) {
@@ -4263,6 +4370,8 @@ s32 mpplayerfileSave(s32 playernum, s32 device, s32 fileid, u16 deviceserial) {
 			g_PlayerConfigsArray[playernum].fileguid.fileid = newfileid;
 			g_PlayerConfigsArray[playernum].fileguid.deviceserial = deviceserial;
       onUpdateExtendedMpProfileFileOperation(playernum);
+      // After the bind, so configindex names this player's profile.
+      mpProfileStoreSlotHashes(playernum);
       iniFlushRegistrationQueue();
 			return 0;
 		}
@@ -4305,6 +4414,10 @@ s32 mpplayerfileLoad(s32 playernum, s32 device, s32 fileid, u16 deviceserial) {
 			mpplayerfileLoadWad(playernum, &buffer, 1);
 
       onUpdateExtendedMpProfileFileOperation(playernum);
+
+      // The wad has put a possibly-truncated index in mpheadnum; the profile
+      // knows the name. Name wins.
+      mpProfileApplySlotHashes(playernum);
 
 			return 0;
 		}

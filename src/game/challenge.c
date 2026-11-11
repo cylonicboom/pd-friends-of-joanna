@@ -416,7 +416,20 @@ struct mpconfigfull *challengeLoadConfig(s32 confignum, u8 *buffer, s32 len)
 #ifdef PLATFORM_N64
 	mpconfig = dmaExecWithAutoAlign(buffer, (BTYPE)&_mpconfigsSegmentRomStart[confignum], sizeof(struct mpconfig));
 #else
-	mpconfig = dmaExecWithAutoAlign(buffer, (BTYPE)REF_SEG _mpconfigsSegmentRomStart + confignum * sizeof(struct mpconfig), sizeof(struct mpconfig));
+	// Not from the segment. A record in the ROM is 104 bytes and this build's
+	// struct mpconfig is larger - the setup grew a longer name, and
+	// storedbotbits is port-only - so indexing the segment by the native size
+	// reads the wrong bytes for every config but the first, and for the last
+	// of the 44 it reads past the segment altogether: into the rest of the ROM
+	// image when the segment is the ROM's, and off the end of the allocation
+	// when a mod replaced it with its own (ASan found this one under GE-X in
+	// Dab's Mod, 2026-09-12).
+	//
+	// Nothing is lost by not reading it: g_MpConfigs[confignum] is the same
+	// 44 configs in this build's own layout and overwrites every byte of the
+	// record below. A length of zero asks dmaExecWithAutoAlign for the
+	// address in the buffer it would have loaded to, and copies nothing.
+	mpconfig = dmaExecWithAutoAlign(buffer, (BTYPE)REF_SEG _mpconfigsSegmentRomStart, 0);
 #endif
 
 	// Load mpstrings
@@ -554,7 +567,7 @@ void challengeForceUnlockConfigFeatures(struct mpconfig *config, u8 *array, s32 
 			}
 		}
 
-		if (config->simulants[i].mpbodynum < ARRAYCOUNT(g_MpBodies)) {
+		if (config->simulants[i].mpbodynum < g_NumMpBodies) {
 			featurenum = g_MpBodies[config->simulants[i].mpbodynum].requirefeature;
 
 			if (featurenum) {
@@ -562,7 +575,7 @@ void challengeForceUnlockConfigFeatures(struct mpconfig *config, u8 *array, s32 
 			}
 		}
 
-		if (config->simulants[i].mpheadnum < ARRAYCOUNT(g_MpHeads)) {
+		if (config->simulants[i].mpheadnum < g_NumMpHeads) {
 			featurenum = g_MpHeads[config->simulants[i].mpheadnum].requirefeature;
 
 			if (featurenum) {
@@ -637,7 +650,7 @@ void challengeForceUnlockBotFeatures(void)
 		}
 
 		// Force unlock the simulant's body
-		if (g_BotConfigsArray[i].base.mpbodynum < ARRAYCOUNT(g_MpBodies)) {
+		if (g_BotConfigsArray[i].base.mpbodynum < g_NumMpBodies) {
 			s32 featurenum = g_MpBodies[g_BotConfigsArray[i].base.mpbodynum].requirefeature;
 
 			if (featurenum) {
@@ -646,7 +659,7 @@ void challengeForceUnlockBotFeatures(void)
 		}
 
 		// Force unlock the simulant's head
-		if (g_BotConfigsArray[i].base.mpheadnum < ARRAYCOUNT(g_MpHeads)) {
+		if (g_BotConfigsArray[i].base.mpheadnum < g_NumMpHeads) {
 			s32 featurenum = g_MpHeads[g_BotConfigsArray[i].base.mpheadnum].requirefeature;
 
 			if (featurenum) {

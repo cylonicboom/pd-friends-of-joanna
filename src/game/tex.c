@@ -10,6 +10,14 @@
 #include "types.h"
 #include "platform.h"
 
+#ifndef PLATFORM_N64
+#include "ext_tex.h"
+#include "system.h"
+#include "mod.h"
+#include "textrace.h"
+#include <string.h>
+#endif
+
 #define TXMODE_WRAP   0
 #define TXMODE_CLAMP  1
 #define TXMODE_MIRROR 2
@@ -300,7 +308,11 @@ s32 texGetWidthAtLod(struct tex *tex, s32 lod)
 
 	if (tex->hasloddata) {
 		for (i = 0; i < g_TexCacheCount; i++) {
-			if (tex->texturenum == g_TexCacheItems[i].texturenum) {
+			if (tex->texturenum == g_TexCacheItems[i].texturenum
+#ifndef PLATFORM_N64
+					&& tex->modnum == g_TexCacheItems[i].modnum
+#endif
+					) {
 				return g_TexCacheItems[i].widths[lod - 1];
 			}
 		}
@@ -326,7 +338,11 @@ s32 texGetHeightAtLod(struct tex *tex, s32 lod)
 
 	if (tex->hasloddata) {
 		for (i = 0; i < g_TexCacheCount; i++) {
-			if (tex->texturenum == g_TexCacheItems[i].texturenum) {
+			if (tex->texturenum == g_TexCacheItems[i].texturenum
+#ifndef PLATFORM_N64
+					&& tex->modnum == g_TexCacheItems[i].modnum
+#endif
+					) {
 				return g_TexCacheItems[i].heights[lod - 1];
 			}
 		}
@@ -418,7 +434,9 @@ s32 texModeToGbiMode(s32 txmode)
 
 Gfx *texWriteTileFromDefinition(Gfx *gdl, struct tex *tex, s32 offset, s32 shifts, s32 shiftt, s32 min)
 {
-	struct texture *s0 = &g_Textures[tex->texturenum];
+	static struct texture stubTexConfig = {0};
+	struct texture *s0 = tex->texturenum < NUM_TEXTURES
+		? &g_Textures[tex->texturenum] : &stubTexConfig;
 	s32 masks;
 	s32 maskt;
 	s32 line;
@@ -498,6 +516,21 @@ Gfx *texWriteLoadToTmemAddr(Gfx *gdl, struct tex *tex, s32 tmemoffset)
 
 	texGetDepthAndSize(tex, &depth, &len);
 
+#ifndef PLATFORM_N64
+	{
+		// The packet names the texture by (owner, model file, number). The
+		// owner is the pool entry's own - whoever loaded these bytes - not
+		// the load scope, which is gone by the time the renderer reads this.
+		// The png lookup and the skin match filter on it there; nothing on
+		// this side has to refuse another mod's png any more.
+		extern s32 g_TexCurrentModelFileNum;
+		const u16 modelId = (u16)MOD_FILEID_RAW(g_TexCurrentModelFileNum);
+		gDPSetTextureInfoOwnedEXT(gdl++, G_TEXTYPE_GENERAL, TEX_OWNER(tex), modelId, tex->texturenum, 0);
+	}
+#else
+	gDPSetTextureInfoEXT(gdl++, G_TEXTYPE_GENERAL, 0, tex->texturenum, 0);
+#endif
+
 	if (tex->lutmodeindex == 0) {
 		gDPSetTextureImage(gdl++, tex->gbiformat, depth, 1, tex->data);
 
@@ -541,15 +574,8 @@ Gfx *texWriteLoadToTmemAddr(Gfx *gdl, struct tex *tex, s32 tmemoffset)
 			gDPLoadBlock(gdl++, 5, 0, 0, len - 1, 0);
 		}
 
-		{
-			s32 tmp = len;
-			s32 a2 = (u32)(0x3ff - tex->unk0a) < len ? (u32)(0x3ff - tex->unk0a) : 0;
-
-			tmp -= a2;
-
 			gDPLoadSync(gdl++);
-			gDPLoadTLUT06(gdl++, tmp, a2, tex->unk0a + tmp, a2);
-		}
+		gDPLoadTLUT07(gdl++, tex->tlutoffset, tex->numcolors + 1);
 	}
 
 	return gdl;
@@ -601,66 +627,6 @@ Gfx *texWriteTileLods(Gfx *gdl, struct tex *tex, s32 smode, s32 tmode, s32 offse
 		}
 
 		tmemoffset += bytes;
-	}
-
-	return gdl;
-}
-
-Gfx *texWriteLoadToTmemZero(Gfx *gdl, struct tex *tex)
-{
-	s32 depth;
-	s32 len;
-
-	texGetDepthAndSize(tex, &depth, &len);
-
-	if (tex->lutmodeindex == 0) {
-		gDPSetTextureImage(gdl++, tex->gbiformat, depth, 1, tex->data);
-
-		if (!g_TexPipeSynced) {
-			gDPPipeSync(gdl++);
-			g_TexPipeSynced = true;
-		}
-
-		if (depth == G_IM_SIZ_16b) {
-			gDPLoadSync(gdl++);
-			gDPLoadBlock(gdl++, G_TX_LOADTILE, 0, 0, len - 1, 0);
-		} else {
-			if (texTrySetTileState(5, 0, depth, 0, 0, 0, 0, 0, 0, 0, 0)) {
-				gDPSetTile(gdl++, G_IM_FMT_RGBA, depth, 0, 0x0000, 5, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
-			}
-
-			gDPLoadSync(gdl++);
-			gDPLoadBlock(gdl++, 5, 0, 0, len - 1, 0);
-		}
-	} else {
-		gDPSetTextureImage(gdl++, tex->gbiformat, depth, 1, tex->data);
-
-		if (!g_TexPipeSynced) {
-			gDPPipeSync(gdl++);
-			g_TexPipeSynced = true;
-		}
-
-		if (depth == G_IM_SIZ_16b) {
-			gDPLoadSync(gdl++);
-			gDPLoadBlock(gdl++, G_TX_LOADTILE, 0, 0, len - 1, 0);
-		} else {
-			if (texTrySetTileState(5, 0, depth, 0, 0, 0, 0, 0, 0, 0, 0)) {
-				gDPSetTile(gdl++, G_IM_FMT_RGBA, depth, 0, 0x0000, 5, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
-			}
-
-			gDPLoadSync(gdl++);
-			gDPLoadBlock(gdl++, 5, 0, 0, len - 1, 0);
-		}
-
-		{
-			s32 tmp = len;
-			s32 a2 = (u32)(0x3ff - tex->unk0a) < len ? (u32)(0x3ff - tex->unk0a) : 0;
-
-			tmp -= a2;
-
-			gDPLoadSync(gdl++);
-			gDPLoadTLUT06(gdl++, tmp, a2, tex->unk0a + tmp, a2);
-		}
 	}
 
 	return gdl;
@@ -734,7 +700,7 @@ Gfx *texHandleType1(Gfx *gdl, struct tex *tex1, s32 smode, s32 tmode, s32 offset
 	s32 size = texGetSizeInBytes(tex2, 0);
 	s32 tile = 0;
 
-	gdl = texWriteLoadToTmemZero(gdl, tex2);
+	gdl = texWriteLoadToTmemAddr(gdl, tex2, 0);
 	gDPTileSync(gdl++);
 	gdl = texWriteLoadToTmemAddr(gdl, tex1, size);
 
@@ -790,7 +756,7 @@ Gfx *texHandleType0(Gfx *gdl, struct tex *tex, s32 smode, s32 tmode, s32 offset,
 
 Gfx *texHandleType4(Gfx *gdl, struct tex *tex, s32 smode, s32 tmode, s32 offset)
 {
-	gdl = texWriteLoadToTmemZero(gdl, tex);
+	gdl = texWriteLoadToTmemAddr(gdl, tex, 0);
 	gdl = texWriteTile(gdl, tex, smode, tmode, offset, 0);
 
 	gDPPipeSync(gdl++);
@@ -801,7 +767,7 @@ Gfx *texHandleType4(Gfx *gdl, struct tex *tex, s32 smode, s32 tmode, s32 offset)
 
 Gfx *texHandleType3(Gfx *gdl, struct tex *tex, s32 smode, s32 tmode, s32 offset)
 {
-	gdl = texWriteLoadToTmemZero(gdl, tex);
+	gdl = texWriteLoadToTmemAddr(gdl, tex, 0);
 	gdl = texWriteTile(gdl, tex, smode, tmode, offset, 0);
 	gdl = texWriteTile(gdl, tex, smode, tmode, offset, 1);
 
@@ -891,17 +857,58 @@ s32 texLoadFromGdl(Gfx *instart, s32 gdlsizeinbytes, Gfx *outstart, struct texpo
 				spe8 = true;
 			}
 
-			texturenum = ingdl->words.w1 & 0xfff;
+			texturenum = G_NOOP_TEXSLOT_READ(ingdl->words.w0, ingdl->words.w1, 0);
 			flag = ingdl->words.w0 & 0x200;
 
 			texLoadFromTextureNum(texturenum, pool);
 
 			tex1 = texFindInPool(texturenum, pool);
 
+#ifndef PLATFORM_N64
+			// For extended textures beyond NUM_TEXTURES, the normal decompress
+			// path rejects them. Create a stub tex so the rendering pipeline
+			// can emit gDPSetTextureInfoEXT and the ext_tex system can provide
+			// the replacement PNG at the renderer level.
+			static struct tex extTexStub1;
+			static u8 extTexStubData1[8192];
+			if (tex1 == NULL && texturenum >= NUM_TEXTURES
+					&& extTexExists(G_TEXTYPE_GENERAL, 0, texturenum)) {
+				extern s32 g_TexModNum;
+				s8 owner = extTexGetOwnerMod(G_TEXTYPE_GENERAL, 0, texturenum);
+				if (owner < 0 || owner == g_TexModNum) {
+					u16 extW = 32, extH = 32;
+					extTexGetDimensions(G_TEXTYPE_GENERAL, 0, texturenum, &extW, &extH);
+					memset(&extTexStub1, 0, sizeof(extTexStub1));
+					// memset leaves modnum 0, which is now mod 0 and not "no owner".
+					// The stub is returned directly and never enters a pool, so nothing
+					// compares it - set it anyway so it does not read as mod 0's.
+					extTexStub1.modnum = TEX_MODNUM_NONE;
+					extTexStub1.texturenum = texturenum;
+					extTexStub1.data = extTexStubData1;
+					extTexStub1.width = (u8)extW;
+					extTexStub1.height = (u8)extH;
+					extTexStub1.numlods = 1;
+					extTexStub1.depth = G_IM_SIZ_16b;
+					tex1 = &extTexStub1;
+				}
+			}
+#endif
+
 			if (tex1 != NULL) {
 				spf4 = tex1->unk0c_03;
 			} else {
 				spf4 = 0;
+#ifndef PLATFORM_N64
+				// The whole C0 is skipped below when tex1 is NULL: nothing is
+				// emitted for this binding and the mesh after it draws with
+				// whatever texture state the previous command left, which for
+				// the first binding in a gdl is none - flat black. Record it.
+				{
+					extern s32 g_TexModNum;
+					extern s32 g_TexCurrentModelFileNum;
+					TEXTRACE(TEXTRACE_DROP, texturenum, 0, g_TexModNum, g_TexCurrentModelFileNum, 0);
+				}
+#endif
 			}
 
 			if (tex1 != NULL) {
@@ -921,10 +928,43 @@ s32 texLoadFromGdl(Gfx *instart, s32 gdlsizeinbytes, Gfx *outstart, struct texpo
 					outgdl = texHandleType0(outgdl, tex1, smode, tmode, offset, shifts, shiftt, min, flag);
 					break;
 				case 1:
-					texturenum2 = (ingdl->words.w1 >> 12) & 0xfff;
+					texturenum2 = G_NOOP_TEXSLOT_READ(ingdl->words.w0, ingdl->words.w1, 1);
 					texLoadFromTextureNum(texturenum2, pool);
 					tex2 = texFindInPool(texturenum2, pool);
 
+#ifndef PLATFORM_N64
+					static struct tex extTexStub2;
+					static u8 extTexStubData2[8192];
+					if (tex2 == NULL && texturenum2 >= NUM_TEXTURES
+							&& extTexExists(G_TEXTYPE_GENERAL, 0, texturenum2)) {
+						extern s32 g_TexModNum;
+						s8 owner2 = extTexGetOwnerMod(G_TEXTYPE_GENERAL, 0, texturenum2);
+						if (owner2 < 0 || owner2 == g_TexModNum) {
+							u16 extW2 = 32, extH2 = 32;
+							extTexGetDimensions(G_TEXTYPE_GENERAL, 0, texturenum2, &extW2, &extH2);
+							memset(&extTexStub2, 0, sizeof(extTexStub2));
+							// memset leaves modnum 0, which is now mod 0 and not "no owner".
+							// The stub is returned directly and never enters a pool, so nothing
+							// compares it - set it anyway so it does not read as mod 0's.
+							extTexStub2.modnum = TEX_MODNUM_NONE;
+							extTexStub2.texturenum = texturenum2;
+							extTexStub2.data = extTexStubData2;
+							extTexStub2.width = (u8)extW2;
+							extTexStub2.height = (u8)extH2;
+							extTexStub2.numlods = 1;
+							extTexStub2.depth = G_IM_SIZ_16b;
+							tex2 = &extTexStub2;
+						}
+					}
+#endif
+
+#ifndef PLATFORM_N64
+					if (tex2 == NULL) {
+						extern s32 g_TexModNum;
+						extern s32 g_TexCurrentModelFileNum;
+						TEXTRACE(TEXTRACE_DROP, texturenum2, 1, g_TexModNum, g_TexCurrentModelFileNum, 0);
+					}
+#endif
 					if (tex2 != NULL) {
 						min = (ingdl->words.w1 >> 24) & 0xff;
 						smode = (ingdl->words.w0 >> 22) & 3;
@@ -1014,6 +1054,16 @@ s32 texLoadFromGdl(Gfx *instart, s32 gdlsizeinbytes, Gfx *outstart, struct texpo
 						dyntexSetCurrentType(DYNTEXTYPE_ARROWS);
 						animated = true;
 					}
+
+#ifndef PLATFORM_N64 // GoldenEye X Mod
+					if (g_ModNum == MOD_GEX) {
+						// Caverns - deep water
+						if (texturenum == TEXTURE_0C90) {
+							dyntexSetCurrentType(DYNTEXTYPE_OCEAN);
+							animated = true;
+						}
+					}
+#endif
 				}
 			}
 

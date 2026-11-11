@@ -32,6 +32,12 @@
 #include "gfx_rendering_api.h"
 #include "gfx_screen_config.h"
 
+extern "C" {
+#include "ext_tex.h"
+#include "skinmatch.h"
+#include "textrace.h"
+}
+
 uintptr_t gfxFramebuffer;
 
 #define ALIGN(x, a) (((x) + (a - 1)) & ~(a - 1))
@@ -87,6 +93,22 @@ static struct {
     std::list<TextureCacheMapIter> lru;
     std::vector<uint32_t> free_texture_ids;
 } gfx_texture_cache;
+
+static std::vector<GfxTextureDebugInfo> gfx_debug_textures;
+static Gfx *gfx_debug_texture_gdl;
+static GfxTextureDebugInfo gfx_submitted_debug_texture;
+static bool gfx_submitted_debug_texture_valid;
+
+static void gfx_record_debug_texture(uint8_t type, uint16_t id, uint32_t texnum, uint32_t texture_id) {
+    for (GfxTextureDebugInfo& info : gfx_debug_textures) {
+        if (info.type == type && info.id == id && info.texnum == texnum) {
+            info.texture_id = texture_id;
+            return;
+        }
+    }
+
+    gfx_debug_textures.push_back({ type, id, texnum, texture_id });
+}
 
 struct ColorCombiner {
     uint64_t shader_id0;
@@ -149,7 +171,18 @@ struct LoadedTexture {
     uint32_t full_image_line_size_bytes;
     uint32_t line_size_bytes;
     uint32_t tex_flags;
+	uint32_t width;
+	uint32_t height;
+	uint64_t ext_key;
+	uint8_t type;
+	uint16_t id;
+	uint16_t id_mask;
+	uint32_t texnum;
+	int8_t owner; // owning mod from the EXT packet, -1 for none
     struct RawTexMetadata raw_tex_metadata;
+    // skin match: this texture's mask entry, resolved once per load rather
+    // than per triangle; nullptr when it has no sidecar
+    struct skinmatchbody* skin_body;
 };
 
 static struct RDP {
@@ -161,6 +194,11 @@ static struct RDP {
         uint8_t siz;
         uint32_t width;
         uint32_t tex_flags;
+		uint8_t type;
+		uint16_t id;
+		uint16_t id_mask;
+		uint32_t texnum;
+		int8_t owner;
         struct RawTexMetadata raw_tex_metadata;
     } texture_to_load;
     struct {
@@ -205,7 +243,28 @@ static struct RenderingState {
     struct XYWidthHeight viewport, scissor;
     struct ShaderProgram* shader_program;
     TextureCacheNode* textures[SHADER_MAX_TEXTURES];
+    // Whether this unit currently holds a FRAMEBUFFER texture (G_SETTIMG_FB_EXT)
+    // rather than one imported through the texture cache. When it does,
+    // textures[i] still points at whatever ordinary texture was bound last, so
+    // nothing on that cache entry describes what is actually sampled.
+    bool textures_are_fb[SHADER_MAX_TEXTURES];
+    // skin match: what set_skinmatch was last given, so a batch is only
+    // broken when the body texture, the head or the mask actually changes
+    const struct skinmatchbody* skin_body;
+    const struct skinmatchhead* skin_head;
+    uint32_t skin_mask_id;
 } rendering_state;
+
+// Skin match bracket (G_SKINMATCH_EXT): the head model file whose skin the
+// bracketed body draws take, 0 outside a bracket. Force-cleared each frame so
+// a lost END cannot leak onto the next chr. The identity of the texture being
+// imported rides in gfx_skinmatch_import_* so the decode chokepoint can hand
+// the pixels to port/src/skinmatch.c without knowing which path decoded them.
+static uint16_t gfx_skinmatch_headfile = 0;
+static struct skinmatchhead* gfx_skinmatch_head = nullptr;
+static uint8_t gfx_skinmatch_import_type = 0;
+static uint16_t gfx_skinmatch_import_id = 0;
+static uint32_t gfx_skinmatch_import_texnum = 0;
 
 struct GfxDimensions gfx_current_window_dimensions;
 int32_t gfx_current_window_position_x;
@@ -217,6 +276,169 @@ struct XYWidthHeight gfx_current_native_viewport;
 float gfx_current_native_aspect = 4.f / 3.f;
 bool gfx_framebuffers_enabled = true;
 bool gfx_detail_textures_enabled = true;
+bool gfx_external_textures_enabled = false;
+
+// ---------------------------------------------------------------------------
+// Renderer side of the pd.* fx effects (Lua API). From the Perfect Dark Kai
+// fork (be46717), where they are documented in docs/PORT_CHAOS.md. Every knob
+// defaults to "off"; the game sets them through the chraiLua* fx bridges
+// (src/game/luaai_bridge_fx.c) and lvReset clears them per stage.
+// ---------------------------------------------------------------------------
+
+// "Wireframe enemies": scoped wireframe set by the G_CHRWIREFRAME_EXT bracket
+// around hostile chr models. Read at draw time by the GL backend;
+// force-cleared each frame start so a lost END marker can't leak past one
+// frame.
+bool gfx_wireframe_scope = false;
+float gfx_wireframe_line_width = 1.0f;
+
+// HUDVD: renderer-owned per-element bounce. The game brackets each HUD element
+// with G_HUDOFFSET_EXT (slot index to begin the bracket, -1 to end it). While
+// a bracket is open the renderer (1) offsets every rect by that slot's current
+// pixel position and (2) accumulates the element's actual on-screen bounding
+// box. Once a frame it advances each slot and bounces it off the real 320x220
+// HUD viewport edges - so elements never leave the screen, and each slot has
+// its own direction/speed.
+#define HUDVD_SLOTS 8
+#define HUDVD_VP_W 320.0f
+#define HUDVD_VP_H 220.0f
+struct HudvdSlot {
+    float px, py;             // current offset, pixels
+    float vx, vy;             // velocity, pixels/frame
+    float bx0, by0, bx1, by1; // measured (shifted) bbox this frame, pixels
+    bool has_bbox;
+};
+static HudvdSlot g_HudvdSlots[HUDVD_SLOTS];
+static int g_HudvdActiveSlot = -1;      // open bracket, or -1
+static bool g_HudvdOn = false;
+static int16_t gfx_hud_offset_x = 0;    // U10.2 = active slot px*4 (0 if none)
+static int16_t gfx_hud_offset_y = 0;
+
+// "Vertical Form" 2D squish (gfx_draw_rectangle): 0 = off, else the
+// window-width fraction all HUD/text rects are scaled into (0.425 = the
+// portrait band the pirate-mode-4 pillars leave open).
+float gfx_hud_squish = 0.0f;
+
+extern "C" void gfx_set_hud_squish(float frac) {
+    gfx_hud_squish = frac;
+}
+
+extern "C" void gfx_hudvd_reset(void) {
+    // Distinct diagonal per slot (guaranteed different directions) + a per-slot
+    // speed spread so slots sharing a diagonal still diverge over time.
+    static const float dx[HUDVD_SLOTS] = { 1, -1,  1, -1,  1, -1,  1, -1 };
+    static const float dy[HUDVD_SLOTS] = { 1,  1, -1, -1, -1,  1,  1, -1 };
+    for (int i = 0; i < HUDVD_SLOTS; i++) {
+        g_HudvdSlots[i].px = 0.0f;
+        g_HudvdSlots[i].py = 0.0f;
+        g_HudvdSlots[i].vx = dx[i] * (0.9f + 0.16f * i);
+        g_HudvdSlots[i].vy = dy[i] * (0.7f + 0.12f * i);
+        g_HudvdSlots[i].has_bbox = false;
+    }
+}
+
+extern "C" void gfx_hudvd_set_active(int on) {
+    g_HudvdOn = (on != 0);
+    if (!g_HudvdOn) {
+        g_HudvdActiveSlot = -1;
+        gfx_hud_offset_x = gfx_hud_offset_y = 0;
+    }
+}
+
+// Flat-texture mode: 0 = off; 1 = white out texel RGB (the combiner multiplies
+// TEXEL*SHADE, so this leaves pure vertex shading); 2 = flood texel RGB with
+// the texture's average colour; 3 = texture override (pd.tex_override): every
+// texture's RGB is replaced with gfx_flattex_image, nearest-scaled to the
+// texture's own dimensions. Per-pixel alpha is preserved either way, so font
+// glyphs / HUD icons / cutout textures keep their shapes. Toggling is applied
+// in gfx_start_frame via a texture cache clear, which re-imports everything
+// through gfx_upload_tex_filtered. The mode-3 buffer is owned by the game side
+// (luaai_api_fx.c) and stays valid while the mode is active.
+int gfx_flattex_mode = 0;
+unsigned char *gfx_flattex_image = nullptr;
+int gfx_flattex_image_w = 0;
+int gfx_flattex_image_h = 0;
+// pd.texlabels: per-frame capture of {texture identity, screen centroid} for
+// every textured 3D triangle. Two buffers so a collect between frames always
+// reads a complete one. Capture costs one bool test per triangle when off.
+#define GFX_TEXLABELS_CAP 4096
+struct GfxTexLabelTri {
+    uint8_t type;
+    uint16_t id;
+    uint32_t texnum;
+    float x, y;
+};
+int gfx_texlabels_max = 0;
+static int gfx_texlabels_frames = 0;    // pd.tex_visible keeps capture on this many more frames
+static bool gfx_texlabels_capture = false;
+static std::vector<GfxTexLabelTri> gfx_texlabels_cur, gfx_texlabels_last;
+// Forced grayscale: drives rdp.grayscale with a neutral colour from
+// gfx_start_frame (the game itself never emits G_SETGRAYSCALE_EXT, so there
+// is no mid-frame contention).
+int gfx_force_grayscale = 0;
+// Forced-shiny mode: 0 = off; 1 = every 3D vertex's texture coords are
+// replaced with a screen-space projection (PS1-style fake chrome - the texture
+// is glued to the screen so it slides over surfaces as the view moves); 2 = the
+// same plus a gold tint via the grayscale shader path. 2D texrects (HUD/text)
+// don't pass through gfx_sp_vertex and are unaffected.
+int gfx_shiny_mode = 0;
+// Screen roll ("Speen"): rotate clip-space X/Y about the screen centre by this
+// many radians. 0 = off. Aspect-corrected so the roll is rigid on screen. A
+// rotation preserves winding, so no cull compensation is needed. While active,
+// 3D scissors are expanded to the viewport (an axis-aligned scissor can't
+// follow rotated geometry). 2D texrects stay upright.
+float gfx_screen_roll = 0.0f;
+// "Jelly" vertex wobble: each vertex is transported to EYE space, displaced
+// along all three axes by sines of its position, then projected - so the whole
+// scene ripples at a coherent world-unit wavelength. amp is in world units,
+// freq in radians per world unit; the phase is advanced from Lua each tick.
+float gfx_vtx_wobble_amp = 0.0f;
+float gfx_vtx_wobble_freq = 0.0f;
+float gfx_vtx_wobble_phase = 0.0f;
+// "Acid Trip" melt: an always-DOWNWARD (eye -Y) undulating droop added on top
+// of the wobble (world units; only while amp != 0).
+float gfx_vtx_wobble_sag = 0.0f;
+// Per-vertex RATE spread (0 = lockstep travelling wave; > 0 = each vertex's
+// phase is scaled and offset by a stable hash of its model position).
+float gfx_vtx_wobble_desync = 0.0f;
+// Near fade: world-unit radius over which the displacement ramps in from zero
+// at the camera to full. 0 = off.
+float gfx_vtx_wobble_nearfade = 0.0f;
+// "Hall of mirrors": skip the per-frame colour clear of the game framebuffer so
+// un-redrawn pixels smear. Depth still clears.
+int gfx_hom_mode = 0;
+// Screen tint (pd.screen_tint): 0x00RRGGBB, 0 = off. Rides the grayscale
+// shader path (luminance * tint) like the gold shiny mode.
+int gfx_screen_tint = 0;
+// Retro post filter (pd.pixelate / pd.crt / pd.lens / pd.screen_fx):
+// pixelate the finished frame to a pixel_w x pixel_h grid, apply a colour mode
+// and fx bits and a fisheye warp. All zero = pass off. Dispatched at gfx_run's
+// tail through the nullable retro_filter rapi entry (gfx_retro.cpp).
+int gfx_retro_pixel_w = 0;
+int gfx_retro_pixel_h = 0;
+int gfx_retro_colors = 0;
+int gfx_retro_fx = 0;
+float gfx_retro_warp = 0.0f;
+// "Australia mode" (pd.upside_down): rotate the whole finished frame 180 via
+// the retro post filter (uFx bit 64), HUD included. 1-byte bool so the C side
+// can't misread it.
+unsigned char gfx_rotate180_mode = 0;
+// "One too many" (pd.double_vision): blend rotated ghosts of the finished frame
+// over the normal frame (retro uFx bits 128/256/512). 1-byte bool.
+unsigned char gfx_doublevision_mode = 0;
+// True internal render resolution (pd.internal_res): when > 0 the whole frame
+// is rasterized into game_framebuffer at this height and upscaled to the
+// window by a NEAREST blit at present time.
+int gfx_internal_res_chaos = 0;
+// "iPod Ad" (silhouette): while on, depth-tested 3D geometry is drawn as a flat
+// fill colour. gfx_silhouette_color is the CURRENT scope colour (set per
+// prop-class by G_FLATFILL_EXT); it resets to gfx_silhouette_wall_color at each
+// gfx_start_frame so unbracketed geometry (walls/sky) takes the wall colour.
+// White wireframe edges are drawn only for the wall scope.
+int gfx_silhouette = 0;
+float gfx_silhouette_wall_color[3] = {0.0f, 0.85f, 0.55f};
+float gfx_silhouette_color[3] = {0.0f, 0.85f, 0.55f};
+int gfx_silhouette_edges = 1;
 
 static bool game_renders_to_framebuffer;
 static int game_framebuffer;
@@ -516,6 +738,17 @@ void gfx_texture_cache_clear() {
     gfx_texture_cache.lru.clear();
     rdp.textures_changed[0] = rdp.textures_changed[1] = true;
     memset(rendering_state.textures, 0, sizeof(rendering_state.textures));
+    for (int i = 0; i < SKINMATCH_MAX_BODIES; i++) {
+        struct skinmatchbody* body = skinmatchBodyAt(i);
+        if (body && body->maskgl) {
+            gfx_rapi->delete_texture(body->maskgl);
+            body->maskgl = 0;
+        }
+    }
+    rendering_state.skin_body = nullptr;
+    rendering_state.skin_head = nullptr;
+    rendering_state.skin_mask_id = 0;
+	extTexFree();
 }
 
 static bool gfx_texture_cache_lookup(int i, const TextureCacheKey& key) {
@@ -525,6 +758,7 @@ static bool gfx_texture_cache_lookup(int i, const TextureCacheKey& key) {
     if (it != gfx_texture_cache.map.end()) {
         gfx_rapi->select_texture(i, it->second.texture_id, it->second.linear_filter);
         *n = &*it;
+        rendering_state.textures_are_fb[i] = false;
         gfx_texture_cache.lru.splice(gfx_texture_cache.lru.end(), gfx_texture_cache.lru,
                                      it->second.lru_location); // move to back
         return true;
@@ -551,9 +785,14 @@ static bool gfx_texture_cache_lookup(int i, const TextureCacheKey& key) {
     node->second.texture_id = texture_id;
     node->second.lru_location = gfx_texture_cache.lru.insert(gfx_texture_cache.lru.end(), { it });
 
+    // the import that follows uploads with rdp.tex_lod as its mip flag (and
+    // the backend always builds a chain for three-point filtering)
+    node->second.mipmapped = rdp.tex_lod || gfx_rapi->get_texture_filter() == FILTER_THREE_POINT;
+
     gfx_rapi->select_texture(i, texture_id, false);
-    gfx_rapi->set_sampler_parameters(i, false, 0, 0);
+    gfx_rapi->set_sampler_parameters(i, false, 0, 0, node->second.mipmapped);
     *n = node;
+    rendering_state.textures_are_fb[i] = false;
     return false;
 }
 
@@ -568,7 +807,7 @@ void gfx_texture_cache_delete(const uint8_t* orig_addr) {
     }
 
     while (gfx_texture_cache.map.bucket_count() > 0) {
-        TextureCacheKey key = { orig_addr, { 0 }, 0, 0 }; // bucket index only depends on the address
+        TextureCacheKey key = { orig_addr, { 0 }, 0, 0, 0 }; // bucket index only depends on the address
         size_t bucket = gfx_texture_cache.map.bucket(key);
         bool again = false;
         for (auto it = gfx_texture_cache.map.begin(bucket); it != gfx_texture_cache.map.end(bucket); ++it) {
@@ -586,16 +825,71 @@ void gfx_texture_cache_delete(const uint8_t* orig_addr) {
     }
 }
 
-static void import_texture_rgba16(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+// The width/height actually handed to gfx_rapi->upload_texture() -- callers
+// store this on the texture cache entry so UV normalization always matches
+// what got uploaded, regardless of which of several width/height sources
+// (tile rect, TMEM line size, ext_tex) a given format/case used.
+struct TexDims {
+    uint32_t width, height;
+};
+
+// Chokepoint for every N64-format texture import: all import_texture_* decode
+// into tex_upload_buffer as RGBA32 and upload from there. When a pd.* fx
+// flat-texture mode is active, munge the buffer in place first (see the
+// gfx_flattex_mode comment for the mode semantics).
+static void gfx_upload_tex_filtered(uint32_t width, uint32_t height, bool gen_mipmaps) {
+    if (gfx_flattex_mode == 1 || gfx_flattex_mode == 2) {
+        const uint32_t count = width * height;
+        uint8_t* px = tex_upload_buffer;
+        uint8_t fr = 255, fg = 255, fb = 255;
+        if (gfx_flattex_mode == 2) {
+            uint64_t r = 0, g = 0, b = 0, n = 0;
+            for (uint32_t i = 0; i < count; i++, px += 4) {
+                if (px[3]) { // average visible texels only, or glyph RGB drowns in cutout black
+                    r += px[0];
+                    g += px[1];
+                    b += px[2];
+                    n++;
+                }
+            }
+            if (n) {
+                fr = (uint8_t)(r / n);
+                fg = (uint8_t)(g / n);
+                fb = (uint8_t)(b / n);
+            }
+            px = tex_upload_buffer;
+        }
+        for (uint32_t i = 0; i < count; i++, px += 4) {
+            px[0] = fr;
+            px[1] = fg;
+            px[2] = fb;
+        }
+    } else if (gfx_flattex_mode == 3 && gfx_flattex_image != nullptr &&
+               gfx_flattex_image_w > 0 && gfx_flattex_image_h > 0 && width > 0 && height > 0) {
+        // texture override: stamp the external image over the texel RGB
+        // (nearest-neighbour scale to this texture's dimensions)
+        uint8_t* px = tex_upload_buffer;
+        for (uint32_t y = 0; y < height; y++) {
+            const uint32_t sy = y * (uint32_t)gfx_flattex_image_h / height;
+            const unsigned char* row = gfx_flattex_image + (size_t)sy * gfx_flattex_image_w * 4;
+            for (uint32_t x = 0; x < width; x++, px += 4) {
+                const uint32_t sx = x * (uint32_t)gfx_flattex_image_w / width;
+                px[0] = row[sx * 4 + 0];
+                px[1] = row[sx * 4 + 1];
+                px[2] = row[sx * 4 + 2];
+            }
+        }
+    }
+    gfx_rapi->upload_texture(tex_upload_buffer, width, height, gen_mipmaps);
+    skinmatchOnTexturePixels(gfx_skinmatch_import_type, gfx_skinmatch_import_id, gfx_skinmatch_import_texnum,
+                             tex_upload_buffer, width, height);
+}
+
+static TexDims import_texture_rgba16(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    // SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
-    // TODO: this trips in some places with a garbage size in full_image_line_size_bytes
-    // probably wherever framebuffer effects are used
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	const uint32_t size_bytes = width * height * 2;
 
     uint8_t *dest = tex_upload_buffer;
     for (uint32_t i = 0; i < size_bytes / 2; i++, dest += 4) {
@@ -610,21 +904,15 @@ static void import_texture_rgba16(int tile, const LoadedTexture& loaded_texture,
         dest[3] = a ? 255 : 0;
     }
 
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes / 2;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
-static void import_texture_rgba32(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_rgba32(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	const uint32_t size_bytes = width * height * 4;
 
     uint32_t *dest = (uint32_t *)tex_upload_buffer;
     const uint32_t *src = (const uint32_t *)addr;
@@ -632,25 +920,24 @@ static void import_texture_rgba32(int tile, const LoadedTexture& loaded_texture,
         *dest = PD_BE32(*src);
     }
 
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes / 2;
-    const uint32_t height = (size_bytes / 2) / rdp.texture_tile[tile].line_size_bytes;
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, addr, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
-static void import_texture_ia4(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_ia4(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	// rows are packed to whole bytes: (width + 1) / 2 bytes per row, and an
+	// odd width leaves a pad nibble at the end of every row
+	const uint32_t line_size = (width + 1) / 2;
 
     uint8_t *dest = tex_upload_buffer;
-    for (uint32_t i = 0; i < size_bytes * 2; i++, dest += 4) {
-        const uint8_t byte = addr[i / 2];
-        const uint8_t part = (byte >> (4 - (i % 2) * 4)) & 0xf;
+    const uint8_t *src = addr;
+    for (uint32_t y = 0; y < height; y++, src += line_size) {
+        for (uint32_t x = 0; x < width; x++, dest += 4) {
+            const uint8_t byte = src[x / 2];
+            const uint8_t part = (byte >> (4 - (x % 2) * 4)) & 0xf;
         const uint8_t intensity = part >> 1;
         const uint8_t alpha = part & 1;
         const uint8_t c = SCALE_3_8(intensity);
@@ -659,22 +946,17 @@ static void import_texture_ia4(int tile, const LoadedTexture& loaded_texture, bo
         dest[2] = c;
         dest[3] = alpha ? 255 : 0;
     }
-
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes * 2;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
 }
 
-static void import_texture_ia8(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
+}
+
+static TexDims import_texture_ia8(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	const uint32_t size_bytes = width * height;
 
     uint8_t *dest = tex_upload_buffer;
     for (uint32_t i = 0; i < size_bytes; i++, dest += 4) {
@@ -686,21 +968,15 @@ static void import_texture_ia8(int tile, const LoadedTexture& loaded_texture, bo
         dest[3] = alpha;
     }
 
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
-static void import_texture_ia16(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_ia16(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	const uint32_t size_bytes = width * height * 2;
 
     uint8_t *dest = tex_upload_buffer;
     for (uint32_t i = 0; i < size_bytes / 2; i++, dest += 4) {
@@ -712,48 +988,41 @@ static void import_texture_ia16(int tile, const LoadedTexture& loaded_texture, b
         dest[3] = alpha;
     }
 
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes / 2;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
-static void import_texture_i4(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_i4(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	// rows are packed to whole bytes: (width + 1) / 2 bytes per row, and an
+	// odd width leaves a pad nibble at the end of every row
+	const uint32_t line_size = (width + 1) / 2;
 
     uint8_t *dest = tex_upload_buffer;
-    for (uint32_t i = 0; i < size_bytes * 2; i++, dest += 4) {
-        const uint8_t byte = addr[i / 2];
-        const uint8_t part = (byte >> (4 - (i % 2) * 4)) & 0xf;
+    const uint8_t *src = addr;
+    for (uint32_t y = 0; y < height; y++, src += line_size) {
+        for (uint32_t x = 0; x < width; x++, dest += 4) {
+            const uint8_t byte = src[x / 2];
+            const uint8_t part = (byte >> (4 - (x % 2) * 4)) & 0xf;
         const uint8_t intensity = SCALE_4_8(part);
         dest[0] = intensity;
         dest[1] = intensity;
         dest[2] = intensity;
         dest[3] = intensity;
     }
-
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes * 2;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
 }
 
-static void import_texture_i8(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
+}
+
+static TexDims import_texture_i8(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
+	const uint32_t width = rdp.texture_tile[tile].width;
+	const uint32_t height = rdp.texture_tile[tile].height;
+	const uint32_t size_bytes = width * height;
 
     uint8_t *dest = tex_upload_buffer;
     for (uint32_t i = 0; i < size_bytes; i++, dest += 4) {
@@ -764,11 +1033,8 @@ static void import_texture_i8(int tile, const LoadedTexture& loaded_texture, boo
         dest[3] = intensity;
     }
 
-    const uint32_t width = rdp.texture_tile[tile].line_size_bytes;
-    const uint32_t height = size_bytes / rdp.texture_tile[tile].line_size_bytes;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
 static inline void palette_to_rgba32(const uint16_t palentry, uint8_t *rgba32_buf) {
@@ -792,67 +1058,79 @@ static inline void palette_to_rgba32(const uint16_t palentry, uint8_t *rgba32_bu
     }
 }
 
-static void import_texture_ci4(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_ci4(int tile, const LoadedTexture& loaded_texture, bool is_rect, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
+    // NAMEDIAG (#352) - temporary probe, drop before release
+    if (addr == NULL) {
+        static int s_logged = 0;
+        if (s_logged++ < 8) {
+            printf("NAMEDIAG: gfx ci4 NULL source tile=%d w=%u h=%u line=%u size_bytes=%u is_rect=%d\n", tile,
+                    (unsigned)rdp.texture_tile[tile].width, (unsigned)rdp.texture_tile[tile].height,
+                    (unsigned)rdp.texture_tile[tile].line_size_bytes, (unsigned)loaded_texture.size_bytes, (int)is_rect);
+            fflush(stdout);
+        }
+        return { 1, 1 };
+    }
     const uint32_t pal_idx = rdp.texture_tile[tile].palette; // 0-15
     const uint16_t* palette = (const uint16_t *)(rdp.palette + pal_idx * 16); // 16 pixel entries, 16 bits each
-    SUPPORT_CHECK(full_image_line_size_bytes == line_size_bytes);
 
-    for (uint32_t i = 0; i < size_bytes * 2; i++) {
-        const uint8_t byte = addr[i / 2];
-        const uint8_t idx = (byte >> (4 - (i % 2) * 4)) & 0xf;
-        palette_to_rgba32(palette[idx], tex_upload_buffer +4 * i);
+	uint32_t width = rdp.texture_tile[tile].width;
+	uint32_t height = rdp.texture_tile[tile].height;
+	uint32_t tmem_line_bytes = rdp.texture_tile[tile].line_size_bytes;
+
+	// The tile dimensions from gDPSetTileSize may exceed the actual loaded data
+	// (e.g. font glyphs use a 32x32 tile but each glyph is much smaller).
+	// When this happens, derive dimensions from the TMEM line size instead.
+	if (tmem_line_bytes > 0 && (is_rect || tmem_line_bytes * 2 < width)) {
+		width = tmem_line_bytes * 2;
+		height = loaded_texture.size_bytes / tmem_line_bytes;
     }
 
-    uint32_t result_line_size = rdp.texture_tile[tile].line_size_bytes;
-    if (metadata->h_byte_scale != 1) {
-        result_line_size *= metadata->h_byte_scale;
+	const uint32_t line_size = (width + 1) / 2;
+	const uint8_t *src = addr;
+	uint8_t *dst = tex_upload_buffer;
+	for (uint32_t y = 0; y < height; ++y) {
+		for (uint32_t x = 0; x < width; ++x, dst += 4) {
+			const uint8_t byte = src[x / 2];
+			const uint8_t idx = (byte >> (4 - (x % 2) * 4)) & 0xf;
+			palette_to_rgba32(palette[idx], dst);
+		}
+		src += line_size;
     }
 
-    const uint32_t width = result_line_size * 2;
-    const uint32_t height = size_bytes / result_line_size;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
 }
 
-static void import_texture_ci8(int tile, const LoadedTexture& loaded_texture, bool importReplacement) {
-    const RawTexMetadata* metadata = &loaded_texture.raw_tex_metadata;
+static TexDims import_texture_ci8(int tile, const LoadedTexture& loaded_texture, bool importReplacement, bool gen_mipmaps) {
     const uint8_t* addr = loaded_texture.addr;
-    const uint32_t size_bytes = loaded_texture.size_bytes;
-    const uint32_t full_image_line_size_bytes =
-        loaded_texture.full_image_line_size_bytes;
-    const uint32_t line_size_bytes = loaded_texture.line_size_bytes;
+	uint32_t width = rdp.texture_tile[tile].width;
+	uint32_t height = rdp.texture_tile[tile].height;
+	uint32_t size_bytes = width * height;
 
-    for (uint32_t i = 0, j = 0; i < size_bytes; j += full_image_line_size_bytes - line_size_bytes) {
-        for (uint32_t k = 0; k < line_size_bytes; i++, k++, j++) {
-            const uint8_t idx = addr[j];
+	for (uint32_t i = 0; i < size_bytes; i++) {
+		const uint8_t idx = addr[i];
             palette_to_rgba32(rdp.palette[idx], tex_upload_buffer + 4 * i);
         }
+
+    gfx_upload_tex_filtered(width, height, gen_mipmaps);
+    return { width, height };
     }
 
-    uint32_t result_line_size = rdp.texture_tile[tile].line_size_bytes;
-    if (metadata->h_byte_scale != 1) {
-        result_line_size *= metadata->h_byte_scale;
-    }
-
-    const uint32_t width = result_line_size;
-    const uint32_t height = size_bytes / result_line_size;
-
-    gfx_rapi->upload_texture(tex_upload_buffer, width, height);
-    // DumpTexture(loaded_texture.otr_path, rgba32_buf, width, height);
-}
-
-static void import_texture(int i, int tile, bool importReplacement) {
+static void import_texture(int i, int tile, bool is_rect) {
     LoadedTexture& loaded_texture = rdp.loaded_texture[rdp.texture_tile[tile].tmem];
     const uint8_t fmt = rdp.texture_tile[tile].fmt;
     const uint8_t siz = rdp.texture_tile[tile].siz;
     const uint32_t tex_flags = loaded_texture.tex_flags;
     const uint8_t palette_index = rdp.texture_tile[tile].palette;
+
+    // textrace: which tile this unit resolved to and what that tile says,
+    // before anything below trusts it
+    TEXTRACE(TEXTRACE_TILE, rdp.texture_to_load.texnum ? rdp.texture_to_load.texnum : loaded_texture.texnum,
+             (i << 24) | ((tile & 0xff) << 16) | ((rdp.first_tile_index & 0xff) << 8) | rdp.tex_max_lod,
+             (fmt << 24) | (siz << 16) | ((rdp.tex_lod ? 1 : 0) << 8) | (rdp.tex_detail ? 1 : 0),
+             ((rdp.texture_tile[tile].tmem & 0xffff) << 16) | (rdp.texture_tile[tile].line_size_bytes & 0xffff),
+             loaded_texture.texnum);
 
     if ((rdp.tex_lod && tile >= rdp.first_tile_index + rdp.tex_detail) || !loaded_texture.addr) {
         // set up miplevel 0; also acts as a catch-all for when .addr is NULL because my texture loader sucks
@@ -874,52 +1152,128 @@ static void import_texture(int i, int tile, bool importReplacement) {
     SUPPORT_CHECK(orig_addr);
 
     TextureCacheKey key;
+	// pd.* fx flat-texture modes filter the decoded ROM texture, so skip the
+	// external PNG while one is active (the mode toggle clears the cache).
+	uint8_t external = gfx_flattex_mode ? 0 : (uint8_t)(loaded_texture.ext_key >> 7*8);
+
+	if (!external) {
     if (fmt == G_IM_FMT_CI) {
-        key = { orig_addr, { rdp.palette_addrs[0], rdp.palette_addrs[1] }, fmt, siz, palette_index };
+			key = { orig_addr, {rdp.palette_addrs[0], rdp.palette_addrs[1]}, fmt, siz, palette_index, 0, 0 };
     } else {
-        key = { orig_addr, {}, fmt, siz, palette_index };
+			key = { orig_addr, {}, fmt, siz, palette_index, 0, 0 };
+		}
+	} else {
+		key = { 0, {}, 0, 0, 0, loaded_texture.ext_key, loaded_texture.id_mask };
     }
 
-    if (gfx_texture_cache_lookup(i, key)) {
+    const bool cache_hit = gfx_texture_cache_lookup(i, key);
+    gfx_record_debug_texture(loaded_texture.type, loaded_texture.id | loaded_texture.id_mask,
+        loaded_texture.texnum, rendering_state.textures[i]->second.texture_id);
+    // skin match measures its descriptors against the decoded pixels, and an
+    // entry created after the texture was already cached would otherwise never
+    // see them: decode again onto the same texture id.
+    const bool skin_wants = skinmatchWantsPixels(loaded_texture.type, loaded_texture.id, loaded_texture.texnum);
+    if (cache_hit && !skin_wants) {
+        // textrace: served from the address-keyed cache, nothing uploaded
+        TEXTRACE(TEXTRACE_IMPORT, loaded_texture.texnum, loaded_texture.id,
+                 (fmt << 24) | (siz << 16) | (1 << 8) | loaded_texture.type,
+                 (rendering_state.textures[i]->second.width << 16) | (rendering_state.textures[i]->second.height & 0xffff),
+                 rendering_state.textures[i]->second.texture_id);
+        loaded_texture.id_mask = 0;
+        return;
+    }
+    // what the entry was created for (tex_lod at first import, or three-point);
+    // a skin match re-decode onto a cached id keeps the same chain shape
+    const bool gen_mipmaps = rendering_state.textures[i]->second.mipmapped;
+    gfx_skinmatch_import_type = loaded_texture.type;
+    gfx_skinmatch_import_id = loaded_texture.id;
+    gfx_skinmatch_import_texnum = loaded_texture.texnum;
+
+	if (external) {
+		uint8_t type = loaded_texture.type;
+		uint16_t id = loaded_texture.id | loaded_texture.id_mask;
+		uint32_t texnum = loaded_texture.texnum;
+
+		uint32_t width, height;
+
+		uint8_t *addr = extTexLoad(type, loaded_texture.owner, id, texnum, &width, &height);
+		if (!addr) {
+			// upload a 1 pink pixel replacement for visual feedback
+			tex_upload_buffer[0] = 255;
+			tex_upload_buffer[1] = 0;
+			tex_upload_buffer[2] = 255;
+			tex_upload_buffer[3] = 255;
+			width = height = 1;
+			addr = tex_upload_buffer;
+		}
+
+		loaded_texture.id_mask = 0;
+
+		gfx_rapi->upload_texture(addr, width, height, gen_mipmaps);
+		skinmatchOnTexturePixels(type, id, texnum, addr, width, height);
+		rendering_state.textures[i]->second.width = width;
+		rendering_state.textures[i]->second.height = height;
         return;
     }
 
+    TexDims dims;
     if (fmt == G_IM_FMT_RGBA) {
         if (siz == G_IM_SIZ_16b) {
-            import_texture_rgba16(tile, loaded_texture, importReplacement);
+            dims = import_texture_rgba16(tile, loaded_texture, is_rect, gen_mipmaps);
         } else if (siz == G_IM_SIZ_32b) {
-            import_texture_rgba32(tile, loaded_texture, importReplacement);
+            dims = import_texture_rgba32(tile, loaded_texture, is_rect, gen_mipmaps);
         } else {
             sysFatalError("Bad size for RGBA texture in tile %d: %02x", tile, siz);
         }
     } else if (fmt == G_IM_FMT_IA) {
         if (siz == G_IM_SIZ_4b) {
-            import_texture_ia4(tile, loaded_texture, importReplacement);
+            dims = import_texture_ia4(tile, loaded_texture, is_rect, gen_mipmaps);
         } else if (siz == G_IM_SIZ_8b) {
-            import_texture_ia8(tile, loaded_texture, importReplacement);
+            dims = import_texture_ia8(tile, loaded_texture, is_rect, gen_mipmaps);
         } else if (siz == G_IM_SIZ_16b) {
-            import_texture_ia16(tile, loaded_texture, importReplacement);
+            dims = import_texture_ia16(tile, loaded_texture, is_rect, gen_mipmaps);
         } else {
             sysFatalError("Bad size for IA texture in tile %d: %02x", tile, siz);
         }
     } else if (fmt == G_IM_FMT_CI) {
         if (siz == G_IM_SIZ_4b) {
-            import_texture_ci4(tile, loaded_texture, importReplacement);
+            dims = import_texture_ci4(tile, loaded_texture, is_rect, gen_mipmaps);
         } else if (siz == G_IM_SIZ_8b) {
-            import_texture_ci8(tile, loaded_texture, importReplacement);
+            dims = import_texture_ci8(tile, loaded_texture, is_rect, gen_mipmaps);
         } else {
             sysFatalError("Bad size for CI texture in tile %d: %02x", tile, siz);
         }
     } else if (fmt == G_IM_FMT_I) {
         if (siz == G_IM_SIZ_4b) {
-            import_texture_i4(tile, loaded_texture, importReplacement);
+            dims = import_texture_i4(tile, loaded_texture, is_rect, gen_mipmaps);
         } else if (siz == G_IM_SIZ_8b) {
-            import_texture_i8(tile, loaded_texture, importReplacement);
+            dims = import_texture_i8(tile, loaded_texture, is_rect, gen_mipmaps);
         } else {
             sysFatalError("Bad size for I texture in tile %d: %02x", tile, siz);
         }
     } else {
         sysFatalError("Bad texture format in tile %d: %02x %02x", tile, fmt, siz);
+    }
+    rendering_state.textures[i]->second.width = dims.width;
+    rendering_state.textures[i]->second.height = dims.height;
+
+    // textrace: what actually went to the GPU for this binding. The decoded
+    // RGBA is still in tex_upload_buffer after the import_* above; summing it
+    // (capped) is the probe the overlay would do by hand, without the hand.
+    if (g_TexTraceEnabled) {
+        uint32_t n = dims.width * dims.height * 4;
+        if (n > 65536) n = 65536;
+        uint32_t sum = 0;
+        for (uint32_t k = 0; k < n; k++) sum = sum * 31 + tex_upload_buffer[k];
+        TEXTRACE(TEXTRACE_IMPORT, loaded_texture.texnum, loaded_texture.id,
+                 (fmt << 24) | (siz << 16) | ((cache_hit ? 1 : 0) << 8) | loaded_texture.type,
+                 (dims.width << 16) | (dims.height & 0xffff), sum);
+        if (fmt == G_IM_FMT_CI) {
+            uint32_t psum = 0;
+            for (uint32_t k = 0; k < 256; k++) psum = psum * 31 + rdp.palette[k];
+            TEXTRACE(TEXTRACE_IMPORTPAL, loaded_texture.texnum, loaded_texture.id, palette_index, psum,
+                     rendering_state.textures[i]->second.texture_id);
+        }
     }
 }
 
@@ -1039,15 +1393,94 @@ static void gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx* verti
         const Vtx* v = &vertices[i];
         struct LoadedVertex* d = &rsp.loaded_vertices[dest_index];
 
-        float x = v->v[0] * rsp.MP_matrix[0][0] + v->v[1] * rsp.MP_matrix[1][0] + v->v[2] * rsp.MP_matrix[2][0] + rsp.MP_matrix[3][0];
-        float y = v->v[0] * rsp.MP_matrix[0][1] + v->v[1] * rsp.MP_matrix[1][1] + v->v[2] * rsp.MP_matrix[2][1] + rsp.MP_matrix[3][1];
-        float z = v->v[0] * rsp.MP_matrix[0][2] + v->v[1] * rsp.MP_matrix[1][2] + v->v[2] * rsp.MP_matrix[2][2] + rsp.MP_matrix[3][2];
-        float w = v->v[0] * rsp.MP_matrix[0][3] + v->v[1] * rsp.MP_matrix[1][3] + v->v[2] * rsp.MP_matrix[2][3] + rsp.MP_matrix[3][3];
+        float x, y, z, w;
+
+        // pd.* fx "Jelly" vertex wobble: split the combined model->clip
+        // transform into model->eye (displace) ->clip so the ripple lives in
+        // world-scale eye space. Gated so the normal single-mul path is
+        // untouched when off. UI drawn as 3D geometry (G_NOMIRROR_EXT) is left
+        // rigid.
+        if (gfx_vtx_wobble_amp != 0.0f && rsp.modelview_matrix_stack_size > 0
+                && !(rsp.extra_geometry_mode & G_NOMIRROR_EXT)) {
+            const float (*mv)[4] = rsp.modelview_matrix_stack[rsp.modelview_matrix_stack_size - 1];
+            float ex = v->v[0] * mv[0][0] + v->v[1] * mv[1][0] + v->v[2] * mv[2][0] + mv[3][0];
+            float ey = v->v[0] * mv[0][1] + v->v[1] * mv[1][1] + v->v[2] * mv[2][1] + mv[3][1];
+            float ez = v->v[0] * mv[0][2] + v->v[1] * mv[1][2] + v->v[2] * mv[2][2] + mv[3][2];
+            float ew = v->v[0] * mv[0][3] + v->v[1] * mv[1][3] + v->v[2] * mv[2][3] + mv[3][3];
+
+            // each axis ripples on the sines of the OTHER two (computed from the
+            // undistorted eye position so the field stays smooth, not fed back)
+            const float a = gfx_vtx_wobble_amp, f = gfx_vtx_wobble_freq;
+            float p = gfx_vtx_wobble_phase;
+
+            // Per-vertex rate spread: hash the (camera-stable) model position to a
+            // stable [0,1) value and let it scale + offset this vertex's phase.
+            if (gfx_vtx_wobble_desync != 0.0f) {
+                float h = v->v[0] * 12.9898f + v->v[1] * 78.233f + v->v[2] * 37.719f;
+                float r = sinf(h) * 43758.5453f;
+                r -= floorf(r); // [0,1)
+                p = gfx_vtx_wobble_phase * (1.0f + (r - 0.5f) * gfx_vtx_wobble_desync)
+                    + r * 6.2831853f * gfx_vtx_wobble_desync;
+            }
+
+            // Near fade: scale the displacement down as geometry approaches the
+            // camera (radial eye-space distance, smoothstep). 0 = off.
+            float nearscale = 1.0f;
+
+            if (gfx_vtx_wobble_nearfade > 0.0f) {
+                const float d = sqrtf(ex * ex + ey * ey + ez * ez);
+                float t = d / gfx_vtx_wobble_nearfade;
+
+                if (t > 1.0f) {
+                    t = 1.0f;
+                }
+
+                nearscale = t * t * (3.0f - 2.0f * t);
+            }
+
+            const float an = a * nearscale;
+            const float dx = an * sinf(ey * f + p);
+            const float dy = an * sinf(ez * f + p * 1.3f);
+            const float dz = an * sinf(ex * f + p * 0.7f);
+            ex += dx;
+            ey += dy;
+            ez += dz;
+
+            // "Acid Trip" melt: an always-downward (eye -Y) droop, faded with
+            // the same curve.
+            if (gfx_vtx_wobble_sag != 0.0f) {
+                ey -= gfx_vtx_wobble_sag * nearscale * (0.5f + 0.5f * sinf(ex * f * 0.5f + p));
+            }
+
+            const float (*P)[4] = rsp.P_matrix;
+            x = ex * P[0][0] + ey * P[1][0] + ez * P[2][0] + ew * P[3][0];
+            y = ex * P[0][1] + ey * P[1][1] + ez * P[2][1] + ew * P[3][1];
+            z = ex * P[0][2] + ey * P[1][2] + ez * P[2][2] + ew * P[3][2];
+            w = ex * P[0][3] + ey * P[1][3] + ez * P[2][3] + ew * P[3][3];
+        } else {
+            x = v->v[0] * rsp.MP_matrix[0][0] + v->v[1] * rsp.MP_matrix[1][0] + v->v[2] * rsp.MP_matrix[2][0] + rsp.MP_matrix[3][0];
+            y = v->v[0] * rsp.MP_matrix[0][1] + v->v[1] * rsp.MP_matrix[1][1] + v->v[2] * rsp.MP_matrix[2][1] + rsp.MP_matrix[3][1];
+            z = v->v[0] * rsp.MP_matrix[0][2] + v->v[1] * rsp.MP_matrix[1][2] + v->v[2] * rsp.MP_matrix[2][2] + rsp.MP_matrix[3][2];
+            w = v->v[0] * rsp.MP_matrix[0][3] + v->v[1] * rsp.MP_matrix[1][3] + v->v[2] * rsp.MP_matrix[2][3] + rsp.MP_matrix[3][3];
+        }
 
         x = gfx_adjust_x_for_aspect_ratio(x, w);
 
-        short U = v->s * rsp.texture_scaling_factor.s >> 16;
-        short V = v->t * rsp.texture_scaling_factor.t >> 16;
+        // pd.* fx "Speen": roll the view about the screen centre. Pixel-space
+        // rotation expressed in NDC needs the aspect factors (ndc x and y have
+        // different pixel scales); det stays +1 so winding/cull are untouched.
+        if (gfx_screen_roll != 0.0f && !(rsp.extra_geometry_mode & G_NOMIRROR_EXT)) {
+            const float rollc = cosf(gfx_screen_roll);
+            const float rolls = sinf(gfx_screen_roll);
+            const float ar = gfx_current_dimensions.aspect_ratio;
+            const float rx = x;
+            const float ry = y;
+            x = rollc * rx - rolls * ry / ar;
+            y = rolls * rx * ar + rollc * ry;
+        }
+
+		float U = v->s * (rsp.texture_scaling_factor.s + 1)/65536.0f;
+		float V = v->t * (rsp.texture_scaling_factor.t + 1)/65536.0f;
 
         const struct NormalColor *vcn = &rsp.vertex_colors[v->colour >> 2];
 
@@ -1127,6 +1560,17 @@ static void gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx* verti
             d->color.b = vcn->b;
         }
 
+        // pd.* fx forced-shiny: override the texture coords with a screen-space
+        // projection of the clip-space position (see gfx_shiny_mode). The
+        // (n+1)/4 mapping matches the G_TEXTURE_GEN sphere-map convention above
+        // so the sampled window is the same half-texture range env maps use.
+        if (gfx_shiny_mode && !(rsp.extra_geometry_mode & G_NOMIRROR_EXT) && w != 0.0f) {
+            const float sx = clampf(x / w, -1.0f, 1.0f);
+            const float sy = clampf(y / w, -1.0f, 1.0f);
+            U = (int32_t)((sx + 1.0f) / 4.0f * rsp.texture_scaling_factor.s);
+            V = (int32_t)((sy + 1.0f) / 4.0f * rsp.texture_scaling_factor.t);
+        }
+
         d->u = U;
         d->v = V;
 
@@ -1190,6 +1634,47 @@ static inline int gfx_lod_tile_offset(const int i) {
     if (gfx_detail_textures_enabled)
         return ((rdp.tex_lod && !rdp.tex_detail) ? 0 : i);
     return (rdp.tex_lod ? rdp.tex_detail : i);
+}
+
+// Whether texture unit i may sample through a mip chain: rdp.tex_lod as in
+// upstream/Kai (three-point filtering always does), but never for a bound
+// framebuffer texture (rendering_state.textures[i] is then a stale entry and
+// the fb colour buffer has no chain) or an entry uploaded without one.
+static inline bool gfx_sampler_mipmaps(int i) {
+    if (rendering_state.textures_are_fb[i] || !rendering_state.textures[i] ||
+        !rendering_state.textures[i]->second.mipmapped) {
+        return false;
+    }
+    return rdp.tex_lod || gfx_rapi->get_texture_filter() == FILTER_THREE_POINT;
+}
+
+static void gfx_texlabels_record(struct LoadedVertex* const* v, uint32_t tile) {
+    const LoadedTexture& lt = rdp.loaded_texture[rdp.texture_tile[tile].tmem];
+    if (lt.type == G_TEXTYPE_NONE) {
+        return;
+    }
+    float sx = 0.0f, sy = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        if (v[i]->w <= 0.0f) {
+            return; // crosses the eye plane; the centroid means nothing
+        }
+        sx += v[i]->x / v[i]->w;
+        sy += v[i]->y / v[i]->w;
+    }
+    sx /= 3.0f;
+    sy /= 3.0f;
+    if (sx < -1.0f || sx > 1.0f || sy < -1.0f || sy > 1.0f) {
+        return;
+    }
+    // NDC -> the GL viewport rdp.viewport was adjusted to (draw-area pixels,
+    // bottom-left origin) -> fraction of the draw area, top-left origin. The
+    // game window viewport is the whole window, so the same fraction holds in
+    // window space whether or not the frame goes through game_framebuffer.
+    const float px = rdp.viewport.x + (sx + 1.0f) * 0.5f * rdp.viewport.width;
+    const float py = rdp.viewport.y + (sy + 1.0f) * 0.5f * rdp.viewport.height;
+    const float dw = gfx_current_dimensions.width ? (float)gfx_current_dimensions.width : 1.0f;
+    const float dh = gfx_current_dimensions.height ? (float)gfx_current_dimensions.height : 1.0f;
+    gfx_texlabels_cur.push_back({ lt.type, (uint16_t)(lt.id | lt.id_mask), lt.texnum, px / dw, 1.0f - py / dh });
 }
 
 static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bool is_rect) {
@@ -1262,7 +1747,15 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
         }
         if (memcmp(&rdp.scissor, &rendering_state.scissor, sizeof(rdp.scissor)) != 0) {
             gfx_flush();
+            // pd.* fx "Speen": an axis-aligned scissor can't follow rotated
+            // geometry - per-room portal scissors would carve chunks out of the
+            // spinning world. Expand 3D scissors to the whole viewport while the
+            // roll is active (2D rects keep theirs).
+            if (gfx_screen_roll != 0.0f && !is_rect) {
+                gfx_rapi->set_scissor(rdp.viewport.x, rdp.viewport.y, rdp.viewport.width, rdp.viewport.height);
+            } else {
             gfx_rapi->set_scissor(rdp.scissor.x, rdp.scissor.y, rdp.scissor.width, rdp.scissor.height);
+            }
             rendering_state.scissor = rdp.scissor;
         }
         rdp.viewport_or_scissor_changed = false;
@@ -1280,6 +1773,20 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
     const bool use_grayscale = rdp.grayscale;
     const bool use_modulate = use_alpha && (rsp.extra_geometry_mode & G_MODULATE_EXT) != 0;
     const bool use_blur = (rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) == G_TF_BLUR_EXT;
+
+    // skin match: inside a chrRender bracket, a texel0 with a companion mask
+    // whose descriptors (and the head's) have been measured. Decided here,
+    // before the combiner key, from the texture's identity rather than its
+    // pixels - the pixels arrive through import_texture below.
+    struct skinmatchbody* skin_body = nullptr;
+    struct skinmatchhead* skin_head = nullptr;
+    bool use_skinmatch = false;
+    if (gfx_skinmatch_head != nullptr && g_SkinMatchEnabled) {
+        const uint32_t tile0 = rdp.first_tile_index + gfx_lod_tile_offset(0);
+        skin_body = rdp.loaded_texture[rdp.texture_tile[tile0].tmem].skin_body;
+        skin_head = gfx_skinmatch_head;
+        use_skinmatch = skin_body && skin_body->ready && !skin_body->denied && skin_head->ready;
+    }
 
     if (texture_edge) {
         use_alpha = true;
@@ -1312,6 +1819,9 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
     if (use_blur) {
         cc_options |= (uint64_t)SHADER_OPT_BLUR;
     }
+    if (use_skinmatch) {
+        cc_options |= (uint64_t)SHADER_OPT_SKINMATCH;
+    }
 
     // If we are not using alpha, clear the alpha components of the combiner as they have no effect
     if (!use_alpha) {
@@ -1324,8 +1834,24 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
 
     ColorCombiner* comb = gfx_lookup_or_create_color_combiner(key);
 
+    if (gfx_texlabels_capture && !is_rect && comb->used_textures[0] && gfx_texlabels_cur.size() < GFX_TEXLABELS_CAP) {
+        gfx_texlabels_record(v_arr, rdp.first_tile_index + gfx_lod_tile_offset(0));
+    }
+
     uint32_t tm = 0;
     uint32_t tex_width[2], tex_height[2], tex_width2[2], tex_height2[2];
+
+    if (g_TexTraceEnabled && !is_rect) {
+        // what this batch samples, before any import below: the texture
+        // image fast3d currently holds for unit 0's tile, and whether the
+        // combiner reads either unit at all
+        const uint32_t t0 = rdp.first_tile_index + gfx_lod_tile_offset(0);
+        const LoadedTexture& lt0 = rdp.loaded_texture[rdp.texture_tile[t0].tmem];
+        TEXTRACE(TEXTRACE_TRI, lt0.texnum, lt0.id,
+                 ((comb->used_textures[0] ? 1 : 0) << 8) | (comb->used_textures[1] ? 1 : 0),
+                 ((rdp.textures_changed[0] ? 1 : 0) << 8) | (rdp.textures_changed[1] ? 1 : 0),
+                 rendering_state.textures[0] ? (int)rendering_state.textures[0]->second.texture_id : -1);
+    }
 
     for (int i = 0; i < 2; i++) {
         // TODO: fix this; for now just ignore smaller mips
@@ -1333,7 +1859,7 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
         if (comb->used_textures[i]) {
             if (rdp.textures_changed[i]) {
                 gfx_flush();
-                import_texture(i, tile, false);
+                import_texture(i, tile, is_rect);
                 rdp.textures_changed[i] = false;
             }
 
@@ -1364,6 +1890,26 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
             }
             tex_width[i] = line_size;
 
+            // Prefer the dimensions actually handed to upload_texture() for this
+            // texture (stored on the cache entry by import_texture()) over the
+            // TMEM-line-size estimate above: more than one code path decides what
+            // gets uploaded (tile rect vs TMEM line, ext_tex, CI4 glyph fallback),
+            // and if this divisor disagrees with the real upload size the texture
+            // scales/slides across the surface instead of just misaligning.
+            // NOT for a framebuffer texture: nothing was uploaded for it, the
+            // cache entry belongs to some earlier unrelated texture, and
+            // gfx_dp_image_rectangle has already put the real image size on the
+            // tile. Taking the stale entry's size here divides the uvs by a
+            // wrong (usually much smaller) number, and since image rectangles
+            // draw with wrap the framebuffer tiles across the screen instead of
+            // covering it once -- the recursive grid the drug blur showed.
+            if (!rendering_state.textures_are_fb[i] &&
+                rendering_state.textures[i] && rendering_state.textures[i]->second.width &&
+                rendering_state.textures[i]->second.height) {
+                tex_width[i] = rendering_state.textures[i]->second.width;
+                tex_height[i] = rendering_state.textures[i]->second.height;
+            }
+
             tex_width2[i] = (rdp.texture_tile[tile].lrs - rdp.texture_tile[tile].uls + 4) / 4;
             tex_height2[i] = (rdp.texture_tile[tile].lrt - rdp.texture_tile[tile].ult + 4) / 4;
 
@@ -1372,11 +1918,9 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
 
             if ((cms & G_TX_CLAMP) && ((cms & G_TX_MIRROR) || tex_width1 != tex_width2[i])) {
                 tm |= 1 << 2 * i;
-                cms &= ~G_TX_CLAMP;
             }
             if ((cmt & G_TX_CLAMP) && ((cmt & G_TX_MIRROR) || tex_height1 != tex_height2[i])) {
                 tm |= 1 << (2 * i + 1);
-                cmt &= ~G_TX_CLAMP;
             }
 
             if (rendering_state.textures[i]) {
@@ -1384,7 +1928,7 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
                 if (linear_filter != rendering_state.textures[i]->second.linear_filter ||
                     cms != rendering_state.textures[i]->second.cms || cmt != rendering_state.textures[i]->second.cmt) {
                     gfx_flush();
-                    gfx_rapi->set_sampler_parameters(i, linear_filter, cms, cmt);
+                    gfx_rapi->set_sampler_parameters(i, linear_filter, cms, cmt, gfx_sampler_mipmaps(i));
                     rendering_state.textures[i]->second.linear_filter = linear_filter;
                     rendering_state.textures[i]->second.cms = cms;
                     rendering_state.textures[i]->second.cmt = cmt;
@@ -1403,6 +1947,41 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
         gfx_rapi->unload_shader(rendering_state.shader_program);
         gfx_rapi->load_shader(prg);
         rendering_state.shader_program = prg;
+        // uniforms live per program; make the next skin-matched batch reload them
+        rendering_state.skin_body = nullptr;
+    }
+    if (use_skinmatch && comb->used_textures[0] && gfx_rapi->set_skinmatch) {
+        if (skin_body->maskgl == 0 || skin_body->maskdirty) {
+            // expand the R,G mask to RGBA8 for upload; tex_upload_buffer is
+            // sized for the largest texture and the mask matches its texture
+            const uint32_t count = (uint32_t)skin_body->width * skin_body->height;
+            for (uint32_t k = 0; k < count; k++) {
+                tex_upload_buffer[k * 4] = skin_body->mask[k * 2];
+                tex_upload_buffer[k * 4 + 1] = skin_body->mask[k * 2 + 1];
+                tex_upload_buffer[k * 4 + 2] = 0;
+                tex_upload_buffer[k * 4 + 3] = 255;
+            }
+            gfx_flush();
+            skin_body->maskgl = gfx_rapi->skinmask_upload(skin_body->maskgl, tex_upload_buffer,
+                                                          skin_body->width, skin_body->height);
+            skin_body->maskdirty = 0;
+            rendering_state.skin_body = nullptr;
+        }
+        if (rendering_state.skin_body != skin_body || rendering_state.skin_head != skin_head ||
+            rendering_state.skin_mask_id != skin_body->maskgl) {
+            struct SkinMatchUniforms u;
+            const uint32_t tile0 = rdp.first_tile_index + gfx_lod_tile_offset(0);
+            u.mask_texture_id = skin_body->maskgl;
+            u.cms = rdp.texture_tile[tile0].cms;
+            u.cmt = rdp.texture_tile[tile0].cmt;
+            if (skinmatchResolve(skin_body, skin_head, u.body)) {
+                gfx_flush();
+                gfx_rapi->set_skinmatch(&u);
+                rendering_state.skin_body = skin_body;
+                rendering_state.skin_head = skin_head;
+                rendering_state.skin_mask_id = skin_body->maskgl;
+            }
+        }
     }
     if (use_alpha != rendering_state.alpha_blend || use_modulate != rendering_state.modulate) {
         gfx_flush();
@@ -1474,16 +2053,6 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
 
             buf_vbo[buf_vbo_len++] = u / tex_width[t];
             buf_vbo[buf_vbo_len++] = v / tex_height[t];
-
-            bool clampS = tm & (1 << 2 * t);
-            bool clampT = tm & (1 << (2 * t + 1));
-
-            if (clampS) {
-                buf_vbo[buf_vbo_len++] = (tex_width2[t] - 0.5f) / tex_width[t];
-            }
-            if (clampT) {
-                buf_vbo[buf_vbo_len++] = (tex_height2[t] - 0.5f) / tex_height[t];
-            }
         }
 
         if (use_fog) {
@@ -1756,6 +2325,15 @@ static void gfx_dp_set_texture_image(uint32_t format, uint32_t size, uint32_t wi
     rdp.texture_to_load.tex_flags = tex_flags;
 }
 
+static void gfx_dp_set_texture_info(uint8_t type, uint8_t id_mask, uint8_t owner_wire, uint16_t id, uint32_t texnum) {
+	rdp.texture_to_load.type = type;
+	rdp.texture_to_load.texnum = texnum;
+	rdp.texture_to_load.id = id;
+	rdp.texture_to_load.id_mask = id_mask << 8;
+	// w0 bits 16-23 carry owner + 1; 0 is a packet from before owners existed
+	rdp.texture_to_load.owner = owner_wire ? (int8_t)(owner_wire - 1) : -1;
+}
+
 static void gfx_dp_set_tile(uint8_t fmt, uint32_t siz, uint32_t line, uint32_t tmem, uint8_t tile, uint32_t palette,
                             uint32_t cmt, uint32_t maskt, uint32_t shiftt, uint32_t cms, uint32_t masks,
                             uint32_t shifts) {
@@ -1787,6 +2365,9 @@ static void gfx_dp_set_tile(uint8_t fmt, uint32_t siz, uint32_t line, uint32_t t
     rdp.texture_tile[tile].shiftt = shiftt;
     rdp.texture_tile[tile].line_size_bytes = line * 8;
     rdp.texture_tile[tile].tmem = tmem;
+    if (tile == 6) {
+        TEXTRACE(TEXTRACE_SETTILE6, tmem, (fmt << 8) | siz, line, rdp.texture_to_load.texnum, rdp.texture_to_load.id);
+    }
 
     rdp.textures_changed[0] = true;
     rdp.textures_changed[1] = true;
@@ -1803,22 +2384,8 @@ static void gfx_dp_set_tile_size(uint8_t tile, uint16_t uls, uint16_t ult, uint1
     rdp.textures_changed[1] = true;
 }
 
-static void gfx_dp_load_tlut(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t lrs, uint32_t lrt) {
-    // SUPPORT_CHECK(tile == G_TX_LOADTILE);
-    SUPPORT_CHECK(rdp.texture_to_load.siz == G_IM_SIZ_16b);
-    SUPPORT_CHECK(rdp.texture_tile[tile].tmem >= 256);
-
-    rdp.texture_tile[tile].uls = uls;
-    rdp.texture_tile[tile].ult = ult;
-    rdp.texture_tile[tile].lrs = lrs;
-    rdp.texture_tile[tile].lrt = lrt;
-
-    const uint32_t width = (lrs - uls + 1);
-    const uint32_t height = (lrt - ult + 1);
-    const uint32_t pitch = rdp.texture_to_load.width + 1;
-    const uint32_t count =  width * height;
-    const uint16_t *base = (const uint16_t *)rdp.texture_to_load.addr + pitch * ult + uls;
-
+static void load_tlut(const uint16_t* base, uint8_t tile, uint32_t count) {
+	TEXTRACE(TEXTRACE_TLUT, rdp.texture_to_load.texnum, tile, rdp.texture_tile[tile].tmem, count, (uint32_t)(uintptr_t)base);
     if (rdp.texture_tile[tile].tmem == 256) {
         rdp.palette_addrs[0] = (const uint8_t *)base;
         if (count >= 256) {
@@ -1838,6 +2405,64 @@ static void gfx_dp_load_tlut(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t 
     }
 
     rdp.textures_changed[0] = rdp.textures_changed[1] = true;
+}
+static void gfx_dp_load_tlut(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t lrs, uint32_t lrt) {
+	// SUPPORT_CHECK(tile == G_TX_LOADTILE);
+	SUPPORT_CHECK(rdp.texture_to_load.siz == G_IM_SIZ_16b);
+	SUPPORT_CHECK(rdp.texture_tile[tile].tmem >= 256);
+
+	rdp.texture_tile[tile].uls = uls;
+	rdp.texture_tile[tile].ult = ult;
+	rdp.texture_tile[tile].lrs = lrs;
+	rdp.texture_tile[tile].lrt = lrt;
+
+	const uint32_t width = (lrs - uls + 1);
+	const uint32_t height = (lrt - ult + 1);
+	const uint32_t pitch = rdp.texture_to_load.width + 1;
+	const uint32_t count =  width * height;
+	const uint16_t *base = (const uint16_t *)rdp.texture_to_load.addr + pitch * ult + uls;
+
+	load_tlut(base, tile, count);
+}
+
+static void gfx_dp_load_tlut2(uint32_t offset, uint32_t count) {
+	uint8_t tile = 6;
+    SUPPORT_CHECK(rdp.texture_to_load.siz == G_IM_SIZ_16b);
+    SUPPORT_CHECK(rdp.texture_tile[tile].tmem >= 256);
+
+    const uint16_t *base = (const uint16_t *)rdp.texture_to_load.addr + offset/2;
+	load_tlut(base, tile, count);
+}
+
+static inline uint64_t make_key(bool external, uint64_t type, uint64_t id, uint32_t texnum, int owner) {
+	// bits 57-63: owner + 1, so two mods' pngs at one (type, id, texnum) are
+	// two cache entries; bit 56 external; then type, id, texnum as before
+	return (uint64_t)(owner + 1) << 57 | (uint64_t)external << 7*8 | type << 6*8 | id << 4*8 | texnum;
+}
+
+// ext_tex: stamp the pending G_SETTEXINFO_EXT tag onto a tmem slot as it is
+// loaded -- the identity the texture inspector, skin match and the png lookup
+// all read -- then consume it, as kai does. Not every load site emits a tag
+// (hud, menus, some model display lists), and a tag left pending would stamp
+// the next untagged load with the last tagged texture's identity and png.
+static void gfx_stamp_loaded_texture(LoadedTexture& loaded_texture) {
+    auto& tag = rdp.texture_to_load;
+    loaded_texture.type = tag.type;
+    loaded_texture.id = tag.id;
+    loaded_texture.id_mask = tag.id_mask;
+    loaded_texture.texnum = tag.texnum;
+    loaded_texture.owner = tag.owner;
+    loaded_texture.skin_body =
+        skinmatchNumSidecars() > 0 ? skinmatchBodyFor(tag.type, tag.owner, tag.id, tag.texnum, true) : nullptr;
+    TEXTRACE(TEXTRACE_STAMP, tag.texnum, tag.id, tag.type,
+             ((&loaded_texture - rdp.loaded_texture) << 8) | (rdp.tex_lod ? 1 : 0),
+             (uint32_t)(uintptr_t)loaded_texture.addr);
+
+    tag.type = G_TEXTYPE_NONE;
+    tag.id = 0;
+    tag.id_mask = 0;
+    tag.texnum = 0;
+    tag.owner = -1;
 }
 
 static void gfx_dp_load_block(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t lrs, uint32_t dxt) {
@@ -1862,7 +2487,30 @@ static void gfx_dp_load_block(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t
     loaded_texture.full_image_line_size_bytes = size_bytes;
     loaded_texture.tex_flags = rdp.texture_to_load.tex_flags;
     loaded_texture.raw_tex_metadata = rdp.texture_to_load.raw_tex_metadata;
+    // .addr is set even when a png replaces the texture (as in kai): flat-
+    // texture fx and a mid-session toggle of external textures decode the
+    // rom data, and the cache key for those is this address
     loaded_texture.addr = rdp.texture_to_load.addr;
+
+    gfx_stamp_loaded_texture(loaded_texture);
+
+	const uint8_t type = loaded_texture.type;
+	const uint16_t id = loaded_texture.id;
+	const uint16_t id_mask = loaded_texture.id_mask;
+	const uint32_t texnum = loaded_texture.texnum;
+
+	// Owner-aware: a mod-local texnum that another mod ships a png for is
+	// not external for this mod (it was, and rendered as the pink pixel).
+	if (gfx_external_textures_enabled && extTexExistsOwned(type, loaded_texture.owner, id, texnum)) {
+		loaded_texture.ext_key = make_key(1, type, id, texnum, loaded_texture.owner);
+
+		// clear the masked id (font outline) if there is no png for it
+		if (id_mask != 0 && !extTexExistsOwned(type, loaded_texture.owner, id | id_mask, texnum)) {
+			loaded_texture.id_mask = 0;
+		}
+	} else {
+		loaded_texture.ext_key = 0;
+	}
 
     rdp.textures_changed[0] = rdp.textures_changed[1] = true;
 }
@@ -1903,6 +2551,10 @@ static void gfx_dp_load_tile(uint8_t tile, uint32_t uls, uint32_t ult, uint32_t 
     loaded_texture.tex_flags = rdp.texture_to_load.tex_flags;
     loaded_texture.raw_tex_metadata = rdp.texture_to_load.raw_tex_metadata;
     loaded_texture.addr = rdp.texture_to_load.addr + start_offset_bytes;
+    // LOADTILE loads are never replaced by a png; take the tag for identity
+    // and clear any external flag the slot held from an earlier block load
+    gfx_stamp_loaded_texture(loaded_texture);
+    loaded_texture.ext_key = 0;
 
     rdp.texture_tile[tile].uls = uls;
     rdp.texture_tile[tile].ult = ult;
@@ -1991,6 +2643,31 @@ static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lr
     uly += rdp.subpixel_ofs_y;
     lry += rdp.subpixel_ofs_y;
 
+    // pd.* fx HUDVD per-element translate (U10.2 units). 0 outside HUD brackets.
+    ulx += gfx_hud_offset_x;
+    lrx += gfx_hud_offset_x;
+    uly += gfx_hud_offset_y;
+    lry += gfx_hud_offset_y;
+
+    // Measure this element's shifted on-screen bbox so gfx_start_frame can
+    // bounce it off the real viewport edges (pixels = U10.2 / 4).
+    if (g_HudvdActiveSlot >= 0) {
+        HudvdSlot* s = &g_HudvdSlots[g_HudvdActiveSlot];
+        float x0 = (ulx < lrx ? ulx : lrx) * 0.25f;
+        float x1 = (ulx < lrx ? lrx : ulx) * 0.25f;
+        float y0 = (uly < lry ? uly : lry) * 0.25f;
+        float y1 = (uly < lry ? lry : uly) * 0.25f;
+        if (!s->has_bbox) {
+            s->bx0 = x0; s->by0 = y0; s->bx1 = x1; s->by1 = y1;
+            s->has_bbox = true;
+        } else {
+            if (x0 < s->bx0) s->bx0 = x0;
+            if (x1 > s->bx1) s->bx1 = x1;
+            if (y0 < s->by0) s->by0 = y0;
+            if (y1 > s->by1) s->by1 = y1;
+        }
+    }
+
     // U10.2 coordinates
     float ulxf = ulx;
     float ulyf = uly;
@@ -2004,6 +2681,15 @@ static void gfx_draw_rectangle(int32_t ulx, int32_t uly, int32_t lrx, int32_t lr
 
     ulxf = gfx_adjust_x_for_aspect_ratio(ulxf);
     lrxf = gfx_adjust_x_for_aspect_ratio(lrxf);
+
+    // pd.* fx "Vertical Form": squish every 2D rect toward the horizontal
+    // centre so the HUD/text lives inside the portrait band. Applied in CLIP
+    // space after the aspect adjust, so edge-aligned elements get pulled in
+    // exactly like centred ones.
+    if (gfx_hud_squish > 0.0f) {
+        ulxf *= gfx_hud_squish;
+        lrxf *= gfx_hud_squish;
+    }
 
     struct LoadedVertex* ul = &rsp.loaded_vertices[MAX_VERTICES + 0];
     struct LoadedVertex* ll = &rsp.loaded_vertices[MAX_VERTICES + 1];
@@ -2247,6 +2933,8 @@ static inline void *seg_addr(uintptr_t w1) {
 
 uintptr_t clearMtx;
 
+uint32_t g_GfxDlCmdCount = 0;
+
 static void gfx_run_dl(Gfx* cmd) {
     // puts("dl");
     int dummy = 0;
@@ -2259,6 +2947,21 @@ static void gfx_run_dl(Gfx* cmd) {
     for (;;) {
         uint32_t opcode = cmd->words.w0 >> 24;
         // gfx_print_cmd(cmd);
+        {
+            // fojo netplay diag: a display list that never ends. Count the
+            // commands this frame; past the cap, say where we are and bail.
+            extern uint32_t g_GfxDlCmdCount;
+            static uint32_t s_dlwatch_logged = 0;
+            if (++g_GfxDlCmdCount > 4000000u) {
+                if (s_dlwatch_logged < 4u) {
+                    fprintf(stderr, "gfx_run_dl: >4M commands this frame; cmd=%p op=0x%02x w0=%08x w1=%08x dlstart=%p - abandoning frame\n",
+                            (void *)cmd, opcode, cmd->words.w0, (uint32_t)cmd->words.w1, (void *)dListStart);
+                    fflush(stderr);
+                    s_dlwatch_logged++;
+                }
+                return;
+            }
+        }
         switch (opcode) {
                 // RSP commands:
             case G_NOOP:
@@ -2327,15 +3030,75 @@ static void gfx_run_dl(Gfx* cmd) {
                 gfx_dp_set_texture_image(C0(21, 3), C0(19, 2), C0(0, 10), 0, seg_addr(cmd->words.w1));
                 break;
             }
-            case G_SETTIMG_FB_EXT:
+            case G_SETTEXINFO_EXT: {
+                // sysLogPrintf(LOG_NOTE, "G_SETTEXINFO_EXT: type=%d idmask=%d id=%d texnum=%05x", C0(0,8), C0(8,8), C1(20,12), C1(0,20));
+                gfx_dp_set_texture_info(C0(0, 8), C0(8, 8), C0(16, 8), C1(20, 12), C1(0, 20));
+                break;
+            }
+            case G_SETTIMG_FB_EXT: {
                 gfx_flush();
                 gfx_rapi->select_texture_fb(cmd->words.w1);
                 rdp.textures_changed[0] = false;
                 rdp.textures_changed[1] = false;
+
+				// select_texture_fb binds unit 0 and import_texture never runs,
+				// so rendering_state.textures[0] is left pointing at the last
+				// ordinary texture. Say so, or its uploaded size gets used as
+				// the uv divisor for the framebuffer blit.
+				rendering_state.textures_are_fb[0] = true;
+
+				// clear the external tex key
+				const uint32_t tile = gfx_lod_tile_offset(0);
+				LoadedTexture &tex = rdp.loaded_texture[rdp.texture_tile[tile].tmem];
+				tex.ext_key = 0;
                 break;
+			}
             case G_SETGRAYSCALE_EXT:
                 rdp.grayscale = cmd->words.w1;
                 break;
+            case G_CHRWIREFRAME_EXT:
+                // pd.* fx scoped wireframe ("wireframe enemies"): flush so the
+                // toggle applies exactly at the bracket boundary
+                gfx_flush();
+                gfx_wireframe_scope = cmd->words.w1 != 0;
+                break;
+            case G_SKINMATCH_EXT:
+                // skin match bracket: flush so the head switch lands exactly
+                // between two chrs' draws
+                gfx_flush();
+                gfx_skinmatch_headfile = (cmd->words.w1 != 0) ? (uint16_t)C0(0, 16) : 0;
+                gfx_skinmatch_head = gfx_skinmatch_headfile ? skinmatchHeadFor(gfx_skinmatch_headfile, true) : nullptr;
+                break;
+            case G_FLATFILL_EXT:
+                // pd.* fx "iPod Ad" silhouette: set the flat fill colour scope
+                // (a class bracket - no wireframe edges) or reset to the wall
+                // default (edges on). Flush so it applies at the boundary.
+                gfx_flush();
+                if (cmd->words.w0 & 1) {
+                    gfx_silhouette_color[0] = ((cmd->words.w1 >> 16) & 0xff) / 255.0f;
+                    gfx_silhouette_color[1] = ((cmd->words.w1 >> 8) & 0xff) / 255.0f;
+                    gfx_silhouette_color[2] = (cmd->words.w1 & 0xff) / 255.0f;
+                    gfx_silhouette_edges = 0; // solid silhouette, no wireframe
+                } else {
+                    gfx_silhouette_color[0] = gfx_silhouette_wall_color[0];
+                    gfx_silhouette_color[1] = gfx_silhouette_wall_color[1];
+                    gfx_silhouette_color[2] = gfx_silhouette_wall_color[2];
+                    gfx_silhouette_edges = 1; // walls: white wireframe edges
+                }
+                break;
+            case G_HUDOFFSET_EXT: {
+                // pd.* fx HUDVD: w0 low16 = slot to begin its bracket, or -1 to end.
+                int slot = (int16_t)C0(0, 16);
+                if (!g_HudvdOn || slot < 0 || slot >= HUDVD_SLOTS) {
+                    g_HudvdActiveSlot = -1;
+                    gfx_hud_offset_x = gfx_hud_offset_y = 0;
+                } else {
+                    g_HudvdActiveSlot = slot;
+                    gfx_hud_offset_x = (int16_t)(g_HudvdSlots[slot].px * 4.0f);
+                    gfx_hud_offset_y = (int16_t)(g_HudvdSlots[slot].py * 4.0f);
+                }
+                break;
+            }
             case G_LOADBLOCK:
                 gfx_dp_load_block(C1(24, 3), C0(12, 12), C0(0, 12), C1(12, 12), C1(0, 12));
                 break;
@@ -2351,6 +3114,9 @@ static void gfx_run_dl(Gfx* cmd) {
                 break;
             case G_LOADTLUT:
                 gfx_dp_load_tlut(C1(24, 3), C0(14, 10), C0(2, 10), C1(14, 10), C1(2, 10));
+                break;
+            case G_LOADTLUT2:
+				gfx_dp_load_tlut2(C1(16, 16), C1(0, 16));
                 break;
             case G_SETENVCOLOR:
                 gfx_dp_set_env_color(C1(24, 8), C1(16, 8), C1(8, 8), C1(0, 8));
@@ -2563,6 +3329,85 @@ extern "C" struct GfxRenderingAPI* gfx_get_current_rendering_api(void) {
 }
 
 extern "C" void gfx_start_frame(void) {
+    gfx_debug_textures.clear();
+
+    // pd.texlabels: the frame just finished becomes the readable one
+    gfx_texlabels_last.swap(gfx_texlabels_cur);
+    gfx_texlabels_cur.clear();
+    gfx_texlabels_capture = gfx_texlabels_max > 0 || gfx_texlabels_frames > 0;
+    if (gfx_texlabels_frames > 0) {
+        gfx_texlabels_frames--;
+    }
+
+    // pd.* fx per-frame state. The scoped wireframe bracket never survives a
+    // frame; the iPod Ad fill scope resets to the wall colour so unbracketed
+    // geometry (walls/sky) draws bright with wireframe edges on.
+    gfx_wireframe_scope = false;
+    gfx_skinmatch_headfile = 0;
+    gfx_skinmatch_head = nullptr;
+    gfx_silhouette_color[0] = gfx_silhouette_wall_color[0];
+    gfx_silhouette_color[1] = gfx_silhouette_wall_color[1];
+    gfx_silhouette_color[2] = gfx_silhouette_wall_color[2];
+    gfx_silhouette_edges = 1;
+
+    // HUDVD: advance + edge-bounce each slot using last frame's measured bbox,
+    // then clear per-frame state so nothing leaks past a frame.
+    g_HudvdActiveSlot = -1;
+    gfx_hud_offset_x = gfx_hud_offset_y = 0;
+    if (g_HudvdOn) {
+        for (int i = 0; i < HUDVD_SLOTS; i++) {
+            HudvdSlot* s = &g_HudvdSlots[i];
+            if (s->has_bbox) {
+                if (s->bx0 < 0.0f && s->vx < 0.0f) s->vx = -s->vx;
+                if (s->bx1 > HUDVD_VP_W && s->vx > 0.0f) s->vx = -s->vx;
+                if (s->by0 < 0.0f && s->vy < 0.0f) s->vy = -s->vy;
+                if (s->by1 > HUDVD_VP_H && s->vy > 0.0f) s->vy = -s->vy;
+            }
+            s->px += s->vx;
+            s->py += s->vy;
+            s->has_bbox = false;
+        }
+    }
+
+    // Flat-texture toggle: clear the texture cache so everything re-imports
+    // through gfx_upload_tex_filtered.
+    static int flattex_applied = 0;
+    static int grayscale_applied = 0;
+    if (gfx_flattex_mode != flattex_applied) {
+        flattex_applied = gfx_flattex_mode;
+        gfx_texture_cache_clear();
+    }
+    // The grayscale shader path serves three pd.* fx modes: gold-shiny
+    // (gfx_shiny_mode == 2), the generic screen tint (pd.screen_tint) and plain
+    // forced grayscale - in that priority order; turning one off re-applies
+    // the next.
+    {
+        int want_on = 0;
+        uint32_t want_col = 0x00ffffff;
+
+        if (gfx_shiny_mode == 2) {
+            want_on = 1;
+            want_col = 0x00ffc440; // gold: bright yellow-orange metal tint
+        } else if (gfx_screen_tint != 0) {
+            want_on = 1;
+            want_col = (uint32_t)gfx_screen_tint & 0x00ffffff;
+        } else if (gfx_force_grayscale) {
+            want_on = 1;
+        }
+
+        // grayscale_applied packs (on << 24 | colour) so a colour change while
+        // already on still re-applies.
+        const int want_key = want_on ? (int)(0x01000000u | want_col) : 0;
+        if (want_key != grayscale_applied) {
+            grayscale_applied = want_key;
+            rdp.grayscale = want_on != 0;
+            rdp.grayscale_color.r = (want_col >> 16) & 0xff;
+            rdp.grayscale_color.g = (want_col >> 8) & 0xff;
+            rdp.grayscale_color.b = want_col & 0xff;
+            rdp.grayscale_color.a = 255; // full lerp to luminance
+        }
+    }
+
     gfx_wapi->handle_events();
     gfx_wapi->get_dimensions(&gfx_current_window_dimensions.width, &gfx_current_window_dimensions.height,
                              &gfx_current_window_position_x, &gfx_current_window_position_y);
@@ -2578,6 +3423,23 @@ extern "C" void gfx_start_frame(void) {
 
     gfx_current_game_window_viewport.width = gfx_current_dimensions.width;
     gfx_current_game_window_viewport.height = gfx_current_dimensions.height;
+
+    // pd.* fx true internal render resolution: shrink the render dimensions
+    // while the window viewport keeps the real size - the different_size path
+    // below then routes the frame into game_framebuffer at the low size, and
+    // gfx_run upscales it (NEAREST) to the window. Width is derived from the
+    // window aspect so nothing stretches.
+    if (gfx_framebuffers_enabled && gfx_internal_res_chaos > 0 &&
+        (uint32_t)gfx_internal_res_chaos < gfx_current_window_dimensions.height) {
+        uint32_t h = gfx_internal_res_chaos < 120 ? 120u : (uint32_t)gfx_internal_res_chaos;
+        uint32_t w = (uint32_t)(h * gfx_current_window_dimensions.aspect_ratio + 0.5f);
+        if (w < 160) {
+            w = 160;
+        }
+        gfx_current_dimensions.width = w;
+        gfx_current_dimensions.height = h;
+        gfx_current_dimensions.aspect_ratio = (float)w / (float)h;
+    }
 
     if (gfx_current_dimensions.height != gfx_prev_dimensions.height) {
         for (auto& fb : framebuffers) {
@@ -2607,8 +3469,15 @@ extern "C" void gfx_start_frame(void) {
     if (gfx_framebuffers_enabled && (different_size || gfx_msaa_level > 1)) {
         game_renders_to_framebuffer = true;
         if (different_size) {
+            // Only the pd.* fx internal resolution gets here. Kai (be46717)
+            // renders this target UPRIGHT (invert_y=false), diverging from
+            // upstream's inverted offscreen convention: it is presented by
+            // the resolve_msaa blit in gfx_run and nothing samples it, and an
+            // inverted target both shows the frame upside down through that
+            // blit and mirrors every asymmetric scissor/viewport
+            // (gfx_adjust_viewport_or_scissor emits upright rects).
             gfx_rapi->update_framebuffer_parameters(game_framebuffer, gfx_current_dimensions.width,
-                                                    gfx_current_dimensions.height, gfx_msaa_level, true, true, true,
+                                                    gfx_current_dimensions.height, gfx_msaa_level, false, true, true,
                                                     true);
         } else {
             // MSAA framebuffer needs to be resolved to an equally sized target when complete, which must therefore
@@ -2636,6 +3505,7 @@ uint32_t num_dls = 0;
 extern "C" void gfx_run(Gfx* commands) {
     ++num_dls;
     gfx_sp_reset();
+    g_GfxDlCmdCount = 0;
 
     // puts("New frame");
 
@@ -2651,12 +3521,59 @@ extern "C" void gfx_run(Gfx* commands) {
     gfx_rapi->start_frame();
     gfx_rapi->start_draw_to_framebuffer(game_renders_to_framebuffer ? game_framebuffer : 0,
                                         (float)gfx_current_dimensions.height / SCREEN_HEIGHT);
-    gfx_rapi->clear_framebuffer(true, false);
+    // pd.* fx "Hall of mirrors": skip the colour clear so last frame's pixels
+    // smear where new geometry doesn't overwrite them.
+    gfx_rapi->clear_framebuffer(!gfx_hom_mode, false);
     rdp.viewport_or_scissor_changed = true;
     rendering_state.viewport = {};
     rendering_state.scissor = {};
     gfx_run_dl(commands);
     gfx_flush();
+    if (gfx_debug_texture_gdl) {
+        gfx_run_dl(gfx_debug_texture_gdl);
+        import_texture(0, 0, false);
+        rdp.textures_changed[0] = false;
+        if (rendering_state.textures[0]) {
+            LoadedTexture& loaded_texture = rdp.loaded_texture[rdp.texture_tile[0].tmem];
+            gfx_submitted_debug_texture = {
+                loaded_texture.type,
+                (uint16_t)(loaded_texture.id | loaded_texture.id_mask),
+                loaded_texture.texnum,
+                rendering_state.textures[0]->second.texture_id,
+            };
+            gfx_submitted_debug_texture_valid = true;
+        }
+    }
+    // pd.* fx retro/post filter: filter the finished frame (world + viewmodel
+    // + HUD) in place, before the MSAA resolve / present path picks it up.
+    if ((gfx_retro_pixel_w > 0 || gfx_retro_colors != 0 || gfx_retro_fx != 0 || gfx_retro_warp != 0.0f ||
+         gfx_rotate180_mode || gfx_doublevision_mode) &&
+        gfx_rapi->retro_filter != nullptr) {
+        int cmode = 0, clevels = 0;
+        if (gfx_retro_colors == 1000) {
+            cmode = 3; // invert
+        } else if (gfx_retro_colors == 1001) {
+            cmode = 4; // Game Boy DMG greens
+        } else if (gfx_retro_colors == 1002) {
+            cmode = 5; // thermal palette
+        } else if (gfx_retro_colors == 1003) {
+            cmode = 6; // Virtual Boy reds
+        } else if (gfx_retro_colors == 1004) {
+            cmode = 7; // animated hue rotate
+        } else if (gfx_retro_colors == 1005) {
+            cmode = 8; // screen-space multi-rate hue field
+        } else if (gfx_retro_colors >= 256) {
+            cmode = 2; // RGB 3-3-2
+        } else if (gfx_retro_colors >= 2) {
+            cmode = 1; // N-level greyscale
+            clevels = gfx_retro_colors > 64 ? 64 : gfx_retro_colors;
+        }
+        gfx_rapi->retro_filter(gfx_retro_pixel_w, gfx_retro_pixel_h, cmode, clevels,
+                               gfx_retro_fx | (gfx_rotate180_mode ? 64 : 0) |
+                                   (gfx_doublevision_mode ? (128 | 256 | 512) : 0),
+                               gfx_retro_warp);
+    }
+
     gfxFramebuffer = 0;
 
     if (game_renders_to_framebuffer) {
@@ -2670,11 +3587,19 @@ extern "C" void gfx_run(Gfx* commands) {
             if (different_size) {
                 gfx_rapi->resolve_msaa_color_buffer(game_framebuffer_msaa_resolved, game_framebuffer);
                 gfxFramebuffer = (uintptr_t)gfx_rapi->get_framebuffer_texture_id(game_framebuffer_msaa_resolved);
+                // pd.* fx internal resolution: present the resolved low-res
+                // frame to the window (scaled NEAREST blit; GL can't scale
+                // from an MSAA source, hence via the resolved fb).
+                gfx_rapi->resolve_msaa_color_buffer(0, game_framebuffer_msaa_resolved);
             } else {
                 gfx_rapi->resolve_msaa_color_buffer(0, game_framebuffer);
             }
         } else {
             gfxFramebuffer = (uintptr_t)gfx_rapi->get_framebuffer_texture_id(game_framebuffer);
+            // pd.* fx internal resolution, no MSAA: game_framebuffer only
+            // differs from the window by size - present it with the scaled
+            // NEAREST blit.
+            gfx_rapi->resolve_msaa_color_buffer(0, game_framebuffer);
         }
     }
 
@@ -2693,7 +3618,7 @@ extern "C" void gfx_set_target_fps(int fps) {
     gfx_wapi->set_target_fps(fps);
 }
 
-extern "C" void gfx_set_texture_filter(enum FilteringMode mode) {
+static void reset_texture_state(void) {
     gfx_texture_cache_clear();
     if (rendering_state.shader_program) {
         gfx_rapi->unload_shader(rendering_state.shader_program);
@@ -2702,7 +3627,16 @@ extern "C" void gfx_set_texture_filter(enum FilteringMode mode) {
     gfx_rapi->clear_shaders();
     color_combiner_pool.clear();
     prev_combiner = color_combiner_pool.end();
+}
+
+extern "C" void gfx_set_texture_filter(enum FilteringMode mode) {
+    reset_texture_state();
     gfx_rapi->set_texture_filter(mode);
+}
+
+extern "C" void gfx_set_mipmap_filter(enum MipmapFilteringMode mode) {
+    reset_texture_state();
+    gfx_rapi->set_mipmap_filter(mode);
 }
 
 extern "C" int gfx_create_framebuffer(uint32_t width, uint32_t height, int upscale, int autoresize) {

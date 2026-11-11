@@ -17,6 +17,7 @@
 #include "game/game_097aa0.h"
 #include "game/bondgun.h"
 #include "mod.h"
+#include "texscope.h"
 #include "game/gunfx.h"
 #include "game/game_0b0fd0.h"
 #include "game/modeldef.h"
@@ -3675,11 +3676,6 @@ u32 bgunCalculateGunMemCapacity(void)
 void bgunFreeGunMem(void)
 {
 	g_Vars.currentplayer->gunctrl.gunmemowner = GUNMEMOWNER_FREE;
-#ifndef PLATFORM_N64
-	// gunmem is stale and so are the textures in it
-	// TODO: figure out how to purge only those textures
-	videoResetTextureCache();
-#endif
 }
 
 void bgunSetGunMemWeapon(s32 weaponnum)
@@ -3866,7 +3862,7 @@ void bgunTickGunLoad(void)
 
 		fileGetLoadedSize(player->gunctrl.loadfilenum);
 
-		fileinfo = &g_FileInfo[player->gunctrl.loadfilenum];
+		fileinfo = &g_FileInfo[MOD_FILEID_RAW(player->gunctrl.loadfilenum)];
 		fileinfo->allocsize = allocsize;
 		end = ALIGN16((uintptr_t)ptr + allocsize);
 		allocsize = end - ptr;
@@ -3895,13 +3891,19 @@ void bgunTickGunLoad(void)
 		osSyncPrintf("BriGun:  BriGunLoadTick process GUN_LOADSTATE_DECOMPRESS_TEXTURES\n");
 
 		gunfileinfo = &player->gunctrl.fileinfo;
-		fileinfo = &g_FileInfo[player->gunctrl.loadfilenum];
+		fileinfo = &g_FileInfo[MOD_FILEID_RAW(player->gunctrl.loadfilenum)];
 		*fileinfo = *gunfileinfo;
 		modeldef = *player->gunctrl.loadtomodeldef;
 
 		// Load textures - up to 3 per call
 		numthistick = 0;
 
+#ifndef PLATFORM_N64
+		// This loader never goes through modeldefLoad, so it names the model
+		// itself: a mod's gun or hand resolves its textures in its own mod,
+		// and '<model>/<id>.bin' names resolve. Popped on every way out.
+		texScopePush(player->gunctrl.loadfilenum);
+#endif
 		for (i = player->gunctrl.nexttexturetoload; i < modeldef->numtexconfigs; i++) {
 			osSyncPrintf("BriGun:  at texture %d\n", i);
 
@@ -3914,6 +3916,9 @@ void bgunTickGunLoad(void)
 			numthistick++;
 
 			if (numthistick == 3) {
+#ifndef PLATFORM_N64
+				texScopePop();
+#endif
 				return;
 			}
 
@@ -3923,6 +3928,9 @@ void bgunTickGunLoad(void)
 			player->gunctrl.nexttexturetoload++;
 		}
 
+#ifndef PLATFORM_N64
+		texScopePop();
+#endif
 		*gunfileinfo = *fileinfo;
 
 		osSyncPrintf("BriGun:  Set Load State: GUN_LOADSTATE_DECOMPRESS_DLS\n");
@@ -3933,7 +3941,7 @@ void bgunTickGunLoad(void)
 	if (player->gunctrl.gunloadstate == GUNLOADSTATE_DLS) {
 		osSyncPrintf("BriGun:  BriGunLoadTick process GUN_LOADSTATE_DECOMPRESS_DLS\n");
 
-		fileinfo = &g_FileInfo[player->gunctrl.loadfilenum];
+		fileinfo = &g_FileInfo[MOD_FILEID_RAW(player->gunctrl.loadfilenum)];
 		*fileinfo = player->gunctrl.fileinfo;
 		modeldef = *player->gunctrl.loadtomodeldef;
 
@@ -4022,9 +4030,12 @@ void bgunTickMasterLoad(void)
 	s32 newweaponnum;
 	struct player *player = g_Vars.currentplayer;
 	bool hashands;
-	u16 handfilenum;
+	// s32, not u16: both carry file ids that may arrive mod-tagged. The
+	// gunctrl fields they are stored into are u32 now, so the tag survives
+	// the store and reaches modeldefLoad with its owner intact.
+	s32 handfilenum;
 	s32 sum;
-	u16 filenum;
+	s32 filenum;
 	s32 i;
 	struct casing *casing;
 	struct hand *hand;

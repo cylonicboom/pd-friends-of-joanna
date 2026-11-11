@@ -8,6 +8,7 @@
 #include "config.h"
 #include "system.h"
 #include "video.h"
+#include "textrace.h"
 
 #include "../fast3d/gfx_api.h"
 #include "../fast3d/gfx_sdl.h"
@@ -53,6 +54,9 @@ static displaymode *vidModes = &vidModeDefault;
 static s32 texFilter = FILTER_LINEAR;
 static s32 texFilter2D = true;
 static s32 texDetail = false;
+static s32 texExternal = false;
+static s32 texMipmapFilter = MIPMAP_LINEAR;
+static u32 texAnisotropicFilter = 4;
 
 static u32 dlcount = 0;
 static u32 frames = 0;
@@ -62,6 +66,7 @@ static f64 fpsTime = 0.0;
 static s32 fpsNumFrames = 0;
 
 static s32 videoInitDisplayModes(void);
+void optionsMenuInit(void);
 
 s32 videoInit(void)
 {
@@ -73,6 +78,7 @@ s32 videoInit(void)
 	gfx_current_native_aspect = 320.f / 220.f;
 	gfx_framebuffers_enabled = (bool)vidFramebuffers;
 	gfx_detail_textures_enabled = (bool)texDetail;
+	gfx_external_textures_enabled = (bool)texExternal;
 	gfx_msaa_level = vidMSAA;
 
 	struct GfxInitSettings set = {
@@ -99,6 +105,8 @@ s32 videoInit(void)
 	videoSetFramerateLimit(vidFramerateLimit);
 
 	gfx_set_texture_filter((enum FilteringMode)texFilter);
+	gfx_set_mipmap_filter((enum MipmapFilteringMode)texMipmapFilter);
+	videoSetAnisotropicFilter(texAnisotropicFilter);
 
 	initDone = true;
 	return 0;
@@ -362,9 +370,24 @@ u32 videoGetTextureFilter(void)
 	return texFilter;
 }
 
+u32 videoGetAnisotropicFilter(void)
+{
+	return texAnisotropicFilter;
+}
+
+u32 videoGetMaxAnisotropyLevel(void)
+{
+	return renderingAPI->get_max_anisotropy_level();
+}
+
 s32 videoGetDetailTextures(void)
 {
 	return texDetail;
+}
+
+s32 videoGetExternalTextures(void)
+{
+	return texExternal;
 }
 
 void videoSetWindowOffset(s32 x, s32 y)
@@ -434,10 +457,22 @@ void videoSetTextureFilter2D(s32 filter)
 	texFilter2D = !!filter;
 }
 
+void videoSetAnisotropicFilter(u32 level)
+{
+	texAnisotropicFilter = level;
+	renderingAPI->set_anisotropy_level(level);
+}
+
 void videoSetDetailTextures(s32 detail)
 {
 	texDetail = !!detail;
 	gfx_detail_textures_enabled = (bool)texDetail;
+}
+
+void videoSetExternalTextures(s32 external)
+{
+	texExternal = !!external;
+	gfx_external_textures_enabled = (bool)texExternal;
 }
 
 s32 videoCreateFramebuffer(u32 w, u32 h, s32 upscale, s32 autoresize)
@@ -500,6 +535,7 @@ void videoCopyFramebuffer(s32 dst, s32 src, s32 left, s32 top)
 
 void videoResetTextureCache(void)
 {
+	TEXTRACE(TEXTRACE_CACHECLR, 0, 0, 0, 0, 0);
 	gfx_texture_cache_clear();
 }
 
@@ -531,4 +567,7 @@ PD_CONSTRUCTOR static void videoConfigInit(void)
 	configRegisterInt("Video.TextureFilter", &texFilter, 0, 2);
 	configRegisterInt("Video.TextureFilter2D", &texFilter2D, 0, 1);
 	configRegisterInt("Video.DetailTextures", &texDetail, 0, 1);
+	configRegisterInt("Video.MipmapFilter", &texMipmapFilter, 0, 2);
+	configRegisterInt("Video.AnisotropicFilter", &texAnisotropicFilter, 0, 16);
+	configRegisterInt("Video.ExternalTextures", &texExternal, 0, 1);
 }

@@ -55,7 +55,6 @@ bool menuTrySave(s32 arg0);
 #else
 void menuTrySave(s32 arg0);
 #endif
-#define func0f0f3220 menuTrySave // rename shim: old spelling until every site moves
 
 void menuCloseDialog(void);
 void menuUpdateCurFrame(void);
@@ -80,7 +79,6 @@ void dialogCalculatePosition(struct menudialog *dialog);
 void menuClose(void);
 void menuPlayerCloseDialogsAndSave(void);
 void menuSaveAndRecordPrevMenuRoot(struct menudialogdef *dialogdef, s32 root);
-#define func0f0f8120 menuPlayerCloseDialogsAndSave // rename shim: old spellings until every site moves
 #define func0f0f820c menuSaveAndRecordPrevMenuRoot
 void menuSetBackground(s32 bg);
 void menuResetJoinFadeAlpha(void);

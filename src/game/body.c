@@ -25,6 +25,10 @@
 #include "lib/collision.h"
 #include "data.h"
 #include "mod.h"
+#ifndef PLATFORM_N64
+#include "romdata.h"
+#include "game/texdecompress.h"
+#endif
 #include "types.h"
 
 s32 g_NumActiveHeadsPerGender;
@@ -175,6 +179,9 @@ struct model *body0f02ce8c(s32 bodynum, s32 headnum, struct modeldef *bodymodeld
 	struct modelnode *node = NULL;
 	u32 stack[2];
 
+	// sysLogPrintf(LOG_NOTE, "DEBUG body0f02ce8c ENTER bodynum=%d headnum=%d bodymodeldef=%p headmodeldef=%p isplayer=%d",
+	//	bodynum, headnum, (void *)bodymodeldef, (void *)headmodeldef, isplayer);
+
 	if (cheatIsActive(CHEAT_DKMODE)) {
 		scale *= 0.8f;
 	}
@@ -199,18 +206,19 @@ struct model *body0f02ce8c(s32 bodynum, s32 headnum, struct modeldef *bodymodeld
 					bodymodeldef->rwdatalen += headmodeldef->rwdatalen;
 				} else if (headnum > 0) {
 					if (headmodeldef == NULL) {
+						// sysLogPrintf(LOG_NOTE, "DEBUG body0f02ce8c: headmodeldef is NULL, loading fresh for headnum=%d normmplay=%d", headnum, g_Vars.normmplayerisrunning);
 						if (g_Vars.normmplayerisrunning && !IS4MB()) {
 							headmodeldef = modeldefLoadToNew(g_HeadsAndBodies[headnum].filenum);
 							g_HeadsAndBodies[headnum].modeldef = headmodeldef;
-							g_FileInfo[g_HeadsAndBodies[headnum].filenum].loadedsize = 0;
+							g_FileInfo[g_HeadsAndBodies[headnum].filenum & 0xFFFF].loadedsize = 0;
 							bodyCalculateHeadOffset(headmodeldef, headnum, bodynum);
 						} else {
-							if (g_HeadsAndBodies[headnum].modeldef == NULL) {
-								g_HeadsAndBodies[headnum].modeldef = modeldefLoadToNew(g_HeadsAndBodies[headnum].filenum);
+							headmodeldef = modeldefLoadToNew(g_HeadsAndBodies[headnum].filenum);
+							g_HeadsAndBodies[headnum].modeldef = headmodeldef;
+							bodyCalculateHeadOffset(headmodeldef, headnum, bodynum);
 							}
-
-							headmodeldef = g_HeadsAndBodies[headnum].modeldef;
-						}
+					} else {
+						// sysLogPrintf(LOG_NOTE, "DEBUG body0f02ce8c: headmodeldef NOT NULL (%p), SKIPPING bodyCalculateHeadOffset for headnum=%d", (void *)headmodeldef, headnum);
 					}
 
 					modelAllocateRwData(headmodeldef);
@@ -258,6 +266,24 @@ struct model *body0f02ce8c(s32 bodynum, s32 headnum, struct modeldef *bodymodeld
 	if (model) {
 		modelSetScale(model, scale);
 		modelSetAnimScale(model, animscale);
+
+		if (headmodeldef && !g_HeadsAndBodies[bodynum].unk00_01 && node == NULL) {
+			// A body whose skeleton is not g_SkelChr, or has no head spot,
+			// cannot take a head: node is still NULL here and
+			// modelmgrAttachHead would dereference it. A modconfig that
+			// declares such a body (a full-body model like Skedar or
+			// Dr Caroll) without `hasownhead 1` lands here from the
+			// character previewer. Render the body bare and say why, once.
+#ifndef PLATFORM_N64
+			static s32 s_lastWarnedBody = -1;
+			if (s_lastWarnedBody != bodynum) {
+				s_lastWarnedBody = bodynum;
+				sysLogPrintf(LOG_WARNING, "body %d has no head spot (skel %p, headspot %s) but hasownhead is 0; head %d not attached - declare `hasownhead 1` on it",
+						bodynum, (void *)bodymodeldef->skel, bodymodeldef->skel == &g_SkelChr ? "missing" : "n/a", headnum);
+			}
+#endif
+			headmodeldef = NULL;
+		}
 
 		if (headmodeldef && !g_HeadsAndBodies[bodynum].unk00_01) {
 			bodymodeldef->rwdatalen -= headmodeldef->rwdatalen;
@@ -645,6 +671,9 @@ void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bod
 	struct modelrodata_bbox *bbox;
 	s32 i;
 
+	// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset ENTER headnum=%d bodynum=%d headtype=%d bodytype=%d yoffset=%d",
+	//	headnum, bodynum, g_HeadsAndBodies[headnum].type, g_HeadsAndBodies[bodynum].type, g_HeadsAndBodies[headnum].yoffset);
+
 #if VERSION >= VERSION_JPN_FINAL
 	offset = 0;
 
@@ -676,11 +705,13 @@ void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bod
 
 	if ((s16)(*(s32 *)&headmodeldef->skel) == SKEL_HEAD) {
 #if VERSION >= VERSION_JPN_FINAL
-		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type && offset == 0) {
+		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type && offset == 0 && g_HeadsAndBodies[headnum].yoffset == 0) {
+			// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset EARLY RETURN (JPN) same type & offset=0 & yoffset=0");
 			return;
 		}
 #else
-		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type) {
+		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type && g_HeadsAndBodies[headnum].yoffset == 0) {
+			// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset EARLY RETURN same type & yoffset=0");
 			return;
 		}
 #endif
@@ -764,6 +795,10 @@ void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bod
 					|| g_HeadsAndBodies[headnum].type == HEADBODYTYPE_MRBLONDE)) {
 			offset -= 5;
 		}
+
+		offset += g_HeadsAndBodies[headnum].yoffset;
+
+		// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset final offset=%d (yoffset=%d)", offset, g_HeadsAndBodies[headnum].yoffset);
 
 		// Apply the offset
 		if (offset != 0) {
