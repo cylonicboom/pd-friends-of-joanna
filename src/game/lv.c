@@ -102,7 +102,13 @@
 #ifndef PLATFORM_N64
 #include "video.h"
 #include "system.h"
+#include "det.h"
+#include "net/net.h"
 #include "prof.h"
+#else
+#define PROF_BEGIN(z)
+#define PROF_END()
+#define PROF_COUNT(z, n)
 #endif
 
 struct sndstate *g_MiscSfxAudioHandles[3];
@@ -430,6 +436,18 @@ void lvReset(s32 stagenum)
 		s32 i;
 		s32 j;
 
+#ifndef PLATFORM_N64
+		// netplay (Kai be46717): the host tells its clients the stage is
+		// changing; a client applies the host's RNG seeds here so the
+		// deterministic setup below (spawn pads, bot allocation, syncids)
+		// comes out identical on both ends.
+		if (g_NetMode == NETMODE_SERVER) {
+			netServerStageStart();
+		} else if (g_NetMode == NETMODE_CLIENT) {
+			netClientSyncRng();
+		}
+#endif
+
 		tilesReset();
 		bgReset(g_Vars.stagenum);
 		bgBuildTables(g_Vars.stagenum);
@@ -555,6 +573,20 @@ void lvReset(s32 stagenum)
 			playerSpawn();
 			bheadReset();
 
+#ifndef PLATFORM_N64
+			// netplay (Kai be46717): a remote pawn hard-snaps to the HOST's
+			// spawn and the host holds it until the client acks (its own
+			// pad pick could differ). forcetick is latched directly - at
+			// stage load bwalkUpdateRemote runs before the first move record,
+			// so a bare FORCEMASK would be wiped before it could latch.
+			// Cleared on client ack in netmsgClcMoveRead.
+			if (g_NetMode == NETMODE_SERVER && g_Vars.currentplayer->isremote
+					&& g_Vars.currentplayer->client) {
+				g_Vars.currentplayer->ucmd |= UCMD_FL_FORCEPOS | UCMD_FL_FORCEANGLE | UCMD_FL_FORCEGROUND;
+				g_Vars.currentplayer->client->forcetick = g_NetTick;
+			}
+#endif
+
 			if (g_Vars.normmplayerisrunning && (g_MpSetup.options & MPOPTION_TEAMSENABLED)) {
 				playermgrCalculateAiBuddyNums();
 			}
@@ -584,6 +616,16 @@ void lvReset(s32 stagenum)
 	if (IS8MB()) {
 		pheadReset();
 	}
+
+#ifndef PLATFORM_N64
+	// netplay: never carry a slow-motion step into the next stage; hand every
+	// active prop its syncid now that the world exists (both roles).
+	g_LvSlomoEngaged = false;
+
+	if (g_NetMode) {
+		netSyncIdsAllocate();
+	}
+#endif
 
 	modelmgrSetLvResetting(false);
 	var80084018 = 1;
@@ -1247,6 +1289,16 @@ Gfx *lvRender(Gfx *gdl)
 		struct player *player;
 		struct chrdata *chr;
 
+#ifndef PLATFORM_N64
+		// netplay (Kai be46717): every seated player ticks here - the per-player
+		// sim (propsTickPlayer, bondgun, hands) lives inside this loop - but
+		// only the LOCAL pawn's display list survives; the others are rolled
+		// back below (viewdiscarded).
+		if (g_NetMode) {
+			forcesingleplayer = false;
+		}
+#endif
+
 		playercount = forcesingleplayer ? 1 : PLAYERCOUNT();
 
 		gSPClipRatio(gdl++, FRUSTRATIO_2);
@@ -1254,6 +1306,9 @@ Gfx *lvRender(Gfx *gdl)
 		for (i = 0; i < playercount; i++) {
 			bool islastplayer;
 			u32 bluramount = 0;
+#ifndef PLATFORM_N64
+			bool viewdiscarded = false;
+#endif
 
 			savedgdl = gdl;
 
@@ -1266,6 +1321,31 @@ Gfx *lvRender(Gfx *gdl)
 				setCurrentPlayerNum(playermgrGetPlayerAtOrder(i));
 				islastplayer = playercount == nextplayernum;
 			}
+
+#ifndef PLATFORM_N64
+			// netplay: a remote client's pawn can be torn down between tick and
+			// render (round transition, a wire free). The body below derefs
+			// currentplayer->prop->chr unconditionally; skip the slot this frame.
+			if (g_NetMode != NETMODE_NONE
+					&& (!g_Vars.currentplayer || !g_Vars.currentplayer->prop
+						|| !g_Vars.currentplayer->prop->chr)) {
+				continue;
+			}
+
+			// Which iteration is ours. Keyed on the local client's binding, not
+			// slot 0: fojo's role arrays are sparse by wire slot and a local
+			// player may sit at any of them (d-net-slot-identity). A client with
+			// no pawn yet keeps order 0.
+			if (g_NetMode) {
+				bool islocaliter;
+				if (g_NetLocalClient && g_NetLocalClient->player) {
+					islocaliter = playermgrGetPlayerAtOrder(i) == g_NetLocalClient->playernum;
+				} else {
+					islocaliter = (i == 0);
+				}
+				viewdiscarded = !islocaliter;
+			}
+#endif
 
 			// Calculate bluramount - this will be used later
 			if (g_Vars.tickmode != TICKMODE_CUTSCENE) {
@@ -1713,7 +1793,13 @@ Gfx *lvRender(Gfx *gdl)
 									((PAL ? 26.0f : 30.0f) - g_Vars.speedpillchange) * (PAL ? 0.0076923076994717f : 0.0066666668280959f));
 						}
 
+#ifndef PLATFORM_N64
+						// netplay: "once per frame, on the primary viewport" - the
+						// local pawn need not be slot 0 (netPlayerIsPrimaryLocal).
+						if (netPlayerIsPrimaryLocal()) {
+#else
 						if (g_Vars.currentplayernum == 0) {
+#endif
 							if (g_Vars.speedpillwant) {
 								g_Vars.speedpillchange++;
 							} else {
@@ -1880,19 +1966,44 @@ Gfx *lvRender(Gfx *gdl)
 				}
 
 				if (g_Vars.currentplayer->dostartnewlife) {
+#ifndef PLATFORM_N64
+					// netplay: respawn is host-authoritative; a client waits for
+					// the force-snap that follows the host's playerStartNewLife.
+					if (g_NetMode != NETMODE_CLIENT)
+#endif
 					playerStartNewLife();
 				}
 			}
 
 			artifactsTick();
 
+#ifndef PLATFORM_N64
+			// netplay: this iteration ticked a pawn that is not ours - drop
+			// everything it drew.
+			// how much display list this seat built, and how much of it is
+			// thrown away: the wasted-work number for a server that renders
+			PROF_COUNT(PROF_Z_GDL_EMITTED, gdl - savedgdl);
+			if (viewdiscarded) {
+				PROF_COUNT(PROF_Z_GDL_DISCARDED, gdl - savedgdl);
+				gdl = savedgdl;
+			}
+#endif
+
+			// shared viewport: only the first player's picture survives. under
+			// netplay playerHasSharedViewport() is always true and "first" is
+			// the local pawn, which sits at its wire slot - a client at seat 1
+			// drew a black screen all mission (the imgui overlay still showed).
 			if ((g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0)
 #if VERSION >= VERSION_NTSC_1_0
 					&& playerHasSharedViewport()
 #else
 					&& ((g_InCutscene && !g_MainIsEndscreen) || menuGetRoot() == MENUROOT_COOPCONTINUE)
 #endif
+#ifndef PLATFORM_N64
+					&& (g_NetMode ? !netPlayerIsPrimaryLocal() : g_Vars.currentplayernum != 0)) {
+#else
 					&& g_Vars.currentplayernum != 0) {
+#endif
 				gdl = savedgdl;
 			}
 		} // end of player loop
@@ -2231,6 +2342,21 @@ s32 lvGetSlowMotionType(void)
 	return SLOWMOTION_OFF;
 }
 
+#ifndef PLATFORM_N64
+// netplay (Kai be46717): true on frames the sim step is slow-motion. The host
+// mirrors it to clients with SVC_TIMESCALE so both ends halve the same step.
+s32 g_LvSlomoEngaged = false;
+
+static void lvSlomoEngage(void)
+{
+	if (g_NetMode != NETMODE_CLIENT) {
+		g_LvSlomoEngaged = true;
+	}
+}
+#else
+#define lvSlomoEngage()
+#endif
+
 void lvTick(void)
 {
 	s32 j;
@@ -2289,10 +2415,76 @@ void lvTick(void)
 		s32 slowmo = lvGetSlowMotionType();
 		g_Vars.lvupdate240 = g_Vars.diffframe240;
 
+#ifndef PLATFORM_N64
+		// netplay (Kai): re-decide slow-motion engagement each frame on the
+		// server / offline; a net client keeps the wire-driven value from
+		// SVC_TIMESCALE.
+		if (g_NetMode != NETMODE_CLIENT) {
+			g_LvSlomoEngaged = false;
+		}
+#endif
+
+#ifndef PLATFORM_N64
+		// Lua SUPERHOT (pd.time_stop, from Kai): a literal time stop. The game
+		// tick advances only as fast as the player is acting (the lvIsPaused
+		// mechanism above, not slow-mo; lvupdate60/freal derive from this
+		// below, so the whole sim scales). The movement rate eases in and out
+		// (~1/3s ramp); the mouse-look trickle (0.2) is instant and
+		// unsmoothed. Fractional ticks accumulate so low rates emit one sim
+		// tick every few frames instead of rounding to zero forever.
+		if (g_ChaosTimeStop && !g_Vars.in_cutscene) {
+			extern void inputMouseGetScaledDelta(f32 *dx, f32 *dy);
+			static f32 acc = 0.0f;
+			static f32 smoothed = 0.0f;
+			f32 mdx;
+			f32 mdy;
+			f32 rate;
+			f32 k;
+			s32 ticks;
+			s32 orig = g_Vars.lvupdate240;
+
+			// frame-rate-independent ease toward the raw movement rate
+			k = 0.1f * orig * 0.25f;
+			if (k > 1.0f) {
+				k = 1.0f;
+			}
+			smoothed += (chaosTimeStopMoveRate() - smoothed) * k;
+			rate = smoothed;
+
+			// looking advances time slightly, immediately (never smoothed: a
+			// head turn must not spool time up or leave it running down)
+			inputMouseGetScaledDelta(&mdx, &mdy);
+			if ((mdx != 0.0f || mdy != 0.0f) && rate < 0.2f) {
+				rate = 0.2f;
+			}
+
+			acc += orig * rate;
+			ticks = (s32)acc;
+			acc -= ticks;
+
+			if (ticks > orig) {
+				ticks = orig;
+			}
+
+			if (ticks == 0) {
+				// no sim tick this frame: bank the look delta so it isn't lost
+				// (bondmove adds it on the next ticking frame)
+				g_ChaosLookBankX += mdx;
+				g_ChaosLookBankY += mdy;
+			}
+
+			g_Vars.lvupdate240 = ticks;
+		} else {
+			g_ChaosLookBankX = 0.0f;
+			g_ChaosLookBankY = 0.0f;
+		}
+#endif
+
 		if (slowmo == SLOWMOTION_ON) {
 			if (g_Vars.speedpillon == false || g_Vars.in_cutscene) {
 				if (g_Vars.lvupdate240 > LV_SLOMO_TICK_CAP) {
 					g_Vars.lvupdate240 = LV_SLOMO_TICK_RATE;
+					lvSlomoEngage();
 				}
 			}
 		} else if (slowmo == SLOWMOTION_SMART) {
@@ -2324,6 +2516,7 @@ void lvTick(void)
 					if (foundnearbychr) {
 						if (g_Vars.lvupdate240 > LV_SLOMO_TICK_CAP) {
 							g_Vars.lvupdate240 = LV_SLOMO_TICK_RATE;
+					lvSlomoEngage();
 						}
 					} else {
 						if (g_Vars.lvupdate240 > TICKS(8)) {
@@ -2333,6 +2526,7 @@ void lvTick(void)
 				} else {
 					if (g_Vars.lvupdate240 > LV_SLOMO_TICK_CAP) {
 						g_Vars.lvupdate240 = LV_SLOMO_TICK_RATE;
+					lvSlomoEngage();
 					}
 				}
 			}
@@ -2341,10 +2535,41 @@ void lvTick(void)
 			if (g_Vars.speedpillon && g_Vars.in_cutscene == false) {
 				if (g_Vars.lvupdate240 > LV_SLOMO_TICK_CAP) {
 					g_Vars.lvupdate240 = LV_SLOMO_TICK_RATE;
+					lvSlomoEngage();
 				}
 			}
 		}
 	}
+
+#ifndef PLATFORM_N64
+	// pd.fake_crash: a HARD time freeze - the whole sim stops dead for a
+	// real-time span while the frame keeps redrawing the same instant.
+	// The countdown consumes diffframe240 (REAL frame time), never
+	// lvupdate240 - a sim-time countdown could not advance while the sim is
+	// frozen. For the same reason the release can NOT come from a Lua effect's
+	// own timer; this counter is the only thing that ends it. Like Kai, it
+	// only counts while the game is running (not paused, not in a cutscene).
+	if (g_ChaosFakeCrash240 > 0 && !g_Vars.in_cutscene && !lvIsPaused() && !mpIsPaused()) {
+		extern void luaFxFakeCrashRelease(void);
+
+		g_ChaosFakeCrash240 -= g_Vars.diffframe240;
+
+		if (g_ChaosFakeCrash240 <= 0) {
+			g_ChaosFakeCrash240 = 0;
+			luaFxFakeCrashRelease();
+		} else {
+			g_Vars.lvupdate240 = 0;
+		}
+	}
+#endif
+
+#ifndef PLATFORM_N64
+	// Determinism harness (port/src/det.c): while recording or replaying, pin
+	// lvupdate240 to a fixed 1/60 step here, before the lvupdate60 / lvframe*
+	// derivation, so everything below advances identically on both runs.
+	// No-op otherwise.
+	detPinTimestep();
+#endif
 
 	g_Vars.lvupdate60 = g_Vars.lvupdate240 + g_Vars.lvupdate240rem;
 	g_Vars.lvupdate240rem = g_Vars.lvupdate60 & 3;
@@ -2441,6 +2666,9 @@ void lvTick(void)
 
 			if (elapsed < TICKS(g_MpTimeLimit60) && nexttime >= TICKS(g_MpTimeLimit60)) {
 				// Match is ending due to time limit reached
+#ifndef PLATFORM_N64
+				if (g_NetMode != NETMODE_CLIENT) // netplay: the host ends it (SVC_STAGE_END)
+#endif
 				mainEndStage();
 			}
 
@@ -2493,6 +2721,12 @@ void lvTick(void)
 					}
 				}
 			}
+
+#ifndef PLATFORM_N64
+			if (g_NetMode == NETMODE_CLIENT) {
+				g_NumReasonsToEndMpMatch = 0; // netplay: match end is the host's call
+			}
+#endif
 
 			if (g_NumReasonsToEndMpMatch > 0 && numdying == 0) {
 				mainEndStage();
@@ -2610,10 +2844,36 @@ void lvTickPlayer(void)
 	zdiff = g_Vars.currentplayer->prop->pos.z - g_Vars.currentplayer->bondprevpos.z;
 
 	g_Vars.currentplayerstats->distance += sqrtf(xdiff * xdiff + zdiff * zdiff);
+
+#ifndef PLATFORM_N64
+	// netplay (Kai be46717): spectate camera override after physics, for the
+	// local pawn only (remote pawns tick here too on the host). A client with
+	// no pawn yet runs the auto-update on render order 0 so it can watch.
+	if (g_NetMode && g_NetLocalClient
+			&& (g_Vars.currentplayer == g_NetLocalClient->player
+				|| (g_NetMode == NETMODE_CLIENT && !g_NetLocalClient->player
+					&& g_NetLocalClient->is_spectator && g_Vars.currentplayerindex == 0))) {
+		netSpectateAutoUpdate();
+		netSpectateApply();
+	}
+#endif
 }
 
 void lvStop(void)
 {
+#ifndef PLATFORM_N64
+	// netplay: the player structs die with the stage pool below; a netclient
+	// binding kept across this point is a dangling pointer the per-tick net
+	// code reads next frame. Bindings come back at the next stage load.
+	if (g_NetMode) {
+		s32 i;
+		for (i = 0; i <= NET_MAX_CLIENTS; ++i) {
+			g_NetClients[i].player = NULL;
+		}
+		netSpectateStop();
+	}
+#endif
+
 	paksStop(true);
 
 	if (g_MiscAudioHandle && sndGetState(g_MiscAudioHandle)) {

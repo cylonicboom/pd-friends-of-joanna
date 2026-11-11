@@ -29,11 +29,15 @@
 #include "utils.h"
 #include "game/mplayer/setup.h"
 #include "ext_tex.h"
+#include "watchdog.h"
 #include "skinmatch.h"
 #include "mpk.h"
 #include "textrace.h"
 #include "game/luaai.h"
+#include "det.h"
 #include "prof.h"
+#include "net/net.h"
+#include "net/netupnp.h"
 
 u32 g_OsMemSize = 0;
 s32 g_OsMemSizeMb = 256;
@@ -125,6 +129,17 @@ static void gameInit(void)
 static void cleanup(void)
 {
 	sysLogPrintf(LOG_NOTE, "shutdown");
+	if (!g_NameTraceExiting) {
+		g_NameTraceExiting = 1 + sysQuitRequested();
+	}
+	nameTracef("cleanup: atexit shutdown begins (exit=%d: 1 plain exit, 2 window close, 3 signal)", g_NameTraceExiting);
+	nameTraceDumpSeats("cleanup before netDisconnect");
+	texTraceDump();
+	// netplay: leave the session cleanly (flushes the diag log) and finish the
+	// async UPnP unmap (bounded, only when a mapping exists).
+	netDisconnect();
+	netUpnpShutdown();
+	nameTraceDumpSeats("cleanup before flush");
 	inputSaveBinds();
 	// inputSaveBinds only refreshes the in-memory bind strings the config
 	// table points at, so nothing has marked pd.ini dirty. Shutdown has
@@ -158,6 +173,27 @@ static void handleTermSignal(int sig)
 int main(int argc, const char **argv)
 {
 	sysInitArgs(argc, argv);
+
+	// reads a save file off disk and exits before anything is initialised
+	if (sysArgCheck("--save-dump")) {
+		saveDumpFromArgs();
+	}
+
+	// --captain-key <pak|serial>: the pak's pk: principal from pd.ini, then
+	// exit. Needs the save dir resolved and pd.ini parsed, nothing else - no
+	// ROM, no window. Log lines go to stderr so stdout is just the answer.
+	if (sysArgCheck("--captain-key")) {
+		g_SysLogToStderr = 1;
+		sysInit();
+		fsInit();
+		configInit();
+		netCaptainKeyCli();
+	}
+
+	// the asset command line owns stdout; see assetCliFromArgs in pdmain.c
+	if (sysArgCheck("--asset") || sysArgCheck("--asset-probe")) {
+		g_SysLogToStderr = 1;
+	}
 
 	if (!sysArgCheck("--no-crash-handler")) {
 		crashInit();
@@ -284,11 +320,27 @@ int main(int argc, const char **argv)
 		g_StageNum = STAGE_TITLE;
 	}
 
+	if (g_NetJoinLatch || g_NetHostLatch) {
+		// netplay: going straight into a session - default to profile 0 and
+		// skip the intro so the latch is consumed at the main menu.
+		if (sysArgGetInt("--profile", -1) < 0) {
+			g_FileAutoSelect = 0;
+		}
+		g_StageNum = STAGE_CITRAINING;
+	}
+
 	if (g_StageNum != STAGE_TITLE) {
 		sysLogPrintf(LOG_NOTE, "boot stage set to 0x%02x", g_StageNum);
 	}
 
+	// --detrec <file> / --detplay <file> [--det-exit]: determinism harness
+	// (port/src/det.c). Starts at boot so a headless run can record or verify
+	// without a console.
+	detInitFromArgs();
+
+	if (sysArgGetInt("--profile", -1) >= 0 || !(g_NetJoinLatch || g_NetHostLatch)) {
 	g_FileAutoSelect = sysArgGetInt("--profile", -1);
+	}
 	if (g_FileAutoSelect >= 0) {
 		sysLogPrintf(LOG_NOTE, "player profile set to %d", g_FileAutoSelect);
 	}

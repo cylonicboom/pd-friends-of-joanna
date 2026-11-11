@@ -340,6 +340,14 @@ struct prop {
 	/*0x3f*/ u8 active : 1;
 	/*0x40*/ struct wallhit *opawallhits; // opaque
 	/*0x44*/ struct wallhit *xluwallhits; // translucent
+#ifndef PLATFORM_N64
+  // netplay (from Kai be46717): 1-based index into g_Vars.props handed out at
+  // stage start by netSyncIdsAllocate; the wire names props by it. 0 = never
+  // networked (client-local). Full owner index for explosions / projectiles /
+  // destructibles; -1 = unset, fall back to the obj->hidden nibble.
+  /*net*/ u32 syncid;
+  /*net*/ s16 ownerplayernum;
+#endif
 };
 
 struct packedpad {
@@ -397,6 +405,16 @@ struct model;
 struct anim {
 	/*0x00*/ s16 animnum;
 	/*0x02*/ s16 animnum2;
+  // Which animation parts take the OUTGOING animation whole instead of the
+  // current one - a bit per animpart, and zero for the ordinary behaviour of
+  // every animation this engine has ever played.
+  //
+  // It is how a one shot is played on the upper body only: the arms take the
+  // punch or the reload while the legs carry on with the walk that was already
+  // running, because the walk is still in the second slot and still advancing
+  // at its own speed. See modelUpdateChrNodeMtx(), which is where a node
+  // chooses, and ANIMSPLIT_LOWERBODY for the mask itself.
+  /*ext*/ u32 splitmask;
 	/*0x04*/ u8 frameslot1;
 	/*0x05*/ u8 frameslot2;
 	/*0x06*/ u8 frameslot3;
@@ -1141,6 +1159,39 @@ struct act_skjump {
 	/*0x4c*/ s32 total60;
 	/*0x50*/ f32 ground;
 };
+
+#ifndef PLATFORM_N64
+// One entry of a networked chr's client-side pose interpolation ring
+// (chrdata.netsnaps). Populated from SVC_PROP_MOVE (netmsg.c) stamped with
+// the local receive tick; consumed every frame by netChrInterpolate (net.c),
+// which reconstructs the whole facing pose (position + body yaw + aim) for
+// one consistent past instant. NET_SNAPSHOT_COUNT (net.h) entries, allocated
+// lazily out of line on the first recorded snapshot (MEMPOOL_STAGE), so only
+// chrs a CLIENT interpolates pay for it. From Kai be46717.
+struct chrnetsnap {
+	u32 tick;            // local g_NetTick when this snapshot arrived (0 = empty)
+	struct coord pos;    // wire world position
+	f32 yrot;            // body yaw (radians)
+	f32 angleoffset;     // waist twist decoupling facing from move dir (aibot)
+	f32 aimupback;       // upper-body aim joints (gun direction)
+	f32 aimsideback;
+	f32 aimuplshoulder;
+	f32 aimuprshoulder;
+	s16 animnum;         // leg/body animation at this instant (0 = none)
+	s16 framea;          // anim frame index at this instant
+	f32 speed;           // anim playback speed at this instant
+	f32 loopframe;       // host's loop-back frame (animflags & NETANIM_LOOPING)
+	s16 endframe;        // host's end frame, -1 = plays to the last frame
+	u8 animflags;        // NETANIM_* - is the host's anim looping / end-clamped
+	u8 loopmerge;        // host's loop-back blend time
+	RoomNum rooms[8];    // wire room membership at this instant
+};
+#ifdef __cplusplus
+static_assert(sizeof(struct chrnetsnap) == 72, "chrnetsnap layout changed - audit netChrRecordSnapshot/netChrInterpolate and the ring alloc in net.c");
+#else
+_Static_assert(sizeof(struct chrnetsnap) == 72, "chrnetsnap layout changed - audit netChrRecordSnapshot/netChrInterpolate and the ring alloc in net.c");
+#endif
+#endif
 
 struct chrdata {
 	/*0x000*/ s16 chrnum;
@@ -4358,6 +4409,23 @@ struct mpsetup {
 	// Used to restore the non-player bits of chrslots upon entering Combat
 	// Simulator, after playing Co-Op/Counter-Op with a human sim.
 	u16 storedbotbits;
+  // netplay (Kai be46717): the port-only Combat Sim options Kai's wire carries
+  // in SVC_STAGE_START / CLC_ADMIN_SETUP. INERT HERE - no fojo menu sets them
+  // and no scenario reads them (Kai's Graffiti / Zones / Race / global Lives /
+  // static spawns are not ported). They exist so the message layout stays
+  // Kai's; a fojo host and client only ever exchange zeros.
+  u8 kohstatichill;
+  u8 ctcteambase[4];
+  u8 htbstaticpad;
+  u8 htmstaticpad;
+  u8 paintclaimtime;
+  u8 zonescoretime;
+  u8 zonecapturetime;
+  u8 elimlivesmode;
+  u8 elimlives;
+  u8 racelaps;
+  u8 racepitytime;
+  u8 respawndelay;
 #endif
 };
 

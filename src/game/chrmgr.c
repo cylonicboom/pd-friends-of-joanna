@@ -59,10 +59,18 @@ void chrmgrConfigure(s32 numchrs)
 	g_ChrSlotCount = playermgrBudgetCount() + numchrs + 10; // fojo: MAX_PLAYERS in a team mission
 	g_ChrSlotStore = mempAlloc(ALIGN16(g_ChrSlotCount * sizeof(struct chrdata)), MEMPOOL_STAGE);
 
-	for (i = 0; i < g_NumChrSlots; i++) {
-		g_ChrSlots[i].chrnum = -1;
-		g_ChrSlots[i].model = NULL;
-		g_ChrSlots[i].prop = NULL;
+#ifndef PLATFORM_N64
+	// Zero the whole slot array. MEMPOOL_STAGE is rewound, never cleared, so
+	// slots otherwise start as whatever the PREVIOUS stage left at this pool
+	// offset - and chrInit is field-by-field, leaving the port-appended fields
+	// (the netplay snapshot ring pointer among them) on those stale bytes.
+	memset(g_ChrSlotStore, 0, g_ChrSlotCount * sizeof(struct chrdata));
+#endif
+
+	for (i = 0; i < g_ChrSlotCount; i++) {
+		g_ChrSlotStore[i].chrnum = -1;
+		g_ChrSlotStore[i].model = NULL;
+		g_ChrSlotStore[i].prop = NULL;
 	}
 
 	g_NumChrs = 0;

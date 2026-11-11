@@ -915,7 +915,7 @@ s32 netConsoleExec(const char *line, s32 fromchat);
 static int l_pd_console(lua_State *L)
 {
 	const char *line = luaL_checkstring(L, 1);
-	lua_pushboolean(L, 0); // no server console below net
+	lua_pushboolean(L, netConsoleExec(line, 0) != 0);
 	return 1;
 }
 

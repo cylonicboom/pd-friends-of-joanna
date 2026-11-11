@@ -26,7 +26,9 @@
 #include "audio.h"
 #include "input.h"
 #include "mixer.h"
+#include "net/net.h"
 #include "prof.h"
+#include "net/netupnp.h"
 
 /*
  * private typedefs and defines
@@ -242,6 +244,30 @@ void schedSubmitTask(OSSched *sc, OSScTask *t)
 void schedStartFrame(OSSched *sc)
 {
 	videoStartFrame();
+	PROF_END();
+	// netplay (Kai be46717): poll ENet and apply inbound state before the
+	// game tick. The session caps the render rate (default 120) because
+	// g_NetTick advances once per rendered frame.
+	if (g_Vars.diffframe60) {
+		if (g_NetMode) {
+			videoCapFramerate(videoGetNetplayFramerateLimit());
+			PROF_BEGIN(PROF_Z_NET_START);
+			netStartFrame();
+			PROF_END();
+		} else {
+			videoCapFramerate(0);
+		}
+		// the server console: --console lines from the terminal, any mode
+		netConsoleTick();
+		// the intercom: --api-port datagrams, any mode
+		netApiTick();
+		// Net.Verify=required: held joins past the timeout are denied
+		netVerifyTick();
+		// the standing list: re-read Captain.StandingFile when the sidecar rewrote it
+		netCaptainStandingTick();
+		// --dedicated: keep the host's pawn a ghost on every machine
+		netGhostTick();
+	}
 }
 
 void schedAudioFrame(OSSched *sc)
@@ -296,6 +322,16 @@ void schedEndFrame(OSSched *sc)
 	joyStartReadData(&g_PiMesgQueue);
 	joyReadData();
 	joy00014238();
+
+	// netplay: write this tick's moves / state and flush to ENet. The UPnP
+	// pump sits outside the g_NetMode gate so a DeletePortMapping after
+	// "stop hosting" keeps ticking; it is a no-op when idle.
+	if (g_Vars.diffframe60) {
+		PROF_BEGIN(PROF_Z_NET_END);
+		netEndFrame();
+		PROF_END();
+	}
+	netUpnpTick();
 
 	sndHandleRetrace();
 	schedAudioFrame(sc);

@@ -1,0 +1,210 @@
+#!/bin/bash
+# nettest: run a host and N clients against each other, then say what it proved.
+#
+#   tools/nettest/nettest run <scenario> [--secs N] [--build DIR] [--basedir DIR] [--no-xvfb]
+#   tools/nettest/nettest verdict <rundir>
+#   tools/nettest/nettest index
+#   tools/nettest/nettest list
+#
+# A scenario is a file in scenarios/ that sets a few variables (see
+# scenarios/README). Every process gets its own folder under runs/<ts>-<scenario>/
+# with its own scripts/init.lua (the pad driver), its log (out.txt) and its
+# netplay diag CSV (diag.csv). netverdict.py reads those and writes verdict.json
+# plus a zero-byte PASS or FAIL; mkindex.py rewrites index.js for dashboard.html.
+#
+# Nothing here is a daemon. Nothing deletes. runs/ is scratch and gitignored.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(cd "$HERE/../.." && pwd)
+RUNS=${NETTEST_RUNS:-$HERE/runs}
+
+usage() { sed -n 2,14p "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+run) ;;
+verdict) exec python3 "$HERE/netverdict.py" "${1:?rundir}" ;;
+index) exec python3 "$HERE/mkindex.py" "$RUNS" ;;
+list) ls -1t "$RUNS" 2>/dev/null | head -20; exit 0 ;;
+*) usage ;;
+esac
+
+SCENARIO=${1:?scenario}; shift
+SECS=""; BUILD=${NETTEST_BUILD:-}; BASEDIR=${NETTEST_BASEDIR:-}; XVFB=auto
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --secs) SECS=$2; shift 2 ;;
+  --build) BUILD=$2; shift 2 ;;
+  --basedir) BASEDIR=$2; shift 2 ;;
+  --no-xvfb) XVFB=no; shift ;;
+  --xvfb) XVFB=yes; shift ;;
+  *) echo "unknown arg $1"; usage ;;
+  esac
+done
+
+# ---- scenario ---------------------------------------------------------------
+SCEN="$HERE/scenarios/$SCENARIO.sh"
+[ -f "$SCEN" ] || { echo "no scenario $SCEN"; exit 2; }
+# defaults a scenario may override
+TEAM_STAGE=0            # solo stage index (0 = Defection)
+TEAM_ROLES="b,c"        # role per wire seat: b operative, c coop, a anti, n none
+TEAM_DIFF=0
+CLIENTS=1               # remote clients to start
+RUN_SECS=120            # wall time per run
+CLIENT_DELAY=18         # seconds the host gets before the first client starts
+INTRO_GRAB_AT=7         # seconds after the last client launch to grab the intro frame
+HOST_DRIVER=walker      # scripts/<name>.lua used as each process's init.lua
+CLIENT_DRIVER=walker
+EXTRA_HOST_ARGS=""
+EXTRA_CLIENT_ARGS=""
+EXPECT_LOOP=0           # 1: every machine must go mission -> hub -> mission (back-to-the-lobby)
+CLIENT1_SECS=""         # cl1's lifetime, if shorter than the run (it leaves mid-mission)
+LATE_CLIENT_AT=""       # seconds after the host launch to start one more client, "late"
+EXPECT_REJOIN=0         # 1: the late client must get in after cl1 left (host-left-alone)
+PORT=27150
+WATCHDOG=25
+. "$SCEN"
+[ -n "$SECS" ] && RUN_SECS=$SECS
+# another session on the same box may hold :90 and the port (the X socket is
+# abstract, so it clashes across pid namespaces even with no lock file)
+D0=${NETTEST_DISPLAY:-90}
+[ -n "$NETTEST_PORT" ] && PORT=$NETTEST_PORT
+
+# ---- binary + basedir --------------------------------------------------------
+if [ -z "$BUILD" ]; then
+  for d in "$REPO/build" "$HOME/fn-build" "$REPO/../build"; do
+    [ -d "$d" ] && ls "$d"/pd.* >/dev/null 2>&1 && { BUILD=$d; break; }
+  done
+fi
+BIN=$(ls "$BUILD"/pd.* 2>/dev/null | grep -v '\.dSYM\|\.debug' | head -1)
+[ -x "${BIN:-/nonexistent}" ] || { echo "no pd binary under ${BUILD:-?} (--build DIR)"; exit 2; }
+[ -n "$BASEDIR" ] || { echo "need --basedir DIR (or NETTEST_BASEDIR): the data dir with the rom + mods"; exit 2; }
+
+if [ "$XVFB" = auto ]; then
+  if [ "$(uname)" = Linux ] && command -v Xvfb >/dev/null; then XVFB=yes; else XVFB=no; fi
+fi
+
+TS=$(date +%Y%m%d-%H%M%S)
+RUN="$RUNS/$TS-$SCENARIO"
+mkdir -p "$RUN"
+SHA=$(git -C "$REPO" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)
+
+# roles -> json list the verdict reads (b=3 c=1 a=2 n=0), normalised the way
+# the engine does (netTeamNormaliseRoles): first b wins, a later b is co-op,
+# no b makes seat 0 the operative, and the host's seat 0 is never empty
+ROLES_JSON=$(python3 - "$TEAM_ROLES" <<'PY'
+import sys
+m={'b':3,'o':3,'c':1,'a':2,'n':0}
+r=[m.get(ch,0) for ch in sys.argv[1].replace(',', '') if ch.strip()]
+r=(r+[0,0,0,0])[:4]
+seen=False
+for i,v in enumerate(r):
+    if v==3:
+        if seen: r[i]=1
+        seen=True
+if not seen: r[0]=3
+elif r[0]==0: r[0]=1
+print('['+','.join(map(str,r))+']')
+PY
+)
+STAGENUM=$(python3 - "$TEAM_STAGE" <<'PY'
+import sys
+# g_SoloStages order: stagenum of each solo stage index (constants.h STAGE_*)
+stages=[0x30,0x33,0x22,0x2c,0x1d,0x1e,0x2f,0x35,0x19,0x27,0x31,0x1c,0x21,0x38,0x2d,0x34,0x2a,0x37,0x09,0x16,0x4f]
+i=int(sys.argv[1]); print('0x%02x' % stages[i] if 0<=i<len(stages) else '')
+PY
+)
+
+cat > "$RUN/run.json" <<JSON
+{"scenario":"$SCENARIO","started":$(date +%s),"secs":$RUN_SECS,"sha":"$SHA","clients":$CLIENTS,
+ "stageindex":$TEAM_STAGE,"stagenum":"$STAGENUM","roles":$ROLES_JSON,"difficulty":$TEAM_DIFF,
+ "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","expect_loop":$EXPECT_LOOP,"expect_rejoin":$EXPECT_REJOIN}
+JSON
+
+launch() { # name display secs driver args...
+  local name=$1 disp=$2 secs=$3 driver=$4; shift 4
+  local d="$RUN/$name"
+  mkdir -p "$d/scripts"
+  { echo "NETTEST = { name = \"$name\", host = $([ "$name" = host ] && echo true || echo false) }";
+    cat "$HERE/scripts/$driver.lua"; } > "$d/scripts/init.lua"
+  ln -sfn "$BIN" "$d/pd"
+  (
+    cd "$d" || exit 1
+    export LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE-1} SDL_AUDIODRIVER=${SDL_AUDIODRIVER-dummy} LP_NUM_THREADS=${LP_NUM_THREADS-1}
+    local xpid=""
+    if [ "$XVFB" = yes ]; then
+      # our own Xvfb, not xvfb-run: xvfb-run mints an auth cookie, which keeps
+      # the frame grab (import) out. a bare Xvfb takes local clients as is.
+      Xvfb ":$disp" -screen 0 320x240x24 -nolisten tcp > "$d/xvfb.txt" 2>&1 &
+      xpid=$!
+      export DISPLAY=":$disp"
+      sleep 1
+    fi
+    timeout "$secs" ./pd --basedir "$BASEDIR" --no-sound --lua-ai --no-upnp --no-advertise \
+      --log --netdiag "$d/diag.csv" --watchdog "$WATCHDOG" "$@" > "$d/out.txt" 2>&1
+    echo "exit $?" > "$d/EXIT"
+    [ -n "$xpid" ] && kill "$xpid" 2>/dev/null
+  ) &
+}
+
+echo "nettest: $SCENARIO -> $RUN ($RUN_SECS s, $CLIENTS client(s), xvfb=$XVFB)"
+pkill -x "$(basename "$BIN")" 2>/dev/null; pkill -x pd 2>/dev/null
+# stale displays from a run that was cut short keep our numbers (and may carry an auth cookie)
+for i in $(seq 0 "$CLIENTS"); do pkill -f "Xvfb :$((D0 + i)) " 2>/dev/null; done; sleep 1
+for i in $(seq 0 "$CLIENTS"); do rm -f "/tmp/.X$((D0 + i))-lock" 2>/dev/null; done
+
+launch host "$D0" "$RUN_SECS" "$HOST_DRIVER" --host --port "$PORT" \
+  --team "$TEAM_STAGE" --team-roles "$TEAM_ROLES" --team-diff "$TEAM_DIFF" --team-wait "$CLIENTS" $EXTRA_HOST_ARGS
+sleep "$CLIENT_DELAY"
+for i in $(seq 1 "$CLIENTS"); do
+  secs=$((RUN_SECS - CLIENT_DELAY))
+  [ "$i" = 1 ] && [ -n "$CLIENT1_SECS" ] && secs=$CLIENT1_SECS
+  launch "cl$i" $((D0 + i)) "$secs" "$CLIENT_DRIVER" --connect "127.0.0.1:$PORT" $EXTRA_CLIENT_ARGS
+  sleep 2
+done
+if [ -n "$LATE_CLIENT_AT" ]; then
+  # one more client, after the others: a background so the frame grabs below still run
+  (
+    late=$((CLIENTS + 1))
+    sleep $((LATE_CLIENT_AT - CLIENT_DELAY - 2 * CLIENTS))
+    launch "cl$late" $((D0 + late)) $((RUN_SECS - LATE_CLIENT_AT)) "$CLIENT_DRIVER" --connect "127.0.0.1:$PORT" $EXTRA_CLIENT_ARGS
+    wait
+  ) &
+fi
+
+# a picture of every display late in the run: the diag can't tell a black
+# screen from a drawn one (the sim runs either way). ImageMagick's import,
+# when there is one; the verdict SKIPs the check otherwise.
+if [ "$XVFB" = yes ] && command -v import >/dev/null; then
+  (
+    # the clock started at the host launch; we are CLIENT_DELAY + 2s/client in
+    w=$(( RUN_SECS * 3 / 4 - CLIENT_DELAY - 2 * CLIENTS )); [ "$w" -lt 5 ] && w=5
+    sleep "$w"
+    grab() { # dir display
+      local try
+      for try in 1 2 3; do
+        if import -display ":$2" -window root "$1/frame.png" 2>> "$1/import.txt"; then return 0; fi
+        sleep 2
+      done
+    }
+    grab "$RUN/host" "$D0"
+    for i in $(seq 1 "$CLIENTS"); do grab "$RUN/cl$i" $((D0 + i)); done
+  ) &
+  # and one early, while the intro should be playing on every machine
+  (
+    sleep "$INTRO_GRAB_AT"
+    for i in $(seq 1 "$CLIENTS"); do
+      import -display :$((D0 + i)) -window root "$RUN/cl$i/frame-intro.png" 2>> "$RUN/cl$i/import.txt"
+    done
+    import -display ":$D0" -window root "$RUN/host/frame-intro.png" 2>> "$RUN/host/import.txt"
+  ) &
+fi
+wait
+python3 - "$RUN/run.json" <<'PY'
+import json,sys,time
+p=sys.argv[1]; d=json.load(open(p)); d['finished']=int(time.time()); json.dump(d,open(p,'w'))
+PY
+python3 "$HERE/netverdict.py" "$RUN"
+rc=$?
+python3 "$HERE/mkindex.py" "$RUNS" >/dev/null
+exit $rc

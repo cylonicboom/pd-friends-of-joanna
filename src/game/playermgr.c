@@ -19,6 +19,7 @@
 #include "game/menu.h"
 #include "game/activemenu.h"
 #ifndef PLATFORM_N64
+#include "net/net.h"
 #endif
 #include "game/chraction.h"
 #include "game/inv.h"
@@ -255,6 +256,14 @@ s32 playermgrAllocatePlayers(s32 playercount)
 		setCurrentPlayerNum(g_Vars.bondplayernum);
 		g_Vars.bond = g_Vars.players[g_Vars.bondplayernum];
 		}
+
+#ifndef PLATFORM_N64
+	// netplay (Kai be46717): bind each connected client to its seat. Not in
+	// the hub / title - those seat one local player regardless of the session.
+	if (g_NetMode && g_StageNum != STAGE_TITLE && g_StageNum != STAGE_CITRAINING) {
+		netPlayersAllocate();
+	}
+#endif
 
 	sysLogPrintf(LOG_NOTE, "playermgrAllocatePlayers -> %d: players={%p,%p,%p,%p} coop=%p anti=%p parked={%p,%p,%p,%p} curcoop=%d",
 		playercount, g_Vars.players[0], g_Vars.players[1], g_Vars.players[2], g_Vars.players[3],
@@ -1095,6 +1104,14 @@ void playermgrShuffle(void)
 		g_Vars.playerorder[i] = i;
 	}
 
+#ifndef PLATFORM_N64
+	// netplay: the render order is part of how the local viewport is found
+	// (lvRender's viewdiscarded); keep it fixed in a session.
+	if (g_NetMode) {
+		return;
+	}
+#endif
+
 	// Randomly swap numbers with later elements
 	for (i = 0; i < MAX_PLAYERS - 1; i++) {
 		s32 otherindex = rngRandom() % (MAX_PLAYERS - i);
@@ -1301,6 +1318,9 @@ s32 playermgrAddPlayer(void)
 	g_Vars.playerstats[n].mpindex = n;
 	g_PlayerConfigsArray[n].contpad1 = n;
 	g_PlayerConfigsArray[n].contpad2 = 0;
+#ifndef PLATFORM_N64
+	netMpConfigFixLocalPads(n);
+#endif
 	mpCalculatePlayerTitle(&g_PlayerConfigsArray[n]);
 	g_PlayerConfigsArray[n].newtitle = g_PlayerConfigsArray[n].title;
 

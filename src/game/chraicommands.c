@@ -56,6 +56,13 @@
 #include "lib/libc/ll.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "net/net.h"
+#include "prof.h"
+#endif
+#ifdef PLATFORM_N64
+#define netGhostUnsetMask(chr, flags) (flags) // no netplay on N64
+#endif
 
 /**
  * @cmd 0000
@@ -3703,10 +3710,26 @@ bool aiChrUnsetChrflag(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	u32 flags = (cmd[4] << 16) | (cmd[5] << 8) | cmd[6] | (cmd[3] << 24);
-	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	u32 chrId = cmd[2];
+	struct chrdata *chr;
+
+	if (isChrIdMpHumanHench(chrId)) {
+		struct player** playerpool = getPlayerPool(chrId);
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (!playerpool[g_Vars.playerorder[i]]) {
+				continue;
+			}
+			chr = playerpool[g_Vars.playerorder[i]]->prop->chr;
+			if (chr) {
+				chr->chrflags &= ~netGhostUnsetMask(chr, flags);
+			}
+		}
+	} else {
+		chr = chrFindById(g_Vars.chrdata, cmd[2]);
 
 	if (chr) {
-		chr->chrflags &= ~flags;
+			chr->chrflags &= ~netGhostUnsetMask(chr, flags);
+		}
 	}
 
 	g_Vars.aioffset += 7;
@@ -5101,6 +5124,23 @@ bool aiEndLevel(void)
  */
 bool ai00dd(void)
 {
+#ifndef PLATFORM_N64
+	// netplay: a client's bg scripts run too (they hand out equipment), but
+	// the cutscene state is the host's: it arrives over SVC_CUTSCENE. ending
+	// it here put the client into gameplay while the host still held the
+	// intro (its segment-1 ailist waits on frames the client's didn't).
+	if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
+		// hold the list here until the host's scene has ended, so what
+		// follows (un-hides, the post-cutscene state) lands when it does
+		// on the host. a scene the wire never showed us is not waited on.
+		if (g_Vars.tickmode == TICKMODE_CUTSCENE
+				|| (netCutsceneStarted(g_CutsceneAnimNum) && !netCutsceneEnded(g_CutsceneAnimNum))) {
+			return true;
+		}
+		g_Vars.aioffset += 2;
+		return false;
+	}
+#endif
 	playerEndCutscene();
 	g_Vars.aioffset += 2;
 	return false;
@@ -5137,6 +5177,23 @@ bool aiSetCameraAnimation(void)
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
 	s16 anim_id = cmd[3] | (cmd[2] << 8);
 
+#ifndef PLATFORM_N64
+	// netplay: see ai00dd - the host's SVC_CUTSCENE mirror starts (and
+	// re-points) the client's cutscene. a local start would race it with a
+	// segment the host may already have skipped.
+	if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
+		// hold the list here until the host's mirror has started this very
+		// scene (or already shown and ended it - a skip that beat us here),
+		// so the choreography after this command - hides, the jumpship, the
+		// chr anims - runs in step with the scene instead of racing it.
+		if (!netCutsceneStarted(anim_id)) {
+			return true;
+		}
+		netCutsceneScriptStarted(anim_id);
+		g_Vars.aioffset += 4;
+		return false;
+	}
+#endif
 	playerStartCutscene(anim_id);
 
 	if (g_Vars.currentplayer->haschrbody == false) {
@@ -5155,8 +5212,28 @@ bool aiSetCameraAnimation(void)
 bool aiIfInCutscene(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	bool incutscene = g_Vars.in_cutscene;
 
-	if (g_Vars.in_cutscene) {
+#ifndef PLATFORM_N64
+	// netplay: on a client the scene is the host's. in_cutscene comes from
+	// the LOCAL frame counter, and a client whose sim runs ahead of the
+	// host's (or behind) finishes the anim at a different net tick - its
+	// intro list then un-hid the seats seconds before the host's did. the
+	// wire's word instead: the scene runs until the host ends it or starts
+	// the next one.
+	// and the scene asked about is the one this script started, not the one
+	// the wire is on now: after the host cuts to shot 2, "is shot 2 running"
+	// held the shot-1 list through all of shot 2.
+	if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME() && g_Vars.tickmode == TICKMODE_CUTSCENE) {
+		s16 anim = netCutsceneScriptAnim();
+		if (anim < 0) {
+			anim = g_CutsceneAnimNum;
+		}
+		incutscene = netCutsceneStarted(anim) && !netCutsceneEnded(anim);
+	}
+#endif
+
+	if (incutscene) {
 		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[2]);
 	} else {
 		g_Vars.aioffset += 3;

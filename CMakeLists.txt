@@ -231,6 +231,32 @@ add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wno-pointer-sign>)
 
 # C++ specific flags
 add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-function>)
+# types.h is a C header with members named after the types they hold
+# (struct filedataptr { u8 *u8; u32 *u32; }, audioparam, a union). Valid C;
+# C++ says the member changes what the name means in the struct's scope, and
+# GCC 13+ makes that an error by default. The debugger (imgui_overlay.cpp,
+# imgui_skinmatch.cpp) includes it through bss.h, so Linux CI died there
+# while clang, which does not diagnose it, built the same files on the mac.
+# Renaming vanilla struct members is not worth it; the flag is.
+# Before 13 the diagnostic is not a warning anybody can name - it is only
+# under -fpermissive - and gcc 11 swallows the unknown -Wno-changes-meaning
+# without a word, so a flag check passes and nothing changes (ubuntu-22.04,
+# the i686 job). Scope -fpermissive to the files that include the header
+# rather than loosening every C++ file in the build - so a new .cpp that
+# includes bss.h or types.h must be added here, or only i686-linux breaks.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+    set_source_files_properties(
+      "${CMAKE_SOURCE_DIR}/port/src/imgui_overlay.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/imgui_skinmatch.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/imgui_extoptions.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/imgui_profiles.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/imgui_netplay.cpp"
+      PROPERTIES COMPILE_OPTIONS "-fpermissive")
+  else()
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-changes-meaning>)
+  endif()
+endif()
 
 # Platform-specific flags
 if (APPLE)
@@ -281,7 +307,9 @@ list(APPEND LIBS "${GL_LIBRARY}")
 # Platform-specific extra libs
 if(NOT EXTRA_LIBRARIES)
   if(WIN32)
-    set(EXTRA_LIBRARIES dbghelp -static-libstdc++)
+    # ws2_32: enet's sockets (port/external/enet.c, ENET_NO_PRAGMA_LINK so no
+    # #pragma comment(lib)); winmm: enet's timer (timeGetTime/timeBeginPeriod)
+    set(EXTRA_LIBRARIES dbghelp ws2_32 winmm -static-libstdc++)
   elseif(NINTENDO_SWITCH)
     set(EXTRA_LIBRARIES stdc++ pthread)
   else()

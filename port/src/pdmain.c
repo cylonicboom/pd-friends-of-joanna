@@ -21,6 +21,7 @@
 #include "game/gfxmemory.h"
 #include "game/lang.h"
 #include "game/luaai.h"
+#include "det.h"
 #include "game/lv.h"
 #include "game/mplayer/mplayer.h"
 #include "game/mplayer/setup.h"
@@ -91,6 +92,8 @@
 #include <PR/ultrasched.h>
 #include <string.h>
 #include <ultra64.h>
+#include "watchdog.h"
+#include "net/net.h"
 #include "prof.h"
 
 extern u32 g_NumModDirs;
@@ -1038,8 +1041,8 @@ void mainLoop(void)
 	if (g_StageNum == STAGE_CITRAINING && IS4MB()) {
 		g_StageNum = STAGE_4MBMENU;
 	}
-
-	rngSetSeed(osGetCount());
+  rngSetSeed(detBootSeed(osGetCount()));
+  rngCosmeticSetSeed(osGetCount()); // netplay: cosmetic stream, unsynced, may diverge
 
 	// Outer loop - this is infinite because ending is never changed
 	while (!ending) {
@@ -1289,8 +1292,15 @@ void mainTick(void)
 			gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0x0000, G_TX_LOADTILE, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
 			gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 0x0100, 6, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
 
+      // Determinism harness: capture (record) or overwrite (replay) this
+      // frame's joy ring, after joyDebugJoy consumed it and before anything
+      // reads it. No-op unless --detrec / --detplay.
+      detFrameBegin();
+
+      PROF_BEGIN(PROF_Z_FRAME_TICK);
 			lvTick();
 			playermgrShuffle();
+      PROF_END();
 
 			if (g_StageNum < STAGE_TITLE) {
         // Lua possession (controllable cube, pd.possess_spawn) freecam input —
@@ -1318,7 +1328,13 @@ void mainTick(void)
 				}
 			}
 
+      // Determinism harness: the sim for this frame is done; write the
+      // {inputs, hash} record, or compare against the recording.
+      detEndTick();
+
+      PROF_BEGIN(PROF_Z_LVRENDER);
 			gdl = lvRender(gdl);
+      PROF_END();
 
 			if (debugGetProfileMode() >= 2) {
 				gdl = profileRender(gdl);
@@ -1345,6 +1361,9 @@ void mainEndStage(void)
 {
 	sndStopNosedive();
 
+  // netplay: stop any spectate before the stage tears down (no-op otherwise)
+  netSpectateStop();
+
 	if (!g_MainIsEndscreen) {
 		pak0f11c6d0();
 		joyDisableTemporarily();
@@ -1357,7 +1376,11 @@ void mainEndStage(void)
 				setCurrentPlayerNum(i);
 
         teamCalculateAwards();
-        {
+        // netplay: awards are tallied for every seat (the host owns the
+        // stats), but only a LOCAL seat gets an endscreen pushed here - a
+        // remote pawn's menu is never drawn on this machine.
+        if (g_NetMode && g_Vars.currentplayer->isremote) {
+          continue;
 			}
         printf("mainEndStage: before endscreenPushTeam (player %d)\n", i);
         endscreenPushTeam();
@@ -1371,6 +1394,9 @@ void mainEndStage(void)
 			endscreenPrepare();
 			musicStartMenu();
 		}
+
+    // netplay: the host tells every client the stage is over (SVC_STAGE_END)
+    netServerStageEnd();
 	}
 
 	g_MainIsEndscreen = true;
@@ -1403,14 +1429,25 @@ void mainChangeToStage(s32 stagenum)
 	g_MainChangeToStageNum = stagenum;
 }
 
-s32 mainGetStageNum(void)
-{
-	return g_StageNum;
+s32 mainGetStageNum(void) { return g_StageNum; }
+
+void func0000e990(void) {
+  objectivesCheckAll();
+  objectivesDisableChecking();
+
+  // netplay: the mission end is HOST-authoritative. A client that genuinely
+  // completed only tells the host (CLC_STAGE_COMPLETE) and waits for
+  // SVC_STAGE_END; the host's outro plays for everyone via SVC_CUTSCENE and
+  // its mainEndStage ends the stage for all. A client reaching here with
+  // objectives incomplete is aborting or dying out: leave the session and end
+  // its own stage as plain solo.
+  if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
+    if (objectiveIsAllComplete()) {
+      netClientStageComplete();
+      return;
+    }
+    netDisconnect();
 }
 
-void func0000e990(void)
-{
-	objectivesCheckAll();
-	objectivesDisableChecking();
 	mainEndStage();
 }

@@ -2221,6 +2221,7 @@ s32 romdataInit(void)
 	const char *altRomName = sysArgGetString("--rom-file");
 	if (altRomName) {
 		romName = altRomName;
+		g_RomName = altRomName;
 	}
 
 	romdataLoadRom();

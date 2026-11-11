@@ -24,8 +24,6 @@
  */
 extern struct chrdata *g_ChrSlotStore;
 extern s32 g_ChrSlotCount;
-#define g_ChrSlots g_ChrSlotStore // rename shim: old spellings until every site moves
-#define g_NumChrSlots g_ChrSlotCount
 
 static inline s32 chrsGetNumSlots(void)
 {
