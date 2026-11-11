@@ -6,6 +6,7 @@
 #include "game/bondgrab.h"
 #include "game/bondmove.h"
 #include "game/bondwalk.h"
+#include "game/stancetuning.h"
 #include "game/cheats.h"
 #include "game/modspectate.h"
 #include "game/chraction.h"
@@ -498,6 +499,29 @@ bool bmoveIsAutoAimYEnabledForCurrentWeapon(void)
 
 	return bmoveIsAutoAimYEnabled();
 }
+
+#ifndef PLATFORM_N64
+/**
+ * COD Style Aiming: aim mode as a modern shooter has it. The crosshair stays
+ * in the centre and the gun comes up to it with a little zoom, and the player
+ * keeps moving, slower. Per player, like the other comfort settings.
+ */
+bool bmoveIsCodAiming(void)
+{
+	return PLAYER_EXTCFG().codaiming != 0;
+}
+
+/**
+ * Aim Lock, under COD Style Aiming: the crosshair is held in the centre and
+ * the aim stick turns the view, as the mouse always does there. Off, the
+ * stick moves the crosshair about the screen as it does in the game's own aim
+ * mode. Nothing without COD Style Aiming itself.
+ */
+bool bmoveIsCodAimLock(void)
+{
+	return PLAYER_EXTCFG().codaiming != 0 && PLAYER_EXTCFG().codaimlock != 0;
+}
+#endif
 
 bool bmoveIsInSightAimMode(void)
 {
@@ -1240,7 +1264,19 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 #ifndef PLATFORM_N64
 	if (allowmlook) {
 		inputMouseGetScaledDelta(&movedata.freelookdx, &movedata.freelookdy);
-		allowmcross = (PLAYER_EXTCFG().mouseaimmode == MOUSEAIM_CLASSIC) &&
+
+		// Lua SUPERHOT look continuity (pd.time_stop, from Kai): add the
+		// deltas lvTick banked on zero-tick frames so no mouse motion is lost.
+		// No extra scaling: mlookscale is already 4/lvupdate240, so the banked
+		// delta lands 1:1 on the frame it is released.
+		if (g_ChaosTimeStop && !g_Vars.currentplayer->isremote) {
+			movedata.freelookdx += g_ChaosLookBankX;
+			movedata.freelookdy += g_ChaosLookBankY;
+			g_ChaosLookBankX = 0.0f;
+			g_ChaosLookBankY = 0.0f;
+		}
+
+		allowmcross = (PLAYER_EXTCFG().mouseaimmode == MOUSEAIM_CLASSIC) && !bmoveIsCodAimLock() &&
 			(movedata.freelookdx || movedata.freelookdy || g_Vars.currentplayer->swivelpos[0] || g_Vars.currentplayer->swivelpos[1]);
 		if (movedata.invertpitch) {
 			movedata.freelookdy = -movedata.freelookdy;
@@ -1389,7 +1425,15 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 					if (optionsGetAimControl(g_Vars.currentplayerstats->mpindex) != AIMCONTROL_HOLD) {
 						for (i = 0; i < numsamples; i++) {
 							if (allowc1buttons && joyGetButtonsPressedOnSample(i, aimpad, aimallowedbuttons & Z_TRIG)) {
+#ifndef PLATFORM_N64
+								// The press is read and then dropped rather than
+								// queued: a stance she asked for during a reload
+								// is not one she still wants a second later.
+								if (!bwalkStanceIsLocked())
+#endif
+								{
 								g_Vars.currentplayer->insightaimmode = !g_Vars.currentplayer->insightaimmode;
+								}
 							}
 
 							aimonhist[i] = g_Vars.currentplayer->insightaimmode;
@@ -1712,6 +1756,15 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 						movedata.analogstrafe = c2stickx;
 						movedata.analogwalk = c2sticky;
 						movedata.unk14 = (c2stickx || c2sticky);
+#ifndef PLATFORM_N64
+					} else if (bmoveIsCodAiming()) {
+						// COD Style Aiming: still moving, at sixty percent.
+						// Forward and back stay with a scope's zoom, which
+						// has no other control.
+						movedata.analogstrafe = c2stickx * 0.6f;
+						movedata.analogwalk = canmanualzoom ? 0.f : c2sticky * 0.6f;
+						movedata.unk14 = (c2stickx || c2sticky);
+#endif
 					} else {
 						movedata.analogstrafe = 0.f;
 						movedata.analogwalk = 0.f;
@@ -1734,7 +1787,15 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 					if (optionsGetAimControl(g_Vars.currentplayerstats->mpindex) != AIMCONTROL_HOLD) {
 						for (i = 0; i < numsamples; i++) {
 							if (allowc1buttons && joyGetButtonsPressedOnSample(i, contpad1, aimbuttons & c1allowedbuttons)) {
+#ifndef PLATFORM_N64
+								// The press is read and then dropped rather than
+								// queued: a stance she asked for during a reload
+								// is not one she still wants a second later.
+								if (!bwalkStanceIsLocked())
+#endif
+								{
 								g_Vars.currentplayer->insightaimmode = !g_Vars.currentplayer->insightaimmode;
+								}
 							}
 
 							aimonhist[i] = g_Vars.currentplayer->insightaimmode;
@@ -1786,6 +1847,32 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 						movedata.digitalstepforward = !g_Vars.currentplayer->insightaimmode && (c1buttons & sumask);
 						movedata.digitalstepback = !g_Vars.currentplayer->insightaimmode && (c1buttons & sdmask);
 						movedata.canlookahead = (controlmode == CONTROLMODE_PC) && !g_Vars.currentplayer->insightaimmode && (c2stickx || c2sticky);
+
+#ifndef PLATFORM_N64
+						// COD Style Aiming: the movement keys keep working while
+						// aiming, as sixty percent walks on the analogue path,
+						// which is how the walk code takes a speed short of full
+						if (bmoveIsCodAiming() && g_Vars.currentplayer->insightaimmode && controlmode == CONTROLMODE_PC) {
+							if (canmanualzoom) {
+								// forward and back are the scope's zoom
+							} else if (c1buttons & sumask) {
+								movedata.analogwalk = 42.0f;
+							} else if (c1buttons & sdmask) {
+								movedata.analogwalk = -42.0f;
+							}
+
+							if (c1buttons & srmask) {
+								movedata.analogstrafe = 42.0f;
+							} else if (c1buttons & slmask) {
+								movedata.analogstrafe = -42.0f;
+							}
+
+							// the walk code takes the analogue strafe only with
+							// this set, and the forward speed only with that
+							movedata.unk14 = movedata.unk14 || movedata.analogstrafe != 0;
+							movedata.canlookahead = movedata.analogwalk != 0.0f || movedata.analogstrafe != 0.0f;
+						}
+#endif
 						movedata.cannaturalpitch = !g_Vars.currentplayer->insightaimmode;
 						movedata.speedvertadown = 0;
 						movedata.speedvertaup = 0;
@@ -1800,7 +1887,15 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 								movedata.analogwalk = 0;
 								movedata.analoglean = 0.f;
 							}
-							if (PLAYER_EXTCFG().mouseaimmode == MOUSEAIM_LOCKED || bgunGetWeaponNum(HAND_RIGHT) == WEAPON_HORIZONSCANNER) {
+							if (bmoveIsCodAimLock()) {
+								// Aim Lock: the aim stick turns the view as it
+								// does outside aim mode, the crosshair staying
+								// put, and the mouse with it. The fov scaling
+								// on that path is the lower sensitivity down
+								// the sights.
+								movedata.cannaturalpitch = true;
+								movedata.cannaturalturn = true;
+							} else if (PLAYER_EXTCFG().mouseaimmode == MOUSEAIM_LOCKED || bgunGetWeaponNum(HAND_RIGHT) == WEAPON_HORIZONSCANNER) {
 								movedata.cannaturalpitch = movedata.cannaturalpitch || (movedata.freelookdy != 0.0f);
 								movedata.cannaturalturn = movedata.cannaturalturn  || (movedata.freelookdx != 0.0f);
 							}
@@ -2113,6 +2208,49 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 						while (g_Vars.currentplayer->crouchpos > oldcrouchpos && !bwalkCanUncrouch()) {
 							g_Vars.currentplayer->crouchpos--;
 						}
+
+						// The combat roll, taken on the button's edge for the
+						// same reason as the jump below it.
+						for (i = 0; i < numsamples; i++) {
+							if (joyGetButtonsPressedOnSample(i, contpad1, c1allowedbuttons) & BUTTON_ROLL) {
+								bwalkTryRoll();
+								break;
+							}
+						}
+
+						// Jump, when the arena has it turned on. Taken on the
+						// button's edge rather than while it is held, so that
+						// resting on the key does not bounce.
+						//
+						// bmoveProcessInput() runs before bwalkUpdateVertical()
+						// in the same tick, so the impulse this leaves in
+						// bdeltapos.y is integrated immediately.
+						if (g_Vars.normmplayerisrunning && mpIsJumpEnabled()) {
+							for (i = 0; i < numsamples; i++) {
+								if (joyGetButtonsPressedOnSample(i, contpad1, c1allowedbuttons) & BUTTON_JUMP) {
+									bwalkTryJump();
+									break;
+								}
+							}
+						}
+
+						// Third person, on the button's edge rather than while
+						// it is held. playerIsThirdPerson() is what decides;
+						// this only carries the request, and solo play acts on
+						// it by building the body it needs to look at.
+						//
+						// Only with fojo movement off. With it on the stance is
+						// forced and the button has nothing to say, so the
+						// press is dropped rather than silently flipping a flag
+						// nothing reads.
+						if (!fojoMovementEnabled()) {
+							for (i = 0; i < numsamples; i++) {
+								if (joyGetButtonsPressedOnSample(i, contpad1, c1allowedbuttons) & BUTTON_THIRDPERSON) {
+									g_Vars.currentplayer->thirdperson = !g_Vars.currentplayer->thirdperson;
+									break;
+								}
+							}
+						}
 					}
 #endif
 
@@ -2166,7 +2304,17 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 					if (allowc1buttons && (controlmode != CONTROLMODE_PC || (PLAYER_EXTCFG().crouchmode & CROUCHMODE_ANALOG))) {
 #endif
 						for (i = 0; i < numsamples; i++) {
-							if (!canmanualzoom && aimonhist[i]) {
+							// COD Style Aiming: the movement keys and stick are
+							// movement while aiming, so up and down do not
+							// crouch there. The aim tap below still stands up.
+							bool aimcrouch = aimonhist[i];
+#ifndef PLATFORM_N64
+							if (bmoveIsCodAiming() && controlmode == CONTROLMODE_PC) {
+								aimcrouch = false;
+							}
+#endif
+
+							if (!canmanualzoom && aimcrouch) {
 								bool goUp = joyGetButtonsPressedOnSample(i, contpad1, c1allowedbuttons & sumask);
 								if (controlmode == CONTROLMODE_PC) {
 									goUp = goUp || ((joyGetRStickYOnSample(i, contpad1) > 30 && joyGetRStickYOnSampleIndex(i, contpad1) <= 30));
@@ -2241,7 +2389,14 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 						movedata.rleanright = g_Vars.currentplayer->insightaimmode && (c1buttons & srmask);
 #ifndef PLATFORM_N64
 						if (controlmode == CONTROLMODE_PC && g_Vars.currentplayer->insightaimmode) {
+							if (bmoveIsCodAiming()) {
+								// COD Style Aiming: left and right strafe, and
+								// only strafe
+								movedata.rleanleft = false;
+								movedata.rleanright = false;
+							} else {
 							movedata.analoglean = c2stickx / 127.f;
+							}
 						}
 #endif
 					}
@@ -2343,7 +2498,176 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 		movedata.speedvertaup = savedverta;
 	}
 
+#ifndef PLATFORM_N64
+	// Chaos weapon effects (Kai be46717), applied right before
+	// bgunTickGameplay consumes triggeron and before the cycle offsets are
+	// consumed below.
+
+	// Chaos "Cyclone Frenzy" gun-lock (pd.gun_lock): force secondary fire on
+	// both hands, hold the trigger (auto-fire), and suppress weapon cycling.
+	// amOpen (the weapon menu) is blocked at its own definition.
+	if (g_ChaosGunLock && !g_Vars.currentplayer->isremote
+			&& g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED
+			&& !g_Vars.currentplayer->isdead) {
+		g_Vars.currentplayer->hands[HAND_RIGHT].gset.weaponfunc = FUNC_SECONDARY;
+		g_Vars.currentplayer->hands[HAND_LEFT].gset.weaponfunc = FUNC_SECONDARY;
+		movedata.triggeron = true;
+		movedata.weaponforwardoffset = 0;
+		movedata.weaponbackoffset = 0;
+	}
+
+	// Chaos "Knife fight" lock (pd.knife_lock): suppress weapon cycling only
+	// (the knife is used normally — no forced function or auto-swing). amOpen
+	// blocked at its def.
+	if (g_ChaosKnifeLock && !g_Vars.currentplayer->isremote
+			&& g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED
+			&& !g_Vars.currentplayer->isdead) {
+		movedata.weaponforwardoffset = 0;
+		movedata.weaponbackoffset = 0;
+	}
+
+	// Chaos "Secondaries only" (pd.force_secondary): pin both hands to the
+	// secondary function. Re-asserted every tick (a function toggle or weapon
+	// switch reverts it for one frame at most); everything else is left alone.
+	if (g_ChaosForceSecondary && !g_Vars.currentplayer->isremote
+			&& g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED
+			&& !g_Vars.currentplayer->isdead) {
+		g_Vars.currentplayer->hands[HAND_RIGHT].gset.weaponfunc = FUNC_SECONDARY;
+		g_Vars.currentplayer->hands[HAND_LEFT].gset.weaponfunc = FUNC_SECONDARY;
+	}
+
+	// Chaos "Mag Dump" (pd.mag_dump): a single trigger tap empties the magazine.
+	// Automatic weapons get the trigger held; semi-autos get it pulsed off/on so
+	// each release+press fires another round. Bullet weapons only (SHOOT single /
+	// automatic — excludes melee/throw/device by the low byte and rockets by the
+	// 0x0200 high byte). Armed on the player's real press; disarmed when the clip
+	// empties (one tap == one mag) or after a safety cap. A held trigger simply
+	// re-arms next tick, so ordinary auto fire is unchanged.
+	if (g_ChaosMagDump && !g_Vars.currentplayer->isremote
+			&& g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED
+			&& !g_Vars.currentplayer->isdead) {
+		struct hand *rhand = &g_Vars.currentplayer->hands[HAND_RIGHT];
+		struct gunctrl *ctrl = &g_Vars.currentplayer->gunctrl;
+		struct weaponfunc *func = currentPlayerGetWeaponFunction(HAND_RIGHT);
+		static s32 magpulse = 0;
+		static s32 magticks = 0;
+
+		if (func && (func->type & 0xff) == INVENTORYFUNCTYPE_SHOOT
+				&& ((func->type & 0xff00) == 0x0000 || (func->type & 0xff00) == 0x0100)) {
+			if (movedata.triggeron) {
+				g_ChaosMagDumpArmed = 1; // the player fired — start dumping
+			}
+
+			if (g_ChaosMagDumpArmed) {
+				magticks += g_Vars.lvupdate60;
+
+				if ((func->ammoindex >= 0
+							&& rhand->loadedammo[func->ammoindex] == 0
+							&& ctrl->ammotypes[func->ammoindex] >= 0)
+						|| magticks > 240) {
+					g_ChaosMagDumpArmed = 0; // clip empty (or capped) — stop
+					magpulse = 0;
+					magticks = 0;
+				} else if ((func->type & 0xff00) == 0x0100) {
+					movedata.triggeron = true;            // automatic: hold
+					magpulse = 0;
+				} else {
+					magpulse++;                           // semi-auto: rapid tap
+					movedata.triggeron = (magpulse & 1) != 0;
+				}
+			}
+		} else {
+			g_ChaosMagDumpArmed = 0; // non-bullet weapon — never dump
+			magpulse = 0;
+			magticks = 0;
+		}
+	}
+
+	// Chaos "Trigger Happy" (pd.rapid_fire): while YOU hold the trigger, pulse
+	// it so semi-autos fire as fast as automatics. It only acts while you are
+	// actively firing (movedata.triggeron already set from your input), so it
+	// reads as "press = rapid fire" rather than auto-fire. Automatic weapons
+	// (0x0100) already re-fire on a held trigger, so leave them untouched and
+	// only pulse the single-shot SHOOT funcs (0x0000).
+	if (g_ChaosRapidFire && !g_Vars.currentplayer->isremote
+			&& g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED
+			&& !g_Vars.currentplayer->isdead && movedata.triggeron) {
+		struct weaponfunc *rfunc = currentPlayerGetWeaponFunction(HAND_RIGHT);
+		static s32 rapidpulse = 0;
+
+		if (rfunc && (rfunc->type & 0xff) == INVENTORYFUNCTYPE_SHOOT
+				&& (rfunc->type & 0xff00) == 0x0000) {
+			rapidpulse++;
+			movedata.triggeron = (rapidpulse & 1) != 0;
+		}
+	}
+
+	// Lua "Forced March" (pd.forced_march, from Kai): force the walk at the
+	// movedata level, after every control-style branch; the digital step is
+	// consumed uniformly by bwalk. Before the freeze block so Take a Break
+	// still wins.
+	if (g_ChaosForcedMarch && !g_Vars.currentplayer->isdead && !g_Vars.currentplayer->isremote) {
+		movedata.digitalstepforward = true;
+		movedata.digitalstepback = false;
+	}
+
+	// Chaos "Itchy Trigger Finger" (pd.forced_fire): hold the trigger down.
+	if (g_ChaosForcedFire && !g_Vars.currentplayer->isdead && !g_Vars.currentplayer->isremote) {
+		movedata.triggeron = true;
+	}
+
+	// Lua "Take a break" (pd.player_freeze, from Kai): block ALL player input
+	// (movement, look, shooting, crouching, leaning, weapon switching,
+	// activate/reload) while the world keeps running. Pause still works.
+	if (g_ChaosPlayerFreeze && !g_Vars.currentplayer->isdead && !g_Vars.currentplayer->isremote) {
+		movedata.triggeron = false;
+		movedata.freelookdx = 0.0f;
+		movedata.freelookdy = 0.0f;
+		movedata.analogturn = 0;
+		movedata.analogpitch = 0;
+		movedata.analogstrafe = 0;
+		movedata.analogwalk = 0;
+		movedata.analoglean = 0.0f;
+		movedata.digitalstepforward = false;
+		movedata.digitalstepback = false;
+		movedata.digitalstepleft = false;
+		movedata.digitalstepright = false;
+		movedata.speedvertadown = 0.0f;
+		movedata.speedvertaup = 0.0f;
+		movedata.aimturnleftspeed = 0.0f;
+		movedata.aimturnrightspeed = 0.0f;
+		movedata.weaponforwardoffset = 0;
+		movedata.weaponbackoffset = 0;
+		movedata.crouchdown = 0;
+		movedata.crouchup = 0;
+		movedata.rleanleft = false;
+		movedata.rleanright = false;
+		movedata.btapcount = 0;
+		movedata.alt1tapcount = 0;
+	}
+
+	// Lua "Permacrouch" (pd.forced_crouch, from Kai): pin the stance to the
+	// LOWEST crouch. The crouchpos state machine already ran this frame, so
+	// override its result directly. CROUCHPOS_SQUAT, not DUCK: the constants
+	// run SQUAT=0, DUCK=1, STAND=2.
+	if (g_ChaosForcedCrouch && !g_Vars.currentplayer->isdead && !g_Vars.currentplayer->isremote) {
+		g_Vars.currentplayer->crouchpos = CROUCHPOS_SQUAT;
+	}
+#endif
+
+#ifndef PLATFORM_N64
+	// A flinch takes the trigger for as long as it lasts. Refused here, at the
+	// one place the trigger reaches the gun, rather than inside the gun's own
+	// state machine: the gunscript never starts, so nothing is spent, nothing
+	// is animated and there is no shot to suppress later.
+	//
+	// Only the trigger. The use button, the menus and everything else input
+	// does are untouched, so she can still open a door, work a terminal or read
+	// her inventory with a bullet in her.
+	bgunTickGameplay(movedata.triggeron && !bwalkIsFlinching());
+#else
 	bgunTickGameplay(movedata.triggeron);
+#endif
 
 	if (g_Vars.bondvisible && (bgunIsFiring(HAND_RIGHT) || bgunIsFiring(HAND_LEFT))) {
 		noiseradius = 0;
@@ -2414,6 +2738,24 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 				&& g_Vars.currentplayer->hands[HAND_RIGHT].gset.weaponfunc == FUNC_SECONDARY) {
 			zoomfov = currentPlayerGetGunZoomFov();
 		}
+
+#ifndef PLATFORM_N64
+		// COD Style Aiming: a little zoom down the sights for a gun that
+		// comes up to them - the same guns as the pose - unless the gun's
+		// own zoom has gone further (the K7 Avenger's 3x), which it keeps;
+		// bgunRender() draws the gun at the ADS fov regardless. A gun
+		// without a zoom reads as none at all here, so zero is the default.
+		if (bmoveIsCodAiming()
+				&& g_Vars.currentplayer->insightaimmode
+				&& weaponIsAGun(weaponnum)
+				&& !bgunScopeCoversView(weaponnum)) {
+			f32 adsfov = PLAYER_DEFAULT_FOV * 0.8f;
+
+			if (zoomfov <= 0 || zoomfov > adsfov) {
+				zoomfov = adsfov;
+			}
+		}
+#endif
 
 		if (zoomfov <= 0) {
 			zoomfov = PLAYER_DEFAULT_FOV;
@@ -2703,6 +3045,13 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 		// when holding aim and moving stick
 		bgunSetAimType(0);
 #ifndef PLATFORM_N64
+		if (bmoveIsCodAimLock()) {
+			// Aim Lock: the crosshair is held in the centre and the stick
+			// has gone to turning the view
+			bgunSwivelWithoutDamp(0.0f, 0.0f);
+			return;
+		}
+
 		if (allowmcross) {
 			// joystick is inactive, move crosshair using the mouse
 			const f32 xcoeff = 320.f / 1080.f;
@@ -2865,13 +3214,42 @@ void bmoveTick(bool allowc1x, bool allowc1y, bool allowc1buttons, bool ignorec2)
 	} else if (g_Vars.currentplayer->bondmovemode == MOVEMODE_CUTSCENE) {
 		bcutsceneTick();
 	} else if (g_Vars.currentplayer->bondmovemode == MOVEMODE_WALK) {
+		// Spectating replaces the walk rather than sitting alongside it: the
+		// camera is flying, so gravity, the floor and the collision the walk
+		// exists to do are all things it must not have.
+		modSpectateApplyStart();
+
+		if (modSpectateIsOn()) {
+			modSpectateTick();
+		} else {
 		bwalkTick();
+		}
 	}
 
 	// Update footstep sounds
+	//
+	// These are the ones for a player with no legs to look at: one every 150
+	// units walked. A body that is being animated makes its own, off the frames
+	// of its walk - footstepCheckDefault(), from chraTick() - and stock never
+	// had both because its third person was CAMERAMODE_THIRDPERSON, which the
+	// test below turns away. This fork's is CAMERAMODE_DEFAULT with a body, so
+	// it has to be asked about by name or she walks on four feet.
+	//
+	// footstepCheckDefault() only speaks when there is one player, and only for
+	// an animation in its table, which it records in magicanim each time it is
+	// asked. A crouched walk and the sidesteps are not in the table, so the
+	// body is silent for those and these carry on.
 	if ((g_Vars.currentplayer->bondmovemode == MOVEMODE_WALK || g_Vars.currentplayer->bondmovemode == MOVEMODE_GRAB)
 			&& (g_Vars.currentplayer->speedforwards || g_Vars.currentplayer->speedsideways)
-			&& (!g_Vars.normmplayerisrunning || PLAYERCOUNT() == 1)) {
+			&& (!g_Vars.normmplayerisrunning || PLAYERCOUNT() == 1)
+#ifndef PLATFORM_N64
+			&& !(PLAYERCOUNT() == 1
+				&& debugIsFootstepsEnabled()
+				&& playerIsThirdPerson(g_Vars.currentplayer)
+				&& g_Vars.currentplayer->prop->chr
+				&& g_Vars.currentplayer->prop->chr->magicanim >= 0)
+#endif
+			) {
 		chr = g_Vars.currentplayer->prop->chr;
 
 		if (g_Vars.currentplayer->cameramode == CAMERAMODE_DEFAULT

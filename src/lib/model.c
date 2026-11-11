@@ -753,6 +753,7 @@ void modelUpdateInfo(struct model *model)
 
 void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, struct modelnode *node)
 {
+	f32 fracmerge;
 	struct anim *anim = model->anim;
 	union modelrodata *rodata = node->rodata;
 	union modelrwdata *rwdata = modelGetNodeRwData(model, node);
@@ -811,7 +812,44 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 		modelTweenRot(&rot1, &rot2, sp154);
 	}
 
-	if (anim->fracmerge != 0.0f) {
+	// A part in the split mask takes the second animation whole rather than the
+	// blend - see struct anim's splitmask. One bit test per node, in the hottest
+	// loop in the renderer, and zero for everything that is not being played on
+	// half a body.
+	fracmerge = anim->fracmerge;
+
+	// Report every chr node drawn while the budget lasts, WHETHER OR NOT the mask
+	// is set on it. Gating this on the mask was the mistake in the last two runs:
+	// if the model being drawn is not the model the split was written to, a
+	// mask-gated log is silent and silence looks like "not called".
+	if (g_SplitLogBudget > 0 && model == g_SplitLogModel) {
+		g_SplitLogBudget--;
+		DEBUG_SPLIT("CHR draw anim %p part %d mask 0x%04x slot2 %d frac %.2f",
+				(void *)anim, animpart, (unsigned)anim->splitmask,
+				(s32)anim->animnum2, anim->fracmerge);
+	}
+
+	// animpart is a u16 and the mask is 32 bits, so the shift is bounded before
+	// it is taken. A part number past the end of the mask is simply not split.
+	// The second slot has to exist as well: forcing a part onto a slot that was
+	// never filled reads animation zero and the part stops moving entirely.
+	if (anim->animnum2 && animpart < 32 && (anim->splitmask & (1 << animpart))) {
+		fracmerge = 1.0f;
+
+		if (g_SplitLogBudget > 0) {
+			g_SplitLogBudget--;
+			DEBUG_SPLIT("CHR node part %d TAKES THE WALK", animpart);
+		}
+	} else if (anim->splitmask && !anim->animnum2) {
+		// Drawn with a mask over an empty slot two. One line, then the mask is
+		// dropped, because every following node and every following frame would
+		// say exactly the same thing.
+		DEBUG_SPLIT("DROPPED AT DRAW: mask 0x%04x set but slot two is empty on anim %d",
+				(unsigned)anim->splitmask, (s32)anim->animnum);
+		anim->splitmask = 0;
+	}
+
+	if (fracmerge != 0.0f) {
 		animGetRotTranslateScale(animpart, anim->flip2, skel, anim->animnum2, anim->frameslot3, &rot3, &translate3, &scale3);
 
 		if (anim->frac2 != 0.0f) {
@@ -830,7 +868,7 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 
 		quaternion0f096ca0(&rot1, spfc);
 		quaternion0f0976c0(spfc, spec);
-		quaternionSlerp(spfc, spec, anim->fracmerge, spdc);
+		quaternionSlerp(spfc, spec, fracmerge, spdc);
 		quaternionToMtx(spdc, &sp1d8);
 	} else {
 		mtx4LoadRotation(&rot1, &sp1d8);
@@ -1120,6 +1158,7 @@ void modelPositionJointUsingQuatRot(struct modelrenderdata *renderdata, struct m
 
 void modelUpdatePositionNodeMtx(struct modelrenderdata *renderdata, struct model *model, struct modelnode *node)
 {
+	f32 fracmerge;
 	struct anim *anim;
 	struct modelrodata_position *rodata = &node->rodata->position;
 	s32 animpart;
@@ -1186,7 +1225,35 @@ void modelUpdatePositionNodeMtx(struct modelrenderdata *renderdata, struct model
 			sp128 = false;
 		}
 
-		if (anim->fracmerge != 0.0f) {
+		// THE SPLIT LIVES HERE. Every joint in the skeleton is a POSITION node
+		// and this is what draws them; the CHRINFO node modelUpdateChrNodeMtx()
+		// handles is the ROOT and there is exactly one of it (model.c:551 and
+		// modelCopyAnimForMerge() both treat rootnode as the chrinfo node). A
+		// mask applied only over there reaches one node out of the whole body,
+		// which is why it read as doing nothing at all.
+		//
+		// rodata->part and a chrinfo node's animpart ARE the same numbering:
+		// both are handed to the same animGetRotTranslateScale(). An earlier
+		// pass here claimed otherwise and reverted this, on the strength of a
+		// freeze that was really the empty second slot fixed in 1963c7108.
+		fracmerge = anim->fracmerge;
+
+		if (anim->animnum2 && animpart >= 0 && animpart < 32
+				&& (anim->splitmask & (1 << animpart))) {
+			fracmerge = 1.0f;
+
+			if (g_SplitLogBudget > 0) {
+				g_SplitLogBudget--;
+				DEBUG_SPLIT("joint part %d TAKES THE WALK", animpart);
+			}
+		} else if (g_SplitLogBudget > 0 && model == g_SplitLogModel) {
+			g_SplitLogBudget--;
+			DEBUG_SPLIT("POS draw anim %p part %d mask 0x%04x slot2 %d frac %.2f",
+					(void *)anim, animpart, (unsigned)anim->splitmask,
+					(s32)anim->animnum2, anim->fracmerge);
+		}
+
+		if (fracmerge != 0.0f) {
 			animGetRotTranslateScale(animpart, anim->flip2, skel, anim->animnum2, anim->frameslot3, &rot3, &translate3, &scale3);
 
 			if (anim->frac2 != 0.0f) {
@@ -1197,7 +1264,7 @@ void modelUpdatePositionNodeMtx(struct modelrenderdata *renderdata, struct model
 			quaternion0f096ca0(&rot1, sp88);
 			quaternion0f096ca0(&rot3, sp78);
 			quaternion0f0976c0(sp88, sp78);
-			quaternionSlerp(sp88, sp78, anim->fracmerge, sp68);
+			quaternionSlerp(sp88, sp78, fracmerge, sp68);
 
 			if (translate1.f[0] != 0.0f || translate1.f[1] != 0.0f || translate1.f[2] != 0.0f) {
 				translate1.x *= anim->animscale;
@@ -1864,6 +1931,106 @@ void modelCopyAnimForMerge(struct model *model, f32 merge)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * Take a copy of what the body is doing, before a one shot replaces it.
+ *
+ * modelCopyAnimForMerge() already does this, but it does not always do it: the
+ * caller reaches it through modelSetAnimation(), which zeroes the merge time on
+ * its own whenever the outgoing animation has absolute translation and the
+ * incoming one does not - and a walk carries the character's translation while
+ * a reload does not, so that is EVERY split we actually want. The copy is then
+ * declined, slot two is emptied, and the split has nothing to hold the legs in.
+ *
+ * That veto is right about what it is guarding - blending an absolute animation
+ * out into a relative one moves the model - but the split is not a blend. The
+ * legs take slot two whole and the position node is left out of the mask
+ * entirely, so nothing is being interpolated across the two.
+ */
+void modelSaveAnimForSplit(struct model *model, struct animsplitsave *save)
+{
+	save->animnum = 0;
+
+	if (model && model->anim && model->anim->animnum) {
+		struct anim *anim = model->anim;
+
+		save->animnum = anim->animnum;
+		save->flip = anim->flip;
+		save->frame = anim->frame;
+		save->framea = anim->framea;
+		save->frameb = anim->frameb;
+		save->frac = anim->frac;
+		save->speed = anim->speed;
+		save->endframe = anim->endframe;
+	}
+}
+
+/**
+ * Put the saved animation into the second slot and split the body across the
+ * two, after the one shot has been set on the first.
+ *
+ * This runs after modelSetAnimation(), which clears the mask so that no
+ * animation inherits a split from the one before it, and which may or may not
+ * have filled slot two depending on the veto above. Either way the slot is
+ * written here from the save, so the result does not depend on which.
+ */
+void modelApplyAnimSplit(struct model *model, struct animsplitsave *save, f32 merge, u32 splitmask)
+{
+	if (model == NULL || model->anim == NULL || save->animnum == 0) {
+		DEBUG_SPLIT("DECLINED: nothing saved to hold the legs in (model %p anim %p saved %d)",
+				(void *)model, (void *)(model ? model->anim : NULL), save ? (s32)save->animnum : -1);
+		return;
+	}
+
+	{
+		struct anim *anim = model->anim;
+		struct modelnode *node = model->definition->rootnode;
+
+		anim->animnum2 = save->animnum;
+		anim->flip2 = save->flip;
+		anim->frame2 = save->frame;
+		anim->frame2a = save->framea;
+		anim->frame2b = save->frameb;
+		anim->frac2 = save->frac;
+		anim->speed2 = save->speed;
+		anim->newspeed2 = save->speed;
+		anim->oldspeed2 = save->speed;
+		anim->timespeed2 = 0;
+		anim->elapsespeed2 = 0;
+		anim->endframe2 = save->endframe;
+
+		anim->timemerge = merge;
+		anim->elapsemerge = 0;
+		anim->fracmerge = 1;
+
+		// The same handover modelCopyAnimForMerge() does. Without it the root
+		// keeps accumulating translation against a frame the second slot is no
+		// longer on and she drifts.
+		if ((node->type & 0xff) == MODELNODETYPE_CHRINFO) {
+			struct modelrwdata_chrinfo *rwdata = modelGetNodeRwData(model, node);
+			rwdata->unk02 = 1;
+			rwdata->unk4c.x = rwdata->unk34.x;
+			rwdata->unk4c.y = rwdata->unk34.y;
+			rwdata->unk4c.z = rwdata->unk34.z;
+			rwdata->unk40.x = rwdata->unk24.x;
+			rwdata->unk40.y = rwdata->unk24.y;
+			rwdata->unk40.z = rwdata->unk24.z;
+		}
+
+		anim->splitmask = splitmask;
+
+		DEBUG_SPLIT("APPLIED: upper %d / lower %d, mask 0x%04x, merge %.0f",
+				(s32)anim->animnum, (s32)anim->animnum2, (unsigned)splitmask, merge);
+
+		g_SplitLogBudget = g_DebugSplit ? 60 : 0;
+
+		g_SplitLogModel = model;
+
+		DEBUG_SPLIT("written to model %p anim %p", (void *)model, (void *)anim);
+	}
+}
+#endif
+
 void modelSetAnimation2(struct model *model, s16 animnum, s32 flip, f32 fstartframe, f32 speed, f32 merge)
 {
 	struct anim *anim = model->anim;
@@ -1880,6 +2047,11 @@ void modelSetAnimation2(struct model *model, s16 animnum, s32 flip, f32 fstartfr
 			anim->timemerge = 0;
 			anim->fracmerge = 0;
 		}
+
+		// A new animation is a whole body one until something says otherwise.
+		// Every caller that wants half a body sets the mask after this returns,
+		// so nothing can inherit a split from the animation before it.
+		anim->splitmask = 0;
 
 		anim->animnum = animnum;
 		anim->flip = flip;
@@ -2673,6 +2845,13 @@ void modelTickAnimQuarterSpeed(struct model *model, s32 lvupdate240, bool arg2)
 				} else {
 					if (anim->elapsemerge < anim->timemerge) {
 						anim->fracmerge = (anim->timemerge - anim->elapsemerge) / anim->timemerge;
+					} else if (anim->splitmask) {
+						// The crossfade is over for the upper body, but the
+						// lower body is still being played out of the second
+						// slot, so the slot is kept and only the blend ends.
+						// Without this the walk would be dropped sixteen frames
+						// in and the legs would join the punch.
+						anim->fracmerge = 0;
 					} else {
 						anim->timemerge = 0;
 						anim->fracmerge = 0;
@@ -2817,6 +2996,13 @@ void modelTickAnim(struct model *model, s32 lvupdate240, bool arg2)
 				} else {
 					if (anim->elapsemerge < anim->timemerge) {
 						anim->fracmerge = (anim->timemerge - anim->elapsemerge) / anim->timemerge;
+					} else if (anim->splitmask) {
+						// The crossfade is over for the upper body, but the
+						// lower body is still being played out of the second
+						// slot, so the slot is kept and only the blend ends.
+						// Without this the walk would be dropped sixteen frames
+						// in and the legs would join the punch.
+						anim->fracmerge = 0;
 					} else {
 						anim->timemerge = 0;
 						anim->fracmerge = 0;

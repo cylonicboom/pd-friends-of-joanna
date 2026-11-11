@@ -855,6 +855,8 @@ static inline void inputLoadBinds(void)
 		for (u32 ck = 0; ck < CK_TOTAL_COUNT; ++ck) {
 			inputParseBindString(i, ck, bindStrs[i][ck]);
 		}
+
+		inputMigrateRollBind(i);
 	}
 }
 

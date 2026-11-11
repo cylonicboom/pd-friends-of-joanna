@@ -173,7 +173,6 @@ extern u8 g_MpSelectedPlayersForStats[MAX_PLAYERS];
 extern char g_CheatMarqueeString[];
 extern u8 *g_BlurBuffer;
 extern s32 g_IsModalMenuMode;
-#define var8009dfc0 g_IsModalMenuMode // rename shim: old spelling until every site moves
 extern struct briefing g_Briefing;
 extern struct missionconfig g_MissionConfig;
 extern struct menu g_Menus[MAX_PLAYERS];

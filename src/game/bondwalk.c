@@ -2,6 +2,7 @@
 #include "constants.h"
 #include "game/bondmove.h"
 #include "game/bondwalk.h"
+#include "game/stancetuning.h"
 #include "game/mplayer/mplayer.h"
 #include "game/cheats.h"
 #include "game/chraction.h"
@@ -296,6 +297,13 @@ void bwalkInit(void)
 	g_Vars.currentplayer->bondforcespeed.y = 0;
 	g_Vars.currentplayer->bondforcespeed.z = 0;
 
+#ifndef PLATFORM_N64
+	g_Vars.currentplayer->rollspeed.x = 0;
+	g_Vars.currentplayer->rollspeed.y = 0;
+	g_Vars.currentplayer->rollspeed.z = 0;
+	g_Vars.currentplayer->rolltime60 = 0;
+#endif
+
 	if (prevmode != MOVEMODE_WALK && prevmode != MOVEMODE_CUTSCENE) {
 		g_Vars.currentplayer->sumcrouch = 0;
 		g_Vars.currentplayer->crouchheight = 0;
@@ -536,6 +544,202 @@ bool bwalkCanMoveUpwards(f32 amount)
 
 	return (result == CDRESULT_NOCOLLISION);
 }
+
+#ifndef PLATFORM_N64
+/**
+ * Whether a roll still has the player's body.
+ *
+ * Nothing else may be started while it does - see ROLL_BUSY. Measured from the
+ * frame the roll was thrown rather than read off the body's animation, because
+ * in solo first person there is no body and the roll has to be the same move
+ * either way.
+ */
+bool bwalkIsRolling(void)
+{
+	if (g_Vars.currentplayer->rolltime60 == 0) {
+		return false;
+	}
+
+	return g_Vars.lvframe60 - g_Vars.currentplayer->rolltime60 < ROLL_BUSY;
+}
+#endif
+
+/**
+ * Leave the ground, if we are on it.
+ *
+ * bdeltapos.y is the player's vertical velocity and the integrator that reads
+ * it is symmetric, so a jump is just a positive value in it - see the matching
+ * change in bwalkUpdateVertical(), which otherwise only looks at that velocity
+ * once something else has already lifted the player off the floor.
+ *
+ * The headroom test is not strictly needed, since bwalkTryMoveUpwards() stops
+ * the ascent at a ceiling anyway, but starting a jump with nothing overhead to
+ * rise into just spends the impulse on nothing.
+ */
+void bwalkTryJump(void)
+{
+	if (g_Vars.currentplayer->isfalling
+			|| g_Vars.currentplayer->bdeltapos.y > 0.0f
+			|| g_Vars.currentplayer->vv_manground > g_Vars.currentplayer->vv_ground) {
+		return;
+	}
+
+#ifndef PLATFORM_N64
+	if (bwalkIsRolling()) {
+		return;
+	}
+#endif
+
+	const f32 impulse = mpGetJumpImpulse();
+
+	if (!bwalkCanMoveUpwards(impulse)) {
+		return;
+	}
+
+	g_Vars.currentplayer->bdeltapos.y = impulse;
+}
+
+#ifndef PLATFORM_N64
+/**
+ * Wrap an angle into -pi..pi, the range atan2f() and the walk's own lean use.
+ */
+static f32 bwalkWrapAngle(f32 angle)
+{
+	while (angle > M_BADPI) {
+		angle -= M_BADTAU;
+	}
+
+	while (angle < -M_BADPI) {
+		angle += M_BADTAU;
+	}
+
+	return angle;
+}
+
+/**
+ * Throw the player the way they are going, and the body with them.
+ *
+ * The push goes in where bondforcespeed goes in and decays on the chr's curve,
+ * so a roll covers the same ground whoever throws it - see ROLL_IMPULSE. It is
+ * held in world space rather than as a direction and a speed, so a player who
+ * spins the mouse mid roll still lands where the roll was aimed.
+ *
+ * Which way is the way they are already going, now in any direction rather than
+ * only sideways: the movement the roll came out of is the one they meant, and
+ * standing still still rolls right. The direction is built out of bond2.heading,
+ * the flat look direction, and the strafe axis written out of it, and not off
+ * chrGetSideVector() the way the simulants' is. A simulant's look angle is
+ * where it is going, but a player's body carries angleoffset - the lean the
+ * walk animation is given so a strafe points where it is headed - and rolling
+ * along that would send the roll somewhere the camera is not pointing. The
+ * camera is what the player aimed the roll with.
+ *
+ * THE ANIMATION ONLY GOES SIDEWAYS. All four roll animations in the ROM are the
+ * guards' combat roll, thrown along the body's own left or right; there is no
+ * forward roll in there to play. So the body is turned instead. angleoffset is
+ * already the channel for exactly this - it is how a strafing walk animation is
+ * made to point where the walk is going, and chrGetAimAngle() reads the same
+ * slot out of an attack animation's own config as animcfg->unk0c - so a roll
+ * sets it to whatever is left over after the nearer of the two sideways
+ * animations is chosen. Rolling right is that animation with no turn at all,
+ * exactly as before; rolling forward is the same animation with the body turned
+ * a quarter turn, so its sideways is the world's forwards. The offset is never
+ * more than a quarter turn, because the animation for the other side is always
+ * available to halve it.
+ *
+ * It snaps on and eases off: playerChooseThirdPersonAnimation() leaves
+ * angleoffset alone while a one shot is playing and then walks it back at its
+ * own limit, which is the roll finishing and her squaring up again. A guard's
+ * unk0c arrives the same way, outright on the frame the animation starts.
+ *
+ * The animation is only half of it and can be missing entirely - solo in first
+ * person has no body to roll - so the turn is only applied if the animation
+ * actually started. The push is the move, and it goes in whatever direction was
+ * asked for either way.
+ */
+void bwalkTryRoll(void)
+{
+	struct chrdata *chr = g_Vars.currentplayer->prop->chr;
+	struct coord fwd;
+	struct coord side;
+	struct coord dir;
+	f32 sidespeed = g_Vars.currentplayer->speedsideways;
+	f32 fwdspeed = g_Vars.currentplayer->speedforwards;
+	f32 rollangle;
+	f32 offsetleft;
+	f32 offsetright;
+	f32 absleft;
+	f32 absright;
+	f32 offset;
+	f32 len;
+	bool toleft;
+
+	if (g_Vars.currentplayer->isdead
+			|| g_Vars.currentplayer->bondmovemode != MOVEMODE_WALK
+			|| g_Vars.currentplayer->isfalling
+			|| g_Vars.currentplayer->onladder
+			|| g_Vars.lvframe60 - g_Vars.currentplayer->rolltime60 < ROLL_COOLDOWN) {
+		return;
+	}
+
+	// The flat look direction and the strafe axis written out of it. Standing
+	// still has no direction of its own, so it keeps the one it always had.
+	fwd.x = g_Vars.currentplayer->bond2.heading.x;
+	fwd.z = g_Vars.currentplayer->bond2.heading.z;
+	side.x = -g_Vars.currentplayer->bond2.heading.z;
+	side.z = g_Vars.currentplayer->bond2.heading.x;
+
+	if (sidespeed == 0.0f && fwdspeed == 0.0f) {
+		sidespeed = 1.0f;
+	}
+
+	dir.x = fwd.x * fwdspeed + side.x * sidespeed;
+	dir.z = fwd.z * fwdspeed + side.z * sidespeed;
+	len = sqrtf(dir.x * dir.x + dir.z * dir.z);
+
+	if (len < 0.0001f) {
+		dir = side;
+	} else {
+		dir.x /= len;
+		dir.z /= len;
+	}
+
+	// The direction in the same terms playerChooseThirdPersonAnimation()
+	// measures a walk in - atan2f(sideways, forwards) - so the number that
+	// comes out of it means what angleoffset means.
+	rollangle = atan2f(sidespeed, fwdspeed);
+
+	// What is left to turn after each of the two animations. A quarter turn is
+	// where each one's own travel points.
+	offsetright = bwalkWrapAngle(rollangle - M_BADPI * 0.5f);
+	offsetleft = bwalkWrapAngle(rollangle + M_BADPI * 0.5f);
+
+	absleft = offsetleft < 0.0f ? -offsetleft : offsetleft;
+	absright = offsetright < 0.0f ? -offsetright : offsetright;
+
+	if (absleft < absright - 0.0001f) {
+		toleft = true;
+	} else if (absright < absleft - 0.0001f) {
+		toleft = false;
+	} else {
+		// Straight forward or straight back: both animations are a quarter turn
+		// away and neither is the one she meant, so it is a coin toss - which is
+		// how the game picks between a pair of rolls anyway.
+		toleft = (rngRandom() % 2) != 0;
+	}
+
+	offset = toleft ? offsetleft : offsetright;
+
+	g_Vars.currentplayer->rollspeed.x = dir.x * g_RollImpulse;
+	g_Vars.currentplayer->rollspeed.y = 0;
+	g_Vars.currentplayer->rollspeed.z = dir.z * g_RollImpulse;
+	g_Vars.currentplayer->rolltime60 = g_Vars.lvframe60;
+
+	if (chrPlayRollAnimation(chr, toleft)) {
+		g_Vars.currentplayer->angleoffset = offset;
+	}
+}
+#endif
 
 bool bwalkCalculateNewPosition(struct coord *vel, f32 rotateamount, bool apply, f32 extrawidth, s32 checktypes)
 {
@@ -1279,8 +1483,13 @@ void bwalkUpdateVertical(void)
 		}
 	}
 
-	if (g_Vars.currentplayer->vv_manground > g_Vars.currentplayer->vv_ground) {
-		// Not standing on ground - probably falling, or on an object of some sort
+	// A jump leaves the player still standing on the ground with an upward
+	// bdeltapos.y. Without the second test that velocity would sit there unread
+	// until something else lifted them off the floor, so the impulse would do
+	// nothing at all.
+	if (g_Vars.currentplayer->vv_manground > g_Vars.currentplayer->vv_ground
+			|| g_Vars.currentplayer->bdeltapos.y > 0.0f) {
+		// Not standing on ground - probably falling, jumping, or on an object
 		fallspeed = g_Vars.currentplayer->bdeltapos.y;
 		newmanground = g_Vars.currentplayer->vv_manground;
 
@@ -1495,14 +1704,272 @@ void bwalkUpdateVertical(void)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * How far through the flinch she is, 0 at the shot and 1 once it is over.
+ *
+ * On the player's own clock rather than chr->flinchcnt, which is advanced in the
+ * model tick and so stops whenever the body is not being ticked - the low ready
+ * among them. A penalty that cannot expire is worse than no penalty.
+ */
+static f32 bwalkGetFlinchFrac(void)
+{
+	s32 elapsed;
+	s32 busy;
+
+	if (g_Vars.currentplayer->flinchtime60 == 0) {
+		return 1.0f;
+	}
+
+	busy = g_Vars.currentplayer->flinchbusy60;
+
+	if (busy <= 0) {
+		busy = g_FlinchBusy;
+	}
+
+	elapsed = g_Vars.lvframe60 - g_Vars.currentplayer->flinchtime60;
+
+	if (elapsed < 0 || elapsed >= busy) {
+		return 1.0f;
+	}
+
+	return (f32)elapsed / (f32)busy;
+}
+
+/**
+ * Whether a flinch still has her, for anything that is not the walk.
+ */
+bool bwalkIsFlinching(void)
+{
+	return bwalkGetFlinchFrac() < 1.0f;
+}
+
+/**
+ * Whether the stance is hers to change right now.
+ *
+ * Two things take it away. A reload is a thing done with both hands and a whole
+ * body, and dropping to the sights or coming out of them in the middle of one is
+ * the player asking the animation to be somewhere it cannot be. And a flinch has
+ * already decided where she is: knocked out of the low ready and kept there
+ * while it lasts, so the toggle would only be arguing with it.
+ *
+ * The aim button is the only stance control there is, so this is the whole of
+ * the lock - see bmoveProcessInput(), which is where the button is answered.
+ */
+bool bwalkStanceIsLocked(void)
+{
+	// Nothing to lock when the aim button is just the aim button: without the
+	// stance there is no commitment for a lock to protect, and taking the
+	// player's aim away mid-reload in a vanilla-shaped build would read as the
+	// controls dropping inputs.
+	if (!fojoMovementEnabled()) {
+		return false;
+	}
+
+	if (bwalkIsFlinching()) {
+		return true;
+	}
+
+	return bwalkIsReloading();
+}
+
+/**
+ * Whether either hand is in the middle of a reload.
+ *
+ * Either, not both: one gun being fed is enough to have her attention, and a
+ * dual wield feeding one at a time would otherwise be free.
+ */
+bool bwalkIsReloading(void)
+{
+	return bgunIsReloading(&g_Vars.currentplayer->hands[HAND_RIGHT])
+		|| bgunIsReloading(&g_Vars.currentplayer->hands[HAND_LEFT]);
+}
+
+/**
+ * Bring her nearly to a stop while she is reloading.
+ *
+ * The heaviest of the three multipliers by a long way, and meant to be: a
+ * reload already takes the stance and the trigger, and this is what makes
+ * choosing when to do one a decision rather than something done on the move.
+ * She is not pinned - RELOAD_SPEED is a fraction and not a zero, so she can
+ * still walk out of a doorway - but she is not going anywhere in a hurry.
+ *
+ * Stacks with the crouch, low ready and flinch multipliers like the rest of
+ * them. Shot while reloading is the slowest she gets, which is the correct
+ * answer to having been caught doing it.
+ */
+void bwalkApplyReloadSpeed(void)
+{
+	if (!fojoMovementEnabled()) {
+		return;
+	}
+
+	if (bwalkIsReloading()) {
+		g_Vars.currentplayer->speedforwards *= g_ReloadSpeed;
+		g_Vars.currentplayer->speedsideways *= g_ReloadSpeed;
+	}
+}
+
+/**
+ * Take the flinch out of her walk, and give it back as the flinch passes.
+ *
+ * Half speed at the moment the shot lands, all of it again by the end of the
+ * window, and linear between - being shot should take a step out of her rather
+ * than pin her, and the recovery is the half second the body spends twitching
+ * anyway. Stacks with the crouch and low ready multipliers, which is the point:
+ * shot while squatting and aiming is the slowest she gets.
+ */
+void bwalkApplyFlinchSpeed(void)
+{
+	f32 frac = bwalkGetFlinchFrac();
+
+	if (frac < 1.0f) {
+		f32 scale = g_FlinchSpeed + (1.0f - g_FlinchSpeed) * frac;
+
+		g_Vars.currentplayer->speedforwards *= scale;
+		g_Vars.currentplayer->speedsideways *= scale;
+	}
+}
+
+/**
+ * Slow her to the low ready pace while she is aiming.
+ *
+ * The aim button is the stance switch: out of it she is behind her own
+ * shoulder, hip firing, with her fists and her roll; in it the camera is on
+ * the eye, the gun is up and the crosshair is hers to move. Stock charges
+ * nothing for that, which is why aiming has always been free. This is the
+ * charge, and it is the same shape as the crouch multiplier below because it
+ * is the same kind of thing - the two stack, so aiming while squatting is
+ * slower than either.
+ */
+void bwalkApplyAimSpeed(void)
+{
+	// The charge is for leaving a stance, so it goes with the stance. Aiming in
+	// a vanilla-shaped build costs what it always cost, which is nothing.
+	if (!fojoMovementEnabled()) {
+		return;
+	}
+
+	if (g_Vars.currentplayer->insightaimmode) {
+		g_Vars.currentplayer->speedforwards *= g_AimStanceSpeed;
+		g_Vars.currentplayer->speedsideways *= g_AimStanceSpeed;
+	}
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * How her build changes her walk, exactly 1 at the reference body.
+ *
+ * The same expression botCalculateMaxSpeed uses for a simulant, on the same
+ * constant, so a player and a simulant wearing the same body walk at the same
+ * speed rather than at two numbers that happen to land near each other.
+ *
+ * Shorter is slower, and stride length is the honest reason. The reference body
+ * sits near the top of the table -- most of the roster is at or below it -- so
+ * in practice this reads as a penalty for being small rather than a bonus for
+ * being tall, which is the direction it was asked for.
+ */
+static f32 bwalkGetBuildSpeedScale(void)
+{
+	f32 scale;
+
+	if (!g_BuildSpeedEnabled) {
+		return 1.0f;
+	}
+
+	scale = (g_Vars.currentplayer->vv_eyeheight - g_BuildSpeedRef) * BUILD_SPEED_SLOPE + 1.0f;
+
+	// A reference moved far enough could otherwise stop her outright.
+	if (scale < 0.1f) {
+		scale = 0.1f;
+	}
+
+	return scale;
+}
+
+void bwalkApplyBuildSpeed(void)
+{
+	f32 scale = bwalkGetBuildSpeedScale();
+
+	if (scale != 1.0f) {
+		g_Vars.currentplayer->speedforwards *= scale;
+		g_Vars.currentplayer->speedsideways *= scale;
+	}
+}
+
+/**
+ * What fraction of herself a full crouch costs her, normalised so the reference
+ * body gives exactly 1.
+ *
+ * The literals mirror bwalkUpdateCrouchOffsetReal below on purpose, because
+ * that function is where the asymmetry comes from: the crouch bottoms out at an
+ * ABSOLUTE eye height of 69 rather than at a fraction of her own. A tall
+ * character folds through more than half of herself to get low; a short one
+ * gives up barely a third. That geometry has been here since vanilla and
+ * nothing ever charged for it - the crouch multipliers are flat.
+ */
+static f32 bwalkGetCrouchDropFrac(void)
+{
+	f32 eyeheight = g_Vars.currentplayer->vv_eyeheight;
+	f32 drop;
+
+	if (eyeheight < 1.0f) {
+		return 1.0f;
+	}
+
+	if (eyeheight + -90.0f * eyeheight * (1.0f / 159.0f) < 69.0f) {
+		drop = eyeheight - 69.0f;
+	} else {
+		drop = 90.0f * eyeheight * (1.0f / 159.0f);
+	}
+
+	if (drop < 0.0f) {
+		drop = 0.0f;
+	}
+
+	return (drop / eyeheight) * (159.0f / 90.0f);
+}
+
+#endif
+
+/**
+ * Charge her for the crouch.
+ *
+ * Vanilla's multipliers are flat: half ducked, roughly a third squatting,
+ * whoever you are. With the build rule on, the price is instead the fraction of
+ * her own height she gave up to get down there, so the tall pay full and the
+ * small pay less. The reference body cancels to exactly the vanilla number, so
+ * a stock roster is untouched by arithmetic rather than by tuning.
+ */
+static void bwalkApplyCrouchMult(f32 vanillamult)
+{
+	f32 mult = vanillamult;
+
+#ifndef PLATFORM_N64
+	if (g_BuildSpeedEnabled && g_BuildCrouchMix > 0.0f) {
+		f32 frac = bwalkGetCrouchDropFrac();
+
+		if (frac > 1.0f) {
+			frac = 1.0f;
+		}
+
+		frac = 1.0f + (frac - 1.0f) * g_BuildCrouchMix;
+
+		mult = 1.0f - (1.0f - vanillamult) * frac;
+	}
+#endif
+
+	g_Vars.currentplayer->speedforwards *= mult;
+	g_Vars.currentplayer->speedsideways *= mult;
+}
+
 void bwalkApplyCrouchSpeed(void)
 {
 	if (bmoveGetCrouchPos() == CROUCHPOS_DUCK) {
-		g_Vars.currentplayer->speedforwards *= 0.5f;
-		g_Vars.currentplayer->speedsideways *= 0.5f;
+		bwalkApplyCrouchMult(0.5f);
 	} else if (bmoveGetCrouchPos() == CROUCHPOS_SQUAT) {
-		g_Vars.currentplayer->speedforwards *= 0.35f;
-		g_Vars.currentplayer->speedsideways *= 0.35f;
+		bwalkApplyCrouchMult(0.35f);
 	}
 }
 
@@ -1876,6 +2343,12 @@ void bwalk0f0c69b8(void)
 		bwalkCalculateNewPositionWithPush(&spcc, 0.0f, true, 0.0f, CDTYPE_ALL);
 	} else {
 		bwalkApplyCrouchSpeed();
+#ifndef PLATFORM_N64
+		bwalkApplyBuildSpeed();
+		bwalkApplyAimSpeed();
+		bwalkApplyFlinchSpeed();
+		bwalkApplyReloadSpeed();
+#endif
 		bwalkUpdateCrouchOffset();
 
 		bmove0f0cba88(&spc8, &spc4,
@@ -2007,6 +2480,31 @@ void bwalk0f0c69b8(void)
 			spcc.f[0] += g_Vars.currentplayer->bondforcespeed.f[0] * g_Vars.lvupdate60freal;
 			spcc.f[2] += g_Vars.currentplayer->bondforcespeed.f[2] * g_Vars.lvupdate60freal;
 		}
+
+#ifndef PLATFORM_N64
+		// The combat roll, pushed in alongside the scripted one above and taken
+		// through the same collision, then decayed a tick at a time the way a
+		// chr sheds the shove an explosion gave it. Movement input is left
+		// alone rather than locked out, so a roll thrown while running carries
+		// the run with it.
+		if (g_Vars.currentplayer->rollspeed.f[0] != 0.0f || g_Vars.currentplayer->rollspeed.f[2] != 0.0f) {
+			spcc.f[0] += g_Vars.currentplayer->rollspeed.f[0] * g_Vars.lvupdate60freal;
+			spcc.f[2] += g_Vars.currentplayer->rollspeed.f[2] * g_Vars.lvupdate60freal;
+
+			for (i = 0; i < g_Vars.lvupdate60; i++) {
+				g_Vars.currentplayer->rollspeed.f[0] *= ROLL_DECAY;
+				g_Vars.currentplayer->rollspeed.f[2] *= ROLL_DECAY;
+			}
+
+			if (g_Vars.currentplayer->rollspeed.f[0] < ROLL_STOPPED
+					&& g_Vars.currentplayer->rollspeed.f[0] > -ROLL_STOPPED
+					&& g_Vars.currentplayer->rollspeed.f[2] < ROLL_STOPPED
+					&& g_Vars.currentplayer->rollspeed.f[2] > -ROLL_STOPPED) {
+				g_Vars.currentplayer->rollspeed.f[0] = 0;
+				g_Vars.currentplayer->rollspeed.f[2] = 0;
+			}
+		}
+#endif
 
 		if (g_Vars.currentplayer->onladder) {
 			guNormalize(&g_Vars.currentplayer->laddernormal.x, &g_Vars.currentplayer->laddernormal.y, &g_Vars.currentplayer->laddernormal.z);

@@ -880,6 +880,19 @@ struct aibot {
 	/*0x2d4*/ f32 randomfrac;
 	/*0x2d8*/ u32 unk2d8; // unused
 	/*0x2dc*/ u32 unk2dc; // unused
+#ifndef PLATFORM_N64
+  // Earliest lvframe60 at which this bot may jump again. Appended rather
+  // than folded into one of the unused fields above so the ROM offsets stay
+  // honest; aibot is mempAlloc'd in botmgrAllocateBot() and nothing casts
+  // ROM bytes to it, so growing it costs nothing but the N64 build's match.
+  /*ext*/ s32 jumptimer60;
+  // The lvframe60 a roll was last thrown on, or 0 for never. The cooldown and
+  // the window in which the roll has the body to itself are both measured
+  // from it, the way the player's rolltime60 is.
+  /*ext*/ s32 rolltime60;
+  // Earliest lvframe60 at which this bot may roll again, on the same terms.
+  s32 rolltimer60;
+#endif
 };
 
 struct geo {
@@ -2176,29 +2189,39 @@ struct gunheld {
 	s32 totaltime240_60;
 };
 
+/**
+ * The player's camera as an orthonormal frame: where the eye is, where it is
+ * pointed, and which way is up. heading and eyepos are written by
+ * bmove0f0cc19c, look and up by bmoveUpdateHead, both from vv_theta and
+ * vv_verta360. Consumed by anything that needs to know what the player is
+ * looking at -- auto-aim, melee, the third person camera.
+ *
+ * look and up are named by playerSetCamPropertiesWithRoom(pos, up, look),
+ * which is called with exactly these two fields.
+ */
 struct playerbond {
 
   // The look direction flattened onto the ground plane: (-sin theta, 0, cos
   // theta), so y is exactly 0 rather than approximately. Equal to look when
   // the player is not pitched. This is the movement basis -- walking and
   // strafing are heading and its perpendicular, taken inline at the use site.
-  /*0x0338 0x036c*/ union { struct coord heading; struct coord unk00; }; // rename shim: old spelling until every site moves
+  /*0x0338 0x036c*/ struct coord heading;
 
 	/*0x0344 0x0378*/ f32 radius; // always 30?
 
   // Eye position in world space. Seeded from the camera position, then
   // adjusted on y by lean and by the crouch offsets.
-  /*0x0348 0x037c*/ union { struct coord eyepos; struct coord unk10; }; // rename shim: old spelling until every site moves
+  /*0x0348 0x037c*/ struct coord eyepos;
 
   // Unit look direction, pitch included: y is -1 looking straight down and +1
   // straight up. Note this is the VIEW direction and not the gun's -- the two
   // diverge, and bgunCalculatePlayerShotSpread is the one that answers where a
   // bullet goes.
-  /*0x0354 0x0388*/ union { struct coord look; struct coord unk1c; }; // rename shim: old spelling until every site moves
+  /*0x0354 0x0388*/ struct coord look;
 
   // Camera up vector. Horizontal components are non-zero only when pitched,
   // and y falls from ~1 towards 0 as the player looks further up or down.
-  /*0x0360 0x0394*/ union { struct coord up; struct coord unk28; }; // rename shim: old spelling until every site moves
+  /*0x0360 0x0394*/ struct coord up;
 };
 
 struct trackedprop {

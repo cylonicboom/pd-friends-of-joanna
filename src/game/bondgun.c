@@ -29,6 +29,7 @@
 #include "game/mtxf2lbulk.h"
 #include "game/gfxmemory.h"
 #include "game/sight.h"
+#include "game/stancetuning.h"
 #include "game/inv.h"
 #include "game/playermgr.h"
 #include "game/smoke.h"
@@ -3828,6 +3829,18 @@ void bgun0f09d8dc(f32 breathing, f32 arg1, f32 arg2, f32 arg3, f32 arg4)
 		}
 	}
 
+#ifndef PLATFORM_N64
+	// Gun Sway With Bob: the gun is drawn in screen space and rides with the
+	// picture, so with the step bob up the world bobbed under a gun that
+	// hardly moved, which read as floating. Scale the walking share only -
+	// whatever the speed put above the idle tenth - by one more than the bob
+	// setting. That and the breathing floors below are stock's, so the gun at
+	// rest is the gun at rest.
+	if (PLAYER_EXTCFG().gunswaywithbob && PLAYER_EXTCFG().camerabob > 0) {
+		player->gunposamplitude = 0.1f + (player->gunposamplitude - 0.1f) * (1.0f + PLAYER_EXTCFG().camerabob);
+	}
+#endif
+
 	if (bmoveGetCrouchPos() != CROUCHPOS_SQUAT) {
 		if (player->gunposamplitude < 0.3f * g_Vars.currentplayer->bondbreathing) {
 			player->gunposamplitude = 0.3f * g_Vars.currentplayer->bondbreathing;
@@ -4040,7 +4053,26 @@ bool bgunChangeGunMem(s32 newowner)
 				unlock = true;
 			}
 
-			if (newowner == GUNMEMOWNER_INVMENU && var8009dfc0 != 0) {
+#ifndef PLATFORM_N64
+			// A body that is not living in gunmem has no business holding it.
+			// gunmem starts out owned by GUNMEMOWNER_CHRBODY (playermgr.c) and
+			// in solo the only thing that ever released it was the body going
+			// away - which was safe while a solo body only existed for a
+			// cutscene, an eyespy or a rocket, all of which are built inside
+			// gunmem and all of which end. A third person body is built out of
+			// the heap and never ends, so it held the lock for the whole
+			// mission and the first person gun could never take it: no model,
+			// no magazine, nothing to fire and no gset for a punch.
+			//
+			// gunmem2 is the allocation, and it is set in exactly one place -
+			// the branch playerBodyUsesGunMem() sends a gunmem body down - so
+			// it is the honest test for whether this body is the one in there.
+			if (!player->gunmem2) {
+				unlock = true;
+			}
+#endif
+
+			if (newowner == GUNMEMOWNER_INVMENU && g_IsModalMenuMode != 0) {
 				unlock = true;
 				playerRemoveChrBody();
 			}
@@ -5569,8 +5601,31 @@ void bgunSwivel(f32 screenx, f32 screeny, f32 crossdamp, f32 aimdamp)
 
 		for (h = 0; h < 2; h++) {
 			hand = &player->hands[h];
+#ifndef PLATFORM_N64
+			// Gun follow: stock's chase is sum = d * sum + x, which is the
+			// gun's position p = sum * (1 - d) closing (1 - d) of its gap to
+			// x each tick. Here that share is scaled by gunFollowSpeed() of
+			// the gap, so the curve decides how the gun swings onto the
+			// reticle. At its defaults the scale is 1 and this is stock.
+			{
+				const f32 d = PAL ? 0.913f : 0.9269697f;
+				f32 px = hand->guncrosspossum[0] * (1.0f - d);
+				f32 py = hand->guncrosspossum[1] * (1.0f - d);
+				f32 dx = x[h] - px;
+				f32 dy = y[h] - py;
+				f32 k = (1.0f - d) * gunFollowSpeed(sqrtf(dx * dx + dy * dy));
+
+				if (k > 1.0f) {
+					k = 1.0f;
+				}
+
+				hand->guncrosspossum[0] = (px + dx * k) / (1.0f - d);
+				hand->guncrosspossum[1] = (py + dy * k) / (1.0f - d);
+			}
+#else
 			hand->guncrosspossum[0] = (PAL ? 0.913f : 0.9269697f) * hand->guncrosspossum[0] + x[h];
 			hand->guncrosspossum[1] = (PAL ? 0.913f : 0.9269697f) * hand->guncrosspossum[1] + y[h];
+#endif
 		}
 	}
 
@@ -5691,6 +5746,7 @@ void bgunCalculatePlayerShotSpread(struct coord *gunpos2d, struct coord *gundir2
 	f32 spread = 0;
 	f32 scaledspread;
 	f32 randfactor;
+	f32 pullback;
 	struct weaponfunc *func = currentPlayerGetWeaponFunction(handnum);
 	struct player *player = g_Vars.currentplayer;
 
@@ -5739,11 +5795,33 @@ void bgunCalculatePlayerShotSpread(struct coord *gunpos2d, struct coord *gundir2
 	crosspos[1] = player->crosspos[1] + (randfactor * scaledspread * camGetScreenHeight())
 		/ viGetHeight();
 
-	gunpos2d->x = 0;
-	gunpos2d->y = 0;
-	gunpos2d->z = 0;
-
 	cam0f0b4c3c(crosspos, gundir2d, 1);
+
+	// The shot leaves the camera, and the third person camera is not at the
+	// eye. Slide the origin along its own ray to where she is, so that anything
+	// measuring from it - the laser stream's length, a rocket's spawn point, a
+	// glass pane's hit test - measures from her and not from the picture's
+	// vantage point behind her. The ray does not move, so nothing a bullet does
+	// changes. playerGetShotOriginPullback() has the rest, and returns 0 for
+	// every camera that is on the eye.
+	pullback = playerGetShotOriginPullback();
+
+	gunpos2d->x = gundir2d->x * pullback;
+	gunpos2d->y = gundir2d->y * pullback;
+	gunpos2d->z = gundir2d->z * pullback;
+
+#ifndef PLATFORM_N64
+	// Chaos "backfire" (pd.backfire): rotate the shot ray 180 degrees about
+	// the camera's vertical axis, in camera space, so every consumer — hitscan
+	// traces (shotCreate / propFindAimingAt), fired projectile velocities
+	// (bgunCreateFiredProjectile), and the tracer visual — fires BEHIND the
+	// player. Vertical aim is preserved (aim up = shoot up-behind); the
+	// crosshair and gun render stay untouched, which is the joke.
+	if (g_ChaosBackfire) {
+		gundir2d->x = -gundir2d->x;
+		gundir2d->z = -gundir2d->z;
+	}
+#endif
 }
 
 void bgunCalculateBotShotSpread(struct coord *arg0, s32 weaponnum, s32 funcnum, bool arg3, s32 crouchpos, bool dual)
@@ -8293,6 +8371,45 @@ void bgun0f0a5550(s32 handnum)
 	sp274.f[0] += fspare1;
 	sp274.f[1] -= fspare2;
 
+#ifndef PLATFORM_N64
+	// COD Style Aiming: the gun comes in to the centre and up to the eye
+	// by however far the tween has got, so it swings rather than snaps.
+	// Two guns come in to either side of it, close enough to aim by and
+	// far enough apart to see.
+	if (player->codaimfrac > 0.0f) {
+		f32 inx = 0.0f;
+
+		if (player->gunctrl.dualwielding) {
+			inx = handnum == HAND_RIGHT ? 4.5f : -4.5f;
+		}
+
+		sp274.f[0] += (inx - func0f0b131c(handnum)) * player->codaimfrac;
+		sp274.f[1] += 3.5f * player->codaimfrac;
+		sp274.f[2] += 3.0f * player->codaimfrac;
+
+		// With Aim Lock off the crosshair roams the screen, and the gun goes
+		// with it: onto the line from the eye through where it is aiming
+		// (the hand's crosshair, so the follow curve shapes the slide too),
+		// at the gun's own depth. The turn below then points it along that
+		// line. Nothing with Aim Lock on, where the crosshair stays put.
+		if (!bmoveIsCodAimLock() && g_CodSlide > 0.0f) {
+			struct coord dir;
+			f32 depth = -sp274.f[2];
+
+			if (depth < 5.0f) {
+				depth = 5.0f;
+			}
+
+			cam0f0b4c3c(player->hands[handnum].crosspos, &dir, 1.0f);
+
+			if (dir.z < -0.05f) {
+				sp274.f[0] += dir.x / -dir.z * depth * player->codaimfrac * g_CodSlide;
+				sp274.f[1] += dir.y / -dir.z * depth * player->codaimfrac * g_CodSlide;
+			}
+		}
+	}
+#endif
+
 	hand->visible = true;
 
 	if (!weaponHasFlag(weaponnum, WEAPONFLAG_00000040)
@@ -8352,6 +8469,26 @@ void bgun0f0a5550(s32 handnum)
 		hand->posoffset.z = 0.0f;
 	}
 
+#ifndef PLATFORM_N64
+	// COD Style Aiming: at the sights the gun holds straight ahead. The
+	// look and up here are the gun animation's sway, which rolls and
+	// pitches the gun as it bobs; at the sights that is faded out to the
+	// rest pose by the tween, and the aim rotation below with it.
+	if (player->codaimfrac > 0.0f) {
+		struct coord look;
+		struct coord up;
+		f32 keep = 1.0f - player->codaimfrac;
+
+		look.x = hand->damplook.x * keep;
+		look.y = hand->damplook.y * keep;
+		look.z = hand->damplook.z * keep - player->codaimfrac;
+		up.x = hand->dampup.x * keep;
+		up.y = hand->dampup.y * keep + player->codaimfrac;
+		up.z = hand->dampup.z * keep;
+
+		mtx00016d58(&sp284, 0.0f, 0.0f, 0.0f, look.x, look.y, look.z, up.x, up.y, up.z);
+	} else
+#endif
 	mtx00016d58(&sp284, 0.0f, 0.0f, 0.0f,
 			hand->damplook.x, hand->damplook.y, hand->damplook.z,
 			hand->dampup.x, hand->dampup.y, hand->dampup.z);
@@ -8370,6 +8507,15 @@ void bgun0f0a5550(s32 handnum)
 
 	sp1a4.y = -bgun0f0a2498(sp118.x, sp118.z, sp274.f[0], sp274.f[2]);
 	sp1a4.x = bgun0f0a2498(sp118.y, sp118.z, sp274.f[1], sp274.f[2]);
+
+#ifndef PLATFORM_N64
+	// COD Style Aiming: the turn towards the crosshair goes with the sway.
+	// Not with Aim Lock off, where the crosshair is somewhere worth pointing.
+	if (player->codaimfrac > 0.0f && bmoveIsCodAimLock()) {
+		sp1a4.x *= 1.0f - player->codaimfrac;
+		sp1a4.y *= 1.0f - player->codaimfrac;
+	}
+#endif
 
 	hand->lastrotangx = sp1a4.f[0];
 	hand->lastrotangy = sp1a4.f[1];
@@ -8692,6 +8838,49 @@ void bgun0f0a5550(s32 handnum)
 
 		hand->muzzlez = -hand->cammtx.m[3][2];
 	}
+
+#ifndef PLATFORM_N64
+	// Every branch above put the muzzle where the view model's is, and the view
+	// model is placed from the camera - posmtx is cammtx through the camera
+	// matrix, and the two node branches transform by it directly. In third
+	// person that lands it beside the camera, behind her, which is where the
+	// rockets would spawn and the beams would start from. Move it to where it
+	// would be if the camera had stayed on the eye.
+	{
+		struct coord eyeoffset;
+
+		if (playerGetCameraToEyeOffset(&eyeoffset)) {
+			hand->muzzlepos.x += eyeoffset.x;
+			hand->muzzlepos.y += eyeoffset.y;
+			hand->muzzlepos.z += eyeoffset.z;
+		}
+	}
+
+	// netplay: a remote pawn on the host. The muzzle values above come from
+	// the first-person viewmodel pipeline, which is render-tier and never
+	// shown for a remote pawn; substitute an eye-derived muzzle from the
+	// pawn's authoritative view pose (cam_pos / cam_look, kept per remote pawn
+	// by playerTick) so fired rockets, thrown grenades and the held rocket
+	// spawn where the owner simulated them. Straight up/down would make the
+	// look parallel to the world up and NaN the cross products: use Z up there.
+	if (g_NetMode == NETMODE_SERVER && g_Vars.currentplayer->isremote) {
+		struct player *rpl = g_Vars.currentplayer;
+		f32 upy = (rpl->cam_look.y > 0.99f || rpl->cam_look.y < -0.99f) ? 0.0f : 1.0f;
+		f32 upz = 1.0f - upy;
+		hand->muzzlepos.x = rpl->cam_pos.x + rpl->cam_look.x * 25.0f;
+		hand->muzzlepos.y = rpl->cam_pos.y + rpl->cam_look.y * 25.0f;
+		hand->muzzlepos.z = rpl->cam_pos.z + rpl->cam_look.z * 25.0f;
+		mtx00016b58(&hand->muzzlemat, 0.0f, 0.0f, 0.0f,
+				rpl->cam_look.x, rpl->cam_look.y, rpl->cam_look.z,
+				0.0f, upy, upz);
+		// rocket models nose along +Z of their realrot: build posmtx with the
+		// look negated so a fired rocket flies nose-first
+		mtx00016b58(&hand->posmtx, 0.0f, 0.0f, 0.0f,
+				-rpl->cam_look.x, -rpl->cam_look.y, -rpl->cam_look.z,
+				0.0f, upy, upz);
+		hand->muzzlez = 0.0f;
+	}
+#endif
 
 	switch (weaponnum) {
 	case WEAPON_ROCKETLAUNCHER:
@@ -11637,6 +11826,48 @@ void bgunRender(Gfx **gdlptr)
 
 	gdl = vi0000aca4(gdl, 1.5, 1000);
 
+#ifndef PLATFORM_N64
+	// COD Style Aiming: a gun at the sights is drawn at the ADS fov however
+	// far the view has zoomed. The view model goes through the view's own
+	// projection, and at the K7 Avenger's 3x a gun brought to the sights
+	// was three times the size and off the bottom of the screen; with its
+	// own projection the K7 keeps its 3x and sits under the crosshair.
+	if (player->codaimfrac > 0.0f) {
+		f32 adsfov = PLAYER_DEFAULT_FOV * 0.8f;
+		f32 viewfov = viGetFovY();
+
+		if (viewfov < adsfov) {
+			gdl = viSetPerspectiveWithFov(gdl, viewfov + (adsfov - viewfov) * player->codaimfrac, 1.5, 1000);
+			basefovy = viewfov + (adsfov - viewfov) * player->codaimfrac;
+			baseusefov = true;
+		}
+	}
+
+	// Chaos "WAYTOODANK Viewmodel" (pd.gun_fov): render the gun and hand
+	// models with their own projection (Kai's Gun FOV pass, driven by the
+	// chaos override only). Skipped during teleport, which forces its own 60
+	// FOV projection below.
+	if (g_ChaosGunFovOverride > 0.0f
+			&& g_Vars.currentplayer->teleportstate == TELEPORTSTATE_INACTIVE) {
+		chaosgunfovy = g_ChaosGunFovOverride;
+
+		// Weapon zoom: scale the gun FOV by the world's current zoom ratio in
+		// tan space so the gun magnifies on screen exactly as much as the
+		// world does; no-op when not zoomed.
+		if (viGetFovY() != PLAYER_DEFAULT_FOV) {
+			f32 half = chaosgunfovy * (M_PI / 360.0f);
+			f32 viewhalf = viGetFovY() * (M_PI / 360.0f);
+			f32 defhalf = PLAYER_DEFAULT_FOV * (M_PI / 360.0f);
+			f32 t = (sinf(half) / cosf(half)) * (sinf(viewhalf) / cosf(viewhalf)) / (sinf(defhalf) / cosf(defhalf));
+
+			chaosgunfovy = 2.0f * atan2f(t, 1.0f) * (180.0f / M_PI);
+		}
+
+		// equal FOVs project identically — skip the redundant matrix loads
+		chaosusegunfov = chaosgunfovy != (baseusefov ? basefovy : viGetFovY());
+	}
+#endif
+
 	if (g_Vars.currentplayer->teleportstate != TELEPORTSTATE_INACTIVE) {
 		f32 f2;
 
@@ -12601,8 +12832,52 @@ bool bgunIsUsingSecondaryFunction(void)
  *
  * This function is not called during cutscenes.
  */
+#ifndef PLATFORM_N64
+/**
+ * Whether this gun's scope covers the view when the gun is raised to the
+ * eye: the three with a manual zoom - Sniper Rifle, FarSight, Horizon
+ * Scanner - and the Falcon 2 Scope, whose scope sits over the crosshair.
+ * The other guns with a zoom of their own (K7 Avenger, MagSec 4, AR34,
+ * the Dragons) come up to the sights like the rest.
+ */
+bool bgunScopeCoversView(s32 weaponnum)
+{
+	return weaponHasAimFlag(weaponnum, INVAIMFLAG_MANUALZOOM) || weaponnum == WEAPON_FALCON2_SCOPE;
+}
+
+/**
+ * Whether the item in hand is a gun rather than a gadget or an empty hand.
+ */
+bool weaponIsAGun(s32 weaponnum)
+{
+	switch (weaponnum) {
+	case WEAPON_NONE:
+	case WEAPON_UNARMED:
+	case WEAPON_DISABLED:
+	case WEAPON_MPSHIELD:
+	case WEAPON_COMBATBOOST:
+	case WEAPON_CLOAKINGDEVICE:
+	case WEAPON_XRAYSCANNER:
+	case WEAPON_NIGHTVISION:
+	case WEAPON_IRSCANNER:
+	case WEAPON_BRIEFCASE2:
+		return false;
+	default:
+		return weaponnum > WEAPON_NONE && weaponFindById(weaponnum) != NULL;
+	}
+}
+#endif
+
 void bgunTickGameplay(bool triggeron)
 {
+#ifndef PLATFORM_N64
+	// A roll has the body until it is over, the same as it does for a simulant.
+	// Anything already in flight finishes; nothing new starts.
+	if (bwalkIsRolling()) {
+		triggeron = false;
+	}
+#endif
+
 	s32 gunsfiring[2] = {false, false};
 	struct player *player = g_Vars.currentplayer;
 	s32 i;
@@ -12667,6 +12942,32 @@ void bgunTickGameplay(bool triggeron)
 		g_Vars.currentplayer->hands[HAND_LEFT].firing = false;
 		g_Vars.currentplayer->hands[HAND_RIGHT].firing = false;
 	}
+
+#ifndef PLATFORM_N64
+	// COD Style Aiming: where the guns are on their way to, tweened sixty
+	// percent of the way each tick - settled in four ticks, a snap with a
+	// little motion left in it. Not for the empty hand, and not for a gun
+	// whose scope would cover the view: raised to the eye, a Sniper Rifle's
+	// scope sat across the middle of it and hid what the zoom was showing.
+	{
+		f32 target = bmoveIsCodAiming()
+			&& player->insightaimmode
+			&& player->hands[HAND_RIGHT].inuse
+			&& weaponIsAGun(player->gunctrl.weaponnum)
+			&& !bgunScopeCoversView(player->gunctrl.weaponnum) ? 1.0f : 0.0f;
+		f32 step = 0.6f * LVUPDATE60FREAL();
+
+		if (step > 1.0f) {
+			step = 1.0f;
+		}
+
+		player->codaimfrac += (target - player->codaimfrac) * step;
+
+		if (player->codaimfrac < 0.01f) {
+			player->codaimfrac = 0.0f;
+		}
+	}
+#endif
 
 	player->playertriggerprev = player->playertriggeron;
 	player->playertriggeron = triggeron;

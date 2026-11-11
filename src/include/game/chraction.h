@@ -108,6 +108,20 @@ bool chrGoToCoverProp(struct chrdata *chr);
 bool chrDropItem(struct chrdata *chr, u32 modelnum, u32 weaponnum);
 void chrPunchInflictDamage(struct chrdata *chr, s32 damage, s32 range, u8 reverse);
 bool chrTryPunch(struct chrdata *chr, u8 reverse);
+bool chrIsOneShotAnimPlaying(struct chrdata *chr);
+#ifndef PLATFORM_N64
+s32 chrPlayPunchAnimation(struct chrdata *chr);
+void chrArmPunchHit(struct chrdata *chr, s32 hitframe, s32 handnum, s32 damage, s32 range);
+void chrTickPunchHit(struct chrdata *chr);
+void chrLandPunchHitNow(struct chrdata *chr);
+bool chrPlayRollAnimation(struct chrdata *chr, bool toleft);
+void chrPlayArghAnimation(struct chrdata *chr, f32 angle, s32 hitpart);
+void chrPlayDeathAnimation(struct chrdata *chr, f32 relangle, s32 hitpart);
+bool chrPlayYeetAnimation(struct chrdata *chr, struct coord *exppos, f32 force);
+void chrPlayThrowAnimation(struct chrdata *chr, s32 handnum);
+s32 chrPlayReloadAnimation(struct chrdata *chr);
+void chrEndReloadAnimation(struct chrdata *chr);
+#endif
 struct eyespy *chrToEyespy(struct chrdata *chr);
 void chrTickStand(struct chrdata *chr);
 void chrTickAnim(struct chrdata *chr);

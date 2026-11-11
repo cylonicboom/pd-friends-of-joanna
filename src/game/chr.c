@@ -7,6 +7,7 @@
 #include "game/chraction.h"
 #include "game/debug.h"
 #include "game/chr.h"
+#include "game/stancetuning.h"
 #include "game/env.h"
 #include "game/prop.h"
 #include "game/propsnd.h"
@@ -1171,6 +1172,16 @@ void chrInit(struct prop *prop, u8 *ailist)
 	chr->aireturnlist = -1;
 	chr->aishotlist = -1;
 	chr->aipunchdodgelist = -1;
+#ifndef PLATFORM_N64
+	chr->aipaused = 0;
+	chr->punchstep = 0;
+	chr->punchtime60 = 0;
+	chr->oneshotanim = 0;
+	chr->punchhitframe = 0;
+	chr->punchhitdamage = 0;
+	chr->punchhitrange = 0;
+	chr->punchhithand = -1;
+#endif
 	chr->aishootingatmelist = -1;
 	chr->aidarkroomlist = -1;
 	chr->aiplayerdeadlist = -1;
@@ -3773,6 +3784,39 @@ void chrGetBloodColour(s16 bodynum, u8 *colour1, u32 *colour2)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * How far into the cloak's look this body has been taken because the camera is
+ * inside it.
+ *
+ * Only ever her own body, and only in her own view - chrRender() runs once per
+ * player per frame with g_Vars.currentplayer set to whoever is looking, so in
+ * splitscreen each view answers this for itself and nobody else's body ghosts.
+ *
+ * It reads cloakfadefrac's scale but never its flag. CHRHFLAG_CLOAKED is what
+ * bot.c decides whether a simulant can see her by; a camera backed into a wall
+ * must not make her invisible to the match.
+ */
+static u8 chrGetCameraFadeFrac(struct chrdata *chr)
+{
+	// Only while the camera this describes is the one being used.
+	// playerPullBackCamera() runs inside playerTick()'s TICKMODE_NORMAL branch
+	// and nowhere else, so through a cutscene, a warp, the Combat Sim spawn
+	// swirl or an autowalk nothing updates the value and it keeps whatever the
+	// last frame of play left in it - which is how a body that happened to end
+	// a level near a wall turned up cloaked in the cutscene after it.
+	if (g_Vars.tickmode != TICKMODE_NORMAL) {
+		return 0;
+	}
+
+	if (g_Vars.currentplayer == NULL || chr->prop != g_Vars.currentplayer->prop) {
+		return 0;
+	}
+
+	return g_Vars.currentplayer->bodyfadefrac;
+}
+#endif
+
 Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 {
 	struct chrdata *chr = prop->chr;
@@ -3812,6 +3856,15 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 		alpha = (f32)alpha * (TICKS(120) - chr->aibot->fadeintimer60) * (1.0f / TICKS(120));
 	}
 
+#ifndef PLATFORM_N64
+	// A third ramp beside the bot fade-in and the x-ray one below: the camera
+	// closing on her own body. Not all the way to nothing, because a shape
+	// that is entirely gone reads as a bug rather than as a cloak.
+	if (chrGetCameraFadeFrac(chr) > 0) {
+		alpha = (f32)alpha * (1.0f - chrGetCameraFadeFrac(chr) * (g_BodyFadeFloor / THIRDPERSON_BODYFADE_MAX));
+	}
+#endif
+
 	chrGetBloodColour(chr->bodynum, spec, NULL);
 	chr0f0246e4(spec);
 #ifdef PLATFORM_N64 // All in One Mod
@@ -3844,6 +3897,13 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 		alpha = chrGetCloakAlpha(chr) * alpha * 0.0039215688593686f;
 	}
 
+#ifndef PLATFORM_N64
+	// The player's own body while a cutscene's camera swoops into its head.
+	if (prop->type == PROPTYPE_PLAYER) {
+		alpha = alpha * playerGetCutsceneBodyAlphaFrac(prop);
+	}
+#endif
+
 	if (alpha < 0xff) {
 		if (!xlupass) {
 			return gdl;
@@ -3871,7 +3931,12 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 		s32 colour[4]; // rgba levels, but allowing > 256 temporarily
 		u32 stack;
 
-		if (xlupass && chr->cloakfadefrac > 0 && !chr->cloakfadefinished) {
+		if (xlupass
+				&& ((chr->cloakfadefrac > 0 && !chr->cloakfadefinished)
+#ifndef PLATFORM_N64
+					|| chrGetCameraFadeFrac(chr) > 0
+#endif
+				)) {
 			gdl = chrRenderCloak(gdl, chr->prop, chr->prop);
 		}
 
@@ -5491,6 +5556,24 @@ bool chrUpdateGeometry(struct prop *prop, u8 **start, u8 **end)
 			}
 		}
 
+#ifndef PLATFORM_N64
+		// A simulant that is off the floor - jumping, or thrown by a blast -
+		// otherwise gets a collision cylinder that floats with it, so shots and
+		// pushes pass underneath. ACT_SKJUMP needs the separate case above
+		// because that path overwrites chr->ground with manground.
+		//
+		// Reach down to the floor but never further than a jump: chr->ground is
+		// about -100000 where there is nothing under the chr, and a bot falling
+		// down a shaft should not grow a cylinder the length of the drop.
+		if (chr->aibot && chr->manground > chr->ground) {
+			chr->geo.ymin = chr->manground - mpGetJumpApex();
+
+			if (chr->geo.ymin < chr->ground) {
+				chr->geo.ymin = chr->ground;
+			}
+		}
+#endif
+
 		chr->geo.x = prop->pos.x;
 		chr->geo.z = prop->pos.z;
 		chr->geo.radius = chr->radius;
@@ -5522,6 +5605,19 @@ void chrGetBbox(struct prop *prop, f32 *radius, f32 *ymax, f32 *ymin)
 	if (chr->actiontype == ACT_SKJUMP && chr->act_skjump.ground < chr->manground) {
 		*ymin = chr->act_skjump.ground + 20;
 	}
+
+#ifndef PLATFORM_N64
+	// Same bound as chrGetColCyl(): the floor, but never more than a jump down.
+	if (chr->aibot && chr->ground < chr->manground) {
+		*ymin = chr->manground - mpGetJumpApex();
+
+		if (*ymin < chr->ground) {
+			*ymin = chr->ground;
+		}
+
+		*ymin += 20;
+	}
+#endif
 }
 
 f32 chrGetGround(struct prop *prop)
@@ -6008,6 +6104,12 @@ Gfx *chrRenderShieldComponent(Gfx *gdl, struct shieldhit *hit, struct prop *prop
 		shieldamount = chrGetShield(chr);
 		cloakfade = chr->cloakfadefrac;
 		cmcount = chr->cmcount;
+
+#ifndef PLATFORM_N64
+		if (chrGetCameraFadeFrac(chr) > cloakfade) {
+			cloakfade = chrGetCameraFadeFrac(chr);
+		}
+#endif
 	} else {
 		struct defaultobj *obj = prop->obj;
 		gap = 0.0f;
@@ -6999,6 +7101,9 @@ Gfx *chrRenderShield(Gfx *gdl, struct chrdata *chr, u32 alpha)
 
 	if ((chr->hidden2 & CHRH2FLAG_SHIELDHIT)
 			|| (chrGetShield(chr) > 0 && chr->cmcount < 10)
+#ifndef PLATFORM_N64
+			|| chrGetCameraFadeFrac(chr) > 0
+#endif
 			|| (chr->cloakfadefrac > 0 && !chr->cloakfadefinished)) {
 		if (chrGetShield(chr) > 0 && g_Vars.lvupdate240 > 0) {
 			s32 numiterations = (rngRandom() % 4) + 1;
@@ -7064,7 +7169,11 @@ Gfx *chrRenderShield(Gfx *gdl, struct chrdata *chr, u32 alpha)
 		gSPSetGeometryMode(gdl++, G_CULL_BACK);
 
 		gdl = shieldhitRender(gdl, chr->prop, chr->prop, alpha,
-				chr->cloakfadefrac > 0 && !chr->cloakfadefinished,
+				(chr->cloakfadefrac > 0 && !chr->cloakfadefinished)
+#ifndef PLATFORM_N64
+					|| chrGetCameraFadeFrac(chr) > 0
+#endif
+				,
 				chr->cmnum, chr->cmnum2, chr->cmnum3, chr->cmnum4);
 
 		gSPSetGeometryMode(gdl++, G_CULL_BACK);

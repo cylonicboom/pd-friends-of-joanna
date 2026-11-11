@@ -8,6 +8,7 @@
 #include "game/dlights.h"
 #include "game/chr.h"
 #include "game/prop.h"
+#include "game/stancetuning.h"
 #include "game/propsnd.h"
 #include "game/objectives.h"
 #include "game/floor.h"
@@ -802,7 +803,7 @@ void weaponPlayWhooshSound(s32 weaponnum, struct prop *prop)
 	if (weaponnum == WEAPON_TRANQUILIZER) {
 		soundnum = SFX_RELOAD_04FB;
 		speed = 2.78f;
-	} else if (weaponnum == WEAPON_REAPER) {
+	} else if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 		// empty
 	} else if (weaponnum == WEAPON_COMBATKNIFE) {
 		soundnum = rngRandom() % 2 == 1 ? SFX_8060 : SFX_8061;
@@ -1466,8 +1467,18 @@ bool shotTestLos(struct coord *gunpos2d, struct coord *gundir2d, struct coord *g
 	while (propptr >= g_Vars.onscreenprops) {
 		prop = *propptr;
 		if (prop) {
+			// The player's own body is left out, being behind the eye - except
+			// with the third person camera off the eye, where the camera is
+			// behind the body and the body is the nearest thing that can stand
+			// between it and a light. The glares are the only caller, and a
+			// glare drawn over the body is the same fault as one drawn over the
+			// gun (playerRenderHud()).
 			if (prop->type == PROPTYPE_CHR
-					|| (prop->type == PROPTYPE_PLAYER && prop->chr && (g_Vars.in_cutscene || playermgrGetPlayerNumByProp(prop) != g_Vars.currentplayernum))) {
+					|| (prop->type == PROPTYPE_PLAYER && prop->chr && (g_Vars.in_cutscene || playermgrGetPlayerNumByProp(prop) != g_Vars.currentplayernum
+#ifndef PLATFORM_N64
+						|| g_Vars.currentplayer->thirdpersondist > 0
+#endif
+						))) {
 				chrTestHit(prop, &shotdata, false, true);
 			} else if (prop->type == PROPTYPE_WEAPON || (prop->type == PROPTYPE_DOOR && ((struct doorobj *)prop->obj)->doortype != DOORTYPE_LASER)
 					|| (prop->type == PROPTYPE_OBJ && prop->obj->type != OBJTYPE_GLASS && prop->obj->type != OBJTYPE_TINTEDGLASS)) {
@@ -1501,7 +1512,7 @@ struct prop *propFindAimingAt(s32 handnum, bool isshooting, u32 context)
 
 	bgunCalculatePlayerShotSpread(&gunpos2d, &gundir2d, handnum, context);
 
-	if (context == FINDPROPCONTEXT_SHOOT && bgunGetWeaponNum(HAND_RIGHT) == WEAPON_REAPER) {
+	if (context == FINDPROPCONTEXT_SHOOT && weaponHasFlag2(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG2_MINIGUN)) {
 		gunpos2d.y -= 15 * RANDOMFRAC();
 	}
 
@@ -1643,22 +1654,117 @@ void hitCreate(struct shotdata *shotdata, struct prop *prop, f32 hitdistance, s3
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * How far a swing reaches past the weapon's own range, and how far off the
+ * direction she is looking a target can stand and still be hit.
+ *
+ * The stock test measures both from the CAMERA. func0f0679ac() walks the
+ * target model's bboxes in its render matrix - camera space - against a box
+ * centred on the crosshair, and the depth limit it is given is the weapon's
+ * weaponfunc_melee.range, 60 for a bare hand. In first person the camera sits
+ * on the eye and 60 units from the eye is roughly a fist, so it reads as a
+ * punch. In third person the camera is THIRDPERSON_CAMDIST behind her, so the
+ * window it tests sits 140 units BEHIND her fist and a swing lands on nothing.
+ *
+ * So the reach is measured from her instead, and the weapon's range is what it
+ * adds rather than what it is: MELEE_BODY_REACH + 60 is 120, which is exactly
+ * the reach chrTryPunch() gives a human guard's punch (chraction.c), and a
+ * weapon with a longer melee range reaches further than a fist the way it
+ * always did.
+ *
+ * The cone is against the horizontal look direction rather than the full look
+ * vector, so looking at the floor does not stop her hitting what is in front
+ * of her - the same choice chrIsTargetInFov() makes for a guard.
+ */
+static bool handMeleeIsInReach(struct prop *prop, f32 reach)
+{
+	struct prop *playerprop = g_Vars.currentplayer->prop;
+	struct coord *look = &g_Vars.currentplayer->bond2.look;
+	f32 dx = prop->pos.x - playerprop->pos.x;
+	f32 dy = prop->pos.y - playerprop->pos.y;
+	f32 dz = prop->pos.z - playerprop->pos.z;
+	f32 dist;
+	f32 lookdist;
+
+	if (dy > reach || dy < -reach) {
+		return false;
+	}
+
+	dist = sqrtf(dx * dx + dz * dz);
+
+	if (dist > reach) {
+		return false;
+	}
+
+	// Standing on top of her, with no direction to be in front of.
+	if (dist < 1.0f) {
+		return true;
+	}
+
+	lookdist = sqrtf(look->x * look->x + look->z * look->z);
+
+	if (lookdist < 0.0001f) {
+		// Straight up or straight down: everything within reach is in front.
+		return true;
+	}
+
+	return (dx * look->x + dz * look->z) / (dist * lookdist) >= g_MeleeConeCos;
+}
+#endif
+
 void handInflictMeleeDamage(s32 handnum, struct gset *gset, bool arg2)
 {
 	s32 cdtypes;
-	struct prop **ptr;
 	struct prop *playerprop;
 	bool skipthething;
+#ifdef PLATFORM_N64
+	struct prop **ptr;
+#else
+	s16 propnums[256];
+	struct weaponfunc *reachfunc = gsetGetWeaponFunction(gset);
+	f32 reach = g_MeleeBodyReach;
+	s32 i;
+#endif
 
 	playerprop = g_Vars.currentplayer->prop;
-	ptr = g_Vars.endonscreenprops - 1;
 	skipthething = false;
+
+#ifndef PLATFORM_N64
+	// netplay: melee hit detection is hardcoded to the LOCAL player's view.
+	// A remote pawn's bgunTick runs here from its wire inputs, so each
+	// machine processes only its own local player's melee; the swing still
+	// plays positionally via the gun animation.
+	if (g_Vars.currentplayer->isremote) {
+		return;
+	}
+#endif
+
+#ifdef PLATFORM_N64
+	ptr = g_Vars.endonscreenprops - 1;
 
 	// Iterate onscreen props near to far
 	while (ptr >= g_Vars.onscreenprops) {
 		struct prop *prop = *ptr;
 
 		if (prop && prop->z < 500) {
+#else
+	if (reachfunc && (reachfunc->type & 0xff) == INVENTORYFUNCTYPE_MELEE) {
+		reach += ((struct weaponfunc_melee *)reachfunc)->range;
+	}
+
+	// The props in the rooms she is standing in, rather than the ones being
+	// drawn. Onscreen is the wrong list for a punch even in first person - it
+	// is the list of things the renderer got to - and in third person it is
+	// wrong in a way she can see, because the body has a whole shoulder of
+	// world beside it that the camera is not looking at.
+	roomGetProps(playerprop->rooms, propnums, 256);
+
+	for (i = 0; propnums[i] >= 0; i++) {
+		struct prop *prop = &g_Vars.props[propnums[i]];
+
+		if (prop && prop != playerprop) {
+#endif
 			/**
 			 * @bug: There is no check to make sure the prop's type is obj
 			 * before accessing the obj properties. prop->obj is a void *
@@ -1703,10 +1809,11 @@ void handInflictMeleeDamage(s32 handnum, struct gset *gset, bool arg2)
 			if (prop->type == PROPTYPE_CHR
 					|| (prop->type == PROPTYPE_PLAYER && prop->chr && playermgrGetPlayerNumByProp(prop) != g_Vars.currentplayernum)
 					|| isglass) {
+				struct chrdata *chr = prop->chr;
+#ifdef PLATFORM_N64
 				f32 rangelimit = 60;
 				f32 distance;
 				f32 sp110;
-				struct chrdata *chr = prop->chr;
 				f32 x;
 				f32 y;
 				f32 spfc[2];
@@ -1739,6 +1846,9 @@ void handInflictMeleeDamage(s32 handnum, struct gset *gset, bool arg2)
 				if (func0f0679ac(model, &distance, &sp110, spfc, spf4)
 						&& sp110 <= 0
 						&& distance >= -rangelimit) {
+#else
+				if (handMeleeIsInReach(prop, reach)) {
+#endif
 					cdtypes = CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER | CDTYPE_BG;
 
 					if (isglass) {
@@ -1798,7 +1908,9 @@ void handInflictMeleeDamage(s32 handnum, struct gset *gset, bool arg2)
 			}
 		}
 
+#ifdef PLATFORM_N64
 		ptr--;
+#endif
 	}
 
 	if (!skipthething && !arg2) {
@@ -1811,7 +1923,7 @@ void handTickAttack(s32 handnum)
 	if (g_Vars.currentplayer->hands[handnum].unk0d0f_02) {
 		s32 doit = true;
 
-		if (bgunGetWeaponNum(handnum) == WEAPON_REAPER
+		if (weaponHasFlag2(bgunGetWeaponNum(handnum), WEAPONFLAG2_MINIGUN)
 				&& (g_Vars.currentplayer->hands[handnum].burstbullets % 3) != 1) {
 			doit = false;
 		}
@@ -1869,7 +1981,37 @@ void handTickAttack(s32 handnum)
 			break;
 		case HANDATTACKTYPE_MELEE:
 			chrUncloakTemporarily(g_Vars.currentplayer->prop->chr);
+
+			// The one report a swing always makes: the other melee type below
+			// is the arm coming up, which only weapons with a first person
+			// melee animation report at all. Taking the landing gives the body
+			// one swing per attack whatever is being swung, which is what the
+			// combo counts.
+			//
+			// This is the gunscript's idea of when the blow lands, and it is
+			// ten frames earlier than the body's. Where there is a body, its
+			// animation is what connects and the damage waits for it, the way
+			// a guard's always has; where there is not - first person with no
+			// third person body to swing - there is nothing to wait for and the
+			// gunscript keeps the timing it has always had.
+#ifndef PLATFORM_N64
+			{
+				struct chrdata *bodychr = g_Vars.currentplayer->prop->chr;
+				// A body nobody is animating never reaches the frame, so it
+				// is not asked: see playerBodyIsAnimated().
+				s32 hitframe = playerBodyIsAnimated(g_Vars.currentplayer)
+					? chrPlayPunchAnimation(bodychr)
+					: 0;
+
+				if (hitframe > 0) {
+					chrArmPunchHit(bodychr, hitframe, handnum, 0, 0);
+				} else {
 			handInflictMeleeDamage(handnum, &gset, false);
+				}
+			}
+#else
+			handInflictMeleeDamage(handnum, &gset, false);
+#endif
 			break;
 		case HANDATTACKTYPE_MELEENOUNCLOAK:
 			handInflictMeleeDamage(handnum, &gset, true);
@@ -1898,6 +2040,9 @@ void handTickAttack(s32 handnum)
 			break;
 		case HANDATTACKTYPE_THROWPROJECTILE:
 			bgunCreateThrownProjectile(handnum, &gset);
+#ifndef PLATFORM_N64
+			chrPlayThrowAnimation(g_Vars.currentplayer->prop->chr, handnum);
+#endif
 			break;
 		case HANDATTACKTYPE_RCP120CLOAK:
 			cloaked = (g_Vars.currentplayer->devicesactive & DEVICE_CLOAKRCP120) != 0;

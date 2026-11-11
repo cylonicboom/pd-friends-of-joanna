@@ -22,6 +22,7 @@
 #include "seatprofile.h"
 #include "game/music.h"
 #include "mod.h"
+#include "game/stancetuning.h"
 #include "game/menugfx.h"
 #include "lib/snd.h"
 #include "system.h"

@@ -425,6 +425,239 @@
 #define CAMERAMODE_THIRDPERSON 1
 #define CAMERAMODE_EYESPY      2
 
+/**
+ * Where the playable third person camera sits relative to the eye, and how much
+ * clearance it keeps from whatever it backs into.
+ *
+ * The offset is a distance back along the view axis plus, if asked for, a
+ * distance to one side, one along her level facing and one straight up. None
+ * of them costs the aiming code anything, because the shot is not fired from
+ * the eye: bgunCalculatePlayerShotSpread() builds it at the camera's own
+ * origin, through the pixel the crosshair is drawn on, so the crosshair marks
+ * what will be hit from any offset. What an offset does change is where the
+ * shot starts, which playerGetShotOriginPullback() walks back up the ray to
+ * her - and a camera leaned past a corner still shoots past the corner, the
+ * trade every over-the-shoulder view makes. That is why the three extra
+ * offsets default to zero.
+ *
+ * 200 units is a little over Joanna's standing height - vv_eyeheight comes out
+ * of g_HeadsAndBodies at around 160 - which is far enough back to see her
+ * without the camera spending every corridor pinned against a wall. 150 is as
+ * far as the knobs take the other three, which is about where she leaves the
+ * middle of the screen entirely.
+ *
+ * The clearance is held back from a wall the camera would otherwise sit inside.
+ * The near plane is close enough that geometry does not visibly clip, but a
+ * camera flush against a wall fills the screen with that wall's texture.
+ */
+#define THIRDPERSON_CAMDIST      200.0f
+#define THIRDPERSON_CAMCLEARANCE 30.0f
+#define THIRDPERSON_CAMSIDE      0.0f // right of the eye, negative for the left
+#define THIRDPERSON_CAMFWD       0.0f // along her level facing, negative puts it in front
+#define THIRDPERSON_CAMHEIGHT    0.0f // straight up in the world
+
+/**
+ * Hip sway and reticle wander, the Fojo Sway panel's knobs (pd.ini [Sway]).
+ *
+ * Hip sway is the eye riding the hips: a shift to one side and a little roll
+ * toward the planted foot, once per stride - two of the step bob's cycles,
+ * sharing its phase, so the two read as one walk. Reticle wander is the
+ * hip-fire reticle drifting on slow noise inside Weighty Aim's free-aim zone,
+ * more when moving, part of it rocking with the stride.
+ *
+ * Both are scaled per player by the HipSway / ReticleWander Game options
+ * (0 by default, which is off). These are the shape of the curves, not how
+ * much of them a player gets. The defines are the defaults.
+ */
+#define HIPSWAY_SIDE        2.0f  // units the eye shifts either way at a full run, at a gain of 1
+#define HIPSWAY_ROLL        0.6f  // degrees of roll toward the planted foot at a full run, gain 1
+#define HIPSWAY_SHAPE       0.0f  // 0 is a sine; toward 1 the hips linger over each foot
+#define HIPSWAY_PHASE       0.0f  // degrees of stride after a foot strike that the sway peaks
+#define HIPSWAY_SPEEDCURVE  1.0f  // exponent on ground speed (0 to 1) before it scales the sway
+#define WANDER_REST         0.25f // degrees the reticle drifts standing still, gain 1
+#define WANDER_MOVE         1.2f  // degrees more at a full run, gain 1
+#define WANDER_RATE         0.35f // Hz of the slow noise
+#define WANDER_SPEEDCURVE   1.5f  // exponent on ground speed before it scales the moving share
+#define WANDER_STRIDE       0.5f  // share of the moving wander that rocks with the stride instead
+
+/**
+ * Gun follow: how the view gun swings onto its target. Stock chases it at a
+ * fixed 0.9269697 (PAL 0.913) per 240Hz tick in bgunSwivel(), the same
+ * speed whatever the distance. Here that speed is multiplied by a curve of
+ * how far the gun is from where it is going: GUNFOLLOW_NEAR right on it,
+ * GUNFOLLOW_FAR at GUNFOLLOW_GAP or further (half-screens, 0 to 2), shaped by
+ * GUNFOLLOW_CURVE in between. Both at 1 is stock exactly.
+ *
+ * COD Style Aiming with Aim Lock off lets the crosshair roam the screen, so
+ * the gun follows it there: it keeps its turn toward the crosshair, slides
+ * under it by COD_SLIDE of the way, and the view rolls toward it, up to
+ * COD_LEANROLL degrees with the crosshair at the side of the screen.
+ */
+#define GUNFOLLOW_NEAR      1.0f  // follow speed right on the target, times stock's
+#define GUNFOLLOW_FAR       1.0f  // follow speed at GUNFOLLOW_GAP or further, times stock's
+#define GUNFOLLOW_GAP       0.5f  // half-screens from the target where FAR applies
+#define GUNFOLLOW_CURVE     1.0f  // exponent on the gap (0 to 1 of GUNFOLLOW_GAP) between them
+#define COD_SLIDE           1.0f  // share of the way the gun slides under a roaming crosshair
+#define COD_LEANROLL        4.0f  // degrees of roll with the crosshair at the side of the screen
+
+/**
+ * Camera Tether: the third person camera as a pole attached to the body rather
+ * than bolted to the back of its head. The right stick orbits the camera round
+ * the body, the left stick moves the body in screen space and the body turns to
+ * face the way it goes, and while the trigger is held it faces the camera,
+ * which is where the shot goes. The pole is elastic to the setting: strafing
+ * drags its far end round and it eases back behind the camera. Loose lets it
+ * swing to sixty degrees and takes its time, Tight holds it within thirty and
+ * is close to a rigid pole. Off, the default, is the rigid camera with the
+ * body facing the aim. playerTetherCamera() and playerTetherBody() have it.
+ *
+ * TETHER_BODYTURN is how fast the tethered body comes round to face the way
+ * it is going, in degrees per 60Hz tick: 30 is an about-turn in a tenth of a
+ * second, 90 is as good as instant.
+ */
+#define TETHER_OFF    0
+#define TETHER_LOOSE  1
+#define TETHER_NORMAL 2
+#define TETHER_TIGHT  3
+#define TETHER_MAX    TETHER_TIGHT
+
+#define THIRDPERSON_TETHER TETHER_OFF
+#define TETHER_BODYTURN    30.0f
+
+/**
+ * The shortest pull-back worth having.
+ *
+ * A corridor or a corner can clamp the camera down to nothing, and a camera
+ * sitting inside Joanna's head is neither view: it looks like first person with
+ * the gun missing. Below this the camera stays on the eye, inside a body that
+ * the fade below has already taken as far as it goes, so a tight spot looks out
+ * through her for as long as it lasts rather than giving a broken third person
+ * view. (The view model stays away in third person whatever the distance -
+ * playerIsThirdPerson() gates it, not this.)
+ *
+ * 60 is roughly where she stops filling the screen - a third of the standing
+ * height, which is about 180 units.
+ */
+#define THIRDPERSON_CAMMINDIST 60.0f
+
+// Where the body starts going translucent as the camera closes on it, and how
+// far the fade goes. The maximum is the same 127 a chr's cloakfadefrac counts
+// to, because it drives the same two render sites.
+// How much of her walk she keeps in the low ready stance. Aiming has never
+// cost anything in this game; it costs this now, because it is the other half
+// of what makes third person the stance she moves in. Sits beside the crouch
+// multipliers in bwalkApplyCrouchSpeed() - 0.5 ducked, 0.35 squatting - and
+// stacks with them.
+// What a flinch costs, and for how long. Half her walk at the moment the shot
+// lands, recovering to all of it across the window, and no trigger at all until
+// it is over.
+//
+// The window is the flinch's own: chr.c runs flinchcnt from 1 to 30 (24 PAL) and
+// gives up the body there, so the penalty ends when the twitch does. It is kept
+// on the player's own clock rather than read off flinchcnt, because flinchcnt is
+// advanced in the model tick and the body is not ticked in every stance - a
+// counter that stops while she is aiming would leave the penalty on forever, in
+// exactly the stance she is most likely to be shot in.
+// The penalty lasts the flinch ANIMATION, measured once when it starts, so a
+// long reel costs more than a short one. FLINCH_BUSY is what is used when there
+// is no animation to measure - no body to play one, or the body already busy
+// with a roll - and FLINCH_BUSY_MAX is the ceiling no reel may exceed, because
+// the animation's length is read from a model that is not ticked in every
+// stance and a penalty that cannot end is worse than no penalty.
+// How far a melee swing reaches past the weapon's own range, measured from her
+// rather than from the camera, and the cosine of the half angle either side of
+// where she is looking that a target may stand in. 60 plus a bare hand's own 60
+// is 120, which is the reach chrTryPunch() gives a human guard's punch.
+// How fast the body plays its reload animation. The reload's own length is the
+// weapon's and the two do not agree, so this is the dial that makes the reach
+// for a magazine look like it belongs to the gun being reloaded.
+// What is left of her walk while she is reloading. The heaviest of the four
+// movement multipliers on purpose: a reload already costs her the stance and
+// the trigger, and this is what makes choosing when to do one a decision.
+// Which animation parts keep walking while a one shot plays on the arms - a bit
+// per animpart, over the fifteen joints of the chr skeleton (g_SkelChrJoints).
+//
+// THIS DEFAULT IS A GUESS. The joints have no names in this tree yet, only
+// indices and the mirror pairs, so which three pairs are the legs has to be
+// settled by eye - tick them in the Fojo Stance panel until the legs stop
+// following the punch, then bake the answer here. A wrong guess freezes the
+// arms instead, which is obvious the moment she throws one.
+#define ANIMSPLIT_LOWERBODY 0x7e00
+
+#define RELOAD_SPEED 0.05f
+
+#define RELOAD_ANIMSPEED 1.0f
+
+// Whether the body plays a reload animation at all. OFF for now, by her call
+// while preparing the release: the animation stays in, nobody sees it unless
+// they ask. Only the player's own body is gated - the guards that the setup
+// scripts put on ANIM_RELOAD_0209 are vanilla behaviour and are not ours to
+// silence.
+#define RELOAD_ANIM_ENABLED 0
+
+#define MELEE_BODY_REACH 60.0f
+#define MELEE_CONE_COS   0.7071f
+
+#define FLINCH_BUSY     TICKS(30)
+#define FLINCH_BUSY_MAX TICKS(150)
+#define FLINCH_SPEED    0.5f
+
+#define AIMSTANCE_SPEED 0.6f
+
+// Whether fojo movement is on at all: the two-stance system, and only that.
+// OFF by default, so a fresh install moves the way the port does and third
+// person is a view you turn on, which is the shape it arrived in.
+//
+// What this switch covers is the STANCE and nothing else - the forced third
+// person, the aim button as the door between stances, the low ready and reload
+// speed penalties, and the stance lock. Jump, the combat roll, the flinch and
+// the melee combos are NOT here: they are their own features, they are on
+// unconditionally, and they were never part of the stance.
+#define FOJO_MOVEMENT_ENABLED 0
+
+// How her build changes her walk. The reference body is the one that walks at
+// exactly 1: everything is a delta from it, in the same height units the body
+// table uses, times the slope. The slope is vanilla's own -- botCalculateMaxSpeed
+// already multiplies by it -- so a player and a simulant sharing a body agree by
+// construction rather than by coincidence. BUILD_CROUCH_MIX is how much of the
+// crouch discount applies: 0 leaves the flat vanilla multipliers alone, 1 gives
+// the full drop-fraction rule.
+#define BUILD_SPEED_REF   159.0f
+#define BUILD_SPEED_SLOPE 0.002830188954249f
+#define BUILD_CROUCH_MIX  1.0f
+
+// Menu time as a dose. The pause menu is a place you spend a resource in, and
+// the resource is vision: sit in it and the drug blur climbs.
+//
+// The shape is the one in menu-healing-and-addiction-plan.md and the curve page
+// at tools/drug-blur-curves.html, with menu SECONDS standing in for the health
+// restored there - the healing and tolerance halves of that design are not
+// built. The blur is a FLOOR recomputed from cumulative dose each frame, never
+// an accumulator, so it cannot race lv.c's decay: what it costs depends only on
+// how long you have spent in there, not on how you spaced the visits.
+//
+// f(d) = (e^(k*d) - 1) / (e^k - 1), and the target is BLUR_CAP * f(d). At k = 3
+// the knee lands near chr.c's TICKS(1000) head-sway threshold, which is the
+// accident the design was built around. BLUR_DOSE_FULL_SECS is how long in the
+// menu takes d to 1 and so the blur to the cap; 20 s is the curve page's own
+// default for a full heal.
+#define BLUR_DOSE_FULL_SECS 20.0f
+#define BLUR_DOSE_K         3.0f
+
+// Whether menu time is charged at all. Off leaves the drug blur exactly as the
+// drugs themselves drive it: the pause menu costs nothing and blurdrugamount is
+// never raised from playerTickBlurDose. It does not touch lv.c's rendering, the
+// decay, or any of the gameplay thresholds -- it only stops the menu from being
+// a dose. Pause blur is the one fojo effect that puts a still, high-contrast
+// menu inside bondview's framebuffer feedback loop, so this is also the switch
+// for the recursion artifact that produces; see no-pause-drug-blur-notes.md.
+#define BLUR_DOSE_ENABLED   0
+
+#define THIRDPERSON_BODYFADE_START 130.0f
+#define THIRDPERSON_BODYFADE_MAX   127
+// How much of her alpha the fade takes at its deepest. 1 would remove her.
+#define THIRDPERSON_BODYFADE_FLOOR 0.85f
+
 #define CASING_NONE     -1
 #define CASING_STANDARD 0
 #define CASING_REAPER   1
@@ -2966,6 +3199,113 @@
 #define MPOPTION_FRIENDLYFIRE           0x02000000
 #define MPOPTION_NOPLAYERONRADAR        0x04000000
 #define MPOPTION_NODOORS                0x08000000
+// Jump is a three-bit field rather than a flag: 0 is off, 1 to JUMPHEIGHT_MAX
+// select the height multiplier. These are the last three bits of the word, so
+// an on/off flag plus a separate height would not have fitted - and would have
+// been two settings for what is one choice. options is saved as a flat 32 bits,
+// so a field inside it needs no save format change.
+#define MPOPTION_JUMP_SHIFT             29
+#define MPOPTION_JUMP_MASK              0xe0000000
+
+/**
+ * Upward velocity a jump starts with, in units per tick at 60fps.
+ *
+ * Gravity is 0.27777779 units per tick squared for both the player
+ * (bwalkUpdateVertical) and chrs (func0f0965e4), so the apex is
+ * v * v / (2 * 0.27777779): 5.75 clears a little under 60 units. That is
+ * between a duck (-45) and a full squat (-90) - enough for a railing, not
+ * enough to reach anywhere an arena was not built to be stood on.
+ *
+ * Two ceilings constrain this from above, both on the simulant side.
+ * posIsArrivingAtPos() refuses to count a waypoint as reached while the chr is
+ * more than 150 units off its height, and chrTickGoPos() damages a chr that has
+ * not moved for a second. A hop this size is 60 units and 0.7 seconds, so it
+ * clears neither.
+ *
+ * For the player it also lands at -5.75, in the gap between the knee bend at
+ * -5 and the grunt and footstep sound at -6, so a hop bends the knees on
+ * landing without Jo complaining about it every time.
+ */
+#define JUMP_IMPULSE 5.75f
+
+/**
+ * The combat roll.
+ *
+ * Perfect Dark's guards have rolled since release - chrAttackRoll() picks out of
+ * g_RollAttackAnims and ACT_ATTACKROLL runs it, firing on the way through - and
+ * neither a player nor a simulant has ever had one, because neither has an
+ * action that could hold it.
+ *
+ * The push is an impulse rather than a speed held for a duration, because both
+ * movers already had somewhere to put one that decays: a chr's fallspeed is
+ * horizontal as well as vertical, applied to the position every tick and
+ * decayed by 0.9 while it is on the ground, which is how an explosion throws a
+ * body. The player gets the same treatment through its own copy of that
+ * velocity, added where bondforcespeed is added and decayed on the same curve,
+ * so the two roll the same distance out of the same numbers.
+ *
+ * 22.5 a tick decaying by 0.9 covers about 225 units before it drops below the
+ * tenth of a unit that counts as stopped - a little over Jo's standing height,
+ * so the roll clears a doorway and no more. Most of it is spent in the first
+ * half second, which is what makes it read as a dodge rather than a sprint.
+ */
+#define ROLL_IMPULSE  22.5f
+#define ROLL_DECAY    (PAL ? 0.88120001554489f : 0.9f)
+#define ROLL_STOPPED  0.1f
+
+/**
+ * How fast the roll animation plays.
+ *
+ * The guards' own speed is chrGetRangedSpeed(chr, 0.5, 0.8), which spends over
+ * a second and a half on the 78 frames of the longest roll. That is a guard
+ * taking cover with a rifle; this is a dodge, and it wants to be over while the
+ * push it was started with is still moving the body.
+ */
+#define ROLL_ANIMSPEED 1.5f
+
+/**
+ * How long before another roll can be started.
+ *
+ * Long enough that the animation is off the body first, so the second roll
+ * starts from standing rather than out of the middle of the first.
+ */
+#define ROLL_COOLDOWN TICKS(60)
+
+/**
+ * How long a roll has the body to itself.
+ *
+ * A roll is a commitment: no shooting, no punching, no throwing and no jumping
+ * until it is over. That is the trade for the distance it covers, and it is the
+ * only way the animation is ever seen - a simulant that punches or throws two
+ * frames into a roll replaces the roll on the body with the swing, and all that
+ * is left of the dodge is a bot sliding sideways in its running pose.
+ *
+ * Three quarters of a second is about what the four rolls take at
+ * ROLL_ANIMSPEED, so the block lifts as the body comes back up.
+ */
+#define ROLL_BUSY TICKS(45)
+
+/**
+ * How fast a thrown grenade's animation plays on a third person body.
+ *
+ * The guards use chrGetRangedSpeed(chr, 0.5, 1.2), scaled by how good a shot
+ * the guard is. Nobody here has a speed rating to scale by, so this is the top
+ * of that range: the arm goes over in about half a second, which is roughly
+ * where bondgun's own throw leaves the grenade.
+ */
+#define THROW_ANIMSPEED 1.2f
+
+/**
+ * How high JUMP_IMPULSE actually gets, v * v / (2 * 0.27777779), rounded up.
+ *
+ * Only used to bound how far below an airborne simulant its collision cylinder
+ * is allowed to reach. chr->ground is around -100000 where there is no floor
+ * under the chr at all, so it cannot be used as that bound unguarded.
+ */
+#define JUMP_APEX 60.0f
+
+#define JUMPHEIGHT_MIN 1
+#define JUMPHEIGHT_MAX 5
 
 #define MPPAUSEMODE_UNPAUSED 0
 #define MPPAUSEMODE_PAUSED   1
@@ -4919,9 +5259,17 @@ enum weaponnum {
 #define BUTTON_CROUCH_CYCLE   CONT_8000
 #define BUTTON_HALF_CROUCH    CONT_4000
 #define BUTTON_FULL_CROUCH    CONT_2000
+#define BUTTON_JUMP           CONT_1000
+#define BUTTON_THIRDPERSON    CONT_0400
 
 #define BUTTON_UI_ACCEPT      CONT_0010
 #define BUTTON_UI_CANCEL      CONT_0020
+
+#define BUTTON_EYELIDS          CONT_0040
+#define BUTTON_DROPITEM         CONT_0080
+#define BUTTON_MOONJUMP         CONT_0100
+#define BUTTON_ROLL             CONT_0800
+#define BUTTON_TOGGLEGRAVITY    CONT_0200
 
 #define MOUSEAIM_CLASSIC 0 // crosshair moves around the screen in aim mode
 #define MOUSEAIM_LOCKED 1  // crosshair locked to the center of the screen in aim mode

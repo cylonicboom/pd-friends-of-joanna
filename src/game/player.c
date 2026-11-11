@@ -27,6 +27,7 @@
 #include "game/tex.h"
 #include "game/camera.h"
 #include "game/player.h"
+#include "game/stancetuning.h"
 #include "game/modeldef.h"
 #include "game/healthbar.h"
 #include "game/hudmsg.h"
@@ -1044,6 +1045,29 @@ bool playerSpawnAnti(struct chrdata *hostchr, bool force)
 	return false;
 }
 
+// The head/body picker (training menu, carousel) changes what the player will
+// be at the next reset, and playerReset() records that on the chr. The model
+// it is wearing was built once, at spawn, for the previous pair: writing new
+// numbers onto it leaves a chr that says Catherine while the model wears the
+// spawn head, and the renderer then walks one model's rwdata against the
+// other's base - third person hit an 'Unknown GBI opcode' in vertex data
+// (2026-09-28, lldb). So playerReset() marks the body stale when the pair
+// changes, and playerSpawn() takes it down and rebuilds it, the same way it
+// already does for the spectator's stale mark.
+static bool g_PlayerBodyStale = false;
+
+void playerMarkBodyStale(void)
+{
+	g_PlayerBodyStale = true;
+}
+
+static bool playerTakeBodyStale(void)
+{
+	const bool stale = g_PlayerBodyStale;
+	g_PlayerBodyStale = false;
+	return stale;
+}
+
 void playerSpawn(void)
 {
 	f32 xdiff;
@@ -1440,6 +1464,122 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		*headnum = solo ? HEAD_MAIAN_S : HEAD_MAIAN_S;
 		break;
 	}
+
+#ifndef PLATFORM_N64
+	// --boot-body: the probe flag wins over the wardrobe. Looked up by name
+	// once; a name no mod answers to is logged and the wardrobe body stands.
+	if (g_BootBodyName[0]) {
+		static s32 probedBody = -2;
+		if (probedBody == -2) {
+			s32 mpbodynum = modLookupBodyByName(g_BootBodyName);
+			probedBody = (mpbodynum >= 0) ? mpGetBodyId(mpbodynum) : -1;
+			sysLogPrintf(LOG_NOTE, "boot-body: '%s' -> mpbodynum %d bodynum %d (hands file 0x%x)",
+					g_BootBodyName, mpbodynum, probedBody,
+					probedBody >= 0 ? g_HeadsAndBodies[probedBody].handfilenum : 0);
+		}
+		if (probedBody >= 0) {
+			*bodynum = probedBody;
+		}
+	}
+#endif
+}
+
+/**
+ * Whether the player has asked for the third person camera.
+ *
+ * This is the request. playerIsThirdPerson() answers the different question of
+ * whether they are getting it this frame, which aiming and a close wall can
+ * both say no to, and that is what the camera, the HUD and the body animation
+ * ask.
+ *
+ * The body is built for the request rather than for the answer: aiming only
+ * moves the camera, and building the body around every shot would be a model
+ * load each way.
+ */
+static bool playerWantsThirdPerson(struct player *player)
+{
+#ifdef PLATFORM_N64
+	return false;
+#else
+	// With fojo movement on: always. Third person is the stance she stands in
+	// and the aim button is the only way out of it - see playerIsThirdPerson(),
+	// which is this answer minus insightaimmode. Nothing to ask, and a body is
+	// built for every life and kept.
+	if (fojoMovementEnabled()) {
+		return true;
+	}
+
+	// With it off: a view she asked for, on BUTTON_THIRDPERSON, which is where
+	// this arrived and is what the port ships. Solo then keeps stock's bargain
+	// - no body unless something wants one - so the mission costs nothing until
+	// she presses V.
+	return player->thirdperson;
+#endif
+}
+
+/**
+ * Whether this player's chr body is built inside gunmem.
+ *
+ * Stock, a solo player only ever has a body for a cutscene, an eyespy or a
+ * Slayer rocket - occasions where the first person gun is not being drawn - so
+ * the body is built in gunmem and the gun is evicted for as long as it lasts.
+ * Multiplayer cannot do that, because every player needs a body and a gun at
+ * the same time, so it loads the body the ordinary way instead.
+ *
+ * Playable third person needs the multiplayer arrangement in solo too. Aiming
+ * puts the camera back on the eye and wants the gun there, and it does that
+ * several times a fight: swapping gunmem each way would be a model load each
+ * way, and bgunChangeGunMem() takes ticks and a locked screen to do it.
+ *
+ * The body remembers which of the two it was through gunmem2, so a body built
+ * one way is always taken down the same way.
+ */
+static bool playerBodyUsesGunMem(void)
+{
+	if (playerWantsThirdPerson(g_Vars.currentplayer)) {
+		return false;
+	}
+
+	return !g_Vars.mplayerisrunning || (IS4MB() && PLAYERCOUNT() == 1);
+}
+
+/**
+ * Apply an eye height to the current player, deriving the head height and the
+ * animated height from it.
+ *
+ * Split out of playerTickChrBody so the values can be re-applied without
+ * rebuilding the chr body -- the body row is only read once at spawn, so
+ * anything that changes a height after that has to come back through here.
+ *
+ * eyeheight is where the camera sits. headheight is the top of the head and is
+ * the collision top, so it carries the clamp that keeps a player from being
+ * taller than the levels were built for.
+ */
+void playerSetHeight(s32 eyeheight, s32 headnum)
+{
+	g_Vars.currentplayer->vv_eyeheight = eyeheight;
+
+#if VERSION >= VERSION_NTSC_1_0
+	if (g_Vars.antiplayernum >= 0
+			&& g_Vars.currentplayer == g_Vars.anti
+			&& g_Vars.currentplayer->vv_eyeheight > 159) {
+		g_Vars.currentplayer->vv_eyeheight = 159;
+	}
+#endif
+
+	g_Vars.currentplayer->vv_headheight = g_Vars.currentplayer->vv_eyeheight;
+
+	if (headnum >= 0) {
+		g_Vars.currentplayer->vv_headheight += (s32)g_HeadsAndBodies[headnum].height;
+	} else {
+		g_Vars.currentplayer->vv_headheight += 13;
+	}
+
+	if (g_Vars.currentplayer->vv_headheight > g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height) {
+		g_Vars.currentplayer->vv_headheight = g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height;
+	}
+
+	g_Vars.currentplayer->vv_height = g_Vars.currentplayer->vv_eyeheight;
 }
 
 /**
@@ -1460,6 +1600,35 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 void playerTickChrBody(void)
 {
 	f32 turnangle = (360.0f - g_Vars.currentplayer->vv_theta) * M_BADTAU / 360.0f;
+
+	// Entering or leaving spectator changes which model the body is, and the
+	// body is built once and kept. Taking the old one down here rather than
+	// where the mode changes is deliberate: this is the point in the tick that
+	// owns the body, and the build below puts the new one up in the same call,
+	// so nothing else ever sees the player without one.
+	//
+	// The mark is taken whether or not there is a body to take down, because a
+	// body built after it was set is already the right model and the mark has
+	// nothing left to say.
+	{
+		// both marks are taken every time, whether or not a body stands:
+		// a body built after either was set is already the right model
+		const bool spectatorStale = modSpectateTakeBodyStale();
+		const bool pairStale = playerTakeBodyStale();
+
+		if ((spectatorStale || pairStale) && g_Vars.currentplayer->haschrbody) {
+			playerRemoveChrBody();
+
+			if (g_Vars.currentplayer->haschrbody) {
+				// Multiplayer keeps its bodies, so playerRemoveChrBody() left this
+				// one standing. Take it down the way playerSpawnAnti() does when it
+				// puts the player into a different model mid-match.
+				g_Vars.currentplayer->haschrbody = false;
+				g_Vars.currentplayer->model00d4 = NULL;
+				chrRemove(g_Vars.currentplayer->prop, false);
+			}
+		}
+	}
 
 	if (g_Vars.currentplayer->haschrbody == false) {
 		struct chrdata *chr;
@@ -1509,6 +1678,7 @@ void playerTickChrBody(void)
 		};
 
 		s32 weaponmodelnum;
+		s32 spectatorbody;
 		s32 weaponnum = bgunGetWeaponNum2(HAND_RIGHT);
 		s32 bodynum = BODY_DARK_COMBAT;
 		s32 headnum = HEAD_DARK_COMBAT;
@@ -1519,6 +1689,29 @@ void playerTickChrBody(void)
 
 		g_Vars.currentplayer->haschrbody = true;
 		playerChooseBodyAndHead(&bodynum, &headnum, &sp60);
+
+		// The spectator is not taking part, and wears a model that says so.
+		// This overrides everything playerChooseBodyAndHead() decided, the
+		// anti's stolen body included: while the camera is off the player, what
+		// the player would have looked like is not the question being asked.
+		//
+		// It is done here rather than inside that function because its other
+		// two callers are asking different questions. bondgun.c wants the
+		// handfilenum for the first person hands, which a flying laptop does not
+		// have, and playerReset() is recording what the player will be when they
+		// are one again.
+		spectatorbody = modSpectateGetBodyNum();
+
+		if (spectatorbody >= 0) {
+			bodynum = spectatorbody;
+
+			// BODY_DRCAROLL carries its own head. The branch below that builds
+			// a multiplayer body works this out from unk00_01 on its own; the
+			// gunmem branch does not, and would make room for a head model that
+			// body0f02ce8c() then ignores.
+			headnum = -1;
+			sp60 = false;
+		}
 
 		if (g_Vars.tickmode == TICKMODE_CUTSCENE) {
 			weaponnum = g_DefaultWeapons[0];
@@ -1531,7 +1724,7 @@ void playerTickChrBody(void)
 			headnum = HEAD_DARK_COMBAT;
 		}
 
-		if (!g_Vars.mplayerisrunning || (IS4MB() && PLAYERCOUNT() == 1)) {
+		if (playerBodyUsesGunMem()) {
 			// 1 player
 			if (g_Vars.currentplayer->gunmem2 == NULL) {
 				if (!g_IsModalMenuMode && bgunChangeGunMem(GUNMEMOWNER_CHRBODY)) {
@@ -1628,7 +1821,7 @@ void playerTickChrBody(void)
 
 			texGetPoolLeftPos(&texpool);
 		} else {
-			// 2-4 players
+			// 2-4 players, and solo third person
 			if (g_HeadsAndBodies[bodynum].modeldef == NULL) {
 				g_HeadsAndBodies[bodynum].modeldef = modeldefLoadToNew(g_HeadsAndBodies[bodynum].filenum);
 			}
@@ -1677,32 +1870,21 @@ void playerTickChrBody(void)
 		chr->race = bodyGetRace(chr->bodynum);
 		chr->radius = g_Vars.currentplayer->bond2.radius;
 
-		g_Vars.currentplayer->vv_eyeheight = (s32)g_HeadsAndBodies[bodynum].height;
-
-#if VERSION >= VERSION_NTSC_1_0
-		if (g_Vars.antiplayernum >= 0
-				&& g_Vars.currentplayer == g_Vars.anti
-				&& g_Vars.currentplayer->vv_eyeheight > 159) {
-			g_Vars.currentplayer->vv_eyeheight = 159;
-		}
-#endif
-
-		g_Vars.currentplayer->vv_headheight = g_Vars.currentplayer->vv_eyeheight;
-
-		if (headnum >= 0) {
-			g_Vars.currentplayer->vv_headheight += (s32)g_HeadsAndBodies[headnum].height;
-		} else {
-			g_Vars.currentplayer->vv_headheight += 13;
+		// The eyes on the screen are the half of Dr Caroll that makes the model
+		// read as something watching. chrRender() sets the screen from these
+		// two every frame it draws one, and the only place that fills them in is
+		// the setup file's spawn path, which a player body does not take.
+		if (chr->race == RACE_DRCAROLL) {
+			chr->drcarollimage_left = DRCAROLLIMAGE_EYESDEFAULT;
+			chr->drcarollimage_right = DRCAROLLIMAGE_EYESDEFAULT;
 		}
 
-		if (g_Vars.currentplayer->vv_headheight > g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height) {
-			g_Vars.currentplayer->vv_headheight = g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height;
-		}
-
-		g_Vars.currentplayer->vv_height = g_Vars.currentplayer->vv_eyeheight;
+		playerSetHeight((s32)g_HeadsAndBodies[bodynum].height, headnum);
 
 		if (weaponmodelnum >= 0) {
-			if (g_Vars.mplayerisrunning == false) {
+			// The same choice as the body above: allocation, offset1, offset2
+			// and texpool only exist when the gunmem branch ran.
+			if (playerBodyUsesGunMem()) {
 				weaponmodeldef = modeldefLoad(g_ModelStates[weaponmodelnum].fileid, allocation + offset1, offset2 - offset1, &texpool);
 				fileGetLoadedSize(g_ModelStates[weaponmodelnum].fileid);
 				modelAllocateRwData(weaponmodeldef);
@@ -3536,10 +3718,1194 @@ void playerConfigureVi(void)
 	viSetBufSize(playerGetFbWidth(), playerGetFbHeight());
 }
 
+/**
+ * Camera Tilt: move the view the way the head would.
+ *
+ * A sidestep rolls the picture into the direction of travel, and a look up
+ * or down leans the camera a little further that way for as long as the
+ * view is moving. Both chase their target rather than snapping to it, so a
+ * tap of the strafe key is a nod and not a jolt, and both come back to level
+ * on their own when the input stops.
+ *
+ * Camera Bob, a setting of its own beside the tilt, bobs the eye up and down
+ * with the steps. It is Quake's V_CalcBob: a sine on a fixed cycle, six
+ * tenths of a second per step, whose height follows the ground speed, so it
+ * fades in over the first strides and out over the last, with the height
+ * itself eased so a wall does not stop it dead. Quake lifts the eye more than
+ * it drops it, three parts up to seven of swing, and that is kept - a bob
+ * that dipped as far as it rose read as the floor moving rather than the
+ * walker. The speed is the distance the player actually covered this tick,
+ * from bondprevpos, not the stick, so walking into a wall does not bob, and a
+ * fall does not either. Six units of lift at a full run at 1, about half of
+ * Quake's in a world where the eye stands 159 units up; 2 is Quake as shipped.
+ *
+ * Only the copies the camera is built from are moved. bond2's basis vectors
+ * and eye, which the gun aims and the walk traces along, are left as they
+ * were: the roll is about the look axis, so the centre of the screen still
+ * points where it did, the lean is a degree or two that is gone by the time
+ * the look settles, and the bob is a few centimetres straight up. The gun is
+ * drawn in screen space and comes with the picture. This runs after the
+ * third person pull-back, so in third person the bob lifts the camera where
+ * the pull-back left it; the volume clearance keeps 20 units under a ceiling,
+ * which is more than the bob asks for below a setting of 3.
+ *
+ * The right vector is look cross up. Strafing right is a positive sideways
+ * speed, and the world's right hand is where that cross product points, so a
+ * positive roll tips the top of the picture to the right - into the step,
+ * which is what a lean is. A positive look speed is up, and a positive lean
+ * turns the look toward up.
+ *
+ * Tilt Into Run adds the same lean on the axis the roll leaves out: a
+ * positive forward speed is a run, which pitches the view down into it, so it
+ * subtracts from the lean the look gives, and backing away adds. It reads the
+ * stick, not the ground speed the bob uses - a run into a wall leans the way
+ * the walker is pushing, as a blocked sidestep already rolls - and rides the
+ * same chased angle, so the two are one motion rather than two fighting over
+ * the pitch.
+ *
+ * Invert Tilt negates both targets, which turns every lean the other way
+ * about - the roll away from the sidestep, the camera away from the look, the
+ * horizon back rather than down into the run. It is the lean a rider makes
+ * against the motion rather than the one a runner makes with it. The bob is a
+ * lift of the eye with no direction to it and is left where it is.
+ *
+ * Dead the lean is retired: the death camera has its own ideas about which
+ * way is up.
+ */
+#define CAMTILT_ROLL_DEGREES  2.0f  // at a full sidestep, times the setting
+#define CAMTILT_PITCH_DEGREES 1.5f  // at full look speed, times the setting
+#define CAMTILT_FWD_DEGREES   1.5f  // at a full run, times the setting
+#define CAMTILT_RATE          0.15f // of the remaining distance, per 60Hz tick
+#define CAMTILT_BOB_UNITS     6.0f  // peak lift at a full run, times the bob setting
+#define CAMTILT_BOB_CYCLE     36.0f // 60Hz ticks per step, Quake's cl_bobcycle
+#define CAMTILT_RUN_SPEED     10.0f // units per 60Hz tick, bwalk's full stick
+#define CAMTILT_TELEPORT      100.0f // further than this in a tick is not a step
+
+/**
+ * Hip sway's stride: two steps, the step bob's phase plus a half turn on the
+ * odd step, 0 to 2pi. Locked to the bob by construction, so the hips and the
+ * eye's lift can never drift apart.
+ */
+f32 playerGetStridePhase(struct player *player)
+{
+	return (player->camstepphase + (player->camstrideodd ? M_BADTAU : 0)) * 0.5f;
+}
+
+/**
+ * Where the hips are in the stride, -1 (over the left foot) to 1 (the right),
+ * shaped by [Sway] HipShape and HipPhase. playerHipSwayShape() is the curve on
+ * its own, for a stride phase; the Fojo Sway panel plots it.
+ *
+ * The bob's lift is 0.3 + 0.7 sin(step), so a foot strikes where that is
+ * lowest, step 3pi/2, which is stride 3pi/4 and 7pi/4. sin(stride - pi/4)
+ * peaks on exactly those: the eye is furthest over a foot as it lands.
+ * HipPhase moves the peak later in the stride. HipShape bends the sine
+ * toward a square, sign(s)|s|^e with e from 1 down to 0.15, so the hips
+ * linger over each foot and cross quickly between them.
+ */
+f32 playerHipSwayShape(f32 stridephase)
+{
+	f32 s = sinf(stridephase - M_PI * 0.25f - g_HipSwayPhase * (M_PI / 180.0f));
+	f32 e = 1.0f - 0.85f * g_HipSwayShape;
+
+	if (e >= 0.999f) {
+		return s;
+	}
+
+	return s < 0 ? -__builtin_powf(-s, e) : __builtin_powf(s, e);
+}
+
+f32 playerHipSwayAt(struct player *player)
+{
+	return playerHipSwayShape(playerGetStridePhase(player));
+}
+
+static void playerTiltCamera(struct coord *campos, struct coord *camup, struct coord *camlook)
+{
+	struct player *player = g_Vars.currentplayer;
+	f32 scale = PLAYER_EXTCFG().cameratilt;
+	f32 bobscale = PLAYER_EXTCFG().camerabob;
+	f32 rolltarget = 0;
+	f32 pitchtarget = 0;
+	f32 bobtarget = 0;
+	f32 speedtarget = 0;
+	f32 hipscale = PLAYER_EXTCFG().hipsway;
+	f32 hiproll = 0;
+	f32 rate;
+	f32 roll;
+	f32 pitch;
+	f32 cosang;
+	f32 sinang;
+	struct coord right;
+	struct coord up;
+	struct coord look;
+
+	if (scale > 0 && !player->isdead && player->bondmovemode == MOVEMODE_WALK) {
+		f32 strafe = player->speedsideways;
+		// Full stick is 0.7, the limit bmoveGetSpeedVertaLimit() gives it;
+		// the mouse can push past that on a flick.
+		f32 lookspeed = player->speedverta / 0.7f;
+
+		if (strafe > 1) {
+			strafe = 1;
+		} else if (strafe < -1) {
+			strafe = -1;
+		}
+
+		if (lookspeed > 1) {
+			lookspeed = 1;
+		} else if (lookspeed < -1) {
+			lookspeed = -1;
+		}
+
+		rolltarget = strafe * CAMTILT_ROLL_DEGREES * scale;
+		pitchtarget = lookspeed * CAMTILT_PITCH_DEGREES * scale;
+
+		if (PLAYER_EXTCFG().tiltforward) {
+			f32 forward = player->speedforwards;
+
+			if (forward > 1) {
+				forward = 1;
+			} else if (forward < -1) {
+				forward = -1;
+			}
+
+			pitchtarget -= forward * CAMTILT_FWD_DEGREES * scale;
+		}
+
+		if (PLAYER_EXTCFG().tiltinvert) {
+			rolltarget = -rolltarget;
+			pitchtarget = -pitchtarget;
+		}
+	}
+
+	// Ground speed as 0 to 1, whatever the bob setting: hip sway and the
+	// hip-fire reticle's wander read it as well as the bob.
+	if (!player->isdead && player->bondmovemode == MOVEMODE_WALK
+			&& !player->isfalling && g_Vars.lvupdate60freal > 0) {
+		f32 dx = player->prop->pos.x - player->bondprevpos.x;
+		f32 dz = player->prop->pos.z - player->bondprevpos.z;
+		f32 speed = sqrtf(dx * dx + dz * dz);
+
+		if (speed < CAMTILT_TELEPORT) {
+			speed /= g_Vars.lvupdate60freal * CAMTILT_RUN_SPEED;
+
+			if (speed > 1) {
+				speed = 1;
+			}
+
+			speedtarget = speed;
+		}
+	}
+
+	if (bobscale > 0) {
+		bobtarget = speedtarget * CAMTILT_BOB_UNITS * bobscale;
+	}
+
+	rate = CAMTILT_RATE * g_Vars.lvupdate60freal;
+
+	if (rate > 1) {
+		rate = 1;
+	}
+
+	player->camtiltroll += (rolltarget - player->camtiltroll) * rate;
+	player->camtiltpitch += (pitchtarget - player->camtiltpitch) * rate;
+	player->camstepamp += (bobtarget - player->camstepamp) * rate;
+	player->camstridespeed += (speedtarget - player->camstridespeed) * rate;
+
+	player->camstepphase += g_Vars.lvupdate60freal * (M_BADTAU / CAMTILT_BOB_CYCLE);
+
+	if (player->camstepphase > M_BADTAU) {
+		player->camstepphase -= M_BADTAU;
+		player->camstrideodd = !player->camstrideodd;
+	}
+
+	if (player->camstepamp > 0.001f) {
+		campos->y += player->camstepamp * (0.3f + 0.7f * sinf(player->camstepphase));
+	} else {
+		player->camstepamp = 0;
+	}
+
+	// Hip sway: the eye over whichever foot is planted, out along the
+	// camera's right, and a roll toward it. Rides the same chased ground speed
+	// as the bob, through [Sway] HipSpeedCurve, so it stops when she does.
+	if (hipscale > 0 && player->camstridespeed > 0.001f) {
+		f32 amount = hipscale * __builtin_powf(player->camstridespeed, g_HipSwaySpeedCurve) * playerHipSwayAt(player);
+		f32 side = amount * g_HipSwaySide;
+		struct coord r;
+
+		r.x = camlook->y * camup->z - camlook->z * camup->y;
+		r.y = camlook->z * camup->x - camlook->x * camup->z;
+		r.z = camlook->x * camup->y - camlook->y * camup->x;
+
+		campos->x += r.x * side;
+		campos->y += r.y * side;
+		campos->z += r.z * side;
+
+		hiproll = amount * g_HipSwayRoll;
+	}
+
+	// COD Style Aiming with Aim Lock off: the crosshair roams the screen and
+	// the gun goes with it (bondgun.c), and the view rolls toward whichever
+	// side it is on - Sway.CodLeanRoll degrees at the edge, scaled by how far
+	// up to the sights the gun is. Chased like the tilt so it never snaps.
+	{
+		f32 leantarget = 0;
+
+		if (player->codaimfrac > 0 && !player->isdead
+				&& PLAYER_EXTCFG().codaiming && !PLAYER_EXTCFG().codaimlock) {
+			f32 half = camGetScreenWidth() * 0.5f;
+
+			if (half > 0) {
+				f32 off = (player->crosspos[0] - camGetScreenLeft() - half) / half;
+
+				if (off > 1) {
+					off = 1;
+				} else if (off < -1) {
+					off = -1;
+				}
+
+				leantarget = off * g_CodLeanRoll * player->codaimfrac;
+			}
+		}
+
+		player->codleanroll += (leantarget - player->codleanroll) * rate;
+
+		if (player->codleanroll > -0.001f && player->codleanroll < 0.001f) {
+			player->codleanroll = 0;
+		}
+	}
+
+	if (player->camtiltroll > -0.001f && player->camtiltroll < 0.001f
+			&& player->camtiltpitch > -0.001f && player->camtiltpitch < 0.001f
+			&& hiproll > -0.001f && hiproll < 0.001f
+			&& player->codleanroll == 0) {
+		player->camtiltroll = 0;
+		player->camtiltpitch = 0;
+		return;
+	}
+
+	roll = (player->camtiltroll + hiproll + player->codleanroll) * (M_PI / 180.0f);
+	pitch = player->camtiltpitch * (M_PI / 180.0f);
+
+	up = *camup;
+	look = *camlook;
+
+	right.x = look.y * up.z - look.z * up.y;
+	right.y = look.z * up.x - look.x * up.z;
+	right.z = look.x * up.y - look.y * up.x;
+
+	// The lean first, about the right vector, which it leaves alone
+	cosang = cosf(pitch);
+	sinang = sinf(pitch);
+
+	camlook->x = look.x * cosang + up.x * sinang;
+	camlook->y = look.y * cosang + up.y * sinang;
+	camlook->z = look.z * cosang + up.z * sinang;
+
+	camup->x = up.x * cosang - look.x * sinang;
+	camup->y = up.y * cosang - look.y * sinang;
+	camup->z = up.z * cosang - look.z * sinang;
+
+	// Then the roll, about the look the lean gave, which it leaves alone
+	cosang = cosf(roll);
+	sinang = sinf(roll);
+
+	up = *camup;
+
+	camup->x = up.x * cosang + right.x * sinang;
+	camup->y = up.y * cosang + right.y * sinang;
+	camup->z = up.z * cosang + right.z * sinang;
+}
+
+/**
+ * Whether this player is currently watching themselves from behind.
+ *
+ * haschrbody is the whole of the condition beyond the request. Multiplayer
+ * always has a body; solo gets one from the TICKMODE_NORMAL branch of
+ * playerTick() for as long as the request stands, built out of the heap rather
+ * than out of gunmem so that the first person gun keeps its memory. Either way
+ * the frame in which the body is still being built is one the player spends
+ * looking through their own eyes.
+ *
+ * Aiming gives first person back for as long as it lasts. The camera sits 200
+ * units behind the eye and the crosshair still marks where the gun points, but
+ * those 200 units are 200 units of the player's own back and shoulder between
+ * the eye and the shot. Aim mode is the moment the player asks for the precise
+ * view, and the precise view is the one from the eye. insightaimmode is the
+ * whole of that request whichever way it was made - held, toggled, or forced
+ * on by the horizon scanner.
+ *
+ * The toggle itself is left alone, so lowering the gun returns the player to
+ * wherever they had put the camera.
+ *
+ * A dead player is not aiming, whatever insightaimmode still says. Nothing
+ * clears it on death - bmoveProcessInput() stops reading the controller
+ * instead - so dying with the gun up would otherwise leave the request set for
+ * the whole death and hand back the one view the death has no use for.
+ */
+bool playerIsThirdPerson(struct player *player)
+{
+#ifdef PLATFORM_N64
+	return false;
+#else
+	return playerWantsThirdPerson(player)
+		&& (!player->insightaimmode || player->isdead)
+		&& player->haschrbody;
+#endif
+}
+
+/**
+ * Whether anything is running this player's body through its animations.
+ *
+ * Having a body is not the answer. In solo the only tick that animates our own
+ * body is our own, and playerTick() only takes the branch that does it while
+ * playerIsThirdPerson() says so: with the camera back on the eye - aiming, or
+ * the view switched off - the body is still built and still stands there in
+ * whatever pose it was left in. With more players every body is animated by the
+ * ticks of the players looking at it, whichever view its owner has.
+ *
+ * Anything that starts an animation on the body and then waits for a frame of
+ * it has to ask this first. chr->actiontype cannot answer it: ACT_BONDMULTI is
+ * written when the body is first driven and nothing writes it back.
+ */
+bool playerBodyIsAnimated(struct player *player)
+{
+	if (player == NULL || !player->haschrbody) {
+		return false;
+	}
+
+	if (PLAYERCOUNT() > 1) {
+		return true;
+	}
+
+	return playerIsThirdPerson(player);
+}
+
+#ifndef PLATFORM_N64
+/**
+ * How much of the player's own body to draw while a cutscene's camera tweens
+ * into their eyes: 1 for all of it, 0 for none.
+ *
+ * A cutscene that ends with a tween (the Institute's typing scene behind the
+ * Perfect Menu is the one every player sees) slerps the camera over its last
+ * frames from the animation's last shot into the player's eye, and the body
+ * that acted the scene is still standing there while it does. The last third
+ * of the swoop is spent inside the head: the back of the skull fills the frame,
+ * then the inside of the face and eyes, and only then does the tick after the
+ * last frame take the body down. The eased position curve covers most of the
+ * distance in those last frames, so the fade is keyed to how far the camera
+ * still has to go rather than to the tween's fraction.
+ *
+ * Applied in chrRender() as a multiplier on the body's alpha, which puts the
+ * fading body through the translucent pass the way cloaking does. It only ever
+ * bites on the current player's own prop, so other players' bodies in a coop
+ * cutscene, and the body's shot-at and walked-around presence, are untouched.
+ */
+f32 playerGetCutsceneBodyAlphaFrac(struct prop *prop)
+{
+	struct player *player;
+	f32 dx;
+	f32 dy;
+	f32 dz;
+	f32 dist;
+	const f32 gonewithin = 40; // inside the head, whatever the model
+	const f32 fullbeyond = 100; // the shot behind the shoulder is still intact
+
+	if (g_Vars.tickmode != TICKMODE_CUTSCENE
+			|| g_CutsceneTweenDuration60 <= 0
+			|| g_CutsceneTweenFrac <= 0
+			|| prop->type != PROPTYPE_PLAYER
+			|| playermgrGetPlayerNumByProp(prop) != g_Vars.currentplayernum) {
+		return 1;
+	}
+
+	player = g_Vars.currentplayer;
+
+	dx = player->cam_pos.x - player->bond2.eyepos.x;
+	dy = player->cam_pos.y - player->bond2.eyepos.y;
+	dz = player->cam_pos.z - player->bond2.eyepos.z;
+	dist = sqrtf(dx * dx + dy * dy + dz * dz);
+
+	if (dist <= gonewithin) {
+		return 0;
+	}
+
+	if (dist >= fullbeyond) {
+		return 1;
+	}
+
+	return (dist - gonewithin) / (fullbeyond - gonewithin);
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * Put the weapons the player is holding into the body's hands, and take out
+ * the ones they are not.
+ *
+ * playermgrCreateWeapon() is called from exactly one place: the frame the
+ * change gun animation raises a new weapon, and then only in multiplayer.
+ * Every other way a gun reaches the player's hands leaves the body empty
+ * handed - spawning holding one, an equip that finds the weapon already
+ * current and returns early, a model that had no slot free on the frame it was
+ * asked for. None of it showed before, because the only body the game drew was
+ * somebody else's, and theirs is filled by their own tick.
+ *
+ * This runs every frame the body is animated, so a create that fails for want
+ * of a model slot is retried on the next frame rather than lost for the life.
+ * playermgrCreateWeapon() only builds what is missing, so the frames where
+ * nothing has changed cost a pointer test per hand.
+ *
+ * The one time empty hands are meant is a gun change: the stock code takes the
+ * old weapon out of them while the arms lower it and puts the new one there as
+ * they raise it. A switch in progress is left to it.
+ *
+ * Everything here works on g_Vars.currentplayer, so it is only ever called for
+ * the player whose tick this is.
+ */
+static void playerSyncBodyWeapons(struct player *player)
+{
+	struct chrdata *chr = player->prop->chr;
+	s32 handnum;
+
+	// A dead player's hands are the death's business: the weapon is freed and
+	// dropped where they fell, and gunctrl keeps naming it for a while yet.
+	// Nothing here should put it back.
+	if (player->isdead) {
+		return;
+	}
+
+	if (player->gunctrl.switchtoweaponnum != -1) {
+		return;
+	}
+
+	for (handnum = 0; handnum < 2; handnum++) {
+		struct prop *held = chr->weapons_held[handnum];
+
+		if (player->hands[handnum].state == HANDSTATE_CHANGEGUN) {
+			continue;
+		}
+
+		// A gun the player has stopped holding. Whatever they hold now is
+		// about to go into the same hand, and the wrong gun reads worse than
+		// no gun.
+		if (held && held->weapon && held->weapon->weaponnum != bgunGetWeaponNum(handnum)) {
+			playermgrDeleteWeapon(handnum);
+			held = NULL;
+		}
+
+		if (held == NULL) {
+			// Does nothing when what they hold has no model to hold: fists,
+			// and the left hand of anything not being dual wielded.
+			playermgrCreateWeapon(handnum);
+		}
+	}
+}
+#endif
+
+/**
+ * Take the camera off the eye for third person, stopping short of whatever is
+ * in the way.
+ *
+ * The camera sits the distance setting behind the eye and, if the sideways
+ * setting asks for it, so many units to one side of it. Those are two axes but
+ * one offset, and one trace clears it: cdExamLos08() reports the first thing
+ * between the eye and where the camera wants to be, cdGetPos() gives the point
+ * it hit, and the whole offset is scaled down so the camera lands the wall
+ * clearance short of that rather than flush against it, because a camera
+ * against a wall fills the screen with that wall.
+ *
+ * Scaling the offset rather than shortening the distance alone is what keeps
+ * the shoulder the player chose. The camera slides in towards the eye along the
+ * line it was already on, so a wall coming up pulls the view in; it does not
+ * swing it back round behind the player's head on the way.
+ *
+ * The trace starts at the eye rather than at the player's feet so that it
+ * follows the camera exactly, and only BG and closed doors block it. Props do
+ * not: pulling the view in every time a simulant walked behind you would be
+ * unusable in a match with twenty of them, and a body between the camera and
+ * the player reads as an obstruction anyway.
+ *
+ * Floors and ceilings stop it as well as walls. Looking straight up puts the
+ * offset into the ground behind the player's heels, and with walls alone in the
+ * trace the camera went through the floor and drew the room from underneath it
+ * - the same for a low ceiling when looking down. GEOFLAG_FLOOR1 and FLOOR2 are
+ * the pair the rest of the game means by a floor, and carry ceilings too
+ * (cdFindClosestVertical() tells the two apart by which way they face, not by
+ * the flag), with lift floors alongside them the way propobj.c asks for them.
+ *
+ * Coming in is immediate and going back out is eased, because they are not the
+ * same event. A wall arriving is this frame's problem - anything slower draws
+ * the inside of it - while a wall leaving is only space becoming free again,
+ * and snapping the camera out through the metre it gave back is the jump that
+ * reads as a fault. The eye is outside that: below the minimum distance there
+ * is no view to ease towards, so that one is a cut in both directions.
+ *
+ * The body fade runs off the distance this settles on. With the offsets that
+ * is the length of the whole offset after the trace, the volume clearance and
+ * the easing, which is the honest measure of how close the camera is to her:
+ * the fade begins at g_BodyFadeStart and is at its deepest by the minimum
+ * distance, so by the time the camera cuts to the eye she is already almost
+ * gone. Every way this gives up and leaves the camera on the eye leaves the
+ * fade at its deepest too, because the body is still drawn there - the view
+ * model does not come back in third person (playerIsThirdPerson() gates it,
+ * not the distance) - and a camera inside a body has to be able to see out.
+ */
+#define THIRDPERSON_EASE_RATE 0.2f // of what is left to give back, per 60Hz tick
+
+/**
+ * Keep the camera out of the walls, the floor and the ceiling.
+ *
+ * The line trace in playerPullBackCamera() stops the camera crossing a wall,
+ * but it is a line of no width and the clearance it takes is along the line.
+ * A wall running beside the line never registers, so a camera behind a player
+ * walking along a wall sits with its near plane inside the brickwork. That is the clipping that was reported,
+ * and it needs a volume rather than a line.
+ *
+ * Camera Wall Clearance is the radius. cdExamCylMove02() tests a cylinder of
+ * that radius at the camera and, when it is inside a wall, names the edge it
+ * is inside through cdGetEdge(), so the camera is pushed out along that edge's
+ * normal to the eye's side until it is the radius clear - sideways, off the
+ * wall, rather than back towards the player, which is what keeps the view
+ * from collapsing to first person every time a corridor narrows. A corner
+ * takes a second pass for its second wall; three passes are allowed.
+ *
+ * Floors and ceilings are the other half. The line takes its clearance along
+ * itself, and a line at a shallow angle to the floor - looking up, which
+ * walks the camera down behind the heels - is a hand's breadth above it
+ * after thirty units. The camera is lifted to a vertical clearance above the
+ * ground under it and dropped the same below a ceiling.
+ *
+ * Any push moves the camera off the line the eye was traced along, so the
+ * line is traced again afterwards and clamped the way it was the first time.
+ * If after all that the volume is still not clear - a corridor narrower than
+ * twice the radius has no clear spot in it - the camera comes in along the
+ * line by half the radius at a time until a volume of half the radius fits,
+ * which is what a corridor that narrow has room for. Below the minimum
+ * distance there is no view, and false says so.
+ */
+#define CAMERA_VCLEAR       20.0f // above a floor and below a ceiling
+#define CAMERA_CLEAR_PASSES 3
+#define CAMERA_SHORTEN_PASSES 8
+
+static bool playerClearCamera(struct player *player, struct coord *eye, struct coord *cam)
+{
+	RoomNum camrooms[8];
+	RoomNum crossed[21];
+	struct coord v1;
+	struct coord v2;
+	struct coord hit;
+	f32 radius = g_ThirdPersonCamClearance;
+	f32 nx;
+	f32 nz;
+	f32 nlen;
+	f32 d;
+	f32 y;
+	f32 dist;
+	s32 pass;
+	bool moved = false;
+
+	if (radius < 1) {
+		radius = 1;
+	}
+
+	for (pass = 0; pass < CAMERA_CLEAR_PASSES; pass++) {
+		func0f065dfc(eye, player->prop->rooms, cam, camrooms, crossed, 20);
+
+		if (cdExamCylMove02(eye, cam, radius, camrooms, CDTYPE_BG | CDTYPE_CLOSEDDOORS,
+					CHECKVERTICAL_YES, CAMERA_VCLEAR, -CAMERA_VCLEAR) != CDRESULT_COLLISION) {
+			break;
+		}
+
+		cdGetEdge(&v1, &v2, __LINE__, "player.c");
+
+		// The edge's normal in the horizontal, turned to the eye's side: the
+		// eye is in the room and so is the face of the wall that matters.
+		nx = v2.z - v1.z;
+		nz = v1.x - v2.x;
+		nlen = sqrtf(nx * nx + nz * nz);
+
+		if (nlen < 0.0001f) {
+			break;
+		}
+
+		nx /= nlen;
+		nz /= nlen;
+
+		if ((eye->x - v1.x) * nx + (eye->z - v1.z) * nz < 0) {
+			nx = -nx;
+			nz = -nz;
+		}
+
+		d = (cam->x - v1.x) * nx + (cam->z - v1.z) * nz;
+
+		if (d >= radius) {
+			// Inside the volume by the edge's end rather than its face; the
+			// normal has nothing to say and the shortening below takes it.
+			break;
+		}
+
+		cam->x += nx * (radius - d);
+		cam->z += nz * (radius - d);
+		moved = true;
+	}
+
+	func0f065dfc(eye, player->prop->rooms, cam, camrooms, crossed, 20);
+
+	y = cdFindGroundAtCyl(cam, radius, camrooms, NULL, NULL);
+
+	if (cam->y - y < CAMERA_VCLEAR) {
+		cam->y = y + CAMERA_VCLEAR;
+		moved = true;
+	}
+
+	y = cam->y + 100000;
+	cdFindCeilingRoomYColourFlagsAtPos(cam, camrooms, &y, NULL, NULL);
+
+	if (y - cam->y < CAMERA_VCLEAR) {
+		cam->y = y - CAMERA_VCLEAR;
+		moved = true;
+	}
+
+	if (moved && cdExamLos08(eye, player->prop->rooms, cam,
+				CDTYPE_BG | CDTYPE_CLOSEDDOORS,
+				GEOFLAG_WALL | GEOFLAG_BLOCK_SIGHT
+				| GEOFLAG_FLOOR1 | GEOFLAG_FLOOR2 | GEOFLAG_LIFTFLOOR) == CDRESULT_COLLISION) {
+		cdGetPos(&hit, __LINE__, "player.c");
+
+		dist = sqrtf((cam->x - eye->x) * (cam->x - eye->x)
+				+ (cam->y - eye->y) * (cam->y - eye->y)
+				+ (cam->z - eye->z) * (cam->z - eye->z));
+
+		d = sqrtf((hit.x - eye->x) * (hit.x - eye->x)
+				+ (hit.y - eye->y) * (hit.y - eye->y)
+				+ (hit.z - eye->z) * (hit.z - eye->z)) - g_ThirdPersonCamClearance;
+
+		if (d < g_ThirdPersonCamMinDist || dist < 1) {
+			return false;
+		}
+
+		cam->x = eye->x + (cam->x - eye->x) * (d / dist);
+		cam->y = eye->y + (cam->y - eye->y) * (d / dist);
+		cam->z = eye->z + (cam->z - eye->z) * (d / dist);
+	}
+
+	for (pass = 0; pass < CAMERA_SHORTEN_PASSES; pass++) {
+		func0f065dfc(eye, player->prop->rooms, cam, camrooms, crossed, 20);
+
+		if (cdTestVolume(cam, radius * 0.5f, camrooms, CDTYPE_BG | CDTYPE_CLOSEDDOORS,
+					CHECKVERTICAL_YES, CAMERA_VCLEAR, -CAMERA_VCLEAR)) {
+			return true;
+		}
+
+		dist = sqrtf((cam->x - eye->x) * (cam->x - eye->x)
+				+ (cam->y - eye->y) * (cam->y - eye->y)
+				+ (cam->z - eye->z) * (cam->z - eye->z));
+
+		d = dist - radius * 0.5f;
+
+		if (d < g_ThirdPersonCamMinDist || dist < 1) {
+			return false;
+		}
+
+		cam->x = eye->x + (cam->x - eye->x) * (d / dist);
+		cam->y = eye->y + (cam->y - eye->y) * (d / dist);
+		cam->z = eye->z + (cam->z - eye->z) * (d / dist);
+	}
+
+	return true;
+}
+
+/**
+ * Camera Tether: how far the rod may lag behind the aim, and how much of what
+ * is left it gives back per 60Hz tick.
+ *
+ * The lag is capped because the view direction is the aim, not the rod: the
+ * picture always looks where the crosshair is, and a rod swung far enough
+ * round puts the body at the edge of that picture and then outside it. At the
+ * default distance the body leaves a 60 degree field of view about 30 degrees
+ * off the rod, so even Loose is a body at the edge of the frame, briefly,
+ * with the recentre bringing it back.
+ */
+struct thirdpersontether {
+	f32 maxangle; // radians off the rest bearing behind the aim
+	f32 rate;     // of the remaining angle, per 60Hz tick
+};
+
+static const struct thirdpersontether g_ThirdPersonTethers[] = {
+	{ 0,                  0     }, // TETHER_OFF, never read
+	{ 60 * M_PI / 180.0f, 0.02f }, // TETHER_LOOSE
+	{ 45 * M_PI / 180.0f, 0.05f }, // TETHER_NORMAL
+	{ 30 * M_PI / 180.0f, 0.12f }, // TETHER_TIGHT
+};
+
+/**
+ * Camera Tether: turn the rigid offset into one on a rod that pivots about the
+ * eye.
+ *
+ * The rigid camera hangs off the back of the aim: turn, and it swings round
+ * with you; walk sideways, and it walks with you. The tethered one keeps the
+ * rigid offset's length and height but not its bearing. Its bearing is
+ * wherever the rod's far end stood last frame, seen from where the eye is
+ * now, so walking drags the camera along behind the direction of travel and
+ * turning on the spot leaves it where it was while the body turns in frame.
+ * That is the whole of the tether: a rod of fixed length, free to pivot, that
+ * the player pulls about the level.
+ *
+ * Only the horizontal bearing is tethered. The height rides the rigid offset
+ * as before, because a rod that could pivot vertically drops the body out of
+ * the bottom of the frame on every stair and ledge, and nothing tilts the
+ * view to follow it down. The height offset has a usable range for the same
+ * reason.
+ *
+ * Two things are done to the bearing every frame after the drag. It is held
+ * within the setting's angle of the rest bearing - the one the rigid camera
+ * would use, which is behind the aim with the sideways and forward offsets
+ * folded in, so a shoulder preset still rests over that shoulder - because
+ * the view looks where the crosshair is and a body too far off that line
+ * leaves the picture. And what is left is eased back towards rest, so a turn
+ * finishes with the camera behind the aim again rather than wherever the turn
+ * happened to leave it.
+ *
+ * The far end is remembered untraced. A wall brings the camera in along the
+ * rod; the rod itself is still full length, and the drag next frame wants the
+ * end of the rod and not the camera, or every wall would also shorten the
+ * tether and the camera would swing in against it.
+ *
+ * The rest bearing and the drag are read off the horizontal parts of the
+ * offset and the eye alone, and a rigid offset with no horizontal part (a
+ * camera straight above the eye) has no rod to pivot and is left as it is.
+ *
+ * The eye is bond2's own and not the copy the camera is built from. That copy
+ * has the damage shake and the camera tilt's bob already added, and a rod
+ * that pivoted about it would read every shake as the player moving and turn
+ * it into a bearing: a simulant's hits sent the camera thirty degrees round
+ * the player. The rod pivots about the player; the shake moves the picture
+ * with them.
+ */
+static void playerTetherCamera(struct player *player, struct coord *eye, struct coord *offset)
+{
+	const struct thirdpersontether *tether;
+	f32 rodlen;
+	f32 restx;
+	f32 restz;
+	f32 dirx = 0;
+	f32 dirz = 0;
+	f32 dirlen;
+	f32 angle;
+	f32 rate;
+	f32 sinangle;
+	f32 cosangle;
+
+	if (g_ThirdPersonCamTether <= TETHER_OFF || g_ThirdPersonCamTether > TETHER_MAX) {
+		return;
+	}
+
+	tether = &g_ThirdPersonTethers[g_ThirdPersonCamTether];
+
+	rodlen = sqrtf(offset->x * offset->x + offset->z * offset->z);
+
+	if (rodlen < 1) {
+		return;
+	}
+
+	restx = offset->x / rodlen;
+	restz = offset->z / rodlen;
+
+	if (player->thirdpersontethered) {
+		// The drag: the rod's end stays put and the eye moves under it.
+		dirx = player->thirdpersontetherpos.x - eye->x;
+		dirz = player->thirdpersontetherpos.z - eye->z;
+		dirlen = sqrtf(dirx * dirx + dirz * dirz);
+	} else {
+		dirlen = 0;
+	}
+
+	if (dirlen < 1) {
+		// Nothing to read, or the player walked exactly onto the rod's end and
+		// left it no bearing: behind the aim it goes.
+		dirx = restx;
+		dirz = restz;
+	} else {
+		dirx /= dirlen;
+		dirz /= dirlen;
+	}
+
+	// The signed angle from rest round to the rod, so the cap and the recentre
+	// are one clamp and one scale on a number. The game's atan2f answers in
+	// 0 to tau and never below zero, so a rod a hair to the other side of rest
+	// comes back as nearly a full turn, and clamping that lands it on the far
+	// cap: the wrap has to come first.
+	angle = atan2f(restx * dirz - restz * dirx, restx * dirx + restz * dirz);
+
+	if (angle > M_PI) {
+		angle -= M_TAU;
+	}
+
+	if (angle > tether->maxangle) {
+		angle = tether->maxangle;
+	} else if (angle < -tether->maxangle) {
+		angle = -tether->maxangle;
+	}
+
+	rate = tether->rate * g_Vars.lvupdate60freal;
+
+	if (rate > 1) {
+		rate = 1;
+	}
+
+	angle -= angle * rate;
+
+	sinangle = sinf(angle);
+	cosangle = cosf(angle);
+
+	dirx = restx * cosangle - restz * sinangle;
+	dirz = restx * sinangle + restz * cosangle;
+
+	offset->x = dirx * rodlen;
+	offset->z = dirz * rodlen;
+
+	player->thirdpersontetherpos.x = eye->x + offset->x;
+	player->thirdpersontetherpos.y = eye->y + offset->y;
+	player->thirdpersontetherpos.z = eye->z + offset->z;
+	player->thirdpersontethered = true;
+}
+
+static void playerPullBackCamera(struct coord *campos)
+{
+	struct player *player = g_Vars.currentplayer;
+	struct coord offset;
+	struct coord back;
+	struct coord hit;
+	f32 prevdist = player->thirdpersondist;
+	f32 dist;
+	f32 len;
+
+	player->thirdpersondist = 0;
+
+	if (!playerIsThirdPerson(player)) {
+		// A spell on the eye - the low ready, or the camera off - restarts the
+		// tether behind the aim, the same as the first frame of third person
+		// does, and the body facing the aim, which is where first person left
+		// it.
+		player->bodyfadefrac = 0;
+		player->thirdpersontethered = false;
+		player->thirdpersonbodyset = false;
+		return;
+	}
+
+	offset.x = -player->bond2.look.x * g_ThirdPersonCamDist;
+	offset.y = -player->bond2.look.y * g_ThirdPersonCamDist;
+	offset.z = -player->bond2.look.z * g_ThirdPersonCamDist;
+
+	// Sideways is along look cross up, the same right hand playerTiltCamera()
+	// rolls into, so a positive setting puts the camera over the player's right
+	// shoulder. bond2's own vectors and not the tilted copies the camera is
+	// built from: the tilt is a lean of the picture, and the camera walking
+	// sideways with every step is not what was asked for.
+	if (g_ThirdPersonCamSide != 0) {
+		struct coord *look = &player->bond2.look;
+		struct coord *up = &player->bond2.up;
+
+		offset.x += (look->y * up->z - look->z * up->y) * g_ThirdPersonCamSide;
+		offset.y += (look->z * up->x - look->x * up->z) * g_ThirdPersonCamSide;
+		offset.z += (look->x * up->y - look->y * up->x) * g_ThirdPersonCamSide;
+	}
+
+	// Forward and back is along the direction the player faces with the pitch
+	// taken out of it, which is the axis the pull-back above is not: that one
+	// rides the look vector, so looking up walks the camera down towards the
+	// floor and looking down lifts it. This one holds its height whatever the
+	// view is doing, and negative brings the camera round in front of the
+	// player rather than behind them.
+	//
+	// The facing comes back out of the same right vector the sideways offset
+	// uses rather than out of the look vector, because the right vector is
+	// horizontal at every pitch - (right.z, -right.x) is it turned a quarter
+	// turn - and flattening the look vector has nothing left to normalise with
+	// the view straight up or straight down.
+	if (g_ThirdPersonCamForward != 0) {
+		struct coord *look = &player->bond2.look;
+		struct coord *up = &player->bond2.up;
+		f32 rightx = look->y * up->z - look->z * up->y;
+		f32 rightz = look->x * up->y - look->y * up->x;
+		f32 rightlen = sqrtf(rightx * rightx + rightz * rightz);
+
+		if (rightlen > 0.0001f) {
+			offset.x -= rightz / rightlen * g_ThirdPersonCamForward;
+			offset.z += rightx / rightlen * g_ThirdPersonCamForward;
+		}
+	}
+
+	// Height is straight up in the world and not along the camera's own up
+	// vector, for the same reason forward and back is level: the two of them
+	// place the camera relative to the player, and a placement that swings
+	// about as the view pitches is the thing the pull-back already does.
+	offset.y += g_ThirdPersonCamHeight;
+
+	// Camera Tether: the same offset, on a rod that pivots about the eye rather
+	// than one bolted to the back of the aim.
+	playerTetherCamera(player, &player->bond2.eyepos, &offset);
+
+	len = sqrtf(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+
+	// Nowhere to go, and nothing to divide by below.
+	if (len < 1) {
+		player->bodyfadefrac = THIRDPERSON_BODYFADE_MAX;
+		return;
+	}
+
+	back.x = campos->x + offset.x;
+	back.y = campos->y + offset.y;
+	back.z = campos->z + offset.z;
+
+	dist = len;
+
+	if (cdExamLos08(campos, player->prop->rooms, &back,
+				CDTYPE_BG | CDTYPE_CLOSEDDOORS,
+				GEOFLAG_WALL | GEOFLAG_BLOCK_SIGHT
+				| GEOFLAG_FLOOR1 | GEOFLAG_FLOOR2 | GEOFLAG_LIFTFLOOR) == CDRESULT_COLLISION) {
+		cdGetPos(&hit, __LINE__, "player.c");
+
+		dist = sqrtf((hit.x - campos->x) * (hit.x - campos->x)
+				+ (hit.y - campos->y) * (hit.y - campos->y)
+				+ (hit.z - campos->z) * (hit.z - campos->z)) - g_ThirdPersonCamClearance;
+
+		// Nothing between here and the minimum distance is a view: leave the
+		// camera on the eye, inside a body that is faded as far as it goes.
+		if (dist < g_ThirdPersonCamMinDist) {
+			player->bodyfadefrac = THIRDPERSON_BODYFADE_MAX;
+			return;
+		}
+	}
+
+	// The fraction of the offset that fits, so both axes come in together.
+	back.x = campos->x + offset.x * (dist / len);
+	back.y = campos->y + offset.y * (dist / len);
+	back.z = campos->z + offset.z * (dist / len);
+
+	// Off the walls, the floor and the ceiling: a volume where the line
+	// above was a line. This may move the camera off the line, so the
+	// distance is read back from wherever it ends up.
+	if (!playerClearCamera(player, campos, &back)) {
+		player->bodyfadefrac = THIRDPERSON_BODYFADE_MAX;
+		return;
+	}
+
+	offset.x = back.x - campos->x;
+	offset.y = back.y - campos->y;
+	offset.z = back.z - campos->z;
+
+	len = sqrtf(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+
+	if (len < g_ThirdPersonCamMinDist || len < 1) {
+		player->bodyfadefrac = THIRDPERSON_BODYFADE_MAX;
+		return;
+	}
+
+	dist = len;
+
+	// Further out than last frame, and last frame was a view of its own rather
+	// than the eye: give the room back over a few frames instead of all at once.
+	if (prevdist > 0 && dist > prevdist) {
+		f32 rate = THIRDPERSON_EASE_RATE * g_Vars.lvupdate60freal;
+
+		if (rate > 1) {
+			rate = 1;
+		}
+
+		dist = prevdist + (dist - prevdist) * rate;
+	}
+
+	// Translucent as the camera closes on her rather than at the moment it ends
+	// up inside. The distance shortens smoothly as she backs into a corner, so
+	// the fade is smooth all the way to the cut above.
+	if (dist >= g_BodyFadeStart) {
+		player->bodyfadefrac = 0;
+	} else {
+		player->bodyfadefrac = THIRDPERSON_BODYFADE_MAX
+			* (g_BodyFadeStart - dist)
+			/ (g_BodyFadeStart - g_ThirdPersonCamMinDist);
+	}
+
+	player->thirdpersondist = dist;
+
+	campos->x += offset.x * (dist / len);
+	campos->y += offset.y * (dist / len);
+	campos->z += offset.z * (dist / len);
+
+	// Kept for the death camera, which stops here rather than working out
+	// somewhere of its own to stand.
+	player->thirdpersoncampos = *campos;
+}
+
+/**
+ * How far in front of the camera the player's own shots should start.
+ *
+ * The player's shot is not fired from the eye. bgunCalculatePlayerShotSpread()
+ * builds it at the camera's own origin, through the pixel the crosshair is
+ * drawn on, and everything downstream - the bullet, the melee swing's reach,
+ * the laser stream, the rocket's spawn point - is measured from there. Stock
+ * never had to think about it because the camera was the eye.
+ *
+ * Third person moves the camera and leaves that assumption behind, and the
+ * cases divide by what they do with the origin. A bullet only wants the line,
+ * and the line is the same one whichever point on it the shot starts from, so
+ * hitscan was correct from the first day. Everything that measures a distance
+ * from the origin or puts an object at it was not: a melee swing spent its
+ * range on the ground behind Joanna and never reached what she was standing
+ * against, the laser stream's three hundred units ended before they got to her,
+ * and a rocket spawned at the camera and flew past her from behind.
+ *
+ * So the origin walks up its own ray by as far as the camera was backed off.
+ * The ray is untouched, so the crosshair still marks what will be hit and no
+ * bullet changes; the origin lands at the player, which is what the rest of it
+ * was asking for. With a sideways offset it lands beside them rather than on
+ * them, on the ray the crosshair is aimed down, which is the same trade the
+ * offset makes everywhere else.
+ *
+ * Zero for every camera that is on the eye, and for every mode that is not this
+ * playable third person: thirdpersondist is only written by the normal tick, so a
+ * cutscene or an eyespy entered from third person would otherwise carry the
+ * last value it had.
+ */
+f32 playerGetShotOriginPullback(void)
+{
+#ifdef PLATFORM_N64
+	return 0;
+#else
+	struct player *player = g_Vars.currentplayer;
+
+	if (player->cameramode != CAMERAMODE_DEFAULT || !playerIsThirdPerson(player)) {
+		return 0;
+	}
+
+	// The forward offset can bring the camera round in front of the eye, and
+	// then the origin belongs back down the ray rather than up it. The distance
+	// itself carries no sign - it is the length of an offset that may point
+	// anywhere - so which side of the eye the camera came to rest on is read
+	// off the look vector, and every consumer of this takes the negative the
+	// same way it takes the positive.
+	if ((player->bond2.eyepos.x - player->thirdpersoncampos.x) * player->bond2.look.x
+			+ (player->bond2.eyepos.y - player->thirdpersoncampos.y) * player->bond2.look.y
+			+ (player->bond2.eyepos.z - player->thirdpersoncampos.z) * player->bond2.look.z < 0) {
+		return -player->thirdpersondist;
+	}
+
+	return player->thirdpersondist;
+#endif
+}
+
+#ifndef PLATFORM_N64
+/**
+ * The vector from the third person camera to the eye, for a thing built in the
+ * camera's own space that should have been built at the player.
+ *
+ * The muzzle is the one that matters. bgun0f0a5550() reads it off the view
+ * model's muzzle node and multiplies by the camera matrix, so it comes out
+ * wherever the gun would be if it were being drawn - which in third person is a
+ * couple of metres behind the player, next to the camera, and is where the
+ * rockets and the beams were coming from. This puts it back at the hands.
+ *
+ * The exact eye rather than the pullback above, because a muzzle is a point and
+ * not a ray: with a sideways offset the beam should leave the player's gun, not
+ * the air beside them.
+ *
+ * False when there is nothing to correct, so the caller adds nothing.
+ */
+bool playerGetCameraToEyeOffset(struct coord *offset)
+{
+	struct player *player = g_Vars.currentplayer;
+
+	// The distance and not the pullback above: that one is signed by which side
+	// of the eye the camera is on, and a muzzle in front of the player wants
+	// putting back at the hands just as much as one behind them does.
+	if (player->cameramode != CAMERAMODE_DEFAULT
+			|| !playerIsThirdPerson(player)
+			|| player->thirdpersondist <= 0) {
+		return false;
+	}
+
+	offset->x = player->bond2.eyepos.x - player->thirdpersoncampos.x;
+	offset->y = player->bond2.eyepos.y - player->thirdpersoncampos.y;
+	offset->z = player->bond2.eyepos.z - player->thirdpersoncampos.z;
+
+	return true;
+}
+#endif
+
+/**
+ * Watch the body fall, from wherever the camera was standing when it did.
+ *
+ * Death is a first person animation. bheadStartDeathAnimation() plays it on
+ * the player's own model and bheadUpdate() hands the head bone's position and
+ * orientation to the camera, which is how stock collapses the view to the
+ * floor. Pulling the camera back along that orientation does not survive it:
+ * within a few frames the head is looking at the carpet, so the trace behind
+ * the eye is straight into the floor, the clamp cuts it below
+ * THIRDPERSON_CAMMINDIST, and the death plays out in first person - the one
+ * view where the animation everyone else can see is the one thing not on
+ * screen.
+ *
+ * So the death camera stops using the head. The eye is still worth having as
+ * the thing to look at, since it is the head bone and follows the body down,
+ * but the camera holds the position it had on the last living frame and turns
+ * to keep the eye centred. It is where the player was already watching from,
+ * so there is nothing to cut to: the picture is unchanged at the moment of
+ * death and the camera simply stays put while the body drops out from under
+ * it.
+ *
+ * That last position is also the last one a wall was traced against, and the
+ * body is not going anywhere, so the clearance it was given still holds and
+ * there is nothing to re-clamp. A distance of 0 means the camera was on the
+ * eye when the player died - first person, or backed into a wall - and stock
+ * takes the death from here.
+ */
+static void playerDeathCamera(struct coord *campos, struct coord *camup, struct coord *camlook)
+{
+	struct coord look;
+	f32 len;
+
+	if (g_Vars.currentplayer->thirdpersondist <= 0
+			|| !playerIsThirdPerson(g_Vars.currentplayer)) {
+		return;
+	}
+
+	look.x = campos->x - g_Vars.currentplayer->thirdpersoncampos.x;
+	look.y = campos->y - g_Vars.currentplayer->thirdpersoncampos.y;
+	look.z = campos->z - g_Vars.currentplayer->thirdpersoncampos.z;
+
+	len = sqrtf(look.x * look.x + look.y * look.y + look.z * look.z);
+
+	// The body would have to have been thrown into the camera's lap for this,
+	// but a look vector of no length has no direction to give.
+	if (len < 1) {
+		return;
+	}
+
+	*campos = g_Vars.currentplayer->thirdpersoncampos;
+
+	// Unit length, because that is what the rest of the game gets from
+	// bond2.look and reads cam_look as. The camera matrix would normalise it
+	// either way; the star field and the gas cloud would not.
+	camlook->x = look.x / len;
+	camlook->y = look.y / len;
+	camlook->z = look.z / len;
+
+	// The head is rolling with the animation and the camera is not following it
+	// any more, so up is up. The camera matrix squares the two off.
+	camup->x = 0;
+	camup->y = 1;
+	camup->z = 0;
+}
+
 void playerTick(bool arg0)
 {
 	f32 aspectratio;
 	f32 f20;
+	struct coord camup;
+	struct coord camlook;
 
 	g_ViRes = g_HiResEnabled;
 
@@ -4119,11 +5485,38 @@ void playerTick(bool arg0)
 		f32 b = 0;
 		f32 c = 0;
 		struct coord spf4;
+		struct coord camup;
+		struct coord camlook;
 		struct prop *prop;
 		struct chrdata *chr;
 		s32 i;
 
+		// A body built before the spectator mode changed is the wrong model,
+		// and neither branch below would replace it: playerRemoveChrBody()
+		// leaves a multiplayer body standing, and playerTickChrBody() is not
+		// reached at all with the camera on the eye. Solo falls out of this on
+		// its own - it has no body standing to swap unless it is in third
+		// person, and then the branch below does the work anyway.
+		if (modSpectateBodyIsStale() && g_Vars.currentplayer->haschrbody) {
+			playerTickChrBody();
+		}
+
+		// Solo play tears the body down every tick, having nothing to look at
+		// through its own eyes. Third person is the exception, and needs the
+		// body kept across aiming as well, because aiming only moves the
+		// camera.
+		if (playerWantsThirdPerson(g_Vars.currentplayer)) {
+			if (g_Vars.currentplayer->gunmem2) {
+				// Left over from a cutscene, and so built in gunmem, which is
+				// the first person gun's. Take it down; the next tick builds
+				// ours out of the heap in its place.
 		playerRemoveChrBody();
+			} else {
+				playerTickChrBody();
+			}
+		} else {
+			playerRemoveChrBody();
+		}
 
 		if (g_PlayersWithControl[g_Vars.currentplayernum]) {
 			bmoveTick(1, 1, arg0, 0);
@@ -4142,9 +5535,27 @@ void playerTick(bool arg0)
 		spf4.y = b + spf4.y;
 		spf4.z = c + spf4.z;
 
+		camup = g_Vars.currentplayer->bond2.up;
+		camlook = g_Vars.currentplayer->bond2.look;
+
+		// The eye position and both basis vectors in bond2 are left alone, so
+		// everything downstream carries on as if the camera had not moved -
+		// including the room search below, which is handed the player's own
+		// position as the hint and so resolves the camera's room the way the
+		// Slayer rocket's does. Only the copies the camera is built from move,
+		// and while the player is alive only the position of it does.
+		if (g_Vars.currentplayer->isdead) {
+			playerDeathCamera(&spf4, &camup, &camlook);
+		} else {
+			playerPullBackCamera(&spf4);
+		}
+
+		// The lean is applied last, to whatever basis the camera ended up with.
+		playerTiltCamera(&spf4, &camup, &camlook);
+
 		player0f0c1840(&spf4,
-				&g_Vars.currentplayer->bond2.unk28,
-				&g_Vars.currentplayer->bond2.unk1c,
+				&camup,
+				&camlook,
 				&g_Vars.currentplayer->prop->pos,
 				g_Vars.currentplayer->prop->rooms);
 
@@ -4860,6 +6271,85 @@ void playerAllocateMatrices(struct coord *cam_pos, struct coord *cam_look, struc
 	playerSetGlobalDrawCameraOffset();
 }
 
+#ifndef PLATFORM_N64
+/**
+ * Third person: point the body's gun at what the reticle is over, not along
+ * the reticle's ray.
+ *
+ * shootrotx/shootroty are read off the crosshair's ray from the camera, which
+ * is right while the camera is the eye. With the camera pulled back, the body
+ * aiming along that same ray points parallel to the shot and to one side of
+ * it by the camera distance times the sine of how far off-centre the reticle
+ * is - most of a body width at the edge of a free-aim zone. So the direction
+ * is rebuilt from the eye to a point down the reticle's ray, in the camera
+ * space the caller expects. The point is the one the first person view gun
+ * aims at, 1000 units out (bgunSwivel's bgunSetAimPos), so near walls still
+ * see the same small error the view gun does.
+ *
+ * Leaves dir alone outside third person.
+ */
+static void playerConvergeShootDir(struct coord *dir)
+{
+	struct player *player = g_Vars.currentplayer;
+	struct coord off;
+	struct coord look = player->cam_look;
+	struct coord up = player->cam_up;
+	struct coord right;
+	struct coord eye;
+	f32 len;
+	f32 d;
+
+	if (!playerGetCameraToEyeOffset(&off)) {
+		return;
+	}
+
+	// an orthonormal camera basis from look and up
+	len = sqrtf(look.x * look.x + look.y * look.y + look.z * look.z);
+
+	if (len < 0.0001f) {
+		return;
+	}
+
+	look.x /= len;
+	look.y /= len;
+	look.z /= len;
+
+	right.x = look.y * up.z - look.z * up.y;
+	right.y = look.z * up.x - look.x * up.z;
+	right.z = look.x * up.y - look.y * up.x;
+	len = sqrtf(right.x * right.x + right.y * right.y + right.z * right.z);
+
+	if (len < 0.0001f) {
+		return;
+	}
+
+	right.x /= len;
+	right.y /= len;
+	right.z /= len;
+
+	up.x = right.y * look.z - right.z * look.y;
+	up.y = right.z * look.x - right.x * look.z;
+	up.z = right.x * look.y - right.y * look.x;
+
+	// the eye in camera space: +x right, +y up, -z forward
+	eye.x = off.x * right.x + off.y * right.y + off.z * right.z;
+	eye.y = off.x * up.x + off.y * up.y + off.z * up.z;
+	eye.z = -(off.x * look.x + off.y * look.y + off.z * look.z);
+
+	len = sqrtf(dir->x * dir->x + dir->y * dir->y + dir->z * dir->z);
+
+	if (len < 0.0001f) {
+		return;
+	}
+
+	d = 1000.0f / len;
+
+	dir->x = dir->x * d - eye.x;
+	dir->y = dir->y * d - eye.y;
+	dir->z = dir->z * d - eye.z;
+}
+#endif
+
 Gfx *playerUpdateShootRot(Gfx *gdl)
 {
 	struct coord sp3c;
@@ -4873,6 +6363,9 @@ Gfx *playerUpdateShootRot(Gfx *gdl)
 			&g_Vars.currentplayer->cam_look,
 			&g_Vars.currentplayer->cam_up);
 	bgun0f0a0c08(&sp30, &sp3c);
+#ifndef PLATFORM_N64
+	playerConvergeShootDir(&sp3c);
+#endif
 	y = sp3c.y;
 
 	value = sqrtf(sp3c.z * sp3c.z + sp3c.x * sp3c.x);
@@ -5101,12 +6594,57 @@ Gfx *playerRenderHud(Gfx *gdl)
 	if (g_Vars.currentplayer->cameramode != CAMERAMODE_EYESPY) {
 		bgunTickGameplay2();
 		gdl = boltbeamsRender(gdl);
-		bgunRender(&gdl);
-		gdl = lasersightRenderDot(gdl);
 
+		// In third person the gun is in Joanna's hands, drawn with the rest of
+		// her. The view model is drawn in screen space from an eye the camera
+		// is no longer sitting at, so it would hang across the picture. Only
+		// the model goes: bgunTickGameplay2() above still runs, and the
+		// crosshair below is still correct, because the shot is built at the
+		// camera through the crosshair's own pixel wherever the camera stands
+		// (playerGetShotOriginPullback()).
+		//
+		// The toggle rather than the distance. A wall can hold the camera on
+		// the eye with third person still on, and the view model used to come
+		// back for those frames; it should not. The body is drawn either way,
+		// so the gun is already in Joanna's hands on screen, and the view model
+		// arriving on top of it for the frames she is backed into a corner is
+		// two guns and a flicker. playerIsThirdPerson() is the same test the
+		// body is drawn on, so the two can never disagree - and it is already
+		// false while aiming, which is the case that genuinely wants the gun
+		// back.
+		//
+		// The light glares go on before the gun rather than after it. A glare
+		// is a depth-less screen rectangle whose only occlusion is the line of
+		// sight test in artifactTestLos(), and the view model is not in the
+		// world that test walks, so a light behind the gun drew its glare on
+		// top of the gun. Drawn first, the opaque gun simply paints over it -
+		// the gun goes into a freshly cleared depth buffer, so this is the
+		// depth test the rectangle cannot have. The tell is a translucent gun
+		// wherever a light sits behind it; the fix is Murk's
+		// (perfect_dark_netplay, PORT_GLARE_OCCLUSION.md). In third person the
+		// gun is not drawn and the body occludes the glare through
+		// shotTestLos() instead.
 		if (g_Vars.currentplayer->visionmode != VISIONMODE_XRAY) {
 			gdl = bgRenderArtifacts(gdl);
 		}
+
+		if (!playerIsThirdPerson(g_Vars.currentplayer)) {
+#ifndef PLATFORM_N64
+			// pd.ipod_ad "iPod Ad": the first-person weapon renders pure white.
+			if (g_ChaosIpodAd) {
+				gDPFlatFillEXT(gdl++, 255, 255, 255);
+				bgunRender(&gdl);
+				gDPFlatFillResetEXT(gdl++);
+			} else {
+				bgunRender(&gdl);
+			}
+#else
+			bgunRender(&gdl);
+#endif
+		}
+
+		gdl = lasersightRenderDot(gdl);
+
 
 		if (g_NbombsActive) {
 			gdl = nbombRenderOverlay(gdl);
@@ -6014,6 +7552,124 @@ s32 playerTickBeams(struct prop *prop)
 	return 0;
 }
 
+#ifndef PLATFORM_N64
+/**
+ * Camera Tether: the body faces where it is going, not where the camera looks.
+ *
+ * Stock builds the body's facing from vv_theta, and vv_theta is the camera's
+ * yaw, so orbiting the camera with the right stick turned the body with it
+ * and a tethered camera looked like the rigid one with a lag. With the tether
+ * on, the body keeps a facing of its own: while the left stick moves it, it
+ * turns towards the direction of travel (which is camera-relative already,
+ * because the walk is along vv_theta); while it stands, it holds; and while
+ * the trigger is held, and for a moment after, it faces the camera, because
+ * the shot is fired from the camera through the crosshair and a body firing
+ * over its shoulder would be aiming somewhere the bullet is not going.
+ *
+ * The walk animation is chosen from the sideways and forwards speeds taken
+ * relative to the body, not the look, so a body facing its travel plays the
+ * forward run rather than a strafe, and the chooser's own angleoffset is left
+ * to chase whatever residual a turn in progress leaves - the same partial
+ * turn stock gives a strafe, applied on top of the body's facing rather than
+ * the look's. speedtheta is zeroed: the look turning is the camera orbiting,
+ * and the body has nothing to turn in place for.
+ *
+ * Body Turn Speed (g_TetherBodyTurnSpeed, Stance.BodyTurnSpeed) is how fast the body comes round, in
+ * degrees per 60Hz tick; the default's about-turn takes a tenth of a second.
+ * TETHER_FIRE_HOLD is how long a released trigger keeps the body facing the
+ * camera, so a tap does not flick it.
+ */
+#define TETHER_FIRE_HOLD 30
+
+static bool playerTetherBodyActive(struct player *player, s32 playernum)
+{
+	return g_ThirdPersonCamTether != TETHER_OFF
+		&& playernum == g_Vars.currentplayernum
+		&& playerIsThirdPerson(player);
+}
+
+static void playerTetherBody(struct player *player, struct chrdata *chr, f32 *facing, f32 *sideways, f32 *forwards, f32 *speedtheta)
+{
+	f32 look = *facing;
+	f32 target;
+	f32 diff;
+	f32 limit;
+	f32 speed;
+	f32 travel;
+	bool firing;
+
+	if (!player->thirdpersonbodyset) {
+		player->thirdpersonbodytheta = look;
+		player->thirdpersonbodyset = true;
+	}
+
+	if (!chrIsDead(chr)) {
+		speed = sqrtf(*sideways * *sideways + *forwards * *forwards);
+
+		firing = player->hands[HAND_LEFT].triggeron
+			|| player->hands[HAND_RIGHT].triggeron
+			|| player->hands[HAND_LEFT].firing
+			|| player->hands[HAND_RIGHT].firing;
+
+		if (firing) {
+			player->thirdpersonfirehold = TETHER_FIRE_HOLD;
+		} else if (player->thirdpersonfirehold > 0) {
+			player->thirdpersonfirehold -= g_Vars.lvupdate60;
+		}
+
+		if (player->thirdpersonfirehold > 0) {
+			target = look;
+		} else if (speed >= 0.05f) {
+			// The same reading of the speeds the animation chooser makes,
+			// which is what puts the body facing at look - angle when it
+			// turns towards a strafe. Here it goes the whole way.
+			target = look - atan2f(*sideways, *forwards);
+		} else {
+			target = player->thirdpersonbodytheta;
+		}
+
+		diff = target - player->thirdpersonbodytheta;
+
+		while (diff > M_PI) {
+			diff -= M_TAU;
+		}
+
+		while (diff < -M_PI) {
+			diff += M_TAU;
+		}
+
+		limit = g_TetherBodyTurnSpeed * (M_PI / 180.0f) * g_Vars.lvupdate60freal;
+
+		if (diff > limit) {
+			diff = limit;
+		} else if (diff < -limit) {
+			diff = -limit;
+		}
+
+		player->thirdpersonbodytheta += diff;
+
+		while (player->thirdpersonbodytheta >= M_TAU) {
+			player->thirdpersonbodytheta -= M_TAU;
+		}
+
+		while (player->thirdpersonbodytheta < 0) {
+			player->thirdpersonbodytheta += M_TAU;
+		}
+
+		// The speeds as the body sees them: the travel angle in look space,
+		// less how far the body is turned from the look.
+		if (speed >= 0.05f) {
+			travel = atan2f(*sideways, *forwards) - (look - player->thirdpersonbodytheta);
+			*sideways = speed * sinf(travel);
+			*forwards = speed * cosf(travel);
+		}
+	}
+
+	*speedtheta = 0;
+	*facing = player->thirdpersonbodytheta;
+}
+#endif
+
 s32 playerTickThirdPerson(struct prop *prop)
 {
 	s32 playernum = playermgrGetPlayerNumByProp(prop);
@@ -6034,15 +7690,60 @@ s32 playerTickThirdPerson(struct prop *prop)
 	struct prop *leftprop;
 	struct prop *rightprop;
 	struct coord sp5c;
+	f32 facing;
+	f32 speedsideways;
+	f32 speedforwards;
+	f32 speedtheta;
 
 	if (g_Vars.currentplayerindex == 0 && player->haschrbody) {
 		chr->hidden &= ~CHRHFLAG_00000800;
 	}
 
-	if (player->haschrbody && player->model00d4) {
-		if (var80075d60 == 0
-				|| var80075d60 == 1
-				|| (player->cameramode == CAMERAMODE_THIRDPERSON && player->visionmode != VISIONMODE_SLAYERROCKET)) {
+#ifndef PLATFORM_N64
+	// A swing thrown on an earlier tick, landing on the frame of the animation
+	// that throws it. This is the body's own tick, which is the only tick that
+	// knows how far through the swing it is.
+	if (player->haschrbody) {
+		if (playerBodyIsAnimated(player)) {
+			chrTickPunchHit(chr);
+		} else {
+			chrLandPunchHitNow(chr);
+		}
+
+		// And the reload animation gives the body back as soon as the gun is
+		// loaded, rather than holding it for an animation the weapon was never
+		// going to take that long over.
+		if (!bgunIsReloading(&player->hands[HAND_RIGHT])
+				&& !bgunIsReloading(&player->hands[HAND_LEFT])) {
+			chrEndReloadAnimation(chr);
+		}
+	}
+#endif
+
+	/**
+	 * This branch is the one where the body drives the player rather than the
+	 * other way round: chrTick() below moves prop->pos to wherever the body's
+	 * model root ended up, and the two lines after it copy the body's ground
+	 * back into the player. bwalkTick() survives that because it recomputes the
+	 * position from the floor every tick, so whatever the body did is gone by
+	 * the next frame.
+	 *
+	 * A spectator has no bwalkTick(). modSpectateTick() flies the camera by
+	 * adding to the position it reads back out of the prop, so the gap between
+	 * the eye height it assumes and the body's model root - around 70 units for
+	 * Dr Caroll - is added again every frame, and the camera walks down out of
+	 * the level. CAMERAMODE_THIRDPERSON is not a rare thing to be in either:
+	 * playerTickMpSwirl() sets it for the spawn swirl at the start of every
+	 * Combat Sim match, which is a hundred frames of sinking before the player
+	 * has touched anything, and is why --spectate used to begin under the floor.
+	 *
+	 * So a spectating player skips the branch however it was entered, and falls
+	 * through to the one below, which lets input drive the player and has the
+	 * body follow. That branch already names this fork's third person, and a
+	 * spectator is in it.
+	 */
+	if (player->haschrbody && player->model00d4 && !modSpectateIsOnForPlayer(playernum)) {
+		if ((player->cameramode == CAMERAMODE_THIRDPERSON && player->visionmode != VISIONMODE_SLAYERROCKET)) {
 			chr->chrflags |= CHRCFLAG_FORCETOGROUND;
 
 			player->bondperimenabled = false;
@@ -6085,19 +7786,50 @@ s32 playerTickThirdPerson(struct prop *prop)
 		}
 	}
 
+	// The first of these is every other player in a multiplayer match: input
+	// drives the player and the body follows it, which is exactly what our own
+	// body needs to do once we can see it. The condition has never had to
+	// include the player looking through their own eyes before.
 	if (player->haschrbody
 			&& player->model00d4
 			&& ((g_Vars.mplayerisrunning && g_Vars.currentplayernum != playernum)
+				|| playerIsThirdPerson(player)
 				|| player->cameramode == CAMERAMODE_EYESPY
 				|| (player->cameramode == CAMERAMODE_THIRDPERSON && player->visionmode == VISIONMODE_SLAYERROCKET))) {
 		chr->actiontype = ACT_BONDMULTI;
 
+		facing = (360.0f - player->vv_theta) * 0.017450513318181f;
+		speedsideways = player->speedsideways;
+		speedforwards = player->speedforwards;
+		speedtheta = player->speedtheta;
+
+#ifndef PLATFORM_N64
+		// Camera Tether: the body's own facing, and the speeds relative to
+		// it. Outside the block below because the facing is applied after
+		// it, and every tick, whether or not this one animates the body.
+		if (playerTetherBodyActive(player, playernum)) {
+			playerTetherBody(player, chr, &facing, &speedsideways, &speedforwards, &speedtheta);
+		} else {
+			player->thirdpersonbodyset = false;
+		}
+#endif
+
 		if ((chr->hidden & CHRHFLAG_00000800) == 0) {
+#ifndef PLATFORM_N64
+			// Our own body, and only on the tick that belongs to it. Another
+			// player's body is reached from here too, during whichever tick is
+			// looking at it, and the weapon calls would give the gun to
+			// whoever that tick belongs to instead.
+			if (playernum == g_Vars.currentplayernum && playerWantsThirdPerson(player)) {
+				playerSyncBodyWeapons(player);
+			}
+#endif
+
 			leftprop = chrGetHeldProp(chr, HAND_LEFT);
 			rightprop = chrGetHeldProp(chr, HAND_RIGHT);
 			animnum = modelGetAnimNum(chr->model);
 
-			playerChooseThirdPersonAnimation(chr, bmoveGetCrouchPosByPlayer(playernum), player->speedsideways, player->speedforwards, player->speedtheta, &player->angleoffset, &chr->act_bondmulti.animcfg);
+			playerChooseThirdPersonAnimation(chr, bmoveGetCrouchPosByPlayer(playernum), speedsideways, speedforwards, speedtheta, &player->angleoffset, &chr->act_bondmulti.animcfg);
 
 			if (chrIsDead(chr)) {
 				shootrotx = 0;
@@ -6137,7 +7869,7 @@ s32 playerTickThirdPerson(struct prop *prop)
 
 		modelSetRootPosition(chr->model, &sp8c);
 
-		angle = (360.0f - player->vv_theta) * 0.017450513318181f - player->angleoffset;
+		angle = facing - player->angleoffset;
 
 		if (angle >= M_BADTAU) {
 			angle -= M_BADTAU;
@@ -6246,6 +7978,16 @@ void playerChooseThirdPersonAnimation(struct chrdata *chr, s32 crouchpos, f32 sp
 		// Choose a death animation
 		bool found = false;
 
+		// Unless one has already been chosen for where the fatal shot landed.
+		// chrPlayDeathAnimation() started it at the moment of death and left
+		// its number here, and unlike a one shot it is never given back: the
+		// last frame of a death is the corpse, so the test is what the body is
+		// playing and not how far through it is. Leaving the speed as it was
+		// started keeps the reconfigure at the bottom from touching it.
+		if (chr->deathanim != 0 && prevanimnum == chr->deathanim) {
+			animnum = prevanimnum;
+			speed = modelGetAnimSpeed(chr->model);
+		} else {
 		for (i = 0; i < g_NumDeathAnimations; i++) {
 			if (g_DeathAnimations[i] == prevanimnum) {
 				found = true;
@@ -6255,12 +7997,26 @@ void playerChooseThirdPersonAnimation(struct chrdata *chr, s32 crouchpos, f32 sp
 
 		if (found) {
 			animnum = prevanimnum;
-			speed = 0.5f;
 		} else {
+				// A death that reached no animation table: a fall into a pit,
+				// a hit location with no rows of its own, a race with none.
 			animnum = g_DeathAnimations[rngRandom() % g_NumDeathAnimations];
+			}
+
 			speed = 0.5f;
 		}
 
+		animcfg = NULL;
+	} else if (chrIsOneShotAnimPlaying(chr)) {
+		// A punch, a kick, a combat roll, a flinch or a throw, started at the
+		// moment the thing itself happened. Each is a one shot animation with
+		// an end frame, so the test stops being true when it runs out and the
+		// walk selector below has the body back; until then this leaves both
+		// the animation and its speed exactly as they were started, which is
+		// what keeps the reconfigure at the bottom from restarting it every
+		// frame.
+		animnum = prevanimnum;
+		speed = modelGetAnimSpeed(chr->model);
 		animcfg = NULL;
 	} else {
 		struct prop *chrprop = chr->prop;
@@ -6427,7 +8183,17 @@ void playerChooseThirdPersonAnimation(struct chrdata *chr, s32 crouchpos, f32 sp
 	}
 
 	if (reconfigure) {
-		if (chr->model->anim->animnum2 == 0) {
+		// A death goes on the body whatever it was in the middle of. Everything
+		// else waits for a merge to finish, because starting an animation on
+		// top of a blend that is still settling makes a walk jitter - but a
+		// body that takes a bullet and then a fatal one a few frames later has
+		// a flinch merging into it when the death arrives, and waiting the
+		// merge out spends the first quarter second of dying on a stagger.
+		//
+		// modelCopyAnimForMerge() is built for this: handed a model already
+		// merging, it takes the blend in progress as the thing to blend out of,
+		// so the death still eases in from wherever the body had got to.
+		if (chr->model->anim->animnum2 == 0 || chrIsDead(chr)) {
 			modelSetAnimation(chr->model, animnum, false, startframe >= 0 ? startframe : 0, speed, 16);
 
 			if (startframe >= 0) {

@@ -13,6 +13,7 @@
 #include "game/camera.h"
 #include "game/chr.h"
 #include "game/chraction.h"
+#include "game/stancetuning.h"
 #include "game/chrai.h"
 #include "game/debug.h"
 #include "game/dlights.h"
@@ -3455,7 +3456,143 @@ void chrBeginDeath(struct chrdata *chr, struct coord *dir, f32 relangle, s32 hit
 	}
 }
 
-void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
+#ifndef PLATFORM_N64
+/**
+ * Whether the third person body is part way through a one shot animation.
+ *
+ * The punches, the roll, the flinch and the throw are all started the same way:
+ * on a body whose animation playerChooseThirdPersonAnimation() picks a frame at
+ * a time, with an end frame, and with the animation number left in oneshotanim
+ * so this can tell that the body is still busy with it. The chooser asks, and
+ * gets the walk back on the frame the animation runs out.
+ *
+ * A body that has reached the end frame is done even though the pose is still
+ * the last frame of it, and something else changing the animation ends it too.
+ * Either way the record is dropped, so the next question is answered without
+ * looking at a stale one.
+ */
+bool chrIsOneShotAnimPlaying(struct chrdata *chr)
+{
+	if (chr == NULL || chr->model == NULL || chr->oneshotanim == 0) {
+		return false;
+	}
+
+	if (modelGetAnimNum(chr->model) != chr->oneshotanim
+			|| modelGetCurAnimFrame(chr->model) >= modelGetAnimEndFrame(chr->model)) {
+		chr->oneshotanim = 0;
+
+#ifndef PLATFORM_N64
+		// And the body is whole again. modelSetAnimation() clears the mask when
+		// an animation is replaced, but a one shot that simply RUNS OUT is not
+		// replaced until the walk selector next changes row, and until then the
+		// legs would still be taking the second slot.
+		if (chr->model->anim) {
+			if (g_DebugSplit && chr->model->anim->splitmask) {
+				sysLogPrintf(LOG_NOTE, "split: cleared, one shot ran out on chr 0x%04x",
+						(u16)chr->chrnum);
+			}
+
+			chr->model->anim->splitmask = 0;
+		}
+#endif
+
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * Whether the one shot the body is playing is a combat roll.
+ *
+ * The roll is the one of these with a push attached. Its sideways velocity
+ * decays on its own and does not care what the body is doing, so a body taken
+ * off the roll animation part way through goes on sliding with nothing to
+ * explain it. Everything else here is over when its animation is, and can be
+ * interrupted with nothing left behind.
+ */
+static bool chrIsRollAnimPlaying(struct chrdata *chr)
+{
+	s32 i;
+
+	if (!chrIsOneShotAnimPlaying(chr)) {
+		return false;
+	}
+
+	// The first four are the whole set. Entries 4 to 7 are the same four
+	// animations again with the frames a one handed guard switches on.
+	for (i = 0; i < 4; i++) {
+		if (g_RollAttackAnims[i].animnum == chr->oneshotanim) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Whether this chr's animation is playerChooseThirdPersonAnimation()'s to pick.
+ *
+ * A player under ACT_BONDMULTI, or a bot, which botApplyMovement() puts through
+ * the same chooser whatever action its AI is holding. Anything else - a
+ * cutscene, an eyespy, a solo guard - is running its own animation for a
+ * reason, and the animations below are all written on the assumption that the
+ * chooser will take the body back afterwards.
+ */
+static bool chrIsThirdPersonBody(struct chrdata *chr)
+{
+	if (chr == NULL || chr->model == NULL || chr->model->anim == NULL) {
+		return false;
+	}
+
+	if (chr->aibot == NULL && chr->actiontype != ACT_BONDMULTI) {
+		return false;
+	}
+
+	return true;
+}
+
+/**
+ * Whether a one shot animation can be started on this chr at all.
+ *
+ * A body the chooser is driving, and one that is still alive: a one shot is
+ * borrowed and given back, and a death is neither.
+ *
+ * A body part way through a merge is not refused, though the chooser refuses
+ * its own walk transitions on exactly that test. The chooser can afford to
+ * wait, because the walk it wanted will still be the walk it wants next frame;
+ * these cannot, because the throw or the punch happened on this one. And a
+ * moving body is merging most of the time - every change of walk row starts
+ * another sixteen frames of it - so waiting meant the throw played when
+ * standing still and was dropped on the spot when running.
+ *
+ * modelCopyAnimForMerge() is built for it: handed a model already merging, it
+ * takes the blend in progress as the thing to blend out of.
+ */
+static bool chrCanPlayOneShotAnim(struct chrdata *chr)
+{
+	return chrIsThirdPersonBody(chr) && !chrIsDead(chr);
+}
+
+#endif
+
+/**
+ * Play an injury animation, and optionally take the action that goes with it.
+ *
+ * Stock, being shot in the arm puts a guard into ACT_ARGH with an animation
+ * chosen for the arm, out of g_AnimTablesByRace by hit location. Simulants were
+ * turned away at the door - the early return below names chr->aibot - and
+ * players never arrived, being damaged down a different path entirely. What
+ * both of them get is chrFlinchBody(), a twitch of the body node, and that is
+ * all either has ever done when shot.
+ *
+ * Neither can be put into ACT_ARGH: a bot would lose whatever its AI was doing
+ * and a player's body would stop taking its movement from the player. So they
+ * come in with animonly, which skips the action, the sleep and the ceasefire
+ * and takes the animation - the whole selection, hit location and all, because
+ * that is the part that was worth having.
+ */
+static void chrBeginArghWithAction(struct chrdata *chr, f32 angle, s32 hitpart, bool animonly)
 {
 	bool doneanim = false;
 	s32 instant;
@@ -3472,7 +3609,7 @@ void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
 		return;
 	}
 
-	if (race == RACE_EYESPY || chr->aibot) {
+	if (race == RACE_EYESPY || (chr->aibot && !animonly)) {
 		return;
 	}
 
@@ -3522,12 +3659,14 @@ void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
 			{ 0x0037, 0, -1, 0.5, 0, -1, -1 },
 		};
 
+		if (!animonly) {
 		chrStopFiring(chr);
 
 		chr->actiontype = ACT_ARGH;
 		chr->act_argh.notifychrindex = 0;
 		chr->act_argh.lvframe60 = g_Vars.lvframe60;
 		chr->sleep = 0;
+		}
 
 		row = &rows[rngRandom() % 8];
 
@@ -3540,6 +3679,12 @@ void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
 			modelSetAnimEndFrame(model, chrGetRangedArghSpeed(chr, animGetNumFrames(row->animnum) - 1, 8));
 			doneanim = true;
 		}
+
+#ifndef PLATFORM_N64
+		if (animonly) {
+			chr->oneshotanim = row->animnum;
+		}
+#endif
 	}
 
 	if (!doneanim
@@ -3566,12 +3711,14 @@ void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
 
 		row = &g_AnimTablesByRace[race][index].injuryanims[rowindex];
 
+		if (!animonly) {
 		chrStopFiring(chr);
 
 		chr->actiontype = ACT_ARGH;
 		chr->act_argh.notifychrindex = 0;
 		chr->act_argh.lvframe60 = g_Vars.lvframe60;
 		chr->sleep = 0;
+		}
 
 		modelSetAnimationWithMerge(model, row->animnum, row->flip, 0, row->speed, 16, !instant);
 
@@ -3580,8 +3727,379 @@ void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
 		} else {
 			modelSetAnimEndFrame(model, chrGetRangedArghSpeed(chr, animGetNumFrames(row->animnum) - 1, 8));
 		}
+
+#ifndef PLATFORM_N64
+		if (animonly) {
+			chr->oneshotanim = row->animnum;
+		}
+#endif
 	}
 }
+
+void chrBeginArgh(struct chrdata *chr, f32 angle, s32 hitpart)
+{
+	chrBeginArghWithAction(chr, angle, hitpart, false);
+}
+
+#ifndef PLATFORM_N64
+/**
+ * The body's own reload, on a chr that is driving its own movement.
+ *
+ * Both of these are stock and both are in the ROM already: the setup scripts
+ * put guards on ANIM_RELOAD_0209 to be found reloading, and chrTickAnim() knows
+ * that animation well enough to stop a chr firing while it runs. Nobody has
+ * ever played one on a player, because until third person there was no body to
+ * play it on - the reload was the first person gun's animation and nothing
+ * else.
+ *
+ * This is the other half of that, and it is only the animation. The reload
+ * itself is bgunTickIncReload()'s from beginning to end: the ammo, the timing,
+ * the eject and the sound all belong to the gun, and this is asked for on the
+ * frame the gun starts its own reload animation and never waited on.
+ *
+ * Returns the animation started, or 0 if none was.
+ */
+static s16 g_ReloadAnims[] = {
+	ANIM_RELOAD_0209,
+	ANIM_RELOAD,
+};
+
+/**
+ * Play what has just been started on the arms only, and leave the legs walking.
+ *
+ * The walk is still in the animation's second slot and still advancing at its
+ * own speed - modelCopyAnimForMerge() put it there and lib/model.c keeps it
+ * ticking - so the parts named in the mask can take it whole while everything
+ * above them takes the one shot. Called after the animation is set, because
+ * modelSetAnimation() clears the mask so nothing inherits a split.
+ *
+ * Not for every one shot. A roll or a death is a whole body move and legs that
+ * carried on walking through one would be nonsense.
+ */
+static void chrSaveAnimForSplit(struct chrdata *chr, struct animsplitsave *save)
+{
+	save->animnum = 0;
+
+	if (chr->model) {
+		modelSaveAnimForSplit(chr->model, save);
+	}
+}
+
+static void chrSplitAnimAtWaist(struct chrdata *chr, struct animsplitsave *save)
+{
+	if (chr->model) {
+		if (g_DebugSplit) {
+			sysLogPrintf(LOG_NOTE, "split: request chr 0x%04x, saved lower %d, mask 0x%04x",
+					(u16)chr->chrnum, (s32)save->animnum, (unsigned)g_AnimSplitLowerMask);
+		}
+
+		modelApplyAnimSplit(chr->model, save, 16, g_AnimSplitLowerMask);
+	}
+}
+
+s32 chrPlayReloadAnimation(struct chrdata *chr)
+{
+	s16 animnum;
+	f32 endframe;
+	struct animsplitsave save;
+
+	if (!chrCanPlayOneShotAnim(chr)) {
+		return 0;
+	}
+
+	// Not over a swing or a roll. A reload is the least urgent thing a body can
+	// be doing and it is the one that can afford to wait for the next magazine.
+	if (chrIsOneShotAnimPlaying(chr)) {
+		return 0;
+	}
+
+	animnum = g_ReloadAnims[rngRandom() % ARRAYCOUNT(g_ReloadAnims)];
+	endframe = animGetNumFrames(animnum) - 1;
+
+	chrSaveAnimForSplit(chr, &save);
+
+	modelSetAnimation(chr->model, animnum, false, 0, g_ReloadAnimSpeed, 16);
+	modelSetAnimEndFrame(chr->model, endframe);
+	chrSplitAnimAtWaist(chr, &save);
+
+	chr->oneshotanim = animnum;
+
+	return animnum;
+}
+
+/**
+ * Give the body back before the animation runs out, when the gun is done first.
+ *
+ * A reload's length is the weapon's, not the animation's, and the two do not
+ * agree - a pistol is loaded long before the body has finished reaching for
+ * anything. Dropping oneshotanim is enough: the walk selector has the body back
+ * on the next frame and merges out of whatever pose it was in, the same way it
+ * takes it back when a one shot ends on its own.
+ */
+void chrEndReloadAnimation(struct chrdata *chr)
+{
+	s32 i;
+
+	if (chr == NULL || chr->oneshotanim == 0) {
+		return;
+	}
+
+	for (i = 0; i < ARRAYCOUNT(g_ReloadAnims); i++) {
+		if (chr->oneshotanim == g_ReloadAnims[i]) {
+			chr->oneshotanim = 0;
+
+			if (chr->model && chr->model->anim) {
+				if (g_DebugSplit && chr->model->anim->splitmask) {
+					sysLogPrintf(LOG_NOTE, "split: cleared, reload ended early on chr 0x%04x",
+							(u16)chr->chrnum);
+				}
+
+				chr->model->anim->splitmask = 0;
+			}
+
+			return;
+		}
+	}
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * Throw, on a third person body that is driving its own movement.
+ *
+ * chrThrowGrenade() is the guards' version: ACT_THROWGRENADE, and a tick that
+ * pulls the pin at one frame of the animation and lets go at another. A player
+ * and a simulant have already let go - bondgun made the projectile for one and
+ * botactThrow() for the other - so what is left is the arm, and stock gives
+ * neither of them any. A simulant's grenades come out of a body that is still
+ * running.
+ *
+ * The three animations and the frames they are entered on are the guards' own,
+ * taken from chrThrowGrenadeChooseAnimation()'s branch for a chr that does not
+ * need to equip anything first, which is the same position ours are in: the
+ * throw without the fumbling for it. They are picked at random, as the guards
+ * pick them.
+ *
+ * The end frame is the frame chrTickThrowGrenade() lets go of the grenade on.
+ * What is past it is a guard recovering, which is a second of standing still
+ * that a body under someone's control has no way to spend, and the sixteen
+ * frame merge back into the walk covers the follow through anyway.
+ */
+void chrPlayThrowAnimation(struct chrdata *chr, s32 handnum)
+{
+	bool flip = handnum != HAND_RIGHT;
+	s32 animnum;
+	f32 startframe;
+	f32 endframe;
+	struct animsplitsave save;
+
+	if (!chrCanPlayOneShotAnim(chr)) {
+		return;
+	}
+
+	switch (rngRandom() % 3) {
+	case 0:
+		animnum = ANIM_THROWGRENADE_CROUCHING;
+		startframe = 5;
+		endframe = 58;
+		break;
+	case 1:
+		animnum = ANIM_THROWGRENADE_NOPIN;
+		startframe = 6;
+		endframe = 57;
+		break;
+	default:
+		animnum = ANIM_THROWGRENADE_STANDING;
+		startframe = 84;
+		endframe = 119;
+		break;
+	}
+
+	chrSaveAnimForSplit(chr, &save);
+
+	modelSetAnimation(chr->model, animnum, flip, startframe, THROW_ANIMSPEED, 16);
+	modelSetAnimEndFrame(chr->model, endframe);
+	chrSplitAnimAtWaist(chr, &save);
+
+	chr->oneshotanim = animnum;
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * Flinch, on a third person body that is driving its own movement.
+ *
+ * The animation and nothing else. Repeat hits restart it, the way a guard under
+ * fire keeps staggering, and a hit landing mid punch takes the body off the
+ * swing: being shot is the more interesting thing that just happened to it.
+ *
+ * A roll is left to finish, because the roll is still moving the body and the
+ * animation is what says why.
+ */
+void chrPlayArghAnimation(struct chrdata *chr, f32 angle, s32 hitpart)
+{
+	struct animsplitsave save;
+
+	if (!chrCanPlayOneShotAnim(chr) || chrIsRollAnimPlaying(chr)) {
+		return;
+	}
+
+	chrSaveAnimForSplit(chr, &save);
+
+	chrBeginArghWithAction(chr, angle, hitpart, true);
+
+	// Above the waist only. A flinch is a thing that happens to a torso, and
+	// legs that stopped walking to take part in one would read as a stumble
+	// rather than as being shot.
+	if (chr->oneshotanim) {
+		chrSplitAnimAtWaist(chr, &save);
+	}
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * Die, on a third person body that was driving its own movement.
+ *
+ * chrBeginDeath() picks a guard's death animation out of g_AnimTablesByRace by
+ * where the fatal shot landed, and out of a directional set when it came from
+ * behind. Neither a player nor a simulant has ever reached that: a bot dies
+ * through chrDie(), which assigns ACT_DIE and no animation, and a player
+ * through playerDieByShooter(), which assigns neither. What both get instead is
+ * playerChooseThirdPersonAnimation()'s dead branch, and that picks one of eight
+ * animations at random - the same eight for a shot to the head as for one to
+ * the foot.
+ *
+ * So this is the selection and nothing else. The action, the items dropped, the
+ * kill recorded and the corpse's own tick are all the caller's, and already
+ * done by the time it gets here.
+ *
+ * The animation is not handed back at an end frame the way a one shot is,
+ * because a death's last frame is the corpse. The chooser recognises it by
+ * chr->deathanim instead, and leaves the body alone for as long as it is
+ * playing it.
+ *
+ * Two things in chrBeginDeath() are deliberately not copied:
+ *
+ * The slump against a wall - one in twenty, when a wall is close behind - sets
+ * chr->radius to 10 so the body can sit in it, and nothing puts it back.
+ * botReset() does not, and a player's radius is written only when they spawn.
+ * A guard never gets up; a simulant does, and would carry the smaller radius
+ * for the rest of the match, choosing its next spawn point with it.
+ *
+ * And the impact force a magnum is meant to throw a body with, which is written
+ * to chr->act_die.timeextra and chr->act_die.extraspeed. Nothing reads those.
+ * The fields the movement code reads are chr->timeextra and chr->extraspeed on
+ * the chr itself, so the block does nothing in stock either.
+ */
+void chrPlayDeathAnimation(struct chrdata *chr, f32 relangle, s32 hitpart)
+{
+	struct model *model = chr->model;
+	s32 race = CHRRACE(chr);
+	struct animtablerow *row = NULL;
+	struct animtable *table;
+	bool frombehind = relangle > 2.3558194637299f && relangle < 3.9263656139374f;
+	bool flip = false;
+	f32 endframe = -1;
+	s32 index = -1;
+	s32 i;
+
+	if (!chrIsThirdPersonBody(chr) || !chrIsDead(chr)) {
+		return;
+	}
+
+	// Dropped before the selection rather than after it, so that a death which
+	// finds no row leaves the chooser reading nothing rather than the number
+	// from the last time this body died.
+	chr->deathanim = 0;
+
+	// The other three races have no death animations in the table at all.
+	// A simulant is one or the other of these; so is a player, whose race
+	// comes off the body they picked.
+	if (race != RACE_HUMAN && race != RACE_SKEDAR) {
+		return;
+	}
+
+	for (i = 0; g_AnimTablesByRace[race][i].hitpart != -1; i++) {
+		if (g_AnimTablesByRace[race][i].hitpart == hitpart) {
+			index = i;
+			break;
+		}
+	}
+
+	if (race == RACE_HUMAN && frombehind && rngRandom() % 5 < 2) {
+		// Shot in the back: two in five fall forwards instead. The animations
+		// and the odds are chrBeginDeath()'s, and so is the arm that chooses
+		// between them - a bicep hit falls the way the arm was hit.
+		struct animtablerow rows[] = {
+			{ 0x005b, 0, -1, 0.6, 0, 27, -1 },
+			{ 0x0255, 0, -1, 0.5, 0, 25, -1 },
+		};
+
+		if (hitpart == HITPART_LBICEP || hitpart == HITPART_RBICEP) {
+			row = &rows[0];
+			flip = hitpart == HITPART_LBICEP;
+		} else {
+			row = &rows[1];
+			flip = rngRandom() % 2;
+		}
+
+		if (row->endframe >= 0) {
+			endframe = chrGetRangedArghSpeed(chr, row->endframe, 8);
+		} else {
+			endframe = chrGetRangedArghSpeed(chr, animGetNumFrames(row->animnum) - 1, 8);
+		}
+	} else if (race == RACE_SKEDAR && frombehind) {
+		// A Skedar shot from behind takes a random leg's death animations
+		// rather than the ones for where the shot landed. chrBeginDeath()
+		// indexes those six tables and their first three rows without checking
+		// either is there, and can afford to: tables 1 to 6 are the feet, shins
+		// and thighs, and each holds exactly three.
+		row = &g_AnimTablesByRace[race][1 + (rngRandom() % 6)].deathanims[rngRandom() % 3];
+		flip = row->flip;
+		endframe = row->endframe;
+	} else if (index >= 0) {
+		table = &g_AnimTablesByRace[race][index];
+
+		if (table->deathanims && table->deathanimcount > 0) {
+			row = &table->deathanims[rngRandom() % table->deathanimcount];
+			flip = row->flip;
+			endframe = row->endframe;
+		}
+	}
+
+	// No animation for this hit location: a hat, a gun, or whatever an
+	// explosion reports. The chooser's random pick still covers it, which is
+	// what every death in the Combat Simulator has always been.
+	if (row == NULL) {
+		return;
+	}
+
+	// Merged rather than instant, and merged even if the body is already
+	// merging. A death arrives on a body that was flinching from the shot
+	// before it more often than not, and modelCopyAnimForMerge() takes a blend
+	// in progress as the thing to blend out of.
+	modelSetAnimationWithMerge(model, row->animnum, flip, 0, row->speed, 16, true);
+
+	if (endframe >= 0) {
+		modelSetAnimEndFrame(model, endframe);
+	}
+
+	chr->deathanim = row->animnum;
+
+	// The frames the body lands on, which chrTickDie() turns into thuds. A bot
+	// is in ACT_DIE by now, so act_die is the live member of its action union
+	// and the tick that reads these is running. A player is not: their chr
+	// holds ACT_BONDMULTI right through being dead, because player.c assigns it
+	// every tick to any body the chooser is driving, so act_die there is
+	// act_bondmulti's animcfg pointer wearing another name. Player bodies land
+	// silently.
+	if (chr->aibot) {
+		chr->act_die.thudframe1 = row->thudframe1;
+		chr->act_die.thudframe2 = row->thudframe2;
+	}
+}
+#endif
 
 void chrReactToDamage(struct chrdata *chr, struct coord *vector, f32 angle, s32 hitpart, struct gset *gset, s32 aplayernum)
 {
@@ -3655,7 +4173,7 @@ void chrReactToDamage(struct chrdata *chr, struct coord *vector, f32 angle, s32 
 /**
  * Launch a chr away from the given pos (for explosions).
  */
-void chrYeetFromPos(struct chrdata *chr, struct coord *exppos, f32 force)
+static bool chrYeetFromPosWithAction(struct chrdata *chr, struct coord *exppos, f32 force, bool animonly)
 {
 	struct model *model = chr->model;
 	struct prop *prop = chr->prop;
@@ -3724,6 +4242,7 @@ void chrYeetFromPos(struct chrdata *chr, struct coord *exppos, f32 force)
 			row = &g_YeetAnimsSkedar[g_YeetAnimIndexesByRaceAngle[race][angleindex].indexes[subindex]];
 		}
 
+		if (!animonly) {
 		chrStopFiring(chr);
 		chrUncloak(chr, true);
 
@@ -3745,13 +4264,78 @@ void chrYeetFromPos(struct chrdata *chr, struct coord *exppos, f32 force)
 		}
 
 		chr->sleep = 0;
+		}
+
 		modelSetAnimation(model, row->animnum, row->flip, row->startframe, row->speed, 8);
 
 		if (row->endframe >= 0.0f) {
 			modelSetAnimEndFrame(model, row->endframe);
 		}
+
+		return true;
 	}
+
+	return false;
 }
+
+void chrYeetFromPos(struct chrdata *chr, struct coord *exppos, f32 force)
+{
+	chrYeetFromPosWithAction(chr, exppos, force, false);
+}
+
+#ifndef PLATFORM_N64
+/**
+ * Be thrown by the explosion that killed you, on a third person body.
+ *
+ * A solo chr caught in a blast is thrown: chrYeetFromPos() puts the distance
+ * and direction into chr->fallspeed, which chr0f01f378() integrates under
+ * gravity and drops back onto the floor, and picks a flailing animation out of
+ * g_YeetAnimsHuman by the angle the blast came from, so a body thrown from
+ * behind goes over differently from one thrown sideways.
+ *
+ * Neither a simulant nor a player has ever been thrown by anything. chrDamage()
+ * reaches the throw down its solo branch, and a bot is turned away one branch
+ * earlier while a player returns before either - so a rocket that kills has
+ * always left the body standing where it stood, folding into an ordinary death
+ * on the spot.
+ *
+ * A bot takes the whole of it. chrDie() has already put it in ACT_DIE by the
+ * time this runs, so act_die is the live member of its union and the thud frame
+ * lands where chrTickDie() will read it, and the fallspeed is what the throw
+ * actually is.
+ *
+ * A player takes the animation alone. Their chr holds ACT_BONDMULTI right
+ * through being dead, so the action and act_die are not theirs to write, and
+ * fallspeed moves a chr rather than a player - bondshotspeed already carries
+ * the blast's push for them, added a few lines up from the call. So the body
+ * flails the right way while being shoved by the player's own copy of the same
+ * force rather than the chr's.
+ *
+ * Returns false for a body that got no animation, which is every race but human
+ * and skedar - not reachable from a player or a simulant, but the caller has an
+ * ordinary death to fall back on and may as well use it.
+ */
+bool chrPlayYeetAnimation(struct chrdata *chr, struct coord *exppos, f32 force)
+{
+	if (!chrIsThirdPersonBody(chr) || !chrIsDead(chr) || exppos == NULL) {
+		return false;
+	}
+
+	chr->deathanim = 0;
+
+	if (!chrYeetFromPosWithAction(chr, exppos, force, chr->aibot == NULL)) {
+		return false;
+	}
+
+	// Read back rather than passed out, because the throw is stock code that
+	// has just set the animation it chose on the model. Held for the same
+	// reason a death animation is: the chooser would otherwise put one of its
+	// eight back on the next frame.
+	chr->deathanim = modelGetAnimNum(chr->model);
+
+	return true;
+}
+#endif
 
 s32 gsetGetBlurAmount(struct gset *gset)
 {
@@ -5097,11 +5681,71 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 
 					if (g_Vars.currentplayer->haschrbody) {
 						chrFlinchBody(chr);
+#ifndef PLATFORM_N64
+						// The same event, on the player's own clock. What the
+						// flinch costs her is in bwalkApplyFlinchSpeed() and
+						// bwalkIsFlinching(); see FLINCH_BUSY for why it is not
+						// read off flinchcnt.
+						g_Vars.currentplayer->flinchtime60 = g_Vars.lvframe60;
+						g_Vars.currentplayer->flinchbusy60 = g_FlinchBusy;
+
+						// Knocked out of the low ready. Being shot is not
+						// something that happens to someone lining up a shot:
+						// the sights come down, the body takes over, and the
+						// stance is not hers again until the reel is over -
+						// bwalkStanceIsLocked() holds the aim button off for
+						// exactly as long.
+						//
+						// She is put in third person rather than merely allowed
+						// into it, because the flinch is an animation on the
+						// body and the low ready is the one view it cannot be
+						// seen from.
+						g_Vars.currentplayer->insightaimmode = false;
+#endif
+#ifndef PLATFORM_N64
+						// playerDieByShooter() has already run above if this was
+						// the shot that killed, so chrIsDead() is the question
+						// of which of the two the body wants. The flinch would
+						// refuse a dead body anyway; asking here is what says
+						// the death is the more interesting thing that just
+						// happened to it.
+						if (!chrIsDead(chr)) {
+							chrPlayArghAnimation(chr, angle, hitpart);
+
+							// The penalty lasts the reel, not a fixed window, so
+							// its length is taken from the animation that just
+							// started - what is left of it, over the speed it is
+							// running at. Measured ONCE, here, and then spent on
+							// the player's own clock: the model this was read
+							// from is not ticked in every stance, and a penalty
+							// that waits for a frozen animation to finish would
+							// never end.
+							if (chr->oneshotanim && chr->model) {
+								f32 speed = modelGetAnimSpeed(chr->model);
+								f32 left = modelGetAnimEndFrame(chr->model)
+									- modelGetCurAnimFrame(chr->model);
+
+								if (speed > 0.0f && left > 0.0f) {
+									s32 ticks = (s32)(left / speed);
+
+									if (ticks > g_FlinchBusyMax) {
+										ticks = g_FlinchBusyMax;
+									}
+
+									if (ticks > g_Vars.currentplayer->flinchbusy60) {
+										g_Vars.currentplayer->flinchbusy60 = ticks;
+									}
+								}
+							}
+						} else if (!explosion || !chrPlayYeetAnimation(chr, explosionpos, explosionforce)) {
+							chrPlayDeathAnimation(chr, angle, hitpart);
+						}
+#endif
 					}
 				}
 
 				// Handle player boost
-				if (ismelee && gset->weaponnum == WEAPON_REAPER) {
+				if (ismelee && weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_MINIGUN)) {
 					boostscale = 0.1f;
 				} else if (g_Vars.normmplayerisrunning) {
 					boostscale = 0.75f;
@@ -5199,7 +5843,7 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 			if (chr->aibot) {
 				f32 boostscale;
 
-				if (ismelee && gset->weaponnum == WEAPON_REAPER) {
+				if (ismelee && weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_MINIGUN)) {
 					boostscale = 0.1f;
 				} else {
 					boostscale = 0.75f;
@@ -5293,7 +5937,32 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 
 					if (chr->damage >= chr->maxdamage) {
 						chrDie(chr, aplayernum);
+#ifndef PLATFORM_N64
+						// After chrDie(), which puts the bot in ACT_DIE and
+						// leaves the animation to whoever wants it. A blast
+						// throws the body; anything else drops it where the
+						// shot landed.
+						if (!explosion || !chrPlayYeetAnimation(chr, explosionpos, explosionforce)) {
+							chrPlayDeathAnimation(chr, angle, hitpart);
 					}
+#endif
+					}
+#ifndef PLATFORM_N64
+					else {
+						botTryDodge(chr);
+
+						// Not on the shot that kills. A flinch starts a sixteen
+						// frame merge, and an animation asked for while one is
+						// in progress is refused until it finishes - by
+						// playerChooseThirdPersonAnimation() here, and by
+						// chrStartAnim() for a chr - so a flinch thrown at a
+						// dying body holds its death animation off for a
+						// quarter of a second. The player side of this never
+						// had the problem: playerDieByShooter() runs before the
+						// flinch there, and chrIsDead() then turns it away.
+						chrPlayArghAnimation(chr, angle, hitpart);
+					}
+#endif
 				} else if (explosion) {
 					// Chrs die instantly from explosion damage provided they
 					// don't have any armour (the chr has armour if their
@@ -8278,6 +8947,345 @@ bool chrTryPunch(struct chrdata *chr, u8 reverse)
 	return false;
 }
 
+/**
+ * The animation each race's melee combo finishes on, as an index into its punch
+ * table.
+ *
+ * Neither is a guess. chrTryPunch() labels skedar index 5 the kick behind and
+ * only reaches it when asked to punch in reverse, which nothing ever asks. The
+ * human table has no labels at all, but 11 is the entry chrTryPunch()'s modulus
+ * leaves out, which made it the one animation in that table no guard has ever
+ * thrown and the obvious candidate; watching the combo confirmed it is a kick.
+ *
+ * So both finishers are animations the game has never played.
+ */
+#define PUNCHANIM_HUMANKICK  11
+#define PUNCHANIM_SKEDARKICK 5
+
+/**
+ * How many swings the combo is, and how long a gap ends one.
+ *
+ * The window has to cover the slowest melee anyone throws, or the combo never
+ * reaches its last swing: a bot on the meat difficulty waits two seconds
+ * between punches with some weapons, but half of that is the longest a player
+ * holding the trigger down ever waits.
+ */
+#define PUNCHCOMBO_LENGTH 3
+#define PUNCHCOMBO_WINDOW TICKS(90)
+
+/**
+ * One melee attack can be reported twice - the arm coming up and the blow
+ * landing - and dual wielding can land two on the same frame. Neither is a
+ * second swing.
+ */
+#define PUNCHCOMBO_DEBOUNCE TICKS(10)
+
+/**
+ * How far through the punch tables the combo's cycle has got.
+ *
+ * The swings before the last one walk the table in order rather than picking at
+ * random, so that every animation in it gets thrown and none of them can hide.
+ * The cursor is per table and not per chr, so a match with several bots
+ * swinging walks the list faster rather than each of them starting over.
+ */
+static s32 g_NextHumanPunchAnim = 0;
+static s32 g_NextSkedarPunchAnim = 0;
+
+/**
+ * The punch animations available to this chr's race, and the frame the guards
+ * start them on.
+ *
+ * The whole table, not the part chrTryPunch() draws from: an animation that was
+ * legal to start is still legal to be in the middle of, whatever the chr has
+ * picked up or dropped since.
+ */
+static struct punchanim *chrGetPunchAnims(struct chrdata *chr, s32 *count, f32 *startframe)
+{
+	if (CHRRACE(chr) == RACE_HUMAN) {
+		*count = ARRAYCOUNT(g_HumanPunchAnims);
+		*startframe = 10;
+		return g_HumanPunchAnims;
+	}
+
+	if (CHRRACE(chr) == RACE_SKEDAR) {
+		*count = ARRAYCOUNT(g_SkedarPunchAnims);
+		*startframe = 20;
+		return g_SkedarPunchAnims;
+	}
+
+	return NULL;
+}
+
+#ifndef PLATFORM_N64
+/**
+ * Play a punch or kick on a chr that is driving its own movement.
+ *
+ * chrTryPunch() is the solo version and it is the whole attack: the guard goes
+ * into ACT_ANIM and that action's tick reads the hit frame, radius and damage
+ * out of the same table to land the blow. Players and bots arrive here having
+ * already dealt their own damage - bondgun's melee state machine for one,
+ * botTick() for the other - and neither can be put into ACT_ANIM without
+ * handing its movement to the animation. So this takes the animation and
+ * nothing else.
+ *
+ * Nothing else was missing. The kicks and the rifle butts are stock and have
+ * always been in the ROM; a player has never thrown one because the third
+ * person body only ever had a walk and an aim, and a bot has never thrown one
+ * for the same reason.
+ *
+ * Returns the frame of the animation the blow lands on, or 0 if no animation
+ * was started. The caller owes its own damage either way: with a frame, by
+ * arming it through chrArmPunchHit() so the body decides when it lands; with 0,
+ * on the spot, because there is no body to wait for.
+ */
+// Melee combos: the punch and kick chain solo has always thrown, in MP too.
+s32 g_MeleeCombosEnabled = true;
+
+s32 chrPlayPunchAnimation(struct chrdata *chr)
+{
+	struct animsplitsave save;
+	struct punchanim *anims;
+	bool flip = (rngRandom() % 256) > 128;
+	f32 startframe;
+	s32 elapsed;
+	s32 count;
+	s32 index;
+	s32 step;
+
+	if (!g_MeleeCombosEnabled || !chrCanPlayOneShotAnim(chr)) {
+		return 0;
+	}
+
+	anims = chrGetPunchAnims(chr, &count, &startframe);
+
+	if (anims == NULL) {
+		return 0;
+	}
+
+	// A swing already under way is interrupted rather than left to finish. That
+	// is what makes the combo a combo: the second punch lands on top of the
+	// first through the same 16 frame merge every other change of animation
+	// uses, instead of waiting for a body that is still following through.
+	elapsed = g_Vars.lvframe60 - chr->punchtime60;
+
+	if (elapsed >= 0 && elapsed < PUNCHCOMBO_DEBOUNCE) {
+		return 0;
+	}
+
+	if (elapsed < 0 || elapsed > PUNCHCOMBO_WINDOW) {
+		// Long enough since the last swing that this one starts a new combo.
+		step = 0;
+	} else {
+		step = chr->punchstep;
+	}
+
+	if (step >= PUNCHCOMBO_LENGTH - 1) {
+		index = (CHRRACE(chr) == RACE_HUMAN) ? PUNCHANIM_HUMANKICK : PUNCHANIM_SKEDARKICK;
+		chr->punchstep = 0;
+	} else {
+		s32 *cursor = (CHRRACE(chr) == RACE_HUMAN) ? &g_NextHumanPunchAnim : &g_NextSkedarPunchAnim;
+
+		if (*cursor == PUNCHANIM_HUMANKICK && CHRRACE(chr) == RACE_HUMAN) {
+			*cursor = (*cursor + 1) % count;
+		} else if (*cursor == PUNCHANIM_SKEDARKICK && CHRRACE(chr) == RACE_SKEDAR) {
+			*cursor = (*cursor + 1) % count;
+		}
+
+		index = *cursor;
+		*cursor = (*cursor + 1) % count;
+		chr->punchstep = step + 1;
+	}
+
+	chr->punchtime60 = g_Vars.lvframe60;
+
+	if (CHRRACE(chr) == RACE_SKEDAR && index >= 3 && index <= 4
+			&& (!chr->weapons_held[HAND_RIGHT] || !chr->weapons_held[HAND_LEFT])) {
+		// Skedar 3 and 4 swing whichever gun the animation was built around, so
+		// swing with the hand the gun is actually in.
+		flip = chr->weapons_held[HAND_LEFT] != NULL;
+	}
+
+	chrSaveAnimForSplit(chr, &save);
+
+	modelSetAnimation(chr->model, anims[index].animnum, flip, startframe, 0.85f, 16);
+	modelSetAnimEndFrame(chr->model, anims[index].endframe);
+	chrSplitAnimAtWaist(chr, &save);
+
+	chr->oneshotanim = anims[index].animnum;
+
+	return anims[index].hitframe;
+}
+
+/**
+ * Hold a blow back until the body that is throwing it gets there.
+ *
+ * A guard's punch has always landed on a frame of its animation: chrTryPunch()
+ * writes the hit frame, radius and damage into ACT_ANIM and chrTickAnim()
+ * reads them back when the model reaches that frame, so the damage and the
+ * picture are the same event. A player's and a bot's landed at the moment the
+ * swing was ordered instead - the gunscript keyframe for one, botTickUnpaused()
+ * for the other - and the body then started its animation from frame 10, which
+ * put the blow ten frames ahead of the arm that was supposed to throw it.
+ *
+ * handnum is HAND_RIGHT or HAND_LEFT for a player's swing, which is dealt
+ * through the weapon it is holding, or -1 for a bot's, which is dealt the way
+ * a guard's is. damage and range are the bot's; a player's come from the gset
+ * at the moment the blow lands rather than from here.
+ */
+void chrArmPunchHit(struct chrdata *chr, s32 hitframe, s32 handnum, s32 damage, s32 range)
+{
+	if (chr == NULL || hitframe <= 0) {
+		return;
+	}
+
+	chr->punchhitframe = hitframe;
+	chr->punchhithand = handnum;
+	chr->punchhitdamage = damage;
+	chr->punchhitrange = range;
+}
+
+/**
+ * Land the blow the body owes, if it has reached the frame that throws it.
+ *
+ * Called every frame a body with a swing in it is ticked. A swing that is no
+ * longer playing has been replaced by the next one in the combo, or has run
+ * out - chrIsOneShotAnimPlaying() answers both and clears oneshotanim itself -
+ * and the blow goes with it, exactly as a guard's does when chrTryPunch()
+ * overwrites ACT_ANIM with the next punch.
+ */
+void chrTickPunchHit(struct chrdata *chr)
+{
+	struct gset gset;
+
+	if (chr == NULL || chr->punchhitframe <= 0) {
+		return;
+	}
+
+	if (!chrIsOneShotAnimPlaying(chr)) {
+		chr->punchhitframe = 0;
+		return;
+	}
+
+	if (modelGetCurAnimFrame(chr->model) < (f32)chr->punchhitframe) {
+		return;
+	}
+
+	chr->punchhitframe = 0;
+
+	if (chr->punchhithand < 0) {
+		chrPunchInflictDamage(chr, chr->punchhitdamage, chr->punchhitrange, false);
+		return;
+	}
+
+	// A player's, and only ever the one whose tick this is: the melee sweep
+	// reads g_Vars.currentplayer's own onscreen prop list.
+	if (g_Vars.currentplayer == NULL || g_Vars.currentplayer->prop == NULL
+			|| g_Vars.currentplayer->prop->chr != chr) {
+		return;
+	}
+
+	// Repopulated here rather than kept from the swing, so a gun put away
+	// mid swing does not land its damage after it is gone.
+	gsetPopulateFromCurrentPlayer(chr->punchhithand, &gset);
+	handInflictMeleeDamage(chr->punchhithand, &gset, false);
+}
+
+/**
+ * Land a player's owed blow without waiting for the frame.
+ *
+ * The wait is for an animation, and an animation only moves while something is
+ * ticking the body. A swing thrown in third person and still in the air when
+ * the view goes back to the eye is owed by a body that has just stopped: the
+ * frame it is waiting for does not arrive until the camera steps back again,
+ * which may be never, or may be minutes later and into whoever is standing
+ * there by then. So it lands now, on the gunscript's timing, which is the
+ * timing a first person swing has always had.
+ */
+void chrLandPunchHitNow(struct chrdata *chr)
+{
+	struct gset gset;
+	s32 handnum;
+
+	if (chr == NULL || chr->punchhitframe <= 0 || chr->punchhithand < 0) {
+		return;
+	}
+
+	if (g_Vars.currentplayer == NULL || g_Vars.currentplayer->prop == NULL
+			|| g_Vars.currentplayer->prop->chr != chr) {
+		return;
+	}
+
+	handnum = chr->punchhithand;
+	chr->punchhitframe = 0;
+
+	gsetPopulateFromCurrentPlayer(handnum, &gset);
+	handInflictMeleeDamage(handnum, &gset, false);
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * Roll, on a chr that is driving its own movement.
+ *
+ * chrAttackRoll() is the guards' version and, like chrTryPunch() before it, it
+ * is the whole move: ACT_ATTACKROLL, a gun fired on the way through, a recoil,
+ * and a follow on animation chosen when the roll lands. A player or a bot is
+ * pushed by its own mover - a decaying sideways velocity either way - and
+ * cannot be put into that action without handing its movement over, so this
+ * takes the animation and nothing else.
+ *
+ * The four rolls come in a left pair and a right pair, and again at index 4 as
+ * the one handed cut of the same four. Which of a pair is thrown is a coin
+ * toss, the way chrAttackRoll() throws it. flip mirrors the animation, so the
+ * pair is chosen against it rather than for the direction directly, and it is
+ * set by which hand the gun is in: mirroring a roll swaps the arm the body
+ * rolls over.
+ */
+bool chrPlayRollAnimation(struct chrdata *chr, bool toleft)
+{
+	struct attackanimconfig *animcfg;
+	struct prop *leftgun;
+	struct prop *rightgun;
+	bool onehanded;
+	bool flip;
+
+	if (!chrCanPlayOneShotAnim(chr)) {
+		return false;
+	}
+
+	leftgun = chrGetHeldProp(chr, HAND_LEFT);
+	rightgun = chrGetHeldProp(chr, HAND_RIGHT);
+
+	if (leftgun && rightgun) {
+		onehanded = true;
+		flip = rngRandom() % 2;
+	} else {
+		onehanded = weaponIsOneHanded(leftgun) || weaponIsOneHanded(rightgun);
+		flip = leftgun != NULL;
+	}
+
+	if ((toleft && !flip) || (!toleft && flip)) {
+		animcfg = (rngRandom() % 2) ? &g_RollAttackAnims[0] : &g_RollAttackAnims[2];
+	} else {
+		animcfg = (rngRandom() % 2) ? &g_RollAttackAnims[1] : &g_RollAttackAnims[3];
+	}
+
+	if (onehanded) {
+		animcfg += 4;
+	}
+
+	// unk10 is the frame the guards start a roll on and unk18 the frame it
+	// lands. What is past that is the guard coming up firing, which is
+	// ACT_ATTACKROLL's business and not a dodge's.
+	modelSetAnimation(chr->model, animcfg->animnum, flip, animcfg->unk10, ROLL_ANIMSPEED, 16);
+	modelSetAnimEndFrame(chr->model, animcfg->unk18);
+
+	chr->oneshotanim = animcfg->animnum;
+
+	return true;
+}
+#endif
+
 void func0f03c03c(void)
 {
 	// empty
@@ -8605,6 +9613,26 @@ void chrFadeCorpseWhenOffScreen(struct chrdata *chr)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * How long a corpse lies at full opacity before the fade takes it.
+ *
+ * The ninety tick window itself is not ours to lengthen. It is the simulant
+ * respawn clock: botSpawn() below is the only thing in the game that restarts a
+ * dead simulant, and the corpse and the simulant that gets up are the same
+ * chrdata, so every frame the body is kept is a frame its owner is out of the
+ * match. Solo's -1, which means never fade, would mean never come back.
+ *
+ * What the window can do is spend itself differently. Stock runs the alpha
+ * linearly across the whole of it, so a body is half transparent three quarters
+ * of a second after it lands, which is most of the time anyone has to look at
+ * it - simulants die out of a fight and the fight is what you are watching. Two
+ * thirds solid and a third fading reads as a corpse that goes, rather than one
+ * that was never quite there.
+ */
+#define CORPSE_SOLID_TICKS TICKS(60)
+#endif
+
 void chrTickDead(struct chrdata *chr)
 {
 	struct aibot *aibot = chr->aibot;
@@ -8624,7 +9652,20 @@ void chrTickDead(struct chrdata *chr)
 			}
 		} else {
 			// Still fading
+#ifndef PLATFORM_N64
+			if (chr->act_dead.fadetimer60 < CORPSE_SOLID_TICKS) {
+				chr->fadealpha = 255;
+			} else {
+				// Same end points as stock, over the remainder of the window
+				// rather than the whole of it. Written against the difference
+				// so the two halves meet exactly at 255 whatever TICKS()
+				// rounds to.
+				chr->fadealpha = (TICKS(90) - chr->act_dead.fadetimer60) * 255
+					/ (TICKS(90) - CORPSE_SOLID_TICKS);
+			}
+#else
 			chr->fadealpha = (TICKS(90) - chr->act_dead.fadetimer60) * 255 / TICKS(90);
+#endif
 		}
 	} else {
 		// If fade has been triggered (this can happen when the corpse is on
@@ -10293,6 +11334,32 @@ const char var7f1a8ae4[] = "aimadjust=%d";
  * This should be called on every frame while the chr is shooting.
  * The function takes care of the gun's fire rate.
  */
+/**
+ * The projectile function behind a launcher's number, or NULL when what sits
+ * in that slot is not a launcher. Stock keys chrTickShoot()'s launcher branch
+ * on the weapon number alone, which holds for its own table; a mod's can put
+ * anything behind a number - GE-X's timed mine is in the Crossbow's slot, a
+ * throw function of 0x24 bytes - and the cast then reads past the function
+ * it has and hands setupLoadModeldef() garbage. A Guards Alerted! guard on
+ * GE-X's Runway rolled that slot and crashed the game with its first shot.
+ * This is the test bgunCreateFiredProjectile() makes for the player's hand.
+ */
+static struct weaponfunc_shootprojectile *chrGetProjectileFunc(struct gset *gset)
+{
+	struct weapon *weapondef = weaponFindById(gset->weaponnum);
+	struct weaponfunc *func = NULL;
+
+	if (weapondef && gset->weaponfunc <= FUNC_SECONDARY) {
+		func = weapondef->functions[gset->weaponfunc];
+	}
+
+	if (func && func->type == INVENTORYFUNCTYPE_SHOOT_PROJECTILE) {
+		return (struct weaponfunc_shootprojectile *)func;
+	}
+
+	return NULL;
+}
+
 void chrTickShoot(struct chrdata *chr, s32 handnum)
 {
 	struct prop *chrprop = chr->prop;
@@ -10370,7 +11437,7 @@ void chrTickShoot(struct chrdata *chr, s32 handnum)
 			makebeam = true;
 		} else {
 			if (chr->aibot
-					&& chr->aibot->weaponnum == WEAPON_REAPER
+					&& weaponHasFlag2(chr->aibot->weaponnum, WEAPONFLAG2_MINIGUN)
 					&& chr->aibot->gunfunc == FUNC_PRIMARY) {
 				f32 sp208 = (TICKS(90) - chr->aibot->reaperspeed[handnum]) * (1.0f / TICKS(18.0f));
 				tickspershot *= 1 + sp208;
@@ -10553,13 +11620,15 @@ void chrTickShoot(struct chrdata *chr, s32 handnum)
 
 				sqshotdist = xdiff * xdiff + ydiff * ydiff + zdiff * zdiff;
 
-				// Handle projectile launchers specially
-				if (gset.weaponnum == WEAPON_ROCKETLAUNCHER
+				// Handle projectile launchers specially - when the weapon
+				// behind the number is one; see chrGetProjectileFunc()
+				if ((gset.weaponnum == WEAPON_ROCKETLAUNCHER
 						|| gset.weaponnum == WEAPON_SLAYER
 						|| (gset.weaponnum == WEAPON_SUPERDRAGON && gset.weaponfunc == FUNC_SECONDARY)
 						|| gset.weaponnum == WEAPON_DEVASTATOR
 						|| gset.weaponnum == WEAPON_CROSSBOW
-						|| gset.weaponnum == WEAPON_ROCKETLAUNCHER_34) {
+						|| gset.weaponnum == WEAPON_ROCKETLAUNCHER_34)
+						&& chrGetProjectileFunc(&gset) != NULL) {
 					makebeam = false;
 
 					// Solo chrs won't fire their projectile weapon
@@ -10572,8 +11641,7 @@ void chrTickShoot(struct chrdata *chr, s32 handnum)
 						struct coord sp15c;
 						Mtxf projectilemtx;
 						Mtxf yrotmtx;
-						struct weapon *weapondef = weaponFindById(gset.weaponnum);
-						struct weaponfunc_shootprojectile *func = weapondef->functions[gset.weaponfunc];
+						struct weaponfunc_shootprojectile *func = chrGetProjectileFunc(&gset);
 
 						// Handle creating the projectile
 						if (gset.weaponnum == WEAPON_ROCKETLAUNCHER
@@ -10838,6 +11906,45 @@ void chrTickShoot(struct chrdata *chr, s32 handnum)
 									}
 
 									chrEmitSparks(hitchr, hitprop, hitpart, &hitpos, &vector, chr);
+
+									// HITPART_GENERAL rather than the hitpart
+									// just computed, here and at every other
+									// place a chr's bullet lands. It is why a
+									// simulant shot by another simulant always
+									// dies of a torso hit: chrDamage() remaps
+									// GENERAL to the torso, so the death
+									// animation comes out of that one table
+									// however the shot arrived.
+									//
+									// Measured before assuming it was worth
+									// changing, and it is not.
+									//
+									// Passing the computed hitpart buys almost
+									// nothing. chrCalculateShieldHit() does not
+									// trace the shot against the model - it
+									// takes the bbox node whose origin is
+									// nearest the impact point, and on a body
+									// height cylinder that is the torso: 115
+									// hits out of 129 in a match of eight
+									// simulants, and never once a head.
+									//
+									// The answer a player's shot gets comes
+									// from somewhere else entirely -
+									// modelTestForHit() and func0f06bea0() in
+									// chr.c, tracing the shot through the
+									// model's boxes in screen space. That needs
+									// the victim on screen, and a simulant
+									// shooting a simulant is usually nowhere
+									// near the camera: 13 of those 129 hits.
+									//
+									// And it would not be an animation change.
+									// GENERAL is halved on the way to becoming
+									// a torso hit, which is then doubled, so a
+									// chr's bullet does its face value today. A
+									// real torso hit is twice that and a real
+									// head hit four times it, so handing chrs
+									// their hit locations would make every
+									// simulant in the game sharply deadlier.
 									func0f0341dc(hitchr, damage, &vector, &gset, chr->prop, HITPART_GENERAL, hitprop, node, model, side, NULL);
 								} else {
 									makebeam = false;
