@@ -812,30 +812,29 @@ static uint32_t gfx_cm_to_opengl(uint32_t val) {
 
 static void gfx_opengl_set_sampler_parameters(int tile, bool linear_filter, uint32_t cms, uint32_t cmt, bool mipmaps) {
     static const GLint min_filters[3][3] = {
-        // MIPMAP_DISABLED          MIPMAP_NEAREST              MIPMAP_LINEAR
-        { GL_NEAREST,               GL_NEAREST_MIPMAP_NEAREST,  GL_NEAREST_MIPMAP_LINEAR }, // FILTER_NONE
-        { GL_LINEAR,                GL_LINEAR_MIPMAP_NEAREST,   GL_LINEAR_MIPMAP_LINEAR },  // FILTER_LINEAR
-        { GL_LINEAR_MIPMAP_LINEAR,  GL_LINEAR_MIPMAP_LINEAR,    GL_LINEAR_MIPMAP_LINEAR },  // FILTER_THREE_POINT
+        // MIPMAP_DISABLED   MIPMAP_NEAREST               MIPMAP_LINEAR
+        {  GL_NEAREST,       GL_NEAREST_MIPMAP_NEAREST,   GL_NEAREST_MIPMAP_LINEAR  }, // FILTER_NONE
+        {  GL_LINEAR,        GL_LINEAR_MIPMAP_NEAREST,    GL_LINEAR_MIPMAP_LINEAR   }, // FILTER_LINEAR
+        {  GL_NEAREST,       GL_NEAREST,                  GL_NEAREST                }, // FILTER_THREE_POINT
     };
-    static const GLint min_filters_nomips[3] = { GL_NEAREST, GL_LINEAR, GL_LINEAR };
 
     // mipmaps says the texture has a chain; without one a *_MIPMAP_* min
     // filter makes it incomplete (samples black), so fall back to level 0 --
-    // framebuffer textures and anything uploaded before the flag was set
-    const bool use_mips = mipmaps && current_mipmap_filter_mode != MIPMAP_DISABLED;
-    const int mip_idx = use_mips ? current_mipmap_filter_mode : 0;
-    GLint min_filter = GL_NEAREST;
-    if (linear_filter) {
-        min_filter = mipmaps ? min_filters[current_filter_mode][mip_idx] : min_filters_nomips[current_filter_mode];
-    }
-    const GLint mag_filter = linear_filter && (current_filter_mode != FILTER_NONE) ? GL_LINEAR : GL_NEAREST;
+    // framebuffer textures and anything uploaded before the flag was set.
+    // Column 0 is the chainless filter for every mode.
+    mipmaps = mipmaps && (current_mipmap_filter_mode != MIPMAP_DISABLED);
+    const int mip_idx = mipmaps ? current_mipmap_filter_mode : 0;
+    const GLint min_filter = linear_filter ? min_filters[current_filter_mode][mip_idx] : GL_NEAREST;
+    const GLint max_filter = linear_filter && (current_filter_mode == FILTER_LINEAR) ? GL_LINEAR : GL_NEAREST;
 
     glActiveTexture(GL_TEXTURE0 + tile);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min_filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag_filter);
-    if (use_mips && (GLAD_GL_ARB_texture_filter_anisotropic || GLAD_GL_EXT_texture_filter_anisotropic)) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, max_filter);
+
+    if (mipmaps && (GLAD_GL_ARB_texture_filter_anisotropic || GLAD_GL_EXT_texture_filter_anisotropic)) {
         glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, (GLfloat)current_anisotropy_level);
     }
+
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, gfx_cm_to_opengl(cmt));
 }
