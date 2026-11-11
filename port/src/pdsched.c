@@ -237,12 +237,15 @@ void schedSubmitTask(OSSched *sc, OSScTask *t)
 	if (sc->doAudio && t->list.t.type == M_AUDTASK) {
 		// send this into the mixer
 	} else if (t->list.t.type == M_GFXTASK) {
+		PROF_BEGIN(PROF_Z_GFX_RUN);
 		videoSubmitCommands((Gfx *)t->list.t.data_ptr);
+		PROF_END();
 	}
 }
 
 void schedStartFrame(OSSched *sc)
 {
+	PROF_BEGIN(PROF_Z_GFX_STARTFRAME);
 	videoStartFrame();
 	PROF_END();
 	// netplay (Kai be46717): poll ENet and apply inbound state before the
@@ -336,7 +339,9 @@ void schedEndFrame(OSSched *sc)
 	sndHandleRetrace();
 	schedAudioFrame(sc);
 	schedRenderCrashPeriodically(sc->frameCount);
+	PROF_BEGIN(PROF_Z_GFX_ENDFRAME);
 	videoEndFrame();
+	PROF_END();
 
 	if (g_MainIsBooting == 0) {
 		schedConsiderScreenshot();

@@ -1,3 +1,6 @@
+#ifndef PLATFORM_N64
+#include "nametrace.h" // NAMETRACE: temporary
+#endif
 #include "versions.h"
 #include <ultra64.h>
 #include "constants.h"
@@ -25,6 +28,7 @@
 #include "string.h"
 #ifndef PLATFORM_N64
 #include "input.h"
+#include "rumbleshake.h"
 #include "mpk.h"
 #include "system.h"
 #endif
@@ -430,7 +434,27 @@ s32 pakReadBodyAtGuid(s8 device, s32 fileid, u8 *body, s32 arg3)
 
 s32 pakSaveAtGuid(s8 device, s32 fileid, s32 filetype, u8 *body, s32 *outfileid, u8 *olddata)
 {
+#ifndef PLATFORM_N64
+	// NAMETRACE: every MP profile write, whoever asks for it (mpplayerfileSave,
+	// rename/move/create of an unseated profile, the file manager)
+	s32 ret;
+
+	if (filetype == PAKFILETYPE_MPPLAYER) {
+		nameTraceBytes("pakSaveAtGuid in", -1, body, fileid, pakGetSerial(device), device);
+		nameTracef("pakSaveAtGuid caller=%p", __builtin_return_address(0));
+	}
+
+	ret = _pakSaveAtGuid(device, fileid, filetype, body, outfileid, olddata);
+
+	if (filetype == PAKFILETYPE_MPPLAYER) {
+		nameTracef("pakSaveAtGuid out device=%d fileid=%x ret=%d newfileid=%x",
+				device, fileid, ret, ret == 0 && outfileid ? *outfileid : -1);
+	}
+
+	return ret;
+#else
 	return _pakSaveAtGuid(device, fileid, filetype, body, outfileid, olddata);
+#endif
 }
 
 bool pakDeleteFile(s8 device, s32 fileid)
@@ -5430,6 +5454,32 @@ void pak0f11d9c4(s8 device, u8 *arg1, u8 *arg2, u32 arg3)
 #if VERSION >= VERSION_NTSC_1_0
 void pakRumble(s32 device, f32 numsecs, s32 onduration, s32 offduration)
 {
+#ifndef PLATFORM_N64
+	// port: rumble can also be shown as a shake of the player's own viewport,
+	// per Input.PlayerN.RumbleShake. Ahead of the rumble-pak gate below, so a
+	// pad with no motor, or keyboard and mouse, still gets it. Both callers
+	// (bondgun.c gunfire, chraction.c taking a hit) run with currentplayernum
+	// set to the player the rumble is for, and call once per pad; only the
+	// player's first pad counts, because a dual-pad mode's second pad number
+	// (PLAYERCOUNT() + playernum) lands on another player's settings.
+	{
+		s32 pad1;
+		s32 pad2;
+		s32 mode;
+
+		joyGetContpadNumsForPlayer(g_Vars.currentplayernum, &pad1, &pad2);
+		mode = device == pad1 ? inputRumbleGetShakeMode(device) : RUMBLESHAKE_OFF;
+
+		if (mode != RUMBLESHAKE_OFF) {
+			rumbleShakeStart(g_Vars.currentplayernum, numsecs, onduration, offduration);
+
+			if (mode == RUMBLESHAKE_INSTEAD) {
+				return;
+			}
+		}
+	}
+#endif
+
 	if (g_Paks[device].state == PAKSTATE_READY
 			&& g_Rumbles[device].present
 			&& g_Rumbles[device].rumblestate != RUMBLESTATE_DISABLED_STOPPING

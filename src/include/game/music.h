@@ -5,6 +5,9 @@
 #include "types.h"
 
 u16 musicGetVolume(void);
+u16 musicGetMenuVolume(void);
+u16 musicApplyMenuDivisor(u16 volume);
+extern s32 g_MusicMenuVolumeDivisor;
 void musicSetVolume(u16 volume);
 bool musicIsTrackState(s32 tracktype, s32 state);
 s32 musicGetTrackState(s32 tracktype);
@@ -16,6 +19,7 @@ void musicQueueStopAllEvent(void);
 void musicSaveInterval(void);
 void musicRestoreInterval(void);
 void musicStartPrimary(f32 arg0);
+void musicStartPrimaryWithReason(f32 arg0, s8 reason);
 void musicStartAmbient(f32 arg0);
 bool musicIsAnyPlayerInAmbientRoom(void);
 void musicStartNrg(f32 arg0);
@@ -27,6 +31,9 @@ void musicActivateNrg(void);
 void musicDeactivateNrg(void);
 void musicStartMenu(void);
 void musicEndMenu(void);
+#ifndef PLATFORM_N64
+void musicReconcileMenu(void);
+#endif
 void musicStartSoloDeath(void);
 void _musicStartMpDeath(f32 arg0);
 void musicStartMpDeath(void);

@@ -4805,6 +4805,8 @@ void modSwitch(s32 modnum, s32 stagenum) {
 	// or if the current mod IS the AIO mod.
 
   bodiesInit();          // recount guard-head arrays now mods are loaded
+  fojoPatchGuardHeads(); // splice FoJo Calico/Poplin into female guard pool
+  fojoInitChrBioCharacters(); // resolve FoJo bio chr ids to runtime mpheadnums
 	// Load AIO assets (heads, bodies, character models)
 	modLoadAIO();
 

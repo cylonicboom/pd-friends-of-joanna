@@ -24,6 +24,7 @@
 #include "optionsmenu.h"
 #include "config.h"
 #include "weightyaim.h"
+#include "editspawn.h"
 
 static s32 g_ExtMenuPlayer = 0;
 static struct menudialogdef *g_ExtNextDialog = NULL;
@@ -631,6 +632,33 @@ static MenuItemHandlerResult menuhandlerVibration(s32 operation, struct menuitem
 	return 0;
 }
 
+static MenuItemHandlerResult menuhandlerRumbleShake(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	// order is the RUMBLESHAKE_* values
+	static const char *opts[] = {
+		"Vibration",
+		"Screen Shake",
+		"Both",
+	};
+
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value];
+	case MENUOP_SET:
+		inputRumbleSetShakeMode(g_ExtMenuPlayer, data->dropdown.value);
+		saveQueueMarkConfig();
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = inputRumbleGetShakeMode(g_ExtMenuPlayer);
+		break;
+	}
+
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerAnalogMovement(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	switch (operation) {
@@ -754,6 +782,14 @@ struct menuitem g_ExtendedControllerMenuItems[] = {
 		(uintptr_t)"Vibration",
 		10,
 		menuhandlerVibration,
+	},
+	{
+		MENUITEMTYPE_DROPDOWN,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Rumble As",
+		0,
+		menuhandlerRumbleShake,
 	},
 	{
 		MENUITEMTYPE_SEPARATOR,
@@ -1019,6 +1055,20 @@ static MenuItemHandlerResult menuhandlerTexFilter2D(s32 operation, struct menuit
 	return 0;
 }
 
+static MenuItemHandlerResult menuhandlerAnisotropicFiltering(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GETSLIDER:
+		data->slider.value = videoGetAnisotropicFilter();
+		break;
+	case MENUOP_SET:
+		videoSetAnisotropicFilter(data->slider.value);
+		break;
+	}
+
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerDisplayFPS(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	switch (operation) {
@@ -1209,6 +1259,14 @@ struct menuitem g_ExtendedVideoMenuItems[] = {
 		(uintptr_t)"GUI Texture Filtering",
 		0,
 		menuhandlerTexFilter2D,
+	},
+	{
+		MENUITEMTYPE_SLIDER,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SLIDER_WIDE,
+		(uintptr_t)"Anisotropic Filtering",
+		8,
+		menuhandlerAnisotropicFiltering,
 	},
 	{
 		MENUITEMTYPE_CHECKBOX,
@@ -1734,6 +1792,21 @@ static MenuItemHandlerResult menuhandlerCrosshairSize(s32 operation, struct menu
 	return 0;
 }
 
+// Not per player: the editor has one crosshair-spawn setting for the session,
+// so every player's page shows and sets the same Editor.SourceCrosshairs.
+static MenuItemHandlerResult menuhandlerSourceCrosshairs(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_GET:
+		return g_EditSpawnSourceCrosshair;
+	case MENUOP_SET:
+		editspawnSetSourceCrosshair(data->checkbox.value);
+		break;
+	}
+
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerCrosshairHealth(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	static const char *opts[] = {
@@ -1981,6 +2054,14 @@ struct menuitem g_ExtendedGameMenuItems[] = {
 		menuhandlerUseKeyReloads,
 	},
 	{
+		MENUITEMTYPE_CHECKBOX,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Perfect Dark Source Crosshairs",
+		0,
+		menuhandlerSourceCrosshairs,
+	},
+	{
 		MENUITEMTYPE_SEPARATOR,
 		0,
 		0,
@@ -2079,9 +2160,16 @@ static const struct menubind menuBinds[] = {
 	{ CK_C_L,    "Strafe Left [CL]\n",  "N64 C-Left\n" },
 	{ CK_X,      "Reload [X]\n",        "N64 Ext X\n" },
 	{ CK_Y,      "Next Weapon [Y]\n",   "N64 Ext Y\n" },
+	{ CK_DROPITEM, "Drop Item [+]\n",   "Drop Item\n" },
 	{ CK_8000,   "Cycle Crouch [+]\n",  "N64 Ext 8000\n" },
 	{ CK_4000,   "Half Crouch [+]\n",   "N64 Ext 4000\n" },
 	{ CK_2000,   "Full Crouch [+]\n",   "N64 Ext 2000\n" },
+	{ CK_1000,   "Jump [+]\n",          "N64 Ext 1000\n" },
+	{ CK_0800,   "Combat Roll [+]\n",   "N64 Ext 0800\n" },
+	{ CK_0400,   "Third Person [+]\n",  "N64 Ext 0400\n" },
+	{ CK_0040,   "Toggle Eyelids [+]\n", "N64 Ext 0040\n" },
+	{ CK_0100,   "Moon Jump [+]\n",     "N64 Ext 0100\n" },
+	{ CK_0200,   "Toggle Gravity [+]\n","N64 Ext 0200\n" },
 	{ CK_ACCEPT, "UI Accept [+]\n",     "EXT UI Accept\n" },
 	{ CK_CANCEL, "UI Cancel [+]\n",     "EXT UI Cancel\n" },
 };
@@ -2102,6 +2190,10 @@ static MenuItemHandlerResult menuhandlerResetBindsN64(s32 operation, struct menu
 	}
 
 struct menuitem g_ExtendedBindsMenuItems[] = {
+	DEFINE_MENU_BIND(),
+	DEFINE_MENU_BIND(),
+	DEFINE_MENU_BIND(),
+	DEFINE_MENU_BIND(),
 	DEFINE_MENU_BIND(),
 	DEFINE_MENU_BIND(),
 	DEFINE_MENU_BIND(),
@@ -2305,6 +2397,31 @@ static MenuItemHandlerResult menuhandlerOpenBindsMenu(s32 operation, struct menu
 	return 0;
 }
 
+static MenuItemHandlerResult menuhandlerOpenBindsMenuMpPlayer(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		g_ExtMenuPlayer = g_MpPlayerNum;
+		optionsmenuSetPlayerTitle(g_ExtendedBindsMenuTitle, EXT_TITLE_LEN, g_MpPlayerNum, "Bindings");
+		menuPushDialog(&g_ExtendedBindsMenuDialog);
+	}
+	return 0;
+}
+
+MenuItemHandlerResult menuhandlerViewCredits(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		creditsRequestFojPreCredits();
+		titleSetNextMode(TITLEMODE_SKIP);
+		setNumPlayers(1);
+		playermgrDisableTeamPlayers(false);
+		lvSetDifficulty(DIFF_A);
+		mainChangeToStage(STAGE_CREDITS);
+		viBlack(true);
+	}
+
+	return 0;
+}
+
 struct menuitem g_ExtendedMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
@@ -2381,3 +2498,117 @@ struct menudialogdef g_ExtendedMenuDialog = {
 	MENUDIALOGFLAG_LITERAL_TEXT,
 	NULL,
 };
+
+// Trimmed version for 2P vertical split and 3/4P: no Video or Mouse.
+struct menuitem g_ExtendedMenuVItems[] = {
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Audio\n",
+		0,
+		(void *)&g_ExtendedAudioMenuDialog,
+	},
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Game\n",
+		0,
+		menuhandlerOpenGameMenuMpPlayer,
+	},
+	{
+		MENUITEMTYPE_SEPARATOR,
+		0,
+		0,
+		0,
+		0,
+		NULL,
+	},
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+		L_OPTIONS_213, // "Back"
+		0,
+		NULL,
+	},
+	{ MENUITEMTYPE_END },
+};
+
+struct menudialogdef g_ExtendedMenuVDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Extended Options",
+	g_ExtendedMenuVItems,
+	NULL,
+	MENUDIALOGFLAG_LITERAL_TEXT,
+	NULL,
+};
+
+// the anisotropy slider's max is whatever the GL context reports (upstream
+// c303c81f8); run once the renderer is up
+static void updateMaxAnisotropyLevel(void)
+{
+	for (s32 i = 0; i < ARRAYCOUNT(g_ExtendedVideoMenuItems); ++i) {
+		struct menuitem *item = &g_ExtendedVideoMenuItems[i];
+		if (item->type == MENUITEMTYPE_END) {
+			break;
+		}
+		// literal labels only: resolving a language string this early would
+		// call into the menu text machinery before the game is up
+		const char *text = (item->flags & MENUITEMFLAG_LITERAL_TEXT) ? (const char *)item->param2 : NULL;
+		if (text && strstr(text, "Anisotropic Filtering") != NULL) {
+			item->param3 = videoGetMaxAnisotropyLevel();
+			break;
+		}
+	}
+}
+
+/*
+ * fojOS draws these same tables in an ImGui window (imgui_extoptions.cpp) by
+ * calling each item's own handler, so the two front ends cannot drift. These
+ * are the few things it cannot read off the tables: which player the
+ * per-player handlers act on, and the bind list, whose std menu rows are
+ * pushed through a dialog of their own.
+ */
+void optionsmenuSetExtPlayer(s32 player)
+{
+	if (player >= 0 && player < MAX_PLAYERS) {
+		g_ExtMenuPlayer = player;
+	}
+}
+
+s32 optionsmenuGetExtPlayer(void)
+{
+	return g_ExtMenuPlayer;
+}
+
+s32 optionsmenuGetNumBinds(void)
+{
+	return ARRAYCOUNT(menuBinds);
+}
+
+u32 optionsmenuGetBindCk(s32 idx)
+{
+	if (idx < 0 || idx >= (s32)ARRAYCOUNT(menuBinds)) {
+		return 0;
+	}
+
+	return menuBinds[idx].ck;
+}
+
+// the same name the std Bindings menu shows: PC-style or N64-style, by the
+// player's extended-controls setting
+const char *optionsmenuGetBindName(s32 idx)
+{
+	if (idx < 0 || idx >= (s32)ARRAYCOUNT(menuBinds)) {
+		return "";
+	}
+
+	return g_PlayerExtCfg[g_ExtMenuPlayer].extcontrols ? menuBinds[idx].name : menuBinds[idx].n64name;
+}
+
+void optionsMenuInit(void)
+{
+	updateMaxAnisotropyLevel();
+}

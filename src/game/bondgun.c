@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include "game/hudtint.h"
 #include "constants.h"
 #include "../lib/naudio/n_sndp.h"
 #include "game/bondmove.h"
@@ -1772,6 +1773,23 @@ s32 bgunTickIncReload(struct handweaponinfo *info, s32 handnum, struct hand *han
 				if (info->definition->ammos[func->ammoindex]->reload_animation
 						&& info->weaponnum != WEAPON_COMBATKNIFE) {
 					bgunStartAnimation(info->definition->ammos[func->ammoindex]->reload_animation, handnum, hand);
+
+#ifndef PLATFORM_N64
+					// The body reaches for the magazine on the same frame the
+					// gun does. Asked for and not waited on: the reload is the
+					// gun's from beginning to end, and a body that cannot play
+					// it - first person with no body, or one already swinging -
+					// changes nothing about it.
+					//
+					// Off by default, Stance.ReloadAnim. Gating it HERE and not
+					// inside chrPlayReloadAnimation() keeps the flag to the
+					// player: the same function is what a simulant would call
+					// if it ever got one, and the guards that reload in the
+					// setup scripts are vanilla and are not ours to silence.
+					if (g_ReloadAnimEnabled) {
+						chrPlayReloadAnimation(g_Vars.currentplayer->prop->chr);
+					}
+#endif
 
 					hand->unk0d0e_07 = true;
 
@@ -6036,6 +6054,9 @@ void bgunTickSwitch2(void)
 			if (weaponHasFlag2(ctrl->weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 				ctrl->dualwielding = true;
 			}
+			// Clear drop cooldown when weapon changes
+			player->isdropping = 0;
+			player->droptimer60 = 0;
 
 			if (!ctrl->dualwielding) {
 				lefthand->inuse = false;
@@ -13990,19 +14011,19 @@ Gfx *bgunDrawHud(Gfx *gdl)
 
 #if VERSION >= VERSION_NTSC_1_0
 				if (funcnum == FUNC_SECONDARY && func->name == ctrl->curfnstr) {
-					colour |= 0x00ff0000;
+					colour |= hudTint(0x00ff0000);
 				}
 
 				if (funcnum == FUNC_PRIMARY && func->name != ctrl->curfnstr) {
-					colour |= 0x00ff0000;
+					colour |= hudTint(0x00ff0000);
 				}
 #else
 				if (hand->gset.weaponfunc == FUNC_SECONDARY && func->name == ctrl->curfnstr) {
-					colour |= 0x00ff0000;
+					colour |= hudTint(0x00ff0000);
 				}
 
 				if (hand->gset.weaponfunc == FUNC_PRIMARY && func->name != ctrl->curfnstr) {
-					colour |= 0x00ff0000;
+					colour |= hudTint(0x00ff0000);
 				}
 #endif
 
@@ -14091,9 +14112,9 @@ Gfx *bgunDrawHud(Gfx *gdl)
 			gdl = bgunDrawHudGauge(gdl,
 					xpos, bottom - reserveheight - clipheight - 3, xpos + barwidth, bottom - reserveheight - 3,
 					&lefthand->abmag, lefthand->loadedammo[ammoindex], lefthand->clipsizes[ammoindex],
-					0x00300080, 0x00ff0040, false);
+					hudTint(0x00300080), hudTint(0x00ff0040), false);
 			gdl = bgunDrawHudInteger(gdl, lefthand->loadedammo[ammoindex], xpos + barwidth + 2, true,
-					bottom - reserveheight - 8, 0, 0x00ff00a0);
+					bottom - reserveheight - 8, 0, hudTint(0x00ff00a0));
 		}
 	}
 
@@ -14135,9 +14156,9 @@ Gfx *bgunDrawHud(Gfx *gdl)
 				&& (weapon->ammos[ammoindex]->flags & AMMOFLAG_EQUIPPEDISRESERVE) == 0) {
 			gdl = bgunDrawHudGauge(gdl, xpos, bottom - reserveheight - clipheight - 3, xpos + barwidth,
 					bottom - reserveheight - 3, &hand->abmag, hand->loadedammo[ammoindex], hand->clipsizes[ammoindex],
-					0x00300080, 0x00ff0040, false);
+					hudTint(0x00300080), hudTint(0x00ff0040), false);
 			gdl = bgunDrawHudInteger(gdl, hand->loadedammo[ammoindex], xpos - 2, false,
-					bottom - reserveheight - 8, 0, 0x00ff00a0);
+					bottom - reserveheight - 8, 0, hudTint(0x00ff00a0));
 		}
 
 		// Reserve

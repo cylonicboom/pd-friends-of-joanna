@@ -1,9 +1,7 @@
-#include <ultra64.h>
-#include "constants.h"
 #include "game/camdraw.h"
-#include "game/tex.h"
-#include "game/menu.h"
-#include "game/stubs/game_102230.h"
+#include "bss.h"
+#include "constants.h"
+#include "data.h"
 #include "game/bg.h"
 #include "game/lang.h"
 #include "game/menu.h"
@@ -12,18 +10,16 @@
 #include "game/stubs/game_102230.h"
 #include "game/tex.h"
 #include "game/utils.h"
-#include "bss.h"
+#include "lib/libc/ll.h"
 #include "lib/main.h"
 #include "lib/mema.h"
 #include "lib/memp.h"
 #include "lib/model.h"
-#include "lib/mema.h"
-#include "lib/rng.h"
 #include "lib/mtx.h"
-#include "lib/libc/ll.h"
-#include "data.h"
-#include "types.h"
+#include "lib/rng.h"
 #include "string.h"
+#include "types.h"
+#include <ultra64.h>
 
 struct camerafile {
 	u8 unk00[128];
@@ -60,70 +56,14 @@ char *var8007f8d4 = "Exit 2";
 char *var8007f8d8 = "Exit 3";
 
 const u32 var7f1b60a0[][2] = {
-	{ 0, 0 },
-	{ 0, 1 },
-	{ 1, 0 },
-	{ 2, 0 },
-	{ 1, 1 },
-	{ 0, 2 },
-	{ 0, 3 },
-	{ 1, 2 },
-	{ 2, 1 },
-	{ 3, 0 },
-	{ 4, 0 },
-	{ 3, 1 },
-	{ 2, 2 },
-	{ 1, 3 },
-	{ 0, 4 },
-	{ 0, 5 },
-	{ 1, 4 },
-	{ 2, 3 },
-	{ 3, 2 },
-	{ 4, 1 },
-	{ 5, 0 },
-	{ 6, 0 },
-	{ 5, 1 },
-	{ 4, 2 },
-	{ 3, 3 },
-	{ 2, 4 },
-	{ 1, 5 },
-	{ 0, 6 },
-	{ 0, 7 },
-	{ 1, 6 },
-	{ 2, 5 },
-	{ 3, 4 },
-	{ 4, 3 },
-	{ 5, 2 },
-	{ 6, 1 },
-	{ 7, 0 },
-	{ 7, 1 },
-	{ 6, 2 },
-	{ 5, 3 },
-	{ 4, 4 },
-	{ 3, 5 },
-	{ 2, 6 },
-	{ 1, 7 },
-	{ 2, 7 },
-	{ 3, 6 },
-	{ 4, 5 },
-	{ 5, 4 },
-	{ 6, 3 },
-	{ 7, 2 },
-	{ 7, 3 },
-	{ 6, 4 },
-	{ 5, 5 },
-	{ 4, 6 },
-	{ 3, 7 },
-	{ 4, 7 },
-	{ 5, 6 },
-	{ 6, 5 },
-	{ 7, 4 },
-	{ 7, 5 },
-	{ 6, 6 },
-	{ 5, 7 },
-	{ 6, 7 },
-	{ 7, 6 },
-	{ 7, 7 },
+    {0, 0}, {0, 1}, {1, 0}, {2, 0}, {1, 1}, {0, 2}, {0, 3}, {1, 2},
+    {2, 1}, {3, 0}, {4, 0}, {3, 1}, {2, 2}, {1, 3}, {0, 4}, {0, 5},
+    {1, 4}, {2, 3}, {3, 2}, {4, 1}, {5, 0}, {6, 0}, {5, 1}, {4, 2},
+    {3, 3}, {2, 4}, {1, 5}, {0, 6}, {0, 7}, {1, 6}, {2, 5}, {3, 4},
+    {4, 3}, {5, 2}, {6, 1}, {7, 0}, {7, 1}, {6, 2}, {5, 3}, {4, 4},
+    {3, 5}, {2, 6}, {1, 7}, {2, 7}, {3, 6}, {4, 5}, {5, 4}, {6, 3},
+    {7, 2}, {7, 3}, {6, 4}, {5, 5}, {4, 6}, {3, 7}, {4, 7}, {5, 6},
+    {6, 5}, {7, 4}, {7, 5}, {6, 6}, {5, 7}, {6, 7}, {7, 6}, {7, 7},
 };
 
 const u32 var7f1b62a0[] = {0x00000000};
@@ -191,7 +131,8 @@ const u32 var7f1b6394[] = {0x0043caff};
 const u32 var7f1b6398[] = {0x00147eff};
 const u32 var7f1b639c[] = {0x0c1857ff};
 
-const char var7f1b63a0[] = "RWI : Cam Alloc : Guid=%d -> Total = %u (%d at %s)\n";
+const char var7f1b63a0[] =
+    "RWI : Cam Alloc : Guid=%d -> Total = %u (%d at %s)\n";
 
 struct var8007f8dc *var8007f8dc = NULL;
 struct var8007f8e0 *var8007f8e0 = NULL;
@@ -205,41 +146,27 @@ u32 var8007f8fc = 0x00000001;
 u32 var8007f900 = 0x00000078;
 
 u16 var8007f904[] = {
-	0x0200, 0x0233, 0x024e, 0x026b,
-	0x0289, 0x02a9, 0x02ca, 0x02ed,
-	0x0312, 0x0338, 0x0360, 0x038b,
-	0x03b7, 0x03e5, 0x0416, 0x0449,
-	0x047f, 0x04b7, 0x04f2, 0x0530,
-	0x0570, 0x05b4, 0x05fc, 0x0646,
-	0x0695, 0x06e7, 0x073d, 0x0798,
-	0x07f7, 0x085a, 0x08c3, 0x0930,
-	0x09a3, 0x0a1b, 0x0a9a, 0x0b1e,
-	0x0ba9, 0x0c3b, 0x0cd4, 0x0d74,
-	0x0e1c, 0x0ecc, 0x0f85, 0x1047,
-	0x1113, 0x11e8, 0x12c8, 0x13b3,
-	0x14a9, 0x15ab, 0x16ba, 0x17d6,
-	0x18ff, 0x1a38, 0x1b7f, 0x1cd7,
-	0x1e3f, 0x1fb9, 0x2146, 0x22e6,
-	0x249a, 0x2663, 0x2843, 0x2a3a,
-	0x2c49, 0x2e73, 0x30b7, 0x3318,
-	0x3596, 0x3834, 0x3af2, 0x3dd3,
-	0x40d7, 0x4402, 0x4753, 0x4acf,
-	0x4e75, 0x524a, 0x564e, 0x5a84,
-	0x5eef, 0x6392, 0x686e, 0x6d87,
-	0x72df, 0x787a, 0x7e5c, 0x8487,
-	0x8aff, 0x91c7, 0x98e5, 0xa05b,
-	0xa82f, 0xb065, 0xb901, 0xc208,
-	0xcb81, 0xd570, 0xdfdb, 0xeac8,
-	0xf63d, 0xffff,
+    0x0200, 0x0233, 0x024e, 0x026b, 0x0289, 0x02a9, 0x02ca, 0x02ed, 0x0312,
+    0x0338, 0x0360, 0x038b, 0x03b7, 0x03e5, 0x0416, 0x0449, 0x047f, 0x04b7,
+    0x04f2, 0x0530, 0x0570, 0x05b4, 0x05fc, 0x0646, 0x0695, 0x06e7, 0x073d,
+    0x0798, 0x07f7, 0x085a, 0x08c3, 0x0930, 0x09a3, 0x0a1b, 0x0a9a, 0x0b1e,
+    0x0ba9, 0x0c3b, 0x0cd4, 0x0d74, 0x0e1c, 0x0ecc, 0x0f85, 0x1047, 0x1113,
+    0x11e8, 0x12c8, 0x13b3, 0x14a9, 0x15ab, 0x16ba, 0x17d6, 0x18ff, 0x1a38,
+    0x1b7f, 0x1cd7, 0x1e3f, 0x1fb9, 0x2146, 0x22e6, 0x249a, 0x2663, 0x2843,
+    0x2a3a, 0x2c49, 0x2e73, 0x30b7, 0x3318, 0x3596, 0x3834, 0x3af2, 0x3dd3,
+    0x40d7, 0x4402, 0x4753, 0x4acf, 0x4e75, 0x524a, 0x564e, 0x5a84, 0x5eef,
+    0x6392, 0x686e, 0x6d87, 0x72df, 0x787a, 0x7e5c, 0x8487, 0x8aff, 0x91c7,
+    0x98e5, 0xa05b, 0xa82f, 0xb065, 0xb901, 0xc208, 0xcb81, 0xd570, 0xdfdb,
+    0xeac8, 0xf63d, 0xffff,
 };
 
 u32 var8007f9d0 = 0x00000000;
 
 /**
- * Fill the texture buffer with a linear gradient: black (left) to white (right).
+ * Fill the texture buffer with a linear gradient: black (left) to white
+ * (right).
  */
-void func0f149c90(struct textureconfig *tconfig)
-{
+void func0f149c90(struct textureconfig *tconfig) {
 	s32 x;
 	s32 y;
 
@@ -253,8 +180,7 @@ void func0f149c90(struct textureconfig *tconfig)
 	}
 }
 
-void *func0f149d58(u32 size, u32 line, char *file)
-{
+void *func0f149d58(u32 size, u32 line, char *file) {
 	s32 i;
 	void *allocation;
 
@@ -286,8 +212,7 @@ void *func0f149d58(u32 size, u32 line, char *file)
 	return allocation;
 }
 
-void func0f149e58(u8 *arg0, u32 size)
-{
+void func0f149e58(u8 *arg0, u32 size) {
 	s32 i;
 
 	var8007f9d0 -= size;
@@ -304,13 +229,11 @@ void func0f149e58(u8 *arg0, u32 size)
 	}
 }
 
-void func0f149f10(void)
-{
+void func0f149f10(void) {
 	// empty
 }
 
-void func0f149f18(void)
-{
+void func0f149f18(void) {
 	struct var8007f8e0 *thing;
 	s32 i;
 
@@ -326,8 +249,7 @@ void func0f149f18(void)
 	}
 }
 
-void func0f149fc8(s32 index)
-{
+void func0f149fc8(s32 index) {
 	func0f14c50c(func0f14a06c(index), func0f14a06c(-1), 1040, "camdraw.c");
 }
 
@@ -338,8 +260,7 @@ const char var7f1b6470[] = "Cam_Tick (%d Total Slots)";
 const char var7f1b648c[] = "Current Camera Slot = %d\n";
 const char var7f1b64a8[] = "Slot %d -> Active = %d";
 
-void func0f14a00c(bool arg0)
-{
+void func0f14a00c(bool arg0) {
 	struct var8007f8e0 *thing;
 
 	thing = func0f14a06c(-1);
@@ -349,8 +270,7 @@ void func0f14a00c(bool arg0)
 	thing->unk3f4_04 = arg0;
 }
 
-struct var8007f8e0 *func0f14a06c(s32 index)
-{
+struct var8007f8e0 *func0f14a06c(s32 index) {
 	if (index == -1) {
 		return &var8007f8e0[var800a45a0->unk16c];
 	}
@@ -374,14 +294,12 @@ struct var8007f8e0 *func0f14a06c(s32 index)
 	return &var8007f8e0[var800a45a0->unk014[index]];
 }
 
-void func0f14a16c(s32 arg0)
-{
+void func0f14a16c(s32 arg0) {
 	struct var8007f8dc *thing = func0f14a20c();
 	thing->unk100 = arg0;
 }
 
-bool func0f14a194(void)
-{
+bool func0f14a194(void) {
 	return var8007f8dc[var800a45a0->unk000].unk0d4_04 & 0xff;
 }
 
@@ -391,10 +309,7 @@ bool func0f14a194(void)
  * 2 returns "Style 3"
  * 3 returns "Style 4"
  */
-char *phGetStyleName(s32 stylenum)
-{
-	return langGet(L_MISC_429 + stylenum);
-}
+char *phGetStyleName(s32 stylenum) { return langGet(L_MISC_429 + stylenum); }
 
 /**
  * 0 returns "Blonde"
@@ -402,18 +317,11 @@ char *phGetStyleName(s32 stylenum)
  * 2 returns "Auburn"
  * 3 returns "Blue Rinse"
  */
-char *phGetColourName(s32 colournum)
-{
-	return langGet(L_MISC_433 + colournum);
-}
+char *phGetColourName(s32 colournum) { return langGet(L_MISC_433 + colournum); }
 
-struct var8007f8dc *func0f14a20c(void)
-{
-	return &var8007f8dc[func0f14a5a4()];
-}
+struct var8007f8dc *func0f14a20c(void) { return &var8007f8dc[func0f14a5a4()]; }
 
-void func0f14a240(void)
-{
+void func0f14a240(void) {
 	s32 i;
 	s32 j;
 
@@ -442,14 +350,12 @@ void func0f14a240(void)
 	}
 }
 
-bool func0f14a2fc(s32 index, u32 line, char *file)
-{
+bool func0f14a2fc(s32 index, u32 line, char *file) {
 	struct var8007f8e0 *thing = func0f14a06c(index);
 	return thing->unk3f4_00;
 }
 
-void pheadInit(void)
-{
+void pheadInit(void) {
 	s32 i;
 
 	if (IS8MB()) {
@@ -467,13 +373,11 @@ void pheadInit(void)
 	}
 }
 
-void pheadInit2(void)
-{
+void pheadInit2(void) {
 	// empty
 }
 
-void pheadReset(void)
-{
+void pheadReset(void) {
 	s32 i;
 
 	var800a45a0->unk37c = 0;
@@ -483,13 +387,9 @@ void pheadReset(void)
 	}
 }
 
-void func0f14a404(void)
-{
-	func0f149e58(NULL, 0);
-}
+void func0f14a404(void) { func0f149e58(NULL, 0); }
 
-void func0f14a428(void)
-{
+void func0f14a428(void) {
 	s32 i;
 
 	for (i = 0; i < 22; i++) {
@@ -498,15 +398,14 @@ void func0f14a428(void)
 }
 
 const char var7f1b64cc[] = "CAM : Cam_StartCamFileRead - Go\n";
-const char var7f1b64f0[] = "************ Cam_ActivateAndClearSlot ************ : Slot=%d\n";
+const char var7f1b64f0[] =
+    "************ Cam_ActivateAndClearSlot ************ : Slot=%d\n";
 
-void func0f14a480(void)
-{
+void func0f14a480(void) {
 	// empty
 }
 
-void func0f14a488(void)
-{
+void func0f14a488(void) {
 	s32 i;
 
 	func0f14aed0(-1);
@@ -521,8 +420,7 @@ void func0f14a488(void)
 	}
 }
 
-void func0f14a52c(void)
-{
+void func0f14a52c(void) {
 	s32 i;
 
 	for (i = 0; i < 4; i++) {
@@ -530,8 +428,7 @@ void func0f14a52c(void)
 	}
 }
 
-void func0f14a560(void)
-{
+void func0f14a560(void) {
 	s32 i;
 
 	for (i = 0; i < 4; i++) {
@@ -539,46 +436,30 @@ void func0f14a560(void)
 	}
 }
 
-void func0f14a594(s32 arg0)
-{
-	var800a45a0->unk000 = arg0;
-}
+void func0f14a594(s32 arg0) { var800a45a0->unk000 = arg0; }
 
-s32 func0f14a5a4(void)
-{
-	return var800a45a0->unk000;
-}
+s32 func0f14a5a4(void) { return var800a45a0->unk000; }
 
-void func0f14a5b4(s32 index)
-{
+void func0f14a5b4(s32 index) {
 	var800a45a0->unk004 = index;
 
 	func0f14b394(func0f14a06c(index));
 }
 
-void func0f14a5e4(void)
-{
-	func0f14def0(-1, 1407, "camdraw.c");
-}
+void func0f14a5e4(void) { func0f14def0(-1, 1407, "camdraw.c"); }
 
-void func0f14a610(void)
-{
+void func0f14a610(void) {
 	func0f14def0(-1, 1415, "camdraw.c");
 	func0f14c50c(func0f14a06c(-2), func0f14a06c(-1), 1416, "camdraw.c");
 }
 
-s32 func0f14a668(void)
-{
-	return var800a45a0->unk004;
-}
+s32 func0f14a668(void) { return var800a45a0->unk004; }
 
-void func0f14a678(void)
-{
+void func0f14a678(void) {
 	func0f14c50c(func0f14a06c(-2), func0f14a06c(-1), 1433, "camdraw.c");
 }
 
-void func0f14a6bc(void)
-{
+void func0f14a6bc(void) {
 	func0f14c50c(func0f14a06c(-4), func0f14a06c(-1), 1441, "camdraw.c");
 	func0f14c50c(func0f14a06c(-1), func0f14a06c(-3), 1442, "camdraw.c");
 	func0f14c50c(func0f14a06c(-3), func0f14a06c(-4), 1443, "camdraw.c");
@@ -586,25 +467,21 @@ void func0f14a6bc(void)
 
 const char var7f1b6584[] = "Cam_CopyEditorToUndo\n";
 
-void func0f14a760(void)
-{
+void func0f14a760(void) {
 	func0f14c50c(func0f14a06c(-3), func0f14a06c(-1), 1452, "camdraw.c");
 }
 
 const char var7f1b65a8[] = "Cam_CopyUndoToEditor\n";
 
-void func0f14a7a4(void)
-{
+void func0f14a7a4(void) {
 	func0f14c50c(func0f14a06c(-1), func0f14a06c(-3), 1461, "camdraw.c");
 }
 
-void func0f14a7e8(s32 index)
-{
+void func0f14a7e8(s32 index) {
 	func0f14c50c(func0f14a06c(-1), func0f14a06c(index), 1470, "camdraw.c");
 }
 
-void func0f14a830(void)
-{
+void func0f14a830(void) {
 	struct var8007f8dc *thing = func0f14a20c();
 
 	if (thing->unk0d4_00) {
@@ -618,29 +495,25 @@ void func0f14a830(void)
 	}
 }
 
-struct textureconfig *func0f14a89c(s32 index)
-{
+struct textureconfig *func0f14a89c(s32 index) {
 	struct var8007f8e0 *thing = func0f14a06c(index);
 
 	return &thing->unk004;
 }
 
-bool func0f14a8c0(void)
-{
+bool func0f14a8c0(void) {
 	struct var8007f8dc *thing = func0f14a20c();
 
 	return thing->unk0d4_00;
 }
 
-bool func0f14a8e8(void)
-{
+bool func0f14a8e8(void) {
 	struct var8007f8dc *thing = func0f14a20c();
 
 	return thing->unk0f8 == 0 ? false : true;
 }
 
-void func0f14a91c(s32 arg0)
-{
+void func0f14a91c(s32 arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3bc = arg0;
@@ -651,64 +524,55 @@ void func0f14a91c(s32 arg0)
 const char var7f1b65f0[] = "Cam -> Setting current hair colour to %s\n";
 const char var7f1b661c[] = "Cam -> Setting current face colour to %s\n";
 
-void func0f14a95c(void)
-{
+void func0f14a95c(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3bc = 0x80;
 }
 
-s32 func0f14a984(void)
-{
+s32 func0f14a984(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	return thing->unk3bc;
 }
 
-void func0f14a9a8(s32 arg0)
-{
+void func0f14a9a8(s32 arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3a4 = arg0;
 }
 
-void func0f14a9d4(void)
-{
+void func0f14a9d4(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3a4 = 0;
 }
 
-s32 func0f14a9f8(s32 index)
-{
+s32 func0f14a9f8(s32 index) {
 	struct var8007f8e0 *thing = func0f14a06c(index);
 
 	return thing->unk3a4;
 }
 
-void func0f14aa1c(s32 arg0)
-{
+void func0f14aa1c(s32 arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3b8 = arg0;
 }
 
-void func0f14aa48(void)
-{
+void func0f14aa48(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->unk3b8 = 6;
 }
 
-s32 func0f14aa70(void)
-{
+s32 func0f14aa70(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	return thing->unk3b8;
 }
 
-void func0f14aa94(s32 colournum)
-{
+void func0f14aa94(s32 colournum) {
 	struct var8007f8e0 *thing;
 
 	phGetColourName(colournum);
@@ -717,22 +581,19 @@ void func0f14aa94(s32 colournum)
 	thing->colournum = colournum;
 }
 
-void func0f14aac4(void)
-{
+void func0f14aac4(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->colournum = 0;
 }
 
-s32 func0f14aae8(void)
-{
+s32 func0f14aae8(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	return thing->colournum;
 }
 
-void func0f14ab0c(s32 stylenum)
-{
+void func0f14ab0c(s32 stylenum) {
 	struct var8007f8e0 *thing;
 
 	phGetStyleName(stylenum);
@@ -741,48 +602,36 @@ void func0f14ab0c(s32 stylenum)
 	thing->stylenum = stylenum;
 }
 
-void func0f14ab3c(void)
-{
+void func0f14ab3c(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	thing->stylenum = 0;
 }
 
-s32 func0f14ab60(void)
-{
+s32 func0f14ab60(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	return thing->stylenum;
 }
 
-void func0f14ab84(s32 arg0)
-{
+void func0f14ab84(s32 arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	thing->unk3b4 = arg0;
 }
 
-s32 func0f14abb0(void)
-{
+s32 func0f14abb0(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	return thing->unk3b4;
 }
 
-void func0f14abd4(s32 index, s32 arg1)
-{
-	var8007f8dc[index].unk06c = arg1;
-}
+void func0f14abd4(s32 index, s32 arg1) { var8007f8dc[index].unk06c = arg1; }
 
-s32 func0f14abf4(s32 index)
-{
-	return var8007f8dc[index].unk06c;
-}
+s32 func0f14abf4(s32 index) { return var8007f8dc[index].unk06c; }
 
-bool func0f14ac14(void)
-{
+bool func0f14ac14(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	return thing->unk3f4_02;
 }
 
-void func0f14ac3c(bool arg0)
-{
+void func0f14ac3c(bool arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	thing->unk3f4_02 = arg0;
 
@@ -791,14 +640,12 @@ void func0f14ac3c(bool arg0)
 
 const char var7f1b6654[] = "Cam_SetAutoDeArtefact -> State = %d\n";
 
-bool func0f14ac90(void)
-{
+bool func0f14ac90(void) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 	return thing->unk3f4_01;
 }
 
-void func0f14acb8(bool arg0)
-{
+void func0f14acb8(bool arg0) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	if (arg0) {
@@ -810,21 +657,15 @@ void func0f14acb8(bool arg0)
 	func0f14def0(-1, 1699, "camdraw.c");
 }
 
-u16 func0f14ad14(s32 device)
-{
-	return var8007f8dc[device].unk05c & 0xffff;
-}
+u16 func0f14ad14(s32 device) { return var8007f8dc[device].unk05c & 0xffff; }
 
-s32 func0f14ad38(s32 device)
-{
-	return var8007f8dc[device].unk060;
-}
+s32 func0f14ad38(s32 device) { return var8007f8dc[device].unk060; }
 
 const char var7f1b6688[] = "Cam_ClearCameraLoadBuffer -> Camera=%d\n";
-const char var7f1b66b0[] = "Cam_StartTemp : Need %u bytes for temp cam images buffer\n";
+const char var7f1b66b0[] =
+    "Cam_StartTemp : Need %u bytes for temp cam images buffer\n";
 
-void func0f14ad58(s32 index)
-{
+void func0f14ad58(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 
 	thing->unk000 = 0;
@@ -878,28 +719,21 @@ void func0f14ad58(s32 index)
 	thing->unk07c = 0;
 }
 
-bool func0f14aea0(s32 device)
-{
-	return var8007f8dc[device].unk0d4_03;
-}
+bool func0f14aea0(s32 device) { return var8007f8dc[device].unk0d4_03; }
 
-void func0f14aec8(void)
-{
+void func0f14aec8(void) {
 	// empty
 }
 
-void func0f14aed0(s32 device)
-{
+void func0f14aed0(s32 device) {
 	// empty
 }
 
-void func0f14aed8(void)
-{
+void func0f14aed8(void) {
 	// empty
 }
 
-void func0f14aee0(void)
-{
+void func0f14aee0(void) {
 	s32 i;
 	s32 j;
 
@@ -972,15 +806,13 @@ const char var7f1b6760[] = "Camera -> Cam_Finish - Done\n";
 const char var7f1b6780[] = "Camera ->Created a new slot - Id=%d\n";
 const char var7f1b67a8[] = "Camera -> CD_DeleteSlot - Dumping slot %d\n";
 
-void func0f14b150(void)
-{
+void func0f14b150(void) {
 	var800a45a0->unk48c = 0;
 
 	func0f14b178();
 }
 
-void func0f14b178(void)
-{
+void func0f14b178(void) {
 	s32 i;
 
 	func0f149e58(var800a45a0->unk470, 0x4000);
@@ -998,8 +830,7 @@ void func0f14b178(void)
 	}
 }
 
-void func0f14b228(struct var8007f8e0 *arg0)
-{
+void func0f14b228(struct var8007f8e0 *arg0) {
 	s32 i;
 
 	arg0->unk03c = 0;
@@ -1049,21 +880,18 @@ void func0f14b228(struct var8007f8e0 *arg0)
 	arg0->fileguid.deviceserial = 0;
 }
 
-void func0f14b358(void)
-{
+void func0f14b358(void) {
 	// empty
 }
 
-void func0f14b360(s32 index)
-{
+void func0f14b360(s32 index) {
 	struct var8007f8e0 *thing = func0f14a06c(index);
 
 	func0f14b228(thing);
 	func0f14b394(thing);
 }
 
-void func0f14b394(struct var8007f8e0 *arg0)
-{
+void func0f14b394(struct var8007f8e0 *arg0) {
 	s32 size;
 	s32 i;
 
@@ -1082,8 +910,7 @@ void func0f14b394(struct var8007f8e0 *arg0)
 	func0f14b228(arg0);
 }
 
-bool func0f14b484(s32 index)
-{
+bool func0f14b484(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 
 	thing->unk004 = var8007f8e8 * 0.01f;
@@ -1117,7 +944,9 @@ bool func0f14b484(s32 index)
 	thing->unk034 = thing->unk010 * -1.0f * thing->unk018;
 	thing->unk02c = thing->unk008 * thing->unk01c;
 	thing->unk030 = thing->unk00c * thing->unk014;
-	thing->unk040 = -thing->unk004 * ((thing->unk010 * -1.0f * thing->unk018) + thing->unk008 * thing->unk01c + thing->unk00c * thing->unk014);
+  thing->unk040 = -thing->unk004 * ((thing->unk010 * -1.0f * thing->unk018) +
+                                    thing->unk008 * thing->unk01c +
+                                    thing->unk00c * thing->unk014);
 
 	if (thing->unk000) {
 		if (ABS(thing->unk03c) > 10.0f) {
@@ -1174,8 +1003,7 @@ bool func0f14b484(s32 index)
 	return true;
 }
 
-void func0f14b8ac(s32 index)
-{
+void func0f14b8ac(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 
 	mainOverrideVariable("kg", &var8007f8e8);
@@ -1196,7 +1024,8 @@ void func0f14b8ac(s32 index)
 	if (pak0f11d3f8(func0f14a5a4())) {
 		pak0f11d620(func0f14a5a4());
 
-		if (thing->unk0f8 == 0 && var8007f8dc[var800a45a0->unk000].unk0d4_04 == false) {
+    if (thing->unk0f8 == 0 &&
+        var8007f8dc[var800a45a0->unk000].unk0d4_04 == false) {
 			func0f14e790(var800a45a0->unk470);
 			func0f14a16c(1);
 			func0f14bc04();
@@ -1249,8 +1078,7 @@ void func0f14b8ac(s32 index)
 
 const char var7f1b67f8[] = "CAM : Cam_MakeTextures\n";
 
-void func0f14bc04(void)
-{
+void func0f14bc04(void) {
 	struct var8007f8e0 *thing1 = func0f14a06c(-1);
 	struct var8007f8dc *thing2 = func0f14a20c();
 
@@ -1293,24 +1121,33 @@ const char var7f1b6878[] = "Camera -> Found %d Valid images\n";
 const char var7f1b689c[] = "Camera -> Item=%d, Valid=%s, Bank=%d\n";
 const char var7f1b68c4[] = "YES";
 const char var7f1b68c8[] = "NO";
-const char var7f1b68cc[] = "CD_TransferCurrentCacheToEditorAndExit : Player=%d, pD->CamRdImg=%d\n";
-const char var7f1b6914[] = "Camera -> CD_CycleHandleRead - Need to load up the camera header\n";
-const char var7f1b6958[] = "Camera -> CD_CycleHandleRead - Image %d needs loading for editor coppying on menu exit\n";
-const char var7f1b69b0[] = "Camera -> CD_CycleHandleRead - Error ekCamReadModeExit2 in Null cycle\n";
-const char var7f1b69f8[] = "CAMERA : COPY SLOT (%d of %s): Slot %d(%s) -> Slot %d(%s)\n";
+const char var7f1b68cc[] =
+    "CD_TransferCurrentCacheToEditorAndExit : Player=%d, pD->CamRdImg=%d\n";
+const char var7f1b6914[] =
+    "Camera -> CD_CycleHandleRead - Need to load up the camera header\n";
+const char var7f1b6958[] = "Camera -> CD_CycleHandleRead - Image %d needs "
+                           "loading for editor coppying on menu exit\n";
+const char var7f1b69b0[] =
+    "Camera -> CD_CycleHandleRead - Error ekCamReadModeExit2 in Null cycle\n";
+const char var7f1b69f8[] =
+    "CAMERA : COPY SLOT (%d of %s): Slot %d(%s) -> Slot %d(%s)\n";
 const char var7f1b6a34[] = "ACTIVE";
 const char var7f1b6a3c[] = "NULL";
 const char var7f1b6a44[] = "ACTIVE";
 const char var7f1b6a4c[] = "NULL";
-const char var7f1b6a54[] = "RWI : Warning -> Not copying the thumbnail texture\n";
+const char var7f1b6a54[] =
+    "RWI : Warning -> Not copying the thumbnail texture\n";
 const char var7f1b6a88[] = "CD_DrawTexture : pTex=%x\n";
-const char var7f1b6aa4[] = "Cam -> WARNING - Not done intensity table recalc :- No samples within threshold\n";
+const char var7f1b6aa4[] = "Cam -> WARNING - Not done intensity table recalc "
+                           ":- No samples within threshold\n";
 const char var7f1b6af8[] = "Camera -> Call to reset auto calibrate\n";
-const char var7f1b6b20[] = "AC -> ekCamAutoCalStatusReset - pD->tTime = %d, pD->tTimeNxAdd = %d\n";
+const char var7f1b6b20[] =
+    "AC -> ekCamAutoCalStatusReset - pD->tTime = %d, pD->tTimeNxAdd = %d\n";
 const char var7f1b6b68[] = "Cam 0 -> Time = %d, Target = %d, tInt = %.2f\n";
 const char var7f1b6b98[] = "Cam 0 -> Too Low -> Adding Time\n";
 const char var7f1b6bbc[] = "Cam 0 -> Too High -> Subbing Time\n";
-const char var7f1b6be0[] = "Cam -> ekCamAutoCalStatusSettingTime - New time = %d\n";
+const char var7f1b6be0[] =
+    "Cam -> ekCamAutoCalStatusSettingTime - New time = %d\n";
 const char var7f1b6c18[] = "%s%sAC -> Gain = %d, Target = %.2f, tInt = %.2f\n";
 const char var7f1b6c4c[] = "";
 const char var7f1b6c50[] = "";
@@ -1319,8 +1156,7 @@ const char var7f1b6c84[] = "Auto Calibrate is shutting down\n";
 const char var7f1b6ca8[] = "Cam -> Cam_BalanceSlot %d -> tZroShift = %d\n";
 const char var7f1b6cd8[] = "Cam_BuildFaceTexture (slot=%d): %d of %s\n";
 
-void func0f14bd34(s32 index)
-{
+void func0f14bd34(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 
 	if (thing->unk080 != -1) {
@@ -1329,8 +1165,7 @@ void func0f14bd34(s32 index)
 	}
 }
 
-void func0f14bdbc(s32 index)
-{
+void func0f14bdbc(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 	struct var8007f8e0 *thing2;
 	s32 i;
@@ -1369,8 +1204,7 @@ void func0f14bdbc(s32 index)
 	}
 }
 
-void func0f14bec8(s32 index)
-{
+void func0f14bec8(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 	struct var8007f8e0 *thing2 = func0f14a06c(-1);
 	struct textureconfig *thing3;
@@ -1402,9 +1236,11 @@ void func0f14bec8(s32 index)
 			thing->unk0b6[i] = 0xff;
 		}
 
-		if (thing->unk094);
+    if (thing->unk094)
+      ;
 
-		for (i = 0; i < ARRAYCOUNT(thing->unk0b6); i++);
+    for (i = 0; i < ARRAYCOUNT(thing->unk0b6); i++)
+      ;
 
 		pak0f1171b4(func0f14a5a4(), PAK00C_03, 0);
 		pak0f11d478(func0f14a5a4());
@@ -1441,8 +1277,7 @@ void func0f14bec8(s32 index)
 	}
 }
 
-void func0f14c1cc(s32 index)
-{
+void func0f14c1cc(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 	s32 count = func0f14f008(index);
 	s32 max = count / 2 + 1;
@@ -1495,8 +1330,7 @@ void func0f14c1cc(s32 index)
 	}
 }
 
-void func0f14c3a4(s32 index)
-{
+void func0f14c3a4(s32 index) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 	s32 i;
 
@@ -1527,16 +1361,15 @@ void func0f14c3a4(s32 index)
 	}
 }
 
-void func0f14c4c0(s32 index)
-{
+void func0f14c4c0(s32 index) {
 	var8007f8dc[index].unk0f4 = 4;
 	g_MpPlayerNum = index;
 
 	menuSetBanner(MENUBANNER_DOWNLOADINGIMAGE, false);
 }
 
-void func0f14c50c(struct var8007f8e0 *dst, struct var8007f8e0 *src, u32 line, char *file)
-{
+void func0f14c50c(struct var8007f8e0 *dst, struct var8007f8e0 *src, u32 line,
+                  char *file) {
 	struct var8007f8e0 *thing;
 	s32 i;
 	s32 j;
@@ -1546,10 +1379,12 @@ void func0f14c50c(struct var8007f8e0 *dst, struct var8007f8e0 *src, u32 line, ch
 
 	for (i = 0; i < 22; i++) {
 		thing = &var8007f8e0[i];
-		if (thing);
+    if (thing)
+      ;
 	}
 
-	if (src->unk3f4_00);
+  if (src->unk3f4_00)
+    ;
 
 	dst->unk3f4_00 = src->unk3f4_00;
 	dst->unk3f4_01 = src->unk3f4_01;
@@ -1604,8 +1439,7 @@ void func0f14c50c(struct var8007f8e0 *dst, struct var8007f8e0 *src, u32 line, ch
 	}
 }
 
-void func0f14c75c(struct textureconfig *arg0, struct textureconfig *arg1)
-{
+void func0f14c75c(struct textureconfig *arg0, struct textureconfig *arg1) {
 	s32 i;
 	u32 size = align32(func0f14c814(arg0));
 
@@ -1616,8 +1450,7 @@ void func0f14c75c(struct textureconfig *arg0, struct textureconfig *arg1)
 	}
 }
 
-void func0f14c7dc(struct textureconfig *tconfig)
-{
+void func0f14c7dc(struct textureconfig *tconfig) {
 	tconfig->width = 64;
 	tconfig->height = 64;
 	tconfig->level = 0;
@@ -1628,13 +1461,11 @@ void func0f14c7dc(struct textureconfig *tconfig)
 	tconfig->unk0b = 1;
 }
 
-void func0f14c80c(void)
-{
+void func0f14c80c(void) {
 	// empty
 }
 
-u32 func0f14c814(struct textureconfig *tconfig)
-{
+u32 func0f14c814(struct textureconfig *tconfig) {
 	u32 size = tconfig->width * tconfig->height;
 
 	switch (tconfig->depth) {
@@ -1654,8 +1485,8 @@ u32 func0f14c814(struct textureconfig *tconfig)
 	return size;
 }
 
-Gfx *func0f14c870(Gfx *gdl, struct textureconfig *tconfig, f32 *arg2, f32 arg3, f32 arg4)
-{
+Gfx *func0f14c870(Gfx *gdl, struct textureconfig *tconfig, f32 *arg2, f32 arg3,
+                  f32 arg4) {
 	u32 x = (arg2[0] + 0.5f) * 4.0f;
 	u32 y = (arg2[1] + 0.5f) * 4.0f;
 
@@ -1678,18 +1509,14 @@ Gfx *func0f14c870(Gfx *gdl, struct textureconfig *tconfig, f32 *arg2, f32 arg3, 
 	gDPSetCycleType(gdl++, G_CYC_1CYCLE);
 	gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
 
-	gSPTextureRectangle(gdl++,
-			x * g_ScaleX, y,
-			width * g_ScaleX, height,
+  gSPTextureRectangle(gdl++, x * g_ScaleX, y, width * g_ScaleX, height,
 			G_TX_RENDERTILE, 16, sp28,
-			(s32)(1024.0f / arg3) / g_ScaleX,
-			(s32)(1024.0f / arg4));
+                      (s32)(1024.0f / arg3) / g_ScaleX, (s32)(1024.0f / arg4));
 
 	return gdl;
 }
 
-void func0f14cdb8(s32 index, u8 *arg1)
-{
+void func0f14cdb8(s32 index, u8 *arg1) {
 	s32 count;
 	s32 i;
 	s32 j;
@@ -1713,8 +1540,7 @@ void func0f14cdb8(s32 index, u8 *arg1)
 	var8007f8dc[index].unk04c = 0;
 }
 
-void func0f14ce84(void)
-{
+void func0f14ce84(void) {
 	if (pak0f11d3f8(func0f14a5a4())) {
 		if (pakGetUnk008(func0f14a5a4()) != PAK008_12) {
 			var8007f8dc[func0f14a5a4()].unk0f8 = 1;
@@ -1730,8 +1556,7 @@ void func0f14ce84(void)
 	}
 }
 
-void func0f14cf6c(void)
-{
+void func0f14cf6c(void) {
 	g_MpPlayerNum = 0;
 
 	menuSetBanner(-1, false);
@@ -1753,8 +1578,7 @@ void func0f14cf6c(void)
 	}
 }
 
-void func0f14d064(s32 index, u8 *arg1)
-{
+void func0f14d064(s32 index, u8 *arg1) {
 	struct var8007f8dc *thing = &var8007f8dc[index];
 	f32 a;
 	f32 b;
@@ -1820,8 +1644,7 @@ void func0f14d064(s32 index, u8 *arg1)
 	}
 }
 
-void func0f14d2c8(u8 *arg0, u8 *arg1)
-{
+void func0f14d2c8(u8 *arg0, u8 *arg1) {
 	f32 *s1 = (f32 *)var800a45a0->unk474;
 	f32 *s0 = (f32 *)var800a45a0->unk478;
 	s32 size = 128;
@@ -1864,8 +1687,7 @@ void func0f14d2c8(u8 *arg0, u8 *arg1)
 /**
  * Generate a 64x64 thumbnail from a 128x128 source.
  */
-void func0f14d4f0(u8 *src, u8 *dst)
-{
+void func0f14d4f0(u8 *src, u8 *dst) {
 	f32 *s1 = (f32 *) var800a45a0->unk474;
 	f32 *s0 = (f32 *) var800a45a0->unk478;
 	s32 i;
@@ -1875,30 +1697,14 @@ void func0f14d4f0(u8 *src, u8 *dst)
 	s32 size = 128;
 
 	f32 sp50[] = {
-		0.0029690000228584f,
-		0.013306000269949f,
-		0.021937999874353f,
-		0.013306000269949f,
-		0.0029690000228584f,
-		0.013306000269949f,
-		0.059634000062943f,
-		0.098319999873638f,
-		0.059634000062943f,
-		0.013306000269949f,
-		0.021937999874353f,
-		0.098319999873638f,
-		0.16210299730301f,
-		0.098319999873638f,
-		0.021937999874353f,
-		0.013306000269949f,
-		0.059634000062943f,
-		0.098319999873638f,
-		0.059634000062943f,
-		0.013306000269949f,
-		0.0029690000228584f,
-		0.013306000269949f,
-		0.021937999874353f,
-		0.013306000269949f,
+      0.0029690000228584f, 0.013306000269949f,  0.021937999874353f,
+      0.013306000269949f,  0.0029690000228584f, 0.013306000269949f,
+      0.059634000062943f,  0.098319999873638f,  0.059634000062943f,
+      0.013306000269949f,  0.021937999874353f,  0.098319999873638f,
+      0.16210299730301f,   0.098319999873638f,  0.021937999874353f,
+      0.013306000269949f,  0.059634000062943f,  0.098319999873638f,
+      0.059634000062943f,  0.013306000269949f,  0.0029690000228584f,
+      0.013306000269949f,  0.021937999874353f,  0.013306000269949f,
 		0.0029690000228584f,
 	};
 
@@ -1929,17 +1735,16 @@ void func0f14d4f0(u8 *src, u8 *dst)
 	}
 }
 
-void func0f14d714(u8 *arg0, u8 *arg1)
-{
+void func0f14d714(u8 *arg0, u8 *arg1) {
 	s32 x;
 	s32 y;
 
 	for (y = 0; y < 63; y++) {
 		for (x = 0; x < 63; x++) {
-			f32 value = (arg0[y * 256 + x * 2]
-					+ arg0[y * 256 + x * 2 + 1]
-					+ arg0[y * 256 + x * 2 + 0x80]
-					+ arg0[y * 256 + x * 2 + 0x81]) * 0.25f;
+      f32 value =
+          (arg0[y * 256 + x * 2] + arg0[y * 256 + x * 2 + 1] +
+           arg0[y * 256 + x * 2 + 0x80] + arg0[y * 256 + x * 2 + 0x81]) *
+          0.25f;
 
 			if (value < 0.0f) {
 				value = 0.0f;
@@ -1954,8 +1759,7 @@ void func0f14d714(u8 *arg0, u8 *arg1)
 	}
 }
 
-void func0f14d84c(f32 *arg0, s32 arg1)
-{
+void func0f14d84c(f32 *arg0, s32 arg1) {
 	f32 sum = 0;
 	s32 len = arg1 * arg1;
 	f32 mult;
@@ -1972,8 +1776,7 @@ void func0f14d84c(f32 *arg0, s32 arg1)
 	}
 }
 
-void func0f14d8d8(f32 *arg0, f32 *arg1, s32 arg2, f32 *arg3, s32 arg4)
-{
+void func0f14d8d8(f32 *arg0, f32 *arg1, s32 arg2, f32 *arg3, s32 arg4) {
 	s32 t0 = arg4 / 2;
 	s32 t1 = t0 + 1;
 	s32 v0 = arg2 - 1;
@@ -2027,8 +1830,7 @@ void func0f14d8d8(f32 *arg0, f32 *arg1, s32 arg2, f32 *arg3, s32 arg4)
 	}
 }
 
-void phead0f14dac0(u8 *arg0, struct textureconfig *arg1)
-{
+void phead0f14dac0(u8 *arg0, struct textureconfig *arg1) {
 	s32 i;
 	s32 j;
 	s32 k;
@@ -2059,8 +1861,7 @@ void phead0f14dac0(u8 *arg0, struct textureconfig *arg1)
 	}
 }
 
-void func0f14dc30(s32 index, bool arg1)
-{
+void func0f14dc30(s32 index, bool arg1) {
 	f32 f26 = func0f14a984() - 128;
 	s32 sp80;
 	s32 sp7c;
@@ -2108,13 +1909,14 @@ void func0f14dc30(s32 index, bool arg1)
 				f12 = 255.0f;
 			}
 
-			thing->unk004.textureptr[(u32)(63 - y) * 64 + j + (((u32)(63 - y) & 1) ? ((j & 4) ? -4 : 4) : 0)] = f12;
+      thing->unk004.textureptr[(u32)(63 - y) * 64 + j +
+                               (((u32)(63 - y) & 1) ? ((j & 4) ? -4 : 4) : 0)] =
+          f12;
 		}
 	}
 }
 
-void func0f14def0(s32 index, u32 line, char *file)
-{
+void func0f14def0(s32 index, u32 line, char *file) {
 	struct var8007f8e0 *a = func0f14a06c(-1);
 	struct var8007f8e0 *b = (index != -1 ? func0f14a06c(index) : NULL);
 	struct var8007f8e0 *c = func0f14a06c(-4);
@@ -2136,19 +1938,23 @@ void func0f14def0(s32 index, u32 line, char *file)
 
 const char var7f1b6d1c[] = "Cam %d -> Balance : No Data Available\n";
 
-s32 func0f14dfc0(struct var8007f8e0 *arg0, s32 arg1, s32 arg2)
-{
+s32 func0f14dfc0(struct var8007f8e0 *arg0, s32 arg1, s32 arg2) {
 	u32 sp3c[5];
 	u32 sp28[5];
 	s32 i;
 	s32 j;
 	s32 len;
 
-	sp28[0] = *(arg0->unk004.textureptr + arg2 * 64 + ((arg2 & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
-	sp28[1] = *(arg0->unk004.textureptr + (arg2 - 1) * 64 + (((arg2 - 1) & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
-	sp28[2] = *(arg0->unk004.textureptr + arg2 * 64 + ((arg2 & 1) ? (((arg1 - 1) & 4) ? -4 : 4) : 0) + arg1 - 1);
-	sp28[3] = *(arg0->unk004.textureptr + (arg2 + 1) * 64 + (((arg2 + 1) & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
-	sp28[4] = *(arg0->unk004.textureptr + arg2 * 64 + ((arg2 & 1) ? (((arg1 + 1) & 4) ? -4 : 4) : 0) + arg1 + 1);
+  sp28[0] = *(arg0->unk004.textureptr + arg2 * 64 +
+              ((arg2 & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
+  sp28[1] = *(arg0->unk004.textureptr + (arg2 - 1) * 64 +
+              (((arg2 - 1) & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
+  sp28[2] = *(arg0->unk004.textureptr + arg2 * 64 +
+              ((arg2 & 1) ? (((arg1 - 1) & 4) ? -4 : 4) : 0) + arg1 - 1);
+  sp28[3] = *(arg0->unk004.textureptr + (arg2 + 1) * 64 +
+              (((arg2 + 1) & 1) ? ((arg1 & 4) ? -4 : 4) : 0) + arg1);
+  sp28[4] = *(arg0->unk004.textureptr + arg2 * 64 +
+              ((arg2 & 1) ? (((arg1 + 1) & 4) ? -4 : 4) : 0) + arg1 + 1);
 
 	len = 0;
 
@@ -2174,8 +1980,7 @@ s32 func0f14dfc0(struct var8007f8e0 *arg0, s32 arg1, s32 arg2)
 	return (sp3c[1] + sp3c[2] + sp3c[3]) / 3;
 }
 
-void func0f14e1c4(struct var8007f8e0 *arg0)
-{
+void func0f14e1c4(struct var8007f8e0 *arg0) {
 	s32 spbc;
 	s32 spb8;
 	s32 spb4;
@@ -2216,16 +2021,23 @@ void func0f14e1c4(struct var8007f8e0 *arg0)
 			s32 x1 = spbc + i;
 			s32 x2 = spb4 - i;
 
-			arg0->unk004.textureptr[y1 * 64 + x1 + ((y1 & 1) ? ((x1 & 4) ? -4 : 4) : 0)] = value1;
-			arg0->unk004.textureptr[y2 * 64 + x1 + ((y2 & 1) ? ((x1 & 4) ? -4 : 4) : 0)] = value1;
-			arg0->unk004.textureptr[y1 * 64 + x2 + ((y1 & 1) ? ((x2 & 4) ? -4 : 4) : 0)] = value2;
-			arg0->unk004.textureptr[y2 * 64 + x2 + ((y2 & 1) ? ((x2 & 4) ? -4 : 4) : 0)] = value2;
+      arg0->unk004
+          .textureptr[y1 * 64 + x1 + ((y1 & 1) ? ((x1 & 4) ? -4 : 4) : 0)] =
+          value1;
+      arg0->unk004
+          .textureptr[y2 * 64 + x1 + ((y2 & 1) ? ((x1 & 4) ? -4 : 4) : 0)] =
+          value1;
+      arg0->unk004
+          .textureptr[y1 * 64 + x2 + ((y1 & 1) ? ((x2 & 4) ? -4 : 4) : 0)] =
+          value2;
+      arg0->unk004
+          .textureptr[y2 * 64 + x2 + ((y2 & 1) ? ((x2 & 4) ? -4 : 4) : 0)] =
+          value2;
 		}
 	}
 }
 
-f32 func0f14e4ac(s32 arg0, s32 *arg1, s32 *arg2)
-{
+f32 func0f14e4ac(s32 arg0, s32 *arg1, s32 *arg2) {
 	struct var8007f8e0 *spa4 = func0f14a06c(-1);
 	s32 i;
 	s32 j;
@@ -2333,7 +2145,8 @@ f32 func0f14e4ac(s32 arg0, s32 *arg1, s32 *arg2)
 
 		result = (sum1 + sum2) * 0.5f - sum1;
 
-		if (1);
+    if (1)
+      ;
 
 		var8007f8dc[arg0].unk090 = result;
 
@@ -2343,8 +2156,7 @@ f32 func0f14e4ac(s32 arg0, s32 *arg1, s32 *arg2)
 	return 0.0f;
 }
 
-void func0f14e790(u8 *arg0)
-{
+void func0f14e790(u8 *arg0) {
 	s32 i;
 	s32 j;
 
@@ -2355,8 +2167,7 @@ void func0f14e790(u8 *arg0)
 	}
 }
 
-void func0f14e7e0(u8 *arg0)
-{
+void func0f14e7e0(u8 *arg0) {
 	s32 i;
 	s32 j;
 
@@ -2367,8 +2178,8 @@ void func0f14e7e0(u8 *arg0)
 	}
 }
 
-void func0f14e884(struct textureconfig *tconfig, s32 numrows, s32 arg2, u64 arg3)
-{
+void func0f14e884(struct textureconfig *tconfig, s32 numrows, s32 arg2,
+                  u64 arg3) {
 	s32 sp5c;
 	s32 numbytes;
 	s32 bitsperpixel;
@@ -2420,8 +2231,7 @@ void func0f14e884(struct textureconfig *tconfig, s32 numrows, s32 arg2, u64 arg3
 	*sp34 = (*sp34 & ~(mask << sp40)) + (arg3 << sp40);
 }
 
-Gfx *func0f14eb04(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5)
-{
+Gfx *func0f14eb04(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
 	f32 sp30[2];
 	struct var8007f8e0 *thing;
 	u32 stack[2];
@@ -2431,13 +2241,13 @@ Gfx *func0f14eb04(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5)
 
 	thing = func0f14a06c(arg1);
 
-	gdl = func0f14c870(gdl, &thing->unk004, sp30, (arg4 - arg2) * 0.015625f, (arg5 - arg3) * 0.015625f);
+  gdl = func0f14c870(gdl, &thing->unk004, sp30, (arg4 - arg2) * 0.015625f,
+                     (arg5 - arg3) * 0.015625f);
 
 	return gdl;
 }
 
-Gfx *func0f14eb98(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5)
-{
+Gfx *func0f14eb98(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5) {
 	f32 sp30[2];
 	struct var8007f8e0 *thing;
 	u32 stack[2];
@@ -2447,13 +2257,13 @@ Gfx *func0f14eb98(Gfx *gdl, s32 arg1, s32 arg2, s32 arg3, s32 arg4, s32 arg5)
 
 	thing = func0f14a06c(arg1);
 
-	gdl = func0f14c870(gdl, &thing->unk010, sp30, (arg4 - arg2) * 0.0625f, (arg5 - arg3) * 0.0625f);
+  gdl = func0f14c870(gdl, &thing->unk010, sp30, (arg4 - arg2) * 0.0625f,
+                     (arg5 - arg3) * 0.0625f);
 
 	return gdl;
 }
 
-void func0f14ec2c(u32 arg0, u32 arg1, u32 arg2, u32 arg3)
-{
+void func0f14ec2c(u32 arg0, u32 arg1, u32 arg2, u32 arg3) {
 	struct var8007f8e0 *thing1 = func0f14a06c(-1);
 	struct var8007f8e0 *thing2 = func0f14a06c(-2);
 
@@ -2480,8 +2290,7 @@ void func0f14ec2c(u32 arg0, u32 arg1, u32 arg2, u32 arg3)
 
 const char var7f1b6d50[] = "Cam_SetSquashZ : %u, %u, %f\n";
 
-void func0f14ecd8(s32 *arg0, s32 *arg1, s32 *arg2, s32 *arg3)
-{
+void func0f14ecd8(s32 *arg0, s32 *arg1, s32 *arg2, s32 *arg3) {
 	struct var8007f8e0 *thing = func0f14a06c(-2);
 
 	*arg0 = thing->unk3c0;
@@ -2490,13 +2299,9 @@ void func0f14ecd8(s32 *arg0, s32 *arg1, s32 *arg2, s32 *arg3)
 	*arg3 = thing->unk3cc;
 }
 
-void func0f14ed38(void)
-{
-	func0f14ec2c(10, 3, 54, 61);
-}
+void func0f14ed38(void) { func0f14ec2c(10, 3, 54, 61); }
 
-u32 func0f14ed64(void)
-{
+u32 func0f14ed64(void) {
 	f32 foo[7];
 
 	func0f14ef50(foo);
@@ -2504,8 +2309,7 @@ u32 func0f14ed64(void)
 	return (u32)(foo[6] * 100) - 25;
 }
 
-void func0f14ee18(u32 arg0)
-{
+void func0f14ee18(u32 arg0) {
 	f32 foo[7];
 
 	arg0 += 25;
@@ -2526,8 +2330,7 @@ void func0f14ee18(u32 arg0)
 }
 
 // @bug? Nothing is done with tmp
-void func0f14eeb0(f32 arg0[7])
-{
+void func0f14eeb0(f32 arg0[7]) {
 	struct var8007f8e0 *thing1 = func0f14a06c(-1);
 	struct var8007f8e0 *thing2 = func0f14a06c(-2);
 	s32 i;
@@ -2555,8 +2358,7 @@ void func0f14eeb0(f32 arg0[7])
 	func0f14def0(-1, 4240, "camdraw.c");
 }
 
-void func0f14ef50(f32 *arg0)
-{
+void func0f14ef50(f32 *arg0) {
 	struct var8007f8e0 *thing;
 	s32 i;
 
@@ -2568,16 +2370,15 @@ void func0f14ef50(f32 *arg0)
 }
 
 const char var7f1b6d7c[] = "Cam : Alloc for copy of Vtx %d bytes\n";
-const char var7f1b6da4[] = "CAM : Cam_AllocAndCopyAllVtx -> Ptr all-ready allocted - No extra needed\n";
+const char var7f1b6da4[] = "CAM : Cam_AllocAndCopyAllVtx -> Ptr all-ready "
+                           "allocted - No extra needed\n";
 
-void func0f14efa8(void)
-{
+void func0f14efa8(void) {
 	f32 array[] = {1, 1, 1, 1, 1, 1, 1};
 	func0f14eeb0(array);
 }
 
-s32 func0f14f008(s32 index)
-{
+s32 func0f14f008(s32 index) {
 	if (index == -1) {
 		index = var800a45a0->unk000;
 	}
@@ -2585,18 +2386,11 @@ s32 func0f14f008(s32 index)
 	return var8007f8dc[index].unk094;
 }
 
-void func0f14f03c(s32 index, s32 value)
-{
-	var8007f8dc[index].unk074 = value;
-}
+void func0f14f03c(s32 index, s32 value) { var8007f8dc[index].unk074 = value; }
 
-s32 func0f14f05c(s32 index)
-{
-	return var8007f8dc[index].unk074;
-}
+s32 func0f14f05c(s32 index) { return var8007f8dc[index].unk074; }
 
-Gfx *func0f14f07c(Gfx *gdl, s32 headorbodynum, s32 x1, s32 y1, s32 x2, s32 y2)
-{
+Gfx *func0f14f07c(Gfx *gdl, s32 headorbodynum, s32 x1, s32 y1, s32 x2, s32 y2) {
 	struct textureconfig *thing = &var800a45a0->unk484[headorbodynum];
 	f32 sp34[2];
 	u32 stack;
@@ -2606,12 +2400,11 @@ Gfx *func0f14f07c(Gfx *gdl, s32 headorbodynum, s32 x1, s32 y1, s32 x2, s32 y2)
 
 	if (func0f14a20c()->unk0b6[headorbodynum] != 0xff) {
 		if (func0f14a20c()->unk0dc[headorbodynum] == 0) {
-			gdl = func0f14c870(gdl, var800a45a0->unk488, sp34,
-					(x2 - x1) * (1.0f / 64.0f),
-					(y2 - y1) * (1.0f / 64.0f));
+      gdl =
+          func0f14c870(gdl, var800a45a0->unk488, sp34,
+                       (x2 - x1) * (1.0f / 64.0f), (y2 - y1) * (1.0f / 64.0f));
 		} else {
-			gdl = func0f14c870(gdl, thing, sp34,
-					(x2 - x1) * (1.0f / 64.0f),
+      gdl = func0f14c870(gdl, thing, sp34, (x2 - x1) * (1.0f / 64.0f),
 					(y2 - y1) * (1.0f / 64.0f));
 		}
 	}
@@ -2625,8 +2418,7 @@ Gfx *func0f14f07c(Gfx *gdl, s32 headorbodynum, s32 x1, s32 y1, s32 x2, s32 y2)
  * Note that each element in src is 12 bytes
  * but only the first 6 are coordinates.
  */
-void func0f14f1d4(s16 *src, s32 len, s32 *dst)
-{
+void func0f14f1d4(s16 *src, s32 len, s32 *dst) {
 	s32 i;
 
 	if (len > 0) {
@@ -2656,8 +2448,7 @@ void func0f14f1d4(s16 *src, s32 len, s32 *dst)
 	}
 }
 
-s32 func0f14f2b4(struct modeldef *modeldef, Vtx **dst, u32 *len)
-{
+s32 func0f14f2b4(struct modeldef *modeldef, Vtx **dst, u32 *len) {
 	struct modelnode *node1 = modelGetPart(modeldef, MODELPART_HEAD_0190);
 	struct modelnode *node2 = modelGetPart(modeldef, MODELPART_HEAD_0191);
 	struct modelnode *node3 = modelGetPart(modeldef, MODELPART_HEAD_0192);
@@ -2687,8 +2478,10 @@ s32 func0f14f2b4(struct modeldef *modeldef, Vtx **dst, u32 *len)
 		}
 
 		memcpy(*dst, node1rodata->vertices, node1numverts * sizeof(Vtx));
-		memcpy(*dst + node1numverts, node2rodata->vertices, node2numverts * sizeof(Vtx));
-		memcpy(*dst + node1numverts + node2numverts, node3rodata->vertices, node3numverts * sizeof(Vtx));
+    memcpy(*dst + node1numverts, node2rodata->vertices,
+           node2numverts * sizeof(Vtx));
+    memcpy(*dst + node1numverts + node2numverts, node3rodata->vertices,
+           node3numverts * sizeof(Vtx));
 
 		if (len != NULL) {
 			*len = size;
@@ -2704,101 +2497,94 @@ const char var7f1b6e48[] = "Cam_ColourHead : Face Col = %u, Hair Col = %u\n";
 const char var7f1b6e78[] = "FACE";
 const char var7f1b6e80[] = "SIDE";
 const char var7f1b6e88[] = "HAIR";
-const char var7f1b6e90[] = "Cam -> Cam_SquashOnePart - pExtents=%08x, pVcopy=%08x, \n";
-const char var7f1b6ecc[] = "Cam -> Cam_SquashOnePart - Head centre at (%d,%d,%d)\n";
-const char var7f1b6f04[] = "Cam -> Cam_SquashOnePart - Scale Param 1 = %s%s%.3f\n";
+const char var7f1b6e90[] =
+    "Cam -> Cam_SquashOnePart - pExtents=%08x, pVcopy=%08x, \n";
+const char var7f1b6ecc[] =
+    "Cam -> Cam_SquashOnePart - Head centre at (%d,%d,%d)\n";
+const char var7f1b6f04[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 1 = %s%s%.3f\n";
 const char var7f1b6f3c[] = "";
 const char var7f1b6f40[] = "";
-const char var7f1b6f44[] = "Cam -> Cam_SquashOnePart - Scale Param 2 = %s%s%.3f\n";
+const char var7f1b6f44[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 2 = %s%s%.3f\n";
 const char var7f1b6f7c[] = "";
 const char var7f1b6f80[] = "";
-const char var7f1b6f84[] = "Cam -> Cam_SquashOnePart - Scale Param 3 = %s%s%.3f\n";
+const char var7f1b6f84[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 3 = %s%s%.3f\n";
 const char var7f1b6fbc[] = "";
 const char var7f1b6fc0[] = "";
-const char var7f1b6fc4[] = "Cam -> Cam_SquashOnePart - Scale Param 4 = %s%s%.3f\n";
+const char var7f1b6fc4[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 4 = %s%s%.3f\n";
 const char var7f1b6ffc[] = "";
 const char var7f1b7000[] = "";
-const char var7f1b7004[] = "Cam -> Cam_SquashOnePart - Scale Param 5 = %s%s%.3f\n";
+const char var7f1b7004[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 5 = %s%s%.3f\n";
 const char var7f1b703c[] = "";
 const char var7f1b7040[] = "";
-const char var7f1b7044[] = "Cam -> Cam_SquashOnePart - Scale Param 6 = %s%s%.3f\n";
+const char var7f1b7044[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 6 = %s%s%.3f\n";
 const char var7f1b707c[] = "";
 const char var7f1b7080[] = "";
-const char var7f1b7084[] = "Cam -> Cam_SquashOnePart - Scale Param 7 = %s%s%.3f\n";
+const char var7f1b7084[] =
+    "Cam -> Cam_SquashOnePart - Scale Param 7 = %s%s%.3f\n";
 const char var7f1b70bc[] = "";
 const char var7f1b70c0[] = "";
 const char var7f1b70c4[] = "Cam_DctInitialise_Read -> %x\n";
 const char var7f1b70e4[] = "Cam_DctUnCompressSlot -> %x\n";
-const char var7f1b7104[] = "Cam_LoadFromPakIntoSlot -> Pak=%d, fileGuid=%u, pakGuid=%u, Slot=%d, pS=%x, pE=%x\n";
+const char var7f1b7104[] = "Cam_LoadFromPakIntoSlot -> Pak=%d, fileGuid=%u, "
+                           "pakGuid=%u, Slot=%d, pS=%x, pE=%x\n";
 
-
-void func0f14f444(u32 arg0, u32 arg1, u32 arg2, u32 arg3)
-{
+void func0f14f444(u32 arg0, u32 arg1, u32 arg2, u32 arg3) {
 	// empty
 }
 
-void func0f14f458(void)
-{
+void func0f14f458(void) {
 	// empty
 }
 
-void func0f14f460(void)
-{
+void func0f14f460(void) {
 	// empty
 }
 
-void func0f14f468(void)
-{
+void func0f14f468(void) {
 	// empty
 }
 
-void func0f14f470(void)
-{
+void func0f14f470(void) {
 	// empty
 }
 
-void func0f14f478(void)
-{
+void func0f14f478(void) {
 	// empty
 }
 
-void func0f14f480(void)
-{
+void func0f14f480(void) {
 	// empty
 }
 
-void func0f14f488(void)
-{
+void func0f14f488(void) {
 	// empty
 }
 
-void func0f14f490(void)
-{
+void func0f14f490(void) {
 	// empty
 }
 
-void func0f14f498(void)
-{
+void func0f14f498(void) {
 	// empty
 }
 
-u32 func0f14f4a0(u32 arg0)
-{
-	return arg0;
-}
+u32 func0f14f4a0(u32 arg0) { return arg0; }
 
-void func0f14f4a8(void)
-{
+void func0f14f4a8(void) {
 	// empty
 }
 
-void func0f14f4b0(u32 arg0)
-{
+void func0f14f4b0(u32 arg0) {
 	// empty
 }
 
-void func0f14f4b8(struct var8007f8e0 *arg0)
-{
+void func0f14f4b8(struct var8007f8e0 *arg0) {
 	s32 i;
 
 	arg0->unk028 = 0;
@@ -2809,8 +2595,7 @@ void func0f14f4b8(struct var8007f8e0 *arg0)
 	}
 }
 
-void func0f14f4e4(struct var8007f8e0 *arg0)
-{
+void func0f14f4e4(struct var8007f8e0 *arg0) {
 	s32 i;
 
 	arg0->unk028 = 0;
@@ -2821,8 +2606,7 @@ void func0f14f4e4(struct var8007f8e0 *arg0)
 	}
 }
 
-void func0f14f510(s32 arg0)
-{
+void func0f14f510(s32 arg0) {
 	s32 i;
 	s32 j;
 
@@ -2851,8 +2635,7 @@ void func0f14f510(s32 arg0)
 	}
 }
 
-void func0f14f700(struct var8007f8e0 *arg0, u32 arg1, u32 arg2)
-{
+void func0f14f700(struct var8007f8e0 *arg0, u32 arg1, u32 arg2) {
 	u32 bit;
 
 	for (bit = 1 << (arg2 - 1); bit != 0; bit >>= 1) {
@@ -2868,8 +2651,7 @@ void func0f14f700(struct var8007f8e0 *arg0, u32 arg1, u32 arg2)
 	}
 }
 
-u32 func0f14f76c(struct var8007f8e0 *arg0, u32 arg1)
-{
+u32 func0f14f76c(struct var8007f8e0 *arg0, u32 arg1) {
 	u32 bit;
 	u32 bits;
 
@@ -2888,8 +2670,7 @@ u32 func0f14f76c(struct var8007f8e0 *arg0, u32 arg1)
 	return bits;
 }
 
-s32 phead0f14f7d4(struct var8007f8e0 *arg0)
-{
+s32 phead0f14f7d4(struct var8007f8e0 *arg0) {
 	s32 sp24;
 	s32 v0;
 
@@ -2920,8 +2701,7 @@ s32 phead0f14f7d4(struct var8007f8e0 *arg0)
 	return (v0 - (1 << sp24)) + 1;
 }
 
-void phead0f14f8cc(struct var8007f8e0 *arg0, s32 arg1[8][8])
-{
+void phead0f14f8cc(struct var8007f8e0 *arg0, s32 arg1[8][8]) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(var7f1b60a0); i++) {
@@ -2934,8 +2714,7 @@ void phead0f14f8cc(struct var8007f8e0 *arg0, s32 arg1[8][8])
 	}
 }
 
-void func0f14f974(struct var8007f8e0 *arg0, s32 arg1)
-{
+void func0f14f974(struct var8007f8e0 *arg0, s32 arg1) {
 	s32 absarg1;
 	s32 sp28;
 	s32 sp24;
@@ -2981,8 +2760,7 @@ void func0f14f974(struct var8007f8e0 *arg0, s32 arg1)
 	}
 }
 
-void func0f14faf8(struct var8007f8e0 *arg0, s32 arg1[8][8])
-{
+void func0f14faf8(struct var8007f8e0 *arg0, s32 arg1[8][8]) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(var7f1b60a0); i++) {
@@ -3001,8 +2779,7 @@ void func0f14faf8(struct var8007f8e0 *arg0, s32 arg1[8][8])
 	}
 }
 
-void func0f14fbfc(u8 *arg0[8], s32 arg1[8][8])
-{
+void func0f14fbfc(u8 *arg0[8], s32 arg1[8][8]) {
 	f32 sp30[8][8];
 	s32 i;
 	s32 j;
@@ -3035,8 +2812,7 @@ void func0f14fbfc(u8 *arg0[8], s32 arg1[8][8])
 	}
 }
 
-void phead0f14fdb0(s32 arg0[8][8], u8 **arg1)
-{
+void phead0f14fdb0(s32 arg0[8][8], u8 **arg1) {
 	f32 sp30[8][8];
 	s32 i;
 	s32 j;
@@ -3079,8 +2855,7 @@ void phead0f14fdb0(s32 arg0[8][8], u8 **arg1)
 	}
 }
 
-void func0f14ff94(struct var8007f8e0 *arg0)
-{
+void func0f14ff94(struct var8007f8e0 *arg0) {
 	s32 i;
 	s32 j;
 	s32 k;
@@ -3105,8 +2880,7 @@ void func0f14ff94(struct var8007f8e0 *arg0)
 	}
 }
 
-void func0f150068(struct var8007f8e0 *arg0, s32 arg1)
-{
+void func0f150068(struct var8007f8e0 *arg0, s32 arg1) {
 	s32 i;
 	s32 j;
 	s32 k;
@@ -3133,8 +2907,7 @@ void func0f150068(struct var8007f8e0 *arg0, s32 arg1)
 	arg0->unk034 = arg0->unk02c / 8;
 }
 
-bool func0f15015c(s8 device, s32 filenum, u8 *arg2)
-{
+bool func0f15015c(s8 device, s32 filenum, u8 *arg2) {
 	u8 stack[0x420];
 	u8 buffer[128];
 	s32 ret;
@@ -3164,8 +2937,7 @@ bool func0f15015c(s8 device, s32 filenum, u8 *arg2)
 	return false;
 }
 
-bool pheadLoadFile(s8 device, s32 fileid, u16 serial, s32 arg3)
-{
+bool pheadLoadFile(s8 device, s32 fileid, u16 serial, s32 arg3) {
 	s32 i;
 	s32 ret;
 	struct camerafile file;
@@ -3236,14 +3008,14 @@ const char var7f1b7170[] = "Cam -> Compressing Editor Slot\n";
 const char var7f1b7190[] = "Cam -> Trying image compression at quality %u\n";
 const char var7f1b71c0[] = "Cam -> Failed - Too big - This=%u, Max=%d\n";
 const char var7f1b71ec[] = "Cam -> Trying lower quality setting\n";
-const char var7f1b7214[] = "Cam -> Save Failed - Cant get it small enough - oo-er\n";
+const char var7f1b7214[] =
+    "Cam -> Save Failed - Cant get it small enough - oo-er\n";
 const char var7f1b724c[] = "Cam -> Sucess at quality %u - Size=%u, Max=%d\n";
 const char var7f1b727c[] = "\nCam_SaveEditSlotToParamPakItem -> Save failed\n";
 const char var7f1b72ac[] = "Camera Save Error Result: %d\n";
 const char var7f1b72cc[] = "Magic Guid set to %d\n";
 
-s32 pheadSaveFile(s8 device, s32 fileid, u16 serial)
-{
+s32 pheadSaveFile(s8 device, s32 fileid, u16 serial) {
 	u32 stack[2];
 	struct camerafile file;
 	struct var8007f8e0 *thing = func0f14a06c(-1);
@@ -3312,15 +3084,16 @@ s32 pheadSaveFile(s8 device, s32 fileid, u16 serial)
 
 	var80075bd0[3] = true;
 
-	ret = pakSaveAtGuid(device, fileid, PAKFILETYPE_CAMERA, (u8 *)&file, &writtenfileid, NULL);
+  ret = pakSaveAtGuid(device, fileid, PAKFILETYPE_CAMERA, (u8 *)&file,
+                      &writtenfileid, NULL);
 
 	if (ret == 0) {
 		s32 i;
 		for (i = 0; i < 18; i++) {
 			struct var8007f8e0 *thing2 = func0f14a06c(i);
 
-			if (thing2->fileguid.fileid == thing->fileguid.fileid
-					&& thing2->fileguid.deviceserial == thing->fileguid.deviceserial) {
+      if (thing2->fileguid.fileid == thing->fileguid.fileid &&
+          thing2->fileguid.deviceserial == thing->fileguid.deviceserial) {
 				thing2->fileguid.fileid = writtenfileid;
 				thing2->fileguid.deviceserial = serial;
 
@@ -3341,16 +3114,14 @@ s32 pheadSaveFile(s8 device, s32 fileid, u16 serial)
 	return -1;
 }
 
-void phGetGuid(s32 index, struct fileguid *guid)
-{
+void phGetGuid(s32 index, struct fileguid *guid) {
 	struct var8007f8e0 *thing = func0f14a06c(index);
 
 	guid->fileid = thing->fileguid.fileid;
 	guid->deviceserial = thing->fileguid.deviceserial;
 }
 
-void phSetFileId(s32 fileid)
-{
+void phSetFileId(s32 fileid) {
 	struct var8007f8e0 *thing = func0f14a06c(-1);
 
 	thing->fileguid.deviceserial = 0;

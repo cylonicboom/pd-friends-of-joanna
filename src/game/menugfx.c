@@ -1790,6 +1790,25 @@ u32 menugfxGetParticleArraySize(void)
 	return align16(NUM_SUCCESS_PARTICLES * sizeof(struct coord));
 }
 
+static void menugfxScatterParticle(struct coord *particle)
+{
+	do {
+		particle->x = RANDOMFRAC() * 10000.0f - 5000.0f;
+		particle->y = RANDOMFRAC() * 10000.0f - 5000.0f;
+	} while (particle->x < 640.0f && particle->x > -640.0f
+			&& particle->y < 480.0f && particle->y > -480.0f);
+}
+
+static void menugfxInitParticles(struct coord *particles)
+{
+	s32 i;
+
+	for (i = 0; i < NUM_SUCCESS_PARTICLES; i++) {
+		menugfxScatterParticle(&particles[i]);
+		particles[i].z = -RANDOMFRAC() * 8000.0f;
+	}
+}
+
 /**
  * Render the "success" background, which is used on the solo mission completed
  * endscreen.
@@ -1798,8 +1817,11 @@ u32 menugfxGetParticleArraySize(void)
  * flying towards the camera.
  *
  * In the Defense stage, everything is gray and the particles move slower.
+ *
+ * The drawing is menugfxRenderBgStars, shared with MENUBG_SUCCESS_SLOW, which
+ * brings its own knobs and its own particle array.
  */
-Gfx *menugfxRenderBgSuccess(Gfx *gdl)
+static Gfx *menugfxRenderBgStars(Gfx *gdl, struct coord *particles, const struct menubgstars *cfg, s32 topplane, s32 bottomplane, const struct menubgglowshare *share)
 {
 	Mtxf sp110;
 	Mtxf *modelmtx;
@@ -1808,51 +1830,29 @@ Gfx *menugfxRenderBgSuccess(Gfx *gdl)
 	s32 i;
 	s32 j;
 	f32 f0;
-	f32 speed = 5.0f;
-	bool gray = false;
-
-	if (g_StageIndex == STAGEINDEX_DEFENSE) {
-		speed = 2.0f;
-		gray = true;
-	}
-
-	// Initialise particles if they haven't been already
-	if (g_MenuParticles == NULL) {
-		g_MenuParticles = (struct coord *) bgunGetGunMem();
-
-		if (g_MenuParticles == NULL) {
-			return gdl;
-		}
-
-		for (i = 0; i < NUM_SUCCESS_PARTICLES; i++) {
-			do {
-				g_MenuParticles[i].x = RANDOMFRAC() * 10000.0f - 5000.0f;
-				g_MenuParticles[i].y = RANDOMFRAC() * 10000.0f - 5000.0f;
-			} while (g_MenuParticles[i].x < 640.0f && g_MenuParticles[i].x > -640.0f
-					&& g_MenuParticles[i].y < 480.0f && g_MenuParticles[i].y > -480.0f);
-
-			g_MenuParticles[i].z = -RANDOMFRAC() * 8000.0f;
-		}
-	}
+	f32 speed = cfg->speed;
+	s32 k;
+	s32 g;
+	s32 ngroups = 0;
+	s32 gstart[MENUBG_MAX_GLOWS];
+	s32 gend[MENUBG_MAX_GLOWS];
+	u32 gglow1[MENUBG_MAX_GLOWS];
+	u32 gglow2[MENUBG_MAX_GLOWS];
+	u32 total = 0;
 
 	// Move the particles closer, and reset the ones which have gone behind the camera
 	for (i = 0; i < NUM_SUCCESS_PARTICLES; i++) {
 		s32 mult = (i % 5) + 1;
 
 #if VERSION >= VERSION_PAL_BETA
-		g_MenuParticles[i].z += mult * g_Vars.diffframe240freal * speed;
+		particles[i].z += mult * g_Vars.diffframe240freal * speed;
 #else
-		g_MenuParticles[i].z += mult * g_Vars.diffframe240f * speed;
+		particles[i].z += mult * g_Vars.diffframe240f * speed;
 #endif
 
-		if (g_MenuParticles[i].z > 0.0f) {
-			do {
-				g_MenuParticles[i].x = RANDOMFRAC() * 10000.0f - 5000.0f;
-				g_MenuParticles[i].y = RANDOMFRAC() * 10000.0f - 5000.0f;
-			} while (g_MenuParticles[i].x < 640.0f && g_MenuParticles[i].x > -640.0f
-					&& g_MenuParticles[i].y < 480.0f && g_MenuParticles[i].y > -480.0f);
-
-			g_MenuParticles[i].z = -8000.0f - RANDOMFRAC() * 500.0f;
+		if (particles[i].z > 0.0f) {
+			menugfxScatterParticle(&particles[i]);
+			particles[i].z = -8000.0f - RANDOMFRAC() * 500.0f;
 		}
 	}
 
@@ -1867,12 +1867,12 @@ Gfx *menugfxRenderBgSuccess(Gfx *gdl)
 	var8009de90 = -100000;
 	var8009de94 = 100000;
 
-	if (gray) {
-		gdl = menugfxDrawPlane(gdl, -1000, -10, 2000, -10, 0x6060607f, 0x6060607f, MENUPLANE_05);
-		gdl = menugfxDrawPlane(gdl, -1000, viGetHeight() + 10, 2000, viGetHeight() + 10, 0x9090907f, 0x9090907f, MENUPLANE_05);
-	} else {
-		gdl = menugfxDrawPlane(gdl, -1000, -10, 2000, -10, 0x0000947f, 0x0000947f, MENUPLANE_10);
-		gdl = menugfxDrawPlane(gdl, -1000, viGetHeight() + 10, 2000, viGetHeight() + 10, 0x6200947f, 0x6200947f, MENUPLANE_06);
+	{
+		s32 top = -10 + cfg->hazetopinset;
+		s32 bottom = viGetHeight() + 10 - cfg->hazebottominset;
+
+		gdl = menugfxDrawPlane(gdl, -1000, top, 2000, top, cfg->hazetop, cfg->hazetop, topplane);
+		gdl = menugfxDrawPlane(gdl, -1000, bottom, 2000, bottom, cfg->hazebottom, cfg->hazebottom, bottomplane);
 	}
 
 	// Prepare stuff for drawing the particles
@@ -1899,74 +1899,69 @@ Gfx *menugfxRenderBgSuccess(Gfx *gdl)
 
 	gSPMatrix(gdl++, osVirtualToPhysical(modelmtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
-	colours = gfxAllocateColours(20);
-
-	if (gray) {
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[0].word = PD_BE32(0xffffff00 | ((5 - j) * 127u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[1].word = PD_BE32(0xaaaaaa00 | ((5 - j) * 16u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[2].word = PD_BE32(0xffffff00 | ((5 - j) * 127u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[3].word = PD_BE32(0xaaaaaa00 | ((5 - j) * 16u / 5));
-			ptr += 4;
-			j++;
-		}
-	} else {
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[0].word = PD_BE32(0xffffff00 | ((5 - j) * 127u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[1].word = PD_BE32(0xaaaaff00 | ((5 - j) * 16u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			ptr[2].word = PD_BE32(0xffffff00 | ((5 - j) * 127u / 5));
-			ptr += 4;
-			j++;
-		}
-
-		for (j = 0, ptr = colours; j < 5;) {
-			if (colours);
-			ptr[3].word = PD_BE32(0xffaaff00 | ((5 - j) * 16u / 5));
-			ptr += 4;
-			j++;
+	// The stars are drawn in runs, one colour table per run. Without a share
+	// there is one run and glows A and B alternate, as vanilla. With one, each
+	// weighted entry takes a run of stars in proportion to its weight.
+	if (share) {
+		for (k = 0; k < share->count && k < MENUBG_MAX_GLOWS; k++) {
+			total += share->weight[k];
 		}
 	}
 
-	{
+	if (total > 0) {
+		u64 acc = 0;
+		s32 prev = 0;
+
+		for (k = 0; k < share->count && k < MENUBG_MAX_GLOWS; k++) {
+			s32 end;
+
+			acc += share->weight[k];
+			end = (s32)(acc * NUM_SUCCESS_PARTICLES / total);
+
+			if (end > prev && share->colour[k]) {
+				gstart[ngroups] = prev;
+				gend[ngroups] = end;
+				gglow1[ngroups] = *share->colour[k];
+				gglow2[ngroups] = *share->colour[k];
+				ngroups++;
+			}
+
+			prev = end;
+		}
+	} else {
+		gstart[0] = 0;
+		gend[0] = NUM_SUCCESS_PARTICLES;
+		gglow1[0] = cfg->starglow1;
+		gglow2[0] = cfg->starglow2;
+		ngroups = 1;
+	}
+
+	for (g = 0; g < ngroups; g++) {
 		struct coord pos;
 		u32 stack[5];
+
+		colours = gfxAllocateColours(20);
+
+		// four colours per depth ring, five rings, alpha falling off with depth.
+		// 0 and 2 are the core, 1 and 3 the two glows.
+		for (j = 0, ptr = colours; j < 5; j++, ptr += 4) {
+			ptr[0].word = PD_BE32((cfg->starcore & 0xffffff00) | ((5 - j) * 127u / 5));
+			ptr[1].word = PD_BE32((gglow1[g] & 0xffffff00) | ((5 - j) * 16u / 5));
+			ptr[2].word = PD_BE32((cfg->starcore & 0xffffff00) | ((5 - j) * 127u / 5));
+			ptr[3].word = PD_BE32((gglow2[g] & 0xffffff00) | ((5 - j) * 16u / 5));
+		}
 
 		gSPColor(gdl++, osVirtualToPhysical(colours), 20);
 
 		// Draw the particles
-		for (i = NUM_SUCCESS_PARTICLES - 1; i >= 0; i--) {
+		for (i = gend[g] - 1; i >= gstart[g]; i--) {
 			s32 s3 = 0;
 			f32 sine = sinf(f0 * M_BADTAU + M_BADTAU * (i / 15.0f));
 			f32 cosine = cosf(f0 * M_BADTAU + M_BADTAU * (i / 15.0f));
 
-			pos.x = g_MenuParticles[i].x;
-			pos.y = g_MenuParticles[i].y;
-			pos.z = g_MenuParticles[i].z;
+			pos.x = particles[i].x;
+			pos.y = particles[i].y;
+			pos.z = particles[i].z;
 
 			if (pos.z < -6600.0f) {
 				s3 = -(pos.f[2] + 6600.0f) / 1400.0f * 5.0f;
@@ -2014,6 +2009,95 @@ Gfx *menugfxRenderBgSuccess(Gfx *gdl)
 	}
 
 	gdl = func0f0d479c(gdl);
+
+	return gdl;
+}
+
+Gfx *menugfxRenderBgSuccess(Gfx *gdl)
+{
+	struct menubgstars cfg = { 5.0f, 0x0000947f, 0x6200947f, 0xffffff00, 0xaaaaff00, 0xffaaff00, 0, 0, 0 };
+	s32 topplane = MENUPLANE_10;
+	s32 bottomplane = MENUPLANE_06;
+
+	if (g_StageIndex == STAGEINDEX_DEFENSE) {
+		cfg.speed = 2.0f;
+		cfg.hazetop = 0x6060607f;
+		cfg.hazebottom = 0x9090907f;
+		cfg.starglow1 = 0xaaaaaa00;
+		cfg.starglow2 = 0xaaaaaa00;
+		topplane = MENUPLANE_05;
+		bottomplane = MENUPLANE_05;
+	}
+
+	// Initialise particles if they haven't been already
+	if (g_MenuParticles == NULL) {
+		g_MenuParticles = (struct coord *) bgunGetGunMem();
+
+		if (g_MenuParticles == NULL) {
+			return gdl;
+		}
+
+		menugfxInitParticles(g_MenuParticles);
+	}
+
+	return menugfxRenderBgStars(gdl, g_MenuParticles, &cfg, topplane, bottomplane, NULL);
+}
+
+/**
+ * MENUBG_SUCCESS_SLOW: the success starfield with its knobs exposed.
+ *
+ * The defaults were tuned in game on team missions (2026-09-23): dimmer
+ * haze, a warm core, and the drug blur on. pd.ini [MenuBg] overrides. Its
+ * particles live in their own static array, not gunmem: gunmem belongs to
+ * whatever stage is loaded and to menu models allocated from its base, so a
+ * bg that can show up outside an endscreen cannot borrow it.
+ */
+const struct menubgstars g_MenuBgSlowStarsDefaults = { 2.0f, 0x333350a0, 0x4b0d39ff, 0xc7bea200, 0xaaaaff00, 0xffaaff00, 144, 0, 0 };
+struct menubgstars g_MenuBgSlowStars = { 2.0f, 0x333350a0, 0x4b0d39ff, 0xc7bea200, 0xaaaaff00, 0xffaaff00, 144, 0, 0 };
+
+static struct coord g_MenuSlowParticles[NUM_SUCCESS_PARTICLES];
+
+struct menubgglowshare g_MenuBgGlowShare;
+void (*g_MenuBgGlowShareFn)(struct menubgglowshare *share) = NULL;
+static bool g_MenuSlowParticlesReady = false;
+
+/**
+ * Start the bg over: fresh particles, and the drug blur drops its feedback so
+ * the first frames don't smear whatever was on screen before.
+ */
+void menugfxResetBgSuccessSlow(void)
+{
+	g_MenuSlowParticlesReady = false;
+
+#ifndef PLATFORM_N64
+	g_BlurFbDirty = true;
+#endif
+}
+
+Gfx *menugfxRenderBgSuccessSlow(Gfx *gdl)
+{
+	if (!g_MenuSlowParticlesReady) {
+		menugfxInitParticles(g_MenuSlowParticles);
+		g_MenuSlowParticlesReady = true;
+	}
+
+	g_MenuBgGlowShare.count = 0;
+
+	if (g_MenuBgGlowShareFn) {
+		g_MenuBgGlowShareFn(&g_MenuBgGlowShare);
+	}
+
+	gdl = menugfxRenderBgStars(gdl, g_MenuSlowParticles, &g_MenuBgSlowStars, MENUPLANE_10, MENUPLANE_06, &g_MenuBgGlowShare);
+
+	if (g_MenuBgSlowStars.blur > 0) {
+		u32 blur = g_MenuBgSlowStars.blur > 230 ? 230 : g_MenuBgSlowStars.blur;
+
+		// bviewDrawMotionBlur latches once per frame and lv resets it in its
+		// tick, which doesn't run on the title. unlatch it here; any world blur
+		// this frame has already drawn under the menu.
+		bviewSetMotionBlur(0);
+		gdl = bviewDrawMotionBlur(gdl, 0xffffffff, blur);
+	}
 
 	return gdl;
 }

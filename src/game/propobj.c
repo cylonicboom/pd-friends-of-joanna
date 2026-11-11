@@ -17718,6 +17718,12 @@ s32 weaponGetPickupAmmoQty(struct weaponobj *weapon)
 		return 0;
 	}
 
+#ifndef PLATFORM_N64
+	if (weapon->ammo_qty > 0) {
+		return weapon->ammo_qty;
+	}
+#endif
+
 	if (g_Vars.normmplayerisrunning) {
 		switch (ammotype) {
 		case AMMOTYPE_PISTOL:       qty = 10;          break;
@@ -18255,6 +18261,7 @@ s32 objTestForPickup(struct prop *prop)
 	// pickupby. This prevents the thrower from picking up their own projectile
 	// within the first second, unless it's immediately bounced or landed.
 	if ((obj->hidden & OBJHFLAG_PROJECTILE) && obj->projectile->pickuptimer240 > 0) {
+
 		if (obj->projectile->pickupby == NULL) {
 			if (obj->projectile->bouncecount == 0) {
 				return TICKOP_NONE;

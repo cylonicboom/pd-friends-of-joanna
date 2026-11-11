@@ -190,6 +190,93 @@ bool g_CreditsScrollStarted = false;
 bool g_CreditsAltTitleRequested = false;
 bool g_CreditsUsingAltTitle = false;
 
+bool g_FojPreCreditsRequested = false;
+bool g_FojCreditsActive = false;
+
+struct fojcredit {
+	u8 more : 1;
+	u8 retain : 2;
+	u8 durationindex : 2;
+	u8 style;
+	const char *text1;
+	const char *text2;
+};
+
+struct fojcredit g_FojCredits[] = {
+	// intro card - slide 1: title alone
+	{ 0, RETAIN_OUT,  0, CREDITSTYLE_CORETEAM, "Friends of Joanna",            "" },
+
+
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Catherine Reprobate",                           "friend of joanna" },
+	// writing
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Raine Stoltenberg",                    "racousous writing"  },
+
+
+	// foslerfer
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Foslerfer",                            "pdz's darkest agent" },
+
+	// PDZ model
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Johnny Thunder",                       "pdz demake when" },
+
+	// external textures
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "rafcq",                       "'external' developments" },
+
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_HEADING1,  "Mikado Dark's faceshoppers", ""   },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "wreck",               "jonaeru" },
+
+	// iamgreaser
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "iamgreaser",                           "rip that chrmask off" },
+
+	// CIA HR manager
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "0x0ada",                               "CIA HR manager" },
+
+	// decomp / port
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Jonaeru",                    "modloader base"  },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Ryan Dwyer",                           "perfect dark decompilation" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "fgsfdsfgs",                            "perfect dark pc port" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_CORETEAM,   "Lua",                                  "TODO" }, // PUC-Rio, vendored runtime
+
+	//
+	// group 1: borrowed engine work
+	{ 1, RETAIN_OUT,  0, CREDITSTYLE_HEADING1,   "Colleagues of Friends of Joanna",                       ""    },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "DabDavis",                             "Murk" },
+
+	// group 2: assets and outside distributions
+	{ 1, RETAIN_OUT,  0, CREDITSTYLE_HEADING1,   "Colleagues of Friends of Joanna",                         ""    },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "JillyJane",                            "Wreck" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Paradox",                              "TimEh" },
+
+	{ 1, RETAIN_IN,   0, CREDITSTYLE_HEADING1,   "Colleagues of Friends of Joanna",                         ""    },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Atari-Dude",                           "\n" },
+
+	//
+	// special thanks
+	{ 1, RETAIN_OUT,  0, CREDITSTYLE_HEADING1,   "special thanks",                              ""    },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Raine Stoltenberg",                             "\n" },
+
+	{ 1, RETAIN_BOTH,  0, CREDITSTYLE_HEADING1,   "special thanks",                              ""    },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "graslu",                             "frozen" },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "N64 Vault",                             "Adzy" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "axdoomer",                             "\n" },
+
+	{ 1, RETAIN_IN,  0, CREDITSTYLE_HEADING1,   "special thanks",                              ""    },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Brett Jones",                             "Dr. Doak" },
+
+
+	// replicant behavioral auditors - slide 1
+	{ 1, RETAIN_OUT,  0, CREDITSTYLE_HEADING1,   "replicant behavioral auditors",                              ""    },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "alkamass",                             "graslu" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "redvox",                               "frozen"  },
+
+	// replicant behavioral auditors - slide 2
+	{ 1, RETAIN_IN,   0, CREDITSTYLE_HEADING1,   "replicant behavioral auditors",                              ""    },
+	{ 1, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Adzy",                                 "Murk" },
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_NAME1,      "Morrigan Aensland-Hill",                                 "Asuka Langley Soryu" },
+
+	// terminator
+	{ 0, RETAIN_NONE, 0, CREDITSTYLE_TERMINATOR, "",                                     "" },
+};
+
 void creditsMap4BgVertices(Vtx *vertices, f32 arg1, f32 arg2, f32 arg3, f32 arg4, f32 arg5, f32 arg6)
 {
 	f32 a = arg2 * sinf(arg1) + arg3 * cosf(arg1);
@@ -1307,9 +1394,22 @@ struct credit *creditGetByRow(s32 row)
 	return &g_Credits[g_CreditsData->creditnum + row];
 }
 
+static struct fojcredit *fojcreditGetByRow(s32 row)
+{
+	s32 index = g_CreditsData->creditnum + row;
+
+	if (index < 0 || index >= (s32)ARRAYCOUNT(g_FojCredits)) {
+		return &g_FojCredits[ARRAYCOUNT(g_FojCredits) - 1];
+	}
+
+	return &g_FojCredits[index];
+}
+
 void creditsTickSlide(void)
 {
-	struct credit *credit = creditGetByRow(0);
+	struct credit *credit = g_FojCreditsActive
+		? (struct credit *)fojcreditGetByRow(0)
+		: creditGetByRow(0);
 	s32 i;
 	f32 durations[] = {4, 8, 12, 16}; // in seconds
 	f32 loadat = durations[credit->durationindex] + 2.0f + 0.142f * (g_CreditsData->numthisslide * 2 - 1);
@@ -1330,13 +1430,21 @@ void creditsTickSlide(void)
 		g_CreditsData->numthisslide = 1;
 
 		do {
-			credit = creditGetByRow(g_CreditsData->numthisslide - 1);
+			credit = g_FojCreditsActive
+				? (struct credit *)fojcreditGetByRow(g_CreditsData->numthisslide - 1)
+				: creditGetByRow(g_CreditsData->numthisslide - 1);
 
 			if (credit->more) {
 				g_CreditsData->numthisslide++;
 			}
 
 			if (credit && credit->style == CREDITSTYLE_TERMINATOR && g_CreditsData->numthisslide == 1) {
+				if (g_FojCreditsActive) {
+					// FOJ pre-credits finished - transition to vanilla credits
+					g_FojCreditsActive = false;
+					credit = NULL;
+					creditsResetSlides();
+				} else {
 				// Reached the end of the slides list
 				g_CreditsData->creditnum = 0;
 
@@ -1349,7 +1457,8 @@ void creditsTickSlide(void)
 				g_CreditsData->unk4208 = 0;
 
 				musicEndMenu();
-				musicStartPrimary(0);
+					musicStartPrimaryWithReason(0, 1);
+				}
 			}
 		} while (credit && credit->more && g_CreditsData->numthisslide < 4);
 
@@ -1386,6 +1495,12 @@ Gfx *creditsDrawSlide(Gfx *gdl)
 	// Iterate the credits on this slide and populate the arrays
 	for (i = 0; i < g_CreditsData->numthisslide; i++) {
 		index = i * 2;
+		if (g_FojCreditsActive) {
+			struct fojcredit *fc = fojcreditGetByRow(i);
+			credits[i] = (struct credit *)fc;
+			texts[index + 0] = (char *)fc->text1;
+			texts[index + 1] = (char *)fc->text2;
+		} else {
 		credits[i] = creditGetByRow(i);
 
 		if (credits[i] == NULL) {
@@ -1397,6 +1512,7 @@ Gfx *creditsDrawSlide(Gfx *gdl)
 
 		texts[index + 0] = langGet(credits[i]->text1);
 		texts[index + 1] = langGet(credits[i]->text2);
+		}
 
 		// Choose first font
 		switch (credits[i]->style) {
@@ -1973,6 +2089,12 @@ void creditsReset(void)
 		g_CreditsData->blacktimer60 = TICKS(1140);
 	}
 
+	g_FojCreditsActive = g_FojPreCreditsRequested;
+
+	if (g_FojPreCreditsRequested) {
+		g_FojPreCreditsRequested = false;
+	}
+
 	playerConfigureVi();
 }
 
@@ -1983,4 +2105,13 @@ void creditsReset(void)
 void creditsRequestAltTitle(void)
 {
 	g_CreditsAltTitleRequested = true;
+}
+
+/**
+ * Instruct the credits system to play the Friends of Joanna pre-credits
+ * before the main Perfect Dark credits sequence.
+ */
+void creditsRequestFojPreCredits(void)
+{
+	g_FojPreCreditsRequested = true;
 }

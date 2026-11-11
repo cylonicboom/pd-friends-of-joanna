@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""fsplit — snapshot partition of BASE..TIP into a stack of component layers.
+
+The diff BASE→TIP is cut into hunks with whitespace-insensitive alignment, so
+an indentation-only change is never a hunk. Hunks from one diff are disjoint:
+any subset of them applies cleanly to BASE. A layer is BASE plus every hunk
+whose bucket sits at or below it in the stack.
+
+Each hunk is keyed by the C unit that encloses it (function, struct, macro,
+typedef or other top-level declaration — via tree-sitter, same parser fdiff
+uses), so adjudication happens per function, the way fdiff reads a tree.
+
+  fsplit hunks  BASE TIP [-- paths...]           TSV of every hunk, with unit key and default bucket
+  fsplit apply  BASE TIP MAP STACK LAYER OUTDIR  write the files of LAYER (bucket name) into OUTDIR
+  fsplit check  BASE TIP MAP STACK               every hunk bucketed exactly once? unknown buckets?
+  fsplit normal BASE TIP CHECKOUT                rewrite a checkout of TIP in place: TIP with BASE's spelling of every line equal under -w
+                                                 (the whitespace renormalise; == apply at the top layer)
+
+MAP   tsv: path <TAB> unit <TAB> bucket [<TAB> note]
+      unit is `*` (whole file), a unit key from `fsplit hunks` (e.g. fn:mpInit, struct:player,
+      macro:MAX_PLAYERS, top@fn:foo for a non-unit hunk following fn:foo), or `#<hunk-id>`.
+      Most specific wins: #hunk > unit key > `*`. Path may be a glob (fnmatch) for `*` rows.
+STACK one bucket name per line, bottom first (e.g. ext-ini … fojo).
+Hunk ids are `<tip-start-line>` (or `d<base-start>` for pure deletions) within the path, stable
+for a fixed BASE/TIP pair.
+
+Binary files and files added/deleted whole are single hunks keyed `*`.
+"""
+import difflib, fnmatch, os, re, subprocess, sys
+
+def git(*a, binary=False):
+    r = subprocess.run(['git', *a], capture_output=True)
+    if r.returncode:
+        raise SystemExit(f'git {" ".join(a)}: {r.stderr.decode(errors="replace")}')
+    return r.stdout if binary else r.stdout.decode('utf-8', errors='surrogateescape')
+
+def blob(rev, path):
+    r = subprocess.run(['git', 'show', f'{rev}:{path}'], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+def changed(base, tip, paths=()):
+    out = git('diff', '--no-renames', '--name-status', '-z', base, tip, '--', *paths)
+    f = out.split('\0')
+    return [(f[i], f[i + 1]) for i in range(0, len(f) - 1, 2)]
+
+def is_binary(b):
+    return b is not None and b'\0' in b[:8192]
+
+def norm(l):
+    return re.sub(r'\s+', '', l)
+
+# ---- unit keys via tree-sitter ---------------------------------------------
+_parser = None
+def parser():
+    global _parser
+    if _parser is None:
+        try:
+            import tree_sitter_c as tsc, tree_sitter as ts
+            _parser = ts.Parser(ts.Language(tsc.language()))
+        except Exception:
+            _parser = False
+    return _parser
+
+def _name(node, src):
+    def find(n, types):
+        if n.type in types:
+            return n
+        for c in n.children:
+            r = find(c, types)
+            if r:
+                return r
+        return None
+    t = node.type
+    if t == 'function_definition':
+        d = node.child_by_field_name('declarator')
+        while d is not None and d.type not in ('identifier',):
+            d = d.child_by_field_name('declarator') or find(d, ('identifier',))
+            if d is not None and d.type == 'identifier':
+                break
+        return 'fn:' + (src[d.start_byte:d.end_byte].decode(errors='replace') if d else '?')
+    if t in ('preproc_def', 'preproc_function_def'):
+        n = node.child_by_field_name('name')
+        return 'macro:' + src[n.start_byte:n.end_byte].decode(errors='replace')
+    if t == 'type_definition':
+        d = node.child_by_field_name('declarator')
+        i = find(d, ('type_identifier', 'identifier')) if d else None
+        return 'typedef:' + (src[i.start_byte:i.end_byte].decode(errors='replace') if i else '?')
+    if t in ('struct_specifier', 'union_specifier', 'enum_specifier'):
+        n = node.child_by_field_name('name')
+        return t.split('_')[0] + ':' + (src[n.start_byte:n.end_byte].decode(errors='replace') if n else '?')
+    if t == 'declaration':
+        d = node.child_by_field_name('declarator')
+        i = find(d, ('identifier',)) if d else None
+        if i is not None:
+            return 'decl:' + src[i.start_byte:i.end_byte].decode(errors='replace')
+        s = find(node, ('struct_specifier', 'union_specifier', 'enum_specifier'))
+        if s is not None:
+            return _name(s, src)
+    if t == 'preproc_include':
+        return 'include'
+    return None
+
+def unit_spans(data):
+    """[(start_line0, end_line0_exclusive, key)] for top-level units.
+
+    Line scanner over brace depth, not a parser: the decomp's macros (GLOBAL_ASM,
+    attribute soup, u32 tables) make tree-sitter emit ERROR nodes that swallow
+    whole functions. A depth-0 `{...}` block is a unit, named from the header line
+    that opened it; `#define X` is macro:X. Comments and strings are skipped."""
+    if data is None:
+        return []
+    lines = data.decode('utf-8', errors='replace').splitlines()
+    spans, depth, start, header = [], 0, None, ''
+    in_c = False
+    hdr_start = None
+    for i, raw in enumerate(lines):
+        line = raw
+        # strip comments / strings (approximate, enough for brace counting)
+        out, j, n = [], 0, len(line)
+        while j < n:
+            if in_c:
+                k = line.find('*/', j)
+                if k < 0: j = n; break
+                in_c = False; j = k + 2; continue
+            ch = line[j]
+            if line.startswith('/*', j): in_c = True; j += 2; continue
+            if line.startswith('//', j): break
+            if ch in '"\'':
+                q = ch; j += 1
+                while j < n and line[j] != q:
+                    j += 2 if line[j] == '\\' else 1
+                j += 1; continue
+            out.append(ch); j += 1
+        code = ''.join(out)
+        if depth == 0:
+            m = re.match(r'\s*#\s*define\s+(\w+)', code)
+            if m:
+                e = i + 1
+                while e - 1 < len(lines) and lines[e - 1].rstrip().endswith('\\'): e += 1
+                spans.append((i, e, 'macro:' + m.group(1)))
+            elif code.strip() and not code.lstrip().startswith('#'):
+                if hdr_start is None: hdr_start = i
+                header += ' ' + code
+        for ch in code:
+            if ch == '{':
+                if depth == 0: start = hdr_start if hdr_start is not None else i
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0 and start is not None:
+                    spans.append((start, i + 1, _key_from_header(header)))
+                    start, header, hdr_start = None, '', None
+                    if code.rstrip().endswith(';'): pass
+        if depth == 0 and code.rstrip().endswith(';') and start is None:
+            if hdr_start is not None and header.strip():
+                k = _key_from_header(header, decl=True)
+                spans.append((hdr_start, i + 1, k))
+            header, hdr_start = '', None
+        if depth < 0: depth = 0
+    return spans
+
+_KW = {'if', 'while', 'for', 'switch', 'return', 'sizeof', 'defined', 'GLOBAL_ASM', 'ALIGNED16'}
+def _key_from_header(h, decl=False):
+    h = ' '.join(h.split())
+    m = re.match(r'(?:typedef\s+)?(struct|union|enum)\s+(\w+)\s*\{', h)
+    if m and not h.startswith('typedef'):
+        return f'{m.group(1)}:{m.group(2)}'
+    if h.startswith('typedef'):
+        m = re.search(r'\}\s*\*?\s*(\w+)\s*;?\s*$', h) or re.search(r'(\w+)\s*(?:\[[^]]*\])*\s*;\s*$', h)
+        return 'typedef:' + (m.group(1) if m else '?')
+    pre = h.split('=')[0] if '=' in h.split('(')[0] else h
+    if '(' in pre and '=' not in h.split('(')[0]:
+        names = [x for x in re.findall(r'(\w+)\s*\(', pre) if x not in _KW]
+        if names:
+            return ('decl:' if decl else 'fn:') + names[0]
+    m = re.search(r'(\w+)\s*(?:\[[^]]*\])*\s*(?:=|;|\{|$)', pre.split('{')[0].strip())
+    return 'decl:' + (m.group(1) if m else '?')
+
+def key_for(spans, lo, hi):
+    """unit key covering line range [lo,hi) (0-based); `top@<prev>` when outside any unit."""
+    best, prev = None, 'head'
+    for s, e, k in spans:
+        if s <= lo < e or (lo <= s < max(hi, lo + 1)):
+            best = k if best is None else best
+            if s <= lo < e:
+                return k
+        if e <= lo:
+            prev = k
+    return best or f'top@{prev}'
+
+# ---- hunks -----------------------------------------------------------------
+def split_lines(b):
+    return b.decode('utf-8', errors='surrogateescape').splitlines(keepends=True)
+
+def file_hunks(base, tip, st, path):
+    """[(hid, i1, i2, j1, j2, key)] ; i = base lines, j = tip lines"""
+    a = blob(base, path) if st != 'A' else None
+    b = blob(tip, path) if st != 'D' else None
+    if st in ('A', 'D') or is_binary(a) or is_binary(b):
+        return a, b, [('*', 0, 0, 0, 0, '*')]
+    al, bl = split_lines(a), split_lines(b)
+    sm = difflib.SequenceMatcher(None, [norm(x) for x in al], [norm(x) for x in bl], autojunk=False)
+    tsp, bsp = unit_spans(b), unit_spans(a)
+    out = []
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == 'equal':
+            continue
+        if j2 > j1:
+            hid, key = str(j1 + 1), key_for(tsp, j1, j2)
+        else:
+            hid, key = f'd{i1 + 1}', key_for(bsp, i1, i2)
+        out.append((hid, i1, i2, j1, j2, key))
+    return a, b, out
+
+def load_map(p):
+    rows = []
+    for ln in open(p):
+        if not ln.strip() or ln.startswith('#'):
+            continue
+        f = ln.rstrip('\n').split('\t')
+        if len(f) < 3:
+            raise SystemExit(f'{p}: bad row: {ln!r}')
+        rows.append((f[0], f[1], f[2]))
+    exact, glob = {}, []
+    for path, unit, bucket in rows:
+        if unit == '*' and any(ch in path for ch in '*?['):
+            glob.append((path, bucket))
+        else:
+            exact[(path, unit)] = bucket
+    return exact, glob
+
+def bucket_of(m, path, hid, key):
+    exact, glob = m
+    for k in ((path, '#' + hid), (path, key), (path, '*')):
+        if k in exact:
+            return exact[k]
+    for g, b in glob:
+        if fnmatch.fnmatch(path, g):
+            return b
+    return None
+
+def load_stack(p):
+    return [l.strip() for l in open(p) if l.strip() and not l.startswith('#')]
+
+def default_bucket(path):
+    return ''
+
+def cmd_hunks(base, tip, paths):
+    print('path\thunk\tunit\tst\tbase_lines\ttip_lines\tadded\tremoved')
+    for st, path in changed(base, tip, paths):
+        _, _, hs = file_hunks(base, tip, st, path)
+        for hid, i1, i2, j1, j2, key in hs:
+            print(f'{path}\t{hid}\t{key}\t{st}\t{i1+1}-{i2}\t{j1+1}-{j2}\t{j2-j1}\t{i2-i1}')
+
+def cmd_check(base, tip, mp, stk):
+    m, stack = load_map(mp), load_stack(stk)
+    bad = unk = n = 0
+    used = {}
+    for st, path in changed(base, tip):
+        _, _, hs = file_hunks(base, tip, st, path)
+        for hid, *_, key in hs:
+            n += 1
+            b = bucket_of(m, path, hid, key)
+            if b is None:
+                bad += 1
+                print(f'UNBUCKETED\t{path}\t#{hid}\t{key}')
+            elif b not in stack:
+                unk += 1
+                print(f'UNKNOWN-BUCKET\t{path}\t#{hid}\t{key}\t{b}')
+            else:
+                used[b] = used.get(b, 0) + 1
+    for b in stack:
+        print(f'bucket\t{b}\t{used.get(b, 0)} hunks', file=sys.stderr)
+    print(f'{n} hunks, {bad} unbucketed, {unk} unknown bucket', file=sys.stderr)
+    return 1 if bad or unk else 0
+
+def write(outdir, path, data):
+    p = os.path.join(outdir, path)
+    os.makedirs(os.path.dirname(p) or '.', exist_ok=True)
+    with open(p, 'wb') as f:
+        f.write(data)
+
+def materialise(base, tip, outdir, want, mode_of, onto_tip=False):
+    """want(path, hid, key) -> bool. Writes changed files; '' content means delete (listed in .fsplit-deleted)."""
+    deleted = []
+    for st, path in changed(base, tip):
+        a, b, hs = file_hunks(base, tip, st, path)
+        if hs and hs[0][0] == '*' and len(hs) == 1 and hs[0][5] == '*':
+            if onto_tip:
+                continue
+            take = want(path, '*', '*')
+            res = (b if take else a)
+            if res is None:
+                deleted.append(path)
+            else:
+                write(outdir, path, res)
+            continue
+        al, bl = split_lines(a), split_lines(b)
+        out, ia = [], 0
+        # walk opcodes again, including equal runs, to keep base spelling of equal lines
+        sm = difflib.SequenceMatcher(None, [norm(x) for x in al], [norm(x) for x in bl], autojunk=False)
+        hmap = {(h[1], h[2], h[3], h[4]): h for h in hs}
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            if op == 'equal':
+                out.extend(al[i1:i2])
+                continue
+            hid, *_, key = hmap[(i1, i2, j1, j2)]
+            out.extend(bl[j1:j2] if want(path, hid, key) else al[i1:i2])
+        write(outdir, path, ''.join(out).encode('utf-8', errors='surrogateescape'))
+    with open(os.path.join(outdir, '.fsplit-deleted'), 'w') as f:
+        f.write(''.join(p + '\n' for p in deleted))
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ('-h', '--help'):
+        print(__doc__); return 0
+    c = argv[1]
+    if c == 'hunks':
+        paths = argv[5:] if len(argv) > 4 and argv[4] == '--' else []
+        cmd_hunks(argv[2], argv[3], paths); return 0
+    if c == 'check':
+        return cmd_check(*argv[2:6])
+    if c == 'normal':
+        base, tip, out = argv[2:5]
+        materialise(base, tip, out, lambda *_: True, None, onto_tip=True); return 0
+    if c == 'apply':
+        base, tip, mp, stk, layer, out = argv[2:8]
+        m, stack = load_map(mp), load_stack(stk)
+        if layer not in stack:
+            raise SystemExit(f'{layer} not in stack')
+        rank = {b: i for i, b in enumerate(stack)}
+        top = rank[layer]
+        def want(path, hid, key):
+            b = bucket_of(m, path, hid, key)
+            if b is None or b not in rank:
+                raise SystemExit(f'unbucketed: {path} #{hid} {key} (run fsplit check)')
+            return rank[b] <= top
+        materialise(base, tip, out, want, None); return 0
+    print(__doc__); return 2
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

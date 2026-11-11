@@ -1,0 +1,17 @@
+{
+  "tag": "friends-of-joanna-v0.3.9.0",
+  "run": "30585537489",
+  "repo": "cylonicboom/pd-friends-of-joanna",
+  "basedir": "basedir",
+  "output_dir": "./release-v0.3.9",
+  "keep_work": false,
+  "win64_bin": null,
+  "linux64_bin": null,
+  "macos_x64_bin": null,
+  "macos_arm64_bin": null,
+  "win64_extra": null,
+  "linux64_extra": null,
+  "macos_x64_extra": null,
+  "macos_arm64_extra": null,
+  "work_dir": null
+}

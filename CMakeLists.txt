@@ -33,6 +33,8 @@ endif()
 # Options
 
 set(ROMID "ntsc-final" CACHE STRING "Which ROM to build an executable for: ntsc-final, pal-final or jpn-final")
+set(DPRINT 0 CACHE BOOL "Enable debug print statements")
+set(FOJO_LOG_DEFAULT 0 CACHE BOOL "Write pd.log without --log (pre-release builds); --no-log opts out")
 option(FORCE_CROSSCOMPILE "Force cross compiling" NO)
 
 # Determine target arch
@@ -176,6 +178,8 @@ add_definitions(
   -DAVOID_UB=1
   -D_LANGUAGE_C=1
   -DPAL=${VERSION_IS_PAL}
+  -DDPRINT=${DPRINT}
+  -DFOJO_LOG_DEFAULT=${FOJO_LOG_DEFAULT}
   -DVERSION=${VERSION}
 )
 
@@ -399,6 +403,7 @@ set(SRC_LIB
   src/lib/rng_c.c
   src/lib/rzip_c.c
   src/lib/snd.c
+  src/lib/sndcue.c
   src/lib/speaker.c
   src/lib/varsinit.c
   src/lib/vi.c
@@ -454,6 +459,25 @@ if(PYTHON3_EXECUTABLE)
     VERBATIM)
   add_custom_target(pd_aiscripts ALL DEPENDS ${AISCRIPT_OUTPUTS})
 
+  # The debugger's ailist names (port/src/imgui_ailistnames.h) come from the
+  # setups' ailists[] tables and AILIST_* defines plus g_GlobalAilists, via
+  # tools/mkailistnames.py. Same arrangement: regenerated when a setup or the
+  # global lists change, the committed copy used without Python. A new setup
+  # file is picked up at the next configure (the glob is evaluated then).
+  set(AILISTNAMES_GEN "${CMAKE_SOURCE_DIR}/tools/mkailistnames.py")
+  set(AILISTNAMES_OUTPUT "${CMAKE_SOURCE_DIR}/port/src/imgui_ailistnames.h")
+  file(GLOB AILISTNAMES_SETUPS "${CMAKE_SOURCE_DIR}/src/setups/*.c")
+  add_custom_command(
+    OUTPUT "${AILISTNAMES_OUTPUT}"
+    COMMAND "${PYTHON3_EXECUTABLE}" "${AILISTNAMES_GEN}" "${CMAKE_SOURCE_DIR}"
+    DEPENDS "${AILISTNAMES_GEN}"
+            "${CMAKE_SOURCE_DIR}/src/game/gailists.c"
+            "${CMAKE_SOURCE_DIR}/src/include/constants.h"
+            ${AILISTNAMES_SETUPS}
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Generating debugger ailist names"
+    VERBATIM)
+  add_custom_target(pd_ailistnames ALL DEPENDS "${AILISTNAMES_OUTPUT}")
 else()
   message(STATUS "python not found: using committed docs/aicommands.md + scripts/ai.lua + port/src/imgui_ailistnames.h")
 endif()
@@ -592,6 +616,9 @@ endif()
 set(BIN_NAME "pd${BIN_REGION}.${TARGET_ARCH}")
 add_executable(pd ${SRC})
 add_dependencies(pd pd_headers versioninfo)
+if(PYTHON3_EXECUTABLE)
+  add_dependencies(pd pd_ailistnames)
+endif()
 if(TARGET pd_setups)
   add_dependencies(pd pd_setups)
 endif()

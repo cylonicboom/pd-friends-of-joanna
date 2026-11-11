@@ -8,6 +8,7 @@
 #include "bss.h"
 #include "naudio/n_sndp.h"
 #include "lib/rzip.h"
+#include "lib/sndcue.h"
 #include "lib/args.h"
 #include "lib/audiomgr.h"
 #include "lib/crash.h"
@@ -77,6 +78,40 @@ ALBank *var80095204;
 struct seqtable *g_SeqTable;
 u32 g_SeqBufferSize;
 ALIGNED16 struct sndcache g_SndCache;
+
+#ifndef PLATFORM_N64
+// fojo: Rare's audio pool sizes, as knobs. Every default below is the number
+// that was already hardcoded here, so a build with no config set behaves
+// exactly as it did before.
+//
+// These are read once, during sndInit, so changing one needs a restart. The
+// audio panel shows what the pools actually got.
+//
+// Why the numbers are small in the first place: on N64 the CPU does not mix
+// audio, it builds a list of Acmds for the RSP, which has 4K of DMEM and a
+// slice of a frame to work in. The port implements every one of those commands
+// in C instead (port/src/mixer.c), so on this side raising a pool costs host
+// CPU per voice and nothing else.
+//
+// alHeapAlloc does not fail -- it bumps a pointer and returns memory it does
+// not have -- so give the heap headroom rather than a tight fit when raising
+// anything that comes out of it, which is all of this.
+s32 g_SndHeapLenKb = 0;        // 0 = the per-version default in sndInit
+s32 g_SndSeqpMaxVoices = 44;   // per sequence player
+s32 g_SndSeqpMaxEvents = 64;
+s32 g_SndSeqBufferKb = 0;      // 0 = MAX_SEQ_SIZE_*; costs this x3, one per slot
+s32 g_SndSynMaxVVoices = 44;   // virtual: notes that can be logically alive
+s32 g_SndSynMaxPVoices = 30;   // physical: notes actually mixed, the real cap
+s32 g_SndSynMaxUpdates = 64;
+
+// What sndInit actually used. Recorded because the knobs above are read once at
+// boot, so the panel can report what the pools came up as rather than what the
+// config currently says -- a change nobody has restarted into shows as a
+// disagreement between the two.
+static s32 g_SndLiveHeapLen;
+static s32 g_SndLivePVoices;
+static s32 g_SndLiveVVoices;
+#endif
 
 const char g_SndGuardString[] = "RUSSES SOUND GUARD STRING";
 const char var70053b3c[] = "Snd: SoundHeaderCacheInit\n";
@@ -1424,6 +1459,11 @@ void seqInit(struct seqinstance *seq)
 	config.debugFlags = 0;
 	config.heap = &g_SndHeap;
 
+#ifndef PLATFORM_N64
+	config.maxVoices = g_SndSeqpMaxVoices;
+	config.maxEvents = g_SndSeqpMaxEvents;
+#endif
+
 	func00030c98(&config);
 
 	if (IS4MB()) {
@@ -1431,6 +1471,12 @@ void seqInit(struct seqinstance *seq)
 	} else {
 		g_SeqBufferSize = MAX_SEQ_SIZE_8MB;
 	}
+
+#ifndef PLATFORM_N64
+	if (g_SndSeqBufferKb > 0) {
+		g_SeqBufferSize = 1024 * (u32)g_SndSeqBufferKb;
+	}
+#endif
 
 	seq->data = alHeapAlloc(&g_SndHeap, 1, g_SeqBufferSize);
 	seq->seqp = alHeapAlloc(&g_SndHeap, 1, sizeof(N_ALCSPlayer));
@@ -1498,6 +1544,15 @@ void sndInit(void)
 		}
 	}
 
+#ifndef PLATFORM_N64
+	// An explicit size wins outright, including over the 4MB subtractions above.
+	if (g_SndHeapLenKb > 0) {
+		heaplen = 1024 * (u32)g_SndHeapLenKb;
+	}
+
+	g_SndLiveHeapLen = (s32)heaplen;
+#endif
+
 	if (!g_SndDisabled) {
 		// Allocate memory for the audio heap,
 		// clear it and give it to the audio library
@@ -1552,6 +1607,16 @@ void sndInit(void)
 		synconfig.maxVVoices = 44;
 		synconfig.maxPVoices = 30;
 		synconfig.maxUpdates = 64;
+
+#ifndef PLATFORM_N64
+		synconfig.maxVVoices = g_SndSynMaxVVoices;
+		synconfig.maxPVoices = g_SndSynMaxPVoices;
+		synconfig.maxUpdates = g_SndSynMaxUpdates;
+
+		g_SndLivePVoices = synconfig.maxPVoices;
+		g_SndLiveVVoices = synconfig.maxVVoices;
+#endif
+
 		synconfig.dmaproc = NULL;
 		synconfig.outputRate = 0;
 		synconfig.heap = &g_SndHeap;
@@ -1878,6 +1943,10 @@ void sndTick(void)
 	union soundnumhack sp50;
 	s32 index;
 	s32 stack;
+
+#ifndef PLATFORM_N64
+	sndcueTick();
+#endif
 
 #if VERSION >= VERSION_NTSC_1_0
 	static s32 g_SndMostEverPlaying2 = -1;
@@ -2243,6 +2312,10 @@ struct sndstate *sndStart(s32 arg0, s16 sound, struct sndstate **handle, s32 vol
 	u16 volume;
 	f32 pitch;
 
+#ifndef PLATFORM_N64
+	sndcueOnSfx((s32)sound);
+#endif
+
 	fxmix = fxmixarg != -1 ? fxmixarg : 0;
 	fxbus = fxbusarg != -1 ? fxbusarg : 1;
 	pan = panarg != -1 ? panarg : AL_PAN_CENTER;
@@ -2571,3 +2644,231 @@ void sndTickUfo(void)
 		}
 	}
 }
+
+// ---------------------------------------------------------------------------
+// fojo: audio debug accessors for the imgui panel.
+//
+// The panel is C++ and pulling PR/n_libaudio.h in there is more trouble than
+// it is worth, so every naudio-internal reach lives on this side of the seam.
+// Slot indices are into g_SeqInstances / g_SeqChannels, 0..2.
+// ---------------------------------------------------------------------------
+
+// defined in naudio/n_csplayer.c:1250 and declared in no header; without this
+// it is an implicit declaration, which the build warns about.
+void func00037634(N_ALCSPlayer *seqp, u8 value);
+
+#define SNDDEBUG_NUM_SLOTS ARRAYCOUNT(g_SeqInstances)
+
+static bool snddebugSlotIsLive(s32 slot)
+{
+	return slot >= 0
+		&& slot < (s32)SNDDEBUG_NUM_SLOTS
+		&& g_SeqInstances[slot].seqp != NULL;
+}
+
+s32 snddebugNumSlots(void)
+{
+	return (s32)SNDDEBUG_NUM_SLOTS;
+}
+
+bool snddebugGetSlot(s32 slot, s32 *tracktype, s32 *tracknum, s32 *volume, s32 *state)
+{
+	if (!snddebugSlotIsLive(slot)) {
+		return false;
+	}
+
+	*tracktype = g_SeqChannels[slot].tracktype;
+	*tracknum = g_SeqInstances[slot].tracknum;
+	*volume = g_SeqInstances[slot].volume;
+	*state = n_alCSPGetState(g_SeqInstances[slot].seqp);
+
+	return true;
+}
+
+/**
+ * Microseconds per MIDI tick. Lower is faster; 488 is the init value.
+ *
+ * Writing this only affects events posted after the write -- already-queued
+ * ones keep their old timing until the sequence catches up. The meta-tempo
+ * path in n_csplayer.c reposts the queue to avoid that; this deliberately does
+ * not, because the repost helper is static there.
+ */
+s32 snddebugGetUspt(s32 slot)
+{
+	return snddebugSlotIsLive(slot) ? g_SeqInstances[slot].seqp->uspt : 0;
+}
+
+void snddebugSetUspt(s32 slot, s32 uspt)
+{
+	if (snddebugSlotIsLive(slot) && uspt > 0) {
+		g_SeqInstances[slot].seqp->uspt = uspt;
+	}
+}
+
+u16 snddebugGetChanMask(s32 slot)
+{
+	return snddebugSlotIsLive(slot) ? g_SeqInstances[slot].seqp->chanMask : 0;
+}
+
+void snddebugSetChanMask(s32 slot, u16 mask)
+{
+	if (snddebugSlotIsLive(slot)) {
+		g_SeqInstances[slot].seqp->chanMask = mask;
+	}
+}
+
+/**
+ * Per-channel volume, sent as a MIDI CC pair. rate is the ramp speed; 0xff is
+ * effectively immediate.
+ */
+void snddebugSetChanVolume(s32 slot, s32 chan, s32 volume, s32 rate)
+{
+	if (snddebugSlotIsLive(slot) && chan >= 0 && chan < 16) {
+		func00039e5c(g_SeqInstances[slot].seqp, chan, (u8)volume, (u8)rate);
+	}
+}
+
+s32 snddebugGetChanVolume(s32 slot, s32 chan)
+{
+	if (snddebugSlotIsLive(slot) && chan >= 0 && chan < 16) {
+		return g_SeqInstances[slot].seqp->chanState[chan].vol;
+	}
+
+	return 0;
+}
+
+/**
+ * Wet-mix bias and scale over the whole sequence player. The per-voice fx mix
+ * is ((chan fxmix & 0x7f) + bias * 127) * scale.
+ */
+f32 snddebugGetWetBias(s32 slot)
+{
+	return snddebugSlotIsLive(slot) ? g_SeqInstances[slot].seqp->unk7c : 0.0f;
+}
+
+void snddebugSetWetBias(s32 slot, f32 bias)
+{
+	if (snddebugSlotIsLive(slot)) {
+		g_SeqInstances[slot].seqp->unk7c = bias;
+	}
+}
+
+f32 snddebugGetWetScale(s32 slot)
+{
+	return snddebugSlotIsLive(slot) ? g_SeqInstances[slot].seqp->unk80 : 1.0f;
+}
+
+void snddebugSetWetScale(s32 slot, f32 scale)
+{
+	if (snddebugSlotIsLive(slot)) {
+		g_SeqInstances[slot].seqp->unk80 = scale;
+	}
+}
+
+/**
+ * Reverb. paramID is (section << 3) | param, params being input, output,
+ * fbcoef, ffcoef, gain, chorusrate, chorusdepth (dead), lpfilt. bus is 0 or 1;
+ * bus 0 is the eight-section reverb, bus 1 has one section.
+ */
+bool snddebugSetFxParam(s32 bus, s32 section, s32 param, s32 value)
+{
+	ALFxRef fx = func0003e540((s16)bus);
+
+	if (fx == NULL || section < 0 || param < 0 || param > 7) {
+		return false;
+	}
+
+	n_alSynSetFXParam(fx, (s16)((section << 3) | param), &value);
+
+	return true;
+}
+
+/**
+ * Cap on simultaneous sequence voices. Compiled but never called by the game.
+ */
+void snddebugSetVoiceCap(s32 slot, s32 cap)
+{
+	if (snddebugSlotIsLive(slot) && cap >= 0 && cap <= 255) {
+		func00037634(g_SeqInstances[slot].seqp, (u8)cap);
+	}
+}
+
+u16 snddebugGetSfxVolume(void)
+{
+	return g_SfxVolume;
+}
+
+s32 snddebugCountSfxVoices(s32 *numfree, s32 *numalloced)
+{
+	s16 free = 0;
+	s16 alloced = 0;
+	u16 total = sndpCountStates(&free, &alloced);
+
+	*numfree = free;
+	*numalloced = alloced;
+
+	return total;
+}
+
+#ifndef PLATFORM_N64
+/**
+ * Tick position of the sequence a slot is playing.
+ *
+ * Deliberately not seqp->curTime, which is ALMicroTime: n_csplayer.c rewrites
+ * uspt on every tempo event, so microseconds only convert to ticks until the
+ * music changes speed. lastTicks on the sequence is the counter that survives
+ * that, and alCSeqGetTicks already returns it.
+ */
+s32 snddebugGetTicks(s32 slot)
+{
+	if (!snddebugSlotIsLive(slot) || g_SeqInstances[slot].seqp->target == NULL) {
+		return 0;
+	}
+
+	return alCSeqGetTicks(g_SeqInstances[slot].seqp->target);
+}
+
+/**
+ * Ticks per quarter note for that sequence -- its grid resolution, chosen by
+ * whoever authored it. Stored as its reciprocal, so this inverts it back.
+ */
+s32 snddebugGetTicksPerQuarter(s32 slot)
+{
+	f32 qnpt;
+
+	if (!snddebugSlotIsLive(slot) || g_SeqInstances[slot].seqp->target == NULL) {
+		return 0;
+	}
+
+	qnpt = g_SeqInstances[slot].seqp->target->qnpt;
+
+	if (qnpt <= 0.0f) {
+		return 0;
+	}
+
+	return (s32)((1.0f / qnpt) + 0.5f);
+}
+
+// Length of the per-frame Acmd list. Lives in audiomgr.c and, like several
+// naudio globals, is declared in no header.
+extern s32 var800918ec;
+
+/**
+ * What the audio pools actually came up as at boot, and how much of the heap
+ * they took.
+ *
+ * alHeapAlloc only bumps `cur` and never fails, so used running up to total is
+ * the warning and used exceeding it is memory the heap does not own. The guard
+ * string at the base of the heap (checked in sndTick) is the other half of the
+ * same story.
+ */
+void snddebugGetPools(struct snddebugpools *out)
+{
+	out->heapused = (s32)(g_SndHeap.cur - g_SndHeap.base);
+	out->heaptotal = g_SndLiveHeapLen;
+	out->pvoices = g_SndLivePVoices;
+	out->vvoices = g_SndLiveVVoices;
+	out->seqbuffer = (s32)g_SeqBufferSize;
+	out->acmdlen = var800918ec;
+}
+#endif

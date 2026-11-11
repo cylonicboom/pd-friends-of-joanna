@@ -12,6 +12,7 @@
 #include "utils.h"
 #include "system.h"
 #include "fs.h"
+#include "imgui_overlay.h"
 
 // game side: seat liveness and seat -> pad (hotjoin.c)
 extern s32 hotjoinKbmSeat(s32 want);
@@ -41,6 +42,7 @@ static SDL_GameController *pads[INPUT_MAX_CONTROLLERS];
 #define CONTROLLERCFG_DEFAULT { \
 	.rumbleOn = 0, \
 	.rumbleScale = 0.5f, \
+	.rumbleShake = RUMBLESHAKE_OFF, \
 	.axisMap = { \
 		{ SDL_CONTROLLER_AXIS_LEFTX,  SDL_CONTROLLER_AXIS_LEFTY  }, \
 		{ SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY }, \
@@ -56,6 +58,7 @@ static SDL_GameController *pads[INPUT_MAX_CONTROLLERS];
 static struct controllercfg {
 	s32 rumbleOn;
 	f32 rumbleScale;
+	s32 rumbleShake;
 	u32 axisMap[2][2];
 	f32 sens[4];
 	s32 deadzone[4];
@@ -140,7 +143,7 @@ static const char *ckNames[CK_TOTAL_COUNT] = {
 	"ACCEPT_BUTTON",
 	"CANCEL_BUTTON",
 	"CK_0040",
-	"CK_0080",
+	"DROPITEM_BUTTON",
 	"CK_0100",
 	"CK_0200",
 	"CK_0400",
@@ -229,8 +232,11 @@ void inputSetDefaultKeyBinds(s32 cidx, s32 n64mode)
 		{ CK_STICK_YPOS,    SDL_SCANCODE_UP,     0                   },
 		{ CK_4000,          SDL_SCANCODE_LSHIFT, 0                   },
 		{ CK_2000,          SDL_SCANCODE_LCTRL,  0                   },
-		{ CK_ACCEPT,        SDL_SCANCODE_RETURN, SDL_SCANCODE_E      },
-		{ CK_CANCEL,        VK_MOUSE_RIGHT,      0                   },
+		{ CK_1000,          SDL_SCANCODE_SPACE,  0                   },
+		{ CK_0800,          SDL_SCANCODE_C,      0                   },
+		{ CK_0400,          SDL_SCANCODE_V,      0                   },
+		{ CK_DROPITEM,      SDL_SCANCODE_G,      0                   },
+		{ CK_0040,          SDL_SCANCODE_T,      0                   }
 	};
 
 	static const u32 pcjoybinds[][2] = {
@@ -243,13 +249,14 @@ void inputSetDefaultKeyBinds(s32 cidx, s32 n64mode)
 		{ CK_RTRIG,  VK_JOY1_LTRIG - VK_JOY1_BEGIN       },
 		{ CK_ZTRIG,  VK_JOY1_RTRIG - VK_JOY1_BEGIN       },
 		{ CK_START,  SDL_CONTROLLER_BUTTON_START         },
-		{ CK_C_D,    SDL_CONTROLLER_BUTTON_DPAD_DOWN     },
-		{ CK_C_U,    SDL_CONTROLLER_BUTTON_DPAD_UP       },
-		{ CK_C_R,    SDL_CONTROLLER_BUTTON_DPAD_RIGHT    },
-		{ CK_C_L,    SDL_CONTROLLER_BUTTON_DPAD_LEFT     },
+		{ CK_0100,   SDL_CONTROLLER_BUTTON_DPAD_UP       },
 		{ CK_ACCEPT, SDL_CONTROLLER_BUTTON_A             },
 		{ CK_CANCEL, SDL_CONTROLLER_BUTTON_B             },
 		{ CK_8000,   SDL_CONTROLLER_BUTTON_LEFTSTICK     },
+		{ CK_1000,   SDL_CONTROLLER_BUTTON_BACK          },
+		{ CK_0800,   SDL_CONTROLLER_BUTTON_RIGHTSTICK    },
+		{ CK_DROPITEM, SDL_CONTROLLER_BUTTON_DPAD_DOWN   },
+		{ CK_0040,   SDL_CONTROLLER_BUTTON_BACK,         } // blinking
 	};
 
 	static const u32 n64kbbinds[][3] = {
@@ -489,6 +496,42 @@ static inline void inputInitAllControllers(void)
 
 static int inputEventFilter(void *data, SDL_Event *event)
 {
+	// fojOS's bind capture: while the overlay is up, keyboard and mouse stop
+	// here (below), so the press that should become the bind would never reach
+	// lastKey. Record it first. The overlay skips these events while capturing
+	// (imguiOverlayProcessEvent) and the game's polling is gated on the overlay,
+	// so nothing else acts on the press. Pad buttons are never gated and reach
+	// lastKey through the normal path.
+	if (bindCaptureUntil && (s32)(bindCaptureUntil - SDL_GetTicks()) > 0) {
+		switch (event->type) {
+		case SDL_KEYDOWN:
+			if (!event->key.repeat && !lastKey) {
+				lastKey = VK_KEYBOARD_BEGIN + event->key.keysym.scancode;
+			}
+			return 0;
+		case SDL_MOUSEBUTTONDOWN:
+			if (!lastKey) {
+				lastKey = VK_MOUSE_BEGIN - 1 + event->button.button;
+			}
+			return 0;
+		case SDL_MOUSEWHEEL:
+			if (!lastKey && event->wheel.y) {
+				lastKey = (event->wheel.y < 0) + VK_MOUSE_WHEEL_UP;
+			}
+			return 0;
+		}
+	}
+
+	if ((event->type == SDL_KEYDOWN || event->type == SDL_KEYUP)
+			&& imguiOverlayCapturesKeyboard()) {
+		return 0;
+	}
+	if ((event->type == SDL_MOUSEWHEEL || event->type == SDL_MOUSEBUTTONDOWN
+			|| event->type == SDL_MOUSEBUTTONUP || event->type == SDL_MOUSEMOTION)
+			&& imguiOverlayCapturesMouse()) {
+		return 0;
+	}
+
 	switch (event->type) {
 		case SDL_CONTROLLERDEVICEADDED:
 			for (s32 i = firstController; i < INPUT_MAX_CONTROLLERS; ++i) {
@@ -878,7 +921,6 @@ s32 inputInit(void)
 		// the two hints below enable Rumble and Motion Sensor for PS4/5 pads connected via bluetooth
 		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
 		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
-		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 #endif
 #if SDL_VERSION_ATLEAST(2, 23, 2)
 		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");
@@ -888,9 +930,6 @@ s32 inputInit(void)
 #endif
 #if SDL_VERSION_ATLEAST(2, 26, 0)
 		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_WII, "1");
-#endif
-#if SDL_VERSION_ATLEAST(2, 30, 0)
-		SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAMDECK, "1");
 #endif
 	}
 	if (useRawInput) {
@@ -1259,6 +1298,16 @@ static inline void inputUpdateMouse(void)
 {
 	s32 mx, my;
 	mouseButtons = SDL_GetMouseState(&mx, &my);
+	if (imguiOverlayCapturesMouse()) {
+		mouseButtons = 0;
+		mouseWheel = 0;
+		SDL_GetRelativeMouseState(NULL, NULL);
+		mouseDX = 0;
+		mouseDY = 0;
+		mouseX = mx;
+		mouseY = my;
+		return;
+	}
 
 	if (mouseWheel > 0) {
 		mouseButtons |= WHEEL_UP_MASK;
@@ -1365,6 +1414,26 @@ f32 inputRumbleGetStrength(s32 cidx)
 void inputRumbleSetStrength(s32 cidx, f32 val)
 {
 	padsCfg[cidx].rumbleScale = val;
+}
+
+// Callers pass pak device numbers, which run past the controller count for
+// the second pad of a dual-pad control mode; those have no setting of their own.
+s32 inputRumbleGetShakeMode(s32 cidx)
+{
+	if (cidx < 0 || cidx >= INPUT_MAX_CONTROLLERS) {
+		return RUMBLESHAKE_OFF;
+	}
+
+	return padsCfg[cidx].rumbleShake;
+}
+
+void inputRumbleSetShakeMode(s32 cidx, s32 mode)
+{
+	if (cidx < 0 || cidx >= INPUT_MAX_CONTROLLERS || mode < RUMBLESHAKE_OFF || mode > RUMBLESHAKE_BOTH) {
+		return;
+	}
+
+	padsCfg[cidx].rumbleShake = mode;
 }
 
 s32 inputControllerMask(void)
@@ -1568,11 +1637,17 @@ const u32 *inputKeyGetBinds(s32 idx, u32 ck)
 s32 inputKeyPressed(u32 vk)
 {
 	if (vk >= VK_KEYBOARD_BEGIN && vk < VK_MOUSE_BEGIN) {
+		if (imguiOverlayCapturesKeyboard()) {
+			return 0;
+		}
 		const u8 *state = SDL_GetKeyboardState(NULL);
 		return state[vk - VK_KEYBOARD_BEGIN];
 	}
 
 	if (vk >= VK_MOUSE_BEGIN && vk < VK_JOY_BEGIN) {
+		if (imguiOverlayCapturesMouse()) {
+			return 0;
+		}
 		return (mouseButtons & SDL_BUTTON(vk - VK_MOUSE_BEGIN + 1)) != 0;
 	}
 
@@ -1793,6 +1868,23 @@ void inputClearLastKey(void)
 	lastKey = 0;
 }
 
+// Must be called every frame the capture is wanted. It lapses on its own a
+// quarter second after the last call, so a panel that stops drawing mid-capture
+// cannot leave the keyboard and mouse swallowed.
+void inputArmBindCapture(void)
+{
+	bindCaptureUntil = SDL_GetTicks() + 250;
+
+	if (!bindCaptureUntil) {
+		bindCaptureUntil = 1;
+	}
+}
+
+void inputDisarmBindCapture(void)
+{
+	bindCaptureUntil = 0;
+}
+
 s32 inputGetLastKey(void)
 {
 	return lastKey;
@@ -1907,6 +1999,9 @@ s32 inputIsTextInputActive(void)
 
 u32 inputGetKeyModState(void)
 {
+	if (imguiOverlayCapturesKeyboard()) {
+		return 0;
+	}
 	return SDL_GetModState();
 }
 
@@ -1928,6 +2023,7 @@ PD_CONSTRUCTOR static void inputConfigInit(void)
 	for (s32 c = 0; c < MAXCONTROLLERS; ++c) {
 		secname[12] = '1' + c;
 		configRegisterFloat(strFmt("%s.RumbleScale", secname), &padsCfg[c].rumbleScale, 0.f, 1.f);
+		configRegisterInt(strFmt("%s.RumbleShake", secname), &padsCfg[c].rumbleShake, RUMBLESHAKE_OFF, RUMBLESHAKE_BOTH);
 		configRegisterInt(strFmt("%s.LStickDeadzoneX", secname), &padsCfg[c].deadzone[0], 0, 32767);
 		configRegisterInt(strFmt("%s.LStickDeadzoneY", secname), &padsCfg[c].deadzone[1], 0, 32767);
 		configRegisterInt(strFmt("%s.RStickDeadzoneX", secname), &padsCfg[c].deadzone[2], 0, 32767);

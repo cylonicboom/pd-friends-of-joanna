@@ -64,6 +64,121 @@
 #include "textrace.h"
 #include "system.h"
 
+#ifndef PLATFORM_N64
+// NAMEDIAG (#352) - temporary probe, drop before release. stdout, one
+// fflush per line, same convention as BRIEFDIAG.
+#include <stdio.h>
+extern struct menudialogdef g_TmTitleProfileSelectMenu;
+extern struct menudialogdef g_MpPlayerNameMenuDialog;
+static const char *namediagDialogName(struct menudialogdef *d)
+{
+	if (d == &g_TmTitleProfileSelectMenu) return "picker";
+	if (d == &g_MpPlayerNameMenuDialog) return "keyboard";
+	return "other";
+}
+#define NAMEDIAG(...) do { printf("NAMEDIAG: " __VA_ARGS__); printf("\n"); fflush(stdout); } while (0)
+
+// DLGDIAG (#398) - temporary probe: every menu's stack of dialogs, to pd.log.
+// For the title picker and Load Player drawing on top of each other.
+void menuDiagDumpDialogs(const char *why)
+{
+	for (s32 m = 0; m < MAX_PLAYERS; m++) {
+		struct menu *menu = &g_Menus[m];
+
+		if (menu->depth == 0 && menu->curdialog == NULL) {
+			continue;
+		}
+
+		sysLogPrintf(LOG_NOTE, "DLGDIAG: %s f=%d mpnum=%d root=%d menu=%d depth=%d numdialogs=%d cur=%p",
+				why, g_Vars.lvframenum, g_MpPlayerNum, (s32)g_MenuData.root, m,
+				(s32)menu->depth, (s32)menu->numdialogs, (void *)menu->curdialog);
+
+		for (s32 i = 0; i < menu->depth; i++) {
+			struct menulayer *layer = &menu->layers[i];
+
+			for (s32 j = 0; j < layer->numsiblings; j++) {
+				struct menudialog *d = layer->siblings[j];
+
+				sysLogPrintf(LOG_NOTE, "DLGDIAG:   menu=%d layer=%d sib=%d %p %s def=%p type=%d type2=%d frac=%.2f state=%d x=%d y=%d w=%d h=%d%s",
+						m, i, j, (void *)d, namediagDialogName(d->definition), (void *)d->definition,
+						(s32)d->type, (s32)d->type2, (f64)d->transitionfrac, (s32)d->state,
+						(s32)d->x, (s32)d->y, (s32)d->width, (s32)d->height,
+						d == menu->curdialog ? " CUR" : "");
+			}
+		}
+	}
+}
+
+// MENUWATCH (#364) - temporary probe, drop before release. The briefing
+// crash log showed g_Menus[0].menumodel.allocstart/alloclen correct at
+// menuReset and trashed by accept-mission, ~20 min of CI later, with the
+// other three menus untouched. This logs the first tick either field
+// changes, with the dialog stacks, so the next run names the frame and
+// the stack instead of the symptom. Legit writers (menuReset, the lazy
+// alloc, endscreen) log too; that is the timeline.
+static uintptr_t g_MenuWatchStart[MAX_PLAYERS];
+static u32 g_MenuWatchLen[MAX_PLAYERS];
+
+static const char *menuWatchTitle(struct menudialogdef *def)
+{
+	// text ids only - a title can also be a handler, and this runs every tick
+	if (def && def->title && def->title < 0x5a00) {
+		const char *t = langGet(def->title);
+		return t ? t : "?";
+	}
+	return "-";
+}
+
+void menuWatchTick(void)
+{
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		struct menu *menu = &g_Menus[i];
+		struct menumodel *mm = &menu->menumodel;
+		const uintptr_t start = (uintptr_t)mm->allocstart;
+		const u32 len = mm->alloclen;
+
+		if (start == g_MenuWatchStart[i] && len == g_MenuWatchLen[i]) {
+			continue;
+		}
+
+		sysLogPrintf(LOG_NOTE, "MENUWATCH: f=%d menu=%d allocstart %p -> %p alloclen 0x%x -> 0x%x ownsalloc=%d "
+				"stagenum=0x%02x root=%d mpnum=%d curplayer=%d depth=%d numdialogs=%d colend=%d rowend=%d blockend=%d",
+				g_Vars.lvframenum, i, (void *)g_MenuWatchStart[i], (void *)start, g_MenuWatchLen[i], len,
+				(s32)mm->ownsalloc, g_Vars.stagenum, (s32)g_MenuData.root, g_MpPlayerNum, g_Vars.currentplayernum,
+				(s32)menu->depth, (s32)menu->numdialogs, menu->colend, menu->rowend, menu->blockend);
+
+		for (s32 l = 0; l < menu->depth; l++) {
+			struct menulayer *layer = &menu->layers[l];
+
+			for (s32 j = 0; j < layer->numsiblings; j++) {
+				struct menudialog *d = layer->siblings[j];
+
+				sysLogPrintf(LOG_NOTE, "MENUWATCH:   layer=%d sib=%d def=%p \"%s\" blockstart=%d colstart=%d numcols=%d%s",
+						l, j, (void *)d->definition, menuWatchTitle(d->definition),
+						(s32)d->blockstart, (s32)d->colstart, (s32)d->numcols,
+						d == menu->curdialog ? " CUR" : "");
+			}
+		}
+
+		g_MenuWatchStart[i] = start;
+		g_MenuWatchLen[i] = len;
+	}
+}
+
+// The per-menu arenas are bump-allocated with no bounds check (func0f0f1d6c);
+// blocks[] runs straight into blockend, the repeat timers and menumodel.
+static void menuWatchArenas(struct menu *menu, struct menudialogdef *def)
+{
+	if (menu->colend > (s32)ARRAYCOUNT(menu->cols)
+			|| menu->rowend > (s32)ARRAYCOUNT(menu->rows)
+			|| menu->blockend > (s32)ARRAYCOUNT(menu->blocks)) {
+		sysLogPrintf(LOG_WARNING, "MENUWATCH: ARENA OVERFLOW f=%d menu=%d def=%p \"%s\" colend=%d/%d rowend=%d/%d blockend=%d/%d",
+				g_Vars.lvframenum, (s32)(menu - g_Menus), (void *)def, menuWatchTitle(def),
+				menu->colend, (s32)ARRAYCOUNT(menu->cols), menu->rowend, (s32)ARRAYCOUNT(menu->rows),
+				menu->blockend, (s32)ARRAYCOUNT(menu->blocks));
+	}
+}
+#endif
 
 #define BLUR_OFS 10
 #else
@@ -1001,6 +1116,17 @@ void func0f0f1d6c(struct menudialogdef *dialogdef, struct menudialog *dialog, st
 			numblocksthisitem = -1;
 			menuGetItemBlocksRequired(item, &numblocksthisitem);
 
+#ifndef PLATFORM_N64
+			// An item whose data would not fit gets no data rather than the
+			// words after the arena (blockend, the repeat timers, menumodel).
+			// Its tick/draw see blockindex -1, the same as an item with none.
+			if (numblocksthisitem != -1 && blockindex + numblocksthisitem > (s32)ARRAYCOUNT(menu->blocks)) {
+				sysLogPrintf(LOG_ERROR, "menu: dialog %p item %d needs %d block words at %d, arena is %d; item gets none",
+						(void *)dialogdef, itemindex, numblocksthisitem, blockindex, (s32)ARRAYCOUNT(menu->blocks));
+				numblocksthisitem = -1;
+			}
+#endif
+
 			if (numblocksthisitem != -1) {
 				menu->rows[rowindex].blockindex = blockindex;
 				blockindex += (s16)numblocksthisitem;
@@ -1019,6 +1145,14 @@ void func0f0f1d6c(struct menudialogdef *dialogdef, struct menudialog *dialog, st
 	menu->colend = colindex + 1;
 	menu->rowend = rowindex;
 	menu->blockend = blockindex;
+
+#ifndef PLATFORM_N64
+	menuWatchArenas(menu, dialogdef);
+	NAMEDIAG("assign %s(%p) dialog=%p colstart=%d numcols=%d rowstart=%d blockstart=%d -> colend=%d rowend=%d blockend=%d depth=%d numdialogs=%d",
+			namediagDialogName(dialogdef), (void *)dialogdef, (void *)dialog, dialog->colstart, dialog->numcols,
+			dialog->numcols ? menu->cols[dialog->colstart].rowstart : -1, dialog->blockstart,
+			menu->colend, menu->rowend, menu->blockend, g_Menus[g_MpPlayerNum].depth, g_Menus[g_MpPlayerNum].numdialogs);
+#endif
 }
 
 void dialog0f0f1ef4(struct menudialog *dialog)
@@ -1752,6 +1886,12 @@ void menuCloseDialog(void)
 		g_Menus[g_MpPlayerNum].colend = layer->siblings[0]->colstart;
 		g_Menus[g_MpPlayerNum].blockend = layer->siblings[0]->blockstart;
 		g_Menus[g_MpPlayerNum].depth--;
+#ifndef PLATFORM_N64
+		NAMEDIAG("close %s(%p) -> colend=%d rowend=%d blockend=%d depth=%d numdialogs=%d",
+				namediagDialogName(layer->siblings[0]->definition), (void *)layer->siblings[0]->definition,
+				g_Menus[g_MpPlayerNum].colend, g_Menus[g_MpPlayerNum].rowend, g_Menus[g_MpPlayerNum].blockend,
+				g_Menus[g_MpPlayerNum].depth, g_Menus[g_MpPlayerNum].numdialogs);
+#endif
 
 		menuPlaySound(MENUSOUND_0B);
 	}
@@ -1988,12 +2128,46 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 		}
 
 		if (menumodel->allocstart == NULL) {
+#ifndef PLATFORM_N64
+			// Its own memory rather than a loan of the first person gun's.
+			//
+			// Borrowing gunmem works while nothing else wants it, which was
+			// true when a menu was the only thing on screen. It is not true
+			// now: the gun asks for gunmem back every tick it is alive
+			// (bondgun.c, GUNMEMOWNER_BONDGUN), menuTick() hands it back every
+			// tick the menu holds it, and bgunChangeGunMem() takes about three
+			// frames to complete a handover. Between them the model gets the
+			// memory, draws for a frame or two, loses it, and starts asking
+			// again - which is the flicker.
+			//
+			// MEMPOOL_STAGE because that is where menuResetModel() already
+			// takes menu model memory from, and because it is cleared on stage
+			// load, which is exactly the lifetime wanted: allocated once when
+			// something first needs to be drawn, held for the rest of the
+			// stage, gone with it. memp has no free.
+			menumodel->alloclen = bgunCalculateGunMemCapacity();
+			menumodel->allocstart = mempAlloc(menumodel->alloclen, MEMPOOL_STAGE);
+			BRIEFDIAG("lazy menu model alloc %p len=0x%x -> %p (stagenum=0x%02x)",
+				(void *)menumodel, (u32)menumodel->alloclen, (void *)menumodel->allocstart, g_Vars.stagenum);
+			briefdiagCheck("lazyalloc");
+
+			if (menumodel->allocstart == NULL) {
+				// Nothing to draw in, so draw nothing. Falling back to gunmem
+				// here is what the flicker is made of, and a missing model is
+				// a better answer than a blinking one.
+				menumodel->alloclen = 0;
+				return gdl;
+			}
+
+			menumodel->ownsalloc = true;
+#else
 			if (bgunChangeGunMem(GUNMEMOWNER_INVMENU)) {
 				menumodel->allocstart = bgunGetGunMem();
 				menumodel->alloclen = bgunCalculateGunMemCapacity();
 			} else {
 				return gdl;
 			}
+#endif
 		}
 	}
 
@@ -3746,7 +3920,18 @@ void menuClose(void)
 		g_PlayersWithControl[g_Menus[g_MpPlayerNum].playernum] = true;
 	}
 
+	// fojo: control normally comes back at the end of the backdrop fade-out --
+	// menutick queues nextbg = 0, and func0f0fa6ac runs when that lands. with no
+	// backdrop raised there is nothing to fade, so the fade never starts and the
+	// player never gets control back. do it here instead. a pending transition
+	// still owns the handoff, so leave that case alone.
+	// count comes down first: playerUnpause only ends the menu music once
+	// no menu is left, and this one is on its way out.
 	g_MenuData.count--;
+
+	if (g_MenuData.bg == 0 && g_MenuData.nextbg == 255) {
+		func0f0fa6ac();
+	}
 
 	if (g_MenuData.root == MENUROOT_MPPAUSE && g_Vars.currentplayer->activemenumode == AMMODE_EDIT) {
 		g_Vars.currentplayer->activemenumode = AMMODE_VIEW;
@@ -3825,6 +4010,13 @@ void menuSetBackground(s32 bg)
 	}
 
 	if (g_MenuData.bg != bg) {
+		DEBUG_MENU("menuSetBackground: Setting nextbg from %d to %d\n", g_MenuData.nextbg, bg);
+
+		// coming in from another bg starts the slow stars over, drug blur included
+		if (bg == MENUBG_SUCCESS_SLOW && g_MenuData.nextbg != bg) {
+			menugfxResetBgSuccessSlow();
+		}
+
 		g_MenuData.nextbg = bg;
 	}
 
@@ -3845,8 +4037,20 @@ void menuResetJoinFadeAlpha(void)
 	}
 }
 
+extern struct menudialogdef g_TmTitleProfileSelectMenu;
+
 void menuPushRootDialog(struct menudialogdef *dialogdef, s32 root)
 {
+	DEBUG_MENU("menuPushRootDialog: ENTER - root=%d, current_root=%d, prevmenuroot=%d, g_MpPlayerNum=%d\n",
+		root, g_MenuData.root, g_MenuData.prevmenuroot, g_MpPlayerNum);
+	DEBUG_MENU("menuPushRootDialog: current_bg=%d, nextbg=%d\n", g_MenuData.bg, g_MenuData.nextbg);
+	
+#ifndef PLATFORM_N64
+	NAMEDIAG("pushroot %s(%p) root=%d BEFORE colend=%d rowend=%d blockend=%d depth=%d numdialogs=%d",
+			namediagDialogName(dialogdef), (void *)dialogdef, root,
+			g_Menus[g_MpPlayerNum].colend, g_Menus[g_MpPlayerNum].rowend, g_Menus[g_MpPlayerNum].blockend,
+			g_Menus[g_MpPlayerNum].depth, g_Menus[g_MpPlayerNum].numdialogs);
+#endif
 	g_Menus[g_MpPlayerNum].numdialogs = 0;
 	g_Menus[g_MpPlayerNum].depth = 0;
 
@@ -3920,12 +4124,44 @@ void menuPushRootDialog(struct menudialogdef *dialogdef, s32 root)
 			break;
 		}
 		// fall-through
+	case MENUROOT_TEAMMISSIONS:
+		// g_MenuData.bg = MENUBG_SUCCESS;
+		// break;
 	case MENUROOT_MAINMENU:
 	case MENUROOT_MPENDSCREEN:
 	case MENUROOT_FILEMGR:
-	case MENUROOT_COOPCONTINUE:
 	case MENUROOT_TRAINING:
-		menuSetBackground(MENUBG_BLUR);
+		{
+			// fojo: the blurred backdrop is a still screenshot, so it only reads as
+			// a pause if the world behind it has actually stopped. with pausing off
+			// the solo menu leaves the background empty and the live game shows
+			// through. endscreens and the title menu still freeze, so they keep it.
+			//
+			// the institute is deliberately inside the gate. STAGE_CITRAINING is
+			// 0x26, well under STAGE_TITLE, so CI gets no backdrop either -- it
+			// counts as being in the world, same as a mission.
+			bool livegame = !pauseIsAllowed()
+				&& g_Vars.stagenum < STAGE_TITLE
+				&& (root == MENUROOT_MAINMENU || root == MENUROOT_FILEMGR);
+
+			if (dialogdef == &g_TmTitleProfileSelectMenu || root == MENUROOT_TEAMMISSIONS) {
+				// fojo: the title profile picker and team missions sit on the slow
+				// stars. both re-push root dialogs while the stars are up -- backing
+				// out of the picker the same tick menutick queued the fade to
+				// nothing, team missions for every hub and player profile push --
+				// so if the stars are already up, cancel any pending fade rather
+				// than start them over.
+				if (g_MenuData.bg == MENUBG_SUCCESS_SLOW) {
+					g_MenuData.nextbg = 255;
+				} else {
+					menuSetBackground(MENUBG_SUCCESS_SLOW);
+				}
+			} else if (!livegame) {
+				menuSetBackground(MENUBG_BLUR);
+			}
+		}
+		break;
+	case MENUROOT_COOPCONTINUE:
 		break;
 	case MENUROOT_BOOTPAKMGR:
 		musicStartMenu();
@@ -3945,7 +4181,9 @@ void func0f0f85e0(struct menudialogdef *dialogdef, s32 root)
 	}
 
 	menuPushRootDialog(dialogdef, root);
+	if (pauseIsAllowed()) {
 	lvSetPaused(true);
+	}
 	g_Vars.currentplayer->pausemode = PAUSEMODE_PAUSED;
 }
 
@@ -4099,6 +4337,7 @@ void menuResetModel(struct menumodel *menumodel, u32 allocationlen, bool allocat
 {
 	menumodel->alloclen = allocationlen;
 	menumodel->allocstart = allocate ? mempAlloc(allocationlen, MEMPOOL_STAGE) : NULL;
+	menumodel->ownsalloc = menumodel->allocstart != NULL;
 	menumodel->loaddelay = 0;
 	menumodel->newparams = MENUMODELPARAMS_SET_FILENUM(0xffff);
 	menumodel->bodymodeldef = NULL;
@@ -4191,9 +4430,11 @@ void menuReset(void)
 
 	for (i = 0; i < ARRAYCOUNT(g_Menus); i++) {
 		g_Menus[i].menumodel.allocstart = NULL;
+		g_Menus[i].menumodel.ownsalloc = false;
 	}
 
 	g_MenuData.hudpiece.allocstart = NULL;
+	g_MenuData.hudpiece.ownsalloc = false;
 
 	if (g_Vars.stagenum == STAGE_CITRAINING) {
 		g_MissionConfig.iscoop = false;
@@ -4242,6 +4483,13 @@ void menuReset(void)
 		g_MenuData.hudpiece.zoomtimer60 = 0;
 		g_MenuData.hudpiece.removingpiece = false;
 	}
+
+	BRIEFDIAG("menuReset stagenum=0x%02x mplayerisrunning=%d normmp=%d numplayers=%d isteam=%d perfectbuddy=%d lvmpbotlevel=%d mpplayernum=%d", g_Vars.stagenum, g_Vars.mplayerisrunning, g_Vars.normmplayerisrunning, getNumPlayers(), g_MissionConfig.isteam, g_Vars.perfectbuddynum, g_Vars.lvmpbotlevel, g_MpPlayerNum);
+	for (s32 bd_i = 0; bd_i < 4; bd_i++) {
+		BRIEFDIAG("  menu[%d] allocstart=%p alloclen=0x%x ownsalloc=%d", bd_i,
+			(void *)g_Menus[bd_i].menumodel.allocstart, (u32)g_Menus[bd_i].menumodel.alloclen, g_Menus[bd_i].menumodel.ownsalloc);
+	}
+	briefdiagCheck("menuReset");
 
 	g_MenuData.unk5d4 = 0;
 	g_MenuData.unk5d5_05 = false;
@@ -5196,6 +5444,49 @@ void menuProcessInput(void)
 				xtapdir = 1;
 			}
 
+#ifndef PLATFORM_N64
+			// The physical d-pad, read off the pad rather than through the
+			// binds. Upstream gets it here by binding the d-pad to the
+			// C-buttons; fojo's binds give it to gameplay (moon jump, gravity)
+			// instead, and those are gated off while a menu has the
+			// controller, so the menu can have the d-pad whatever it is
+			// bound to.
+			{
+				const s32 vkbase = VK_JOY1_BEGIN + contpadnums[i] * INPUT_MAX_CONTROLLER_BUTTONS;
+
+				if (inputKeyPressed(vkbase + (VK_JOY1_DPAD_UP - VK_JOY1_BEGIN))) {
+					yhelddir = -1;
+				}
+
+				if (inputKeyJustPressed(vkbase + (VK_JOY1_DPAD_UP - VK_JOY1_BEGIN))) {
+					ytapdir = -1;
+				}
+
+				if (inputKeyPressed(vkbase + (VK_JOY1_DPAD_DOWN - VK_JOY1_BEGIN))) {
+					yhelddir = 1;
+				}
+
+				if (inputKeyJustPressed(vkbase + (VK_JOY1_DPAD_DOWN - VK_JOY1_BEGIN))) {
+					ytapdir = 1;
+				}
+
+				if (inputKeyPressed(vkbase + (VK_JOY1_DPAD_LEFT - VK_JOY1_BEGIN))) {
+					xhelddir = -1;
+				}
+
+				if (inputKeyJustPressed(vkbase + (VK_JOY1_DPAD_LEFT - VK_JOY1_BEGIN))) {
+					xtapdir = -1;
+				}
+
+				if (inputKeyPressed(vkbase + (VK_JOY1_DPAD_RIGHT - VK_JOY1_BEGIN))) {
+					xhelddir = 1;
+				}
+
+				if (inputKeyJustPressed(vkbase + (VK_JOY1_DPAD_RIGHT - VK_JOY1_BEGIN))) {
+					xtapdir = 1;
+				}
+			}
+#endif
 		}
 
 		// Prevent select and going back on the same frame
@@ -5598,6 +5889,7 @@ Gfx *menuRenderBackgroundLayer1(Gfx *gdl, u8 bg, f32 frac)
 		}
 		break;
 	case MENUBG_SUCCESS:
+	case MENUBG_SUCCESS_SLOW:
 		{
 			// Fill with black
 			gSPDisplayList(gdl++, var800613a0);
@@ -5606,7 +5898,11 @@ Gfx *menuRenderBackgroundLayer1(Gfx *gdl, u8 bg, f32 frac)
 			gdl = text0f153838(gdl);
 
 			// Render the success BG
+			if (bg == MENUBG_SUCCESS_SLOW) {
+				gdl = menugfxRenderBgSuccessSlow(gdl);
+			} else {
 			gdl = menugfxRenderBgSuccess(gdl);
+			}
 
 			// Render alpha black if fading in
 			{
@@ -6223,7 +6519,9 @@ void menuPushPakDialogForPlayer(struct menudialogdef *dialogdef, s32 playernum, 
 	if (g_Menus[g_MpPlayerNum].curdialog == NULL) {
 		if (PLAYERCOUNT() == 1) {
 			menuPushRootDialog(dialogdef, MENUROOT_MAINMENU);
+			if (pauseIsAllowed()) {
 			lvSetPaused(true);
+			}
 			g_Vars.currentplayer->pausemode = PAUSEMODE_PAUSED;
 		} else {
 			menuPushRootDialog(dialogdef, MENUROOT_MPPAUSE);

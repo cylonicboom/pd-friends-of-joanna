@@ -1110,6 +1110,32 @@ void bmoveResetMoveData(struct movedata *data)
 }
 
 /**
+ * Moon jump and the gravity toggle, as this tick's gameplay input saw them.
+ *
+ * bwalkUpdateVertical() used to read these straight off the pad, which meant
+ * they fired while a menu had the controller - with the d-pad navigating
+ * menus, pressing up in the pause menu would also moon-jump. Taking them from
+ * c1buttons puts them behind the same gates as every other gameplay button:
+ * allowc1buttons (false while a menu is open), joybutinhibit (the held-through
+ * press when a menu closes) and the Lua button thief.
+ *
+ * bmoveProcessInput() runs before bwalkUpdateVertical() in the same
+ * bmoveTick(), for the same player, so these are always this player's.
+ */
+static bool g_BmoveMoonJumpHeld;
+static bool g_BmoveGravityTogglePressed;
+
+bool bmoveIsMoonJumpHeld(void)
+{
+	return g_BmoveMoonJumpHeld;
+}
+
+bool bmoveWasGravityTogglePressed(void)
+{
+	return g_BmoveGravityTogglePressed;
+}
+
+/**
  * Called with these arguments:
  * 0, 0, 0, 1 = tickmode 6
  * 0, 0, 0, 1 = eyespy
@@ -1221,6 +1247,29 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 		c1buttonsthisframe &= ~inhibitedbuttons;
 		g_Vars.currentplayer->joybutinhibit = (g_Vars.currentplayer->joybutinhibit & 0x0) | inhibitedbuttons;
 	}
+
+#ifndef PLATFORM_N64
+	// Lua "Button thief" (pd.button_block, from Kai): strip the stolen buttons
+	// from this tick's gameplay input. Keyboard/mouse route through the same
+	// virtual pad, so this covers every binding of the stolen action.
+	if (g_ChaosButtonMask && !g_Vars.currentplayer->isremote) {
+		c1buttons &= ~g_ChaosButtonMask;
+		c1buttonsthisframe &= ~g_ChaosButtonMask;
+		// The aim-mode toggle, fire-while-aiming, reload and next-weapon reads
+		// use joyGetButtons*OnSample masked with c1allowedbuttons, not
+		// c1buttons, so strip the stolen buttons there too.
+		c1allowedbuttons &= ~g_ChaosButtonMask;
+	}
+
+	// Lua "Take a break" (pd.player_freeze): fojo's roll and jump are read
+	// through c1allowedbuttons, which the movedata wipe below doesn't reach.
+	if (g_ChaosPlayerFreeze && !g_Vars.currentplayer->isdead && !g_Vars.currentplayer->isremote) {
+		c1allowedbuttons &= ~(u32)(BUTTON_ROLL | BUTTON_JUMP);
+	}
+#endif
+
+	g_BmoveMoonJumpHeld = (c1buttons & BUTTON_MOONJUMP) != 0;
+	g_BmoveGravityTogglePressed = (c1buttonsthisframe & BUTTON_TOGGLEGRAVITY) != 0;
 
 	numsamples = joyGetNumSamples();
 	bmoveResetMoveData(&movedata);
@@ -2408,6 +2457,15 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 							&& !canmanualzoom
 							&& joyGetButtons(contpad1, c1allowedbuttons & sdmask);
 					}
+					u32 eyelidbuttonpressed = joyGetButtonsPressedThisFrame(contpad1, c1allowedbuttons & BUTTON_EYELIDS);
+					if (g_Vars.currentplayer->eyesshut) {
+						movedata.eyesshut = 1;
+
+						if (eyelidbuttonpressed) movedata.eyesshut = 0;
+					} else {
+						movedata.eyesshut = 0;
+						if (eyelidbuttonpressed) movedata.eyesshut = 1;
+					}
 
 					if (bgunGetWeaponNum(HAND_RIGHT) == WEAPON_FARSIGHT) {
 						movedata.farsighttempautoseek = g_Vars.currentplayer->insightaimmode && (c1buttons & (srmask | slmask));
@@ -2521,6 +2579,171 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 		}
 
 		bmoveHandleActivate();
+	}
+
+	// Handle drop item button
+	if (allowc1buttons && (c1buttonsthisframe & BUTTON_DROPITEM) && !g_Vars.currentplayer->isdropping) {
+		struct player *player = g_Vars.currentplayer;
+		s32 weaponnum = player->hands[0].gset.weaponnum;
+		struct chrdata *chr = player->prop->chr;
+
+		// Hold B or A to throw; plain press drops at feet
+		bool throw_item = (joyGetButtons(contpad1, B_BUTTON | A_BUTTON) & (B_BUTTON | A_BUTTON)) != 0;
+
+		if (!weaponHasFlag(weaponnum, WEAPONFLAG_UNDROPPABLE) && weaponnum > WEAPON_UNARMED
+				&& weaponnum != WEAPON_COMBATBOOST) {
+			if (weaponHasFlag(weaponnum, WEAPONFLAG_THROWABLE)) {
+				// Throwable (grenade/mine/knife): drop one at a time, consume one from ammo count.
+				// For throwables, ammoheldarr is reserve only; loadedammo holds the equipped unit.
+				// Total = ammoheldarr + loadedammo (AMMOFLAG_EQUIPPEDISRESERVE).
+				s32 ammotype = bgunGetAmmoTypeForWeapon(weaponnum, FUNC_PRIMARY);
+				s32 ammocount = player->ammoheldarr[ammotype]
+						+ player->hands[HAND_RIGHT].loadedammo[0]
+						+ player->hands[HAND_LEFT].loadedammo[0];
+
+				if (ammocount > 0) {
+					s32 modelnum = playermgrGetModelOfWeapon(weaponnum);
+
+					if (modelnum >= 0) {
+						struct prop *prop = weaponCreateForChr(chr, modelnum, weaponnum, OBJFLAG_WEAPON_AICANNOTUSE, NULL, NULL);
+
+						if (prop && prop->obj) {
+							struct defaultobj *obj = prop->obj;
+							f32 angle = chrGetInverseTheta(chr);
+
+							objSetDropped(prop, DROPTYPE_DEFAULT);
+
+							// Prevent dropper from immediately picking it back up.
+							// pickupby = prop (the weapon itself) blocks everyone during the timer,
+							// since currentplayer->prop never equals the weapon prop.
+							if (obj->hidden & OBJHFLAG_PROJECTILE) {
+								obj->projectile->pickuptimer240 = TICKS(120);
+								obj->projectile->pickupby = prop;
+							}
+
+							objDrop(prop, false);
+
+							// Propel out of the player's body after objDrop sets world position
+							if (obj->hidden & OBJHFLAG_PROJECTILE) {
+								f32 speed = throw_item ? 10.0f : 5.0f;
+								prop->pos.x += sinf(angle) * 50.0f;
+								prop->pos.z += cosf(angle) * 50.0f;
+								obj->projectile->speed.x = sinf(angle) * speed;
+								obj->projectile->speed.z = cosf(angle) * speed;
+							}
+						}
+					}
+
+					// Consume one from reserve; if reserve is empty the equipped unit is the one being dropped.
+					if (player->ammoheldarr[ammotype] > 0) {
+						player->ammoheldarr[ammotype] -= 1;
+					}
+
+					if (ammocount - 1 <= 0) {
+						// Last one dropped — fully disarm.
+						// Zero loadedammo so bgunFreeWeapon (called next tick via bgunEquipWeapon2)
+						// doesn't return the equipped unit back to ammoheldarr.
+						player->hands[HAND_RIGHT].loadedammo[0] = 0;
+						player->hands[HAND_RIGHT].loadedammo[1] = 0;
+						player->hands[HAND_LEFT].loadedammo[0] = 0;
+						player->hands[HAND_LEFT].loadedammo[1] = 0;
+
+						weaponDeleteFromChr(chr, HAND_RIGHT);
+						weaponDeleteFromChr(chr, HAND_LEFT);
+						invRemoveItemByNum(weaponnum);
+
+						player->hands[1].state = HANDSTATE_IDLE;
+						player->hands[1].ejecttype = EJECTTYPE_GUN;
+						player->hands[0].ejectstate = EJECTSTATE_INIT;
+						player->hands[0].ejecttype = EJECTTYPE_GUN;
+						player->hands[0].state = HANDSTATE_IDLE;
+
+						bgunEquipWeapon2(HAND_RIGHT, WEAPON_UNARMED);
+						bgunEquipWeapon2(HAND_LEFT, WEAPON_NONE);
+						player->gunctrl.weaponnum = WEAPON_UNARMED;
+					}
+
+					player->isdropping = 1;
+					player->droptimer60 = TICKS(60);
+				}
+			} else {
+				// Regular gun: drop or throw the whole weapon.
+				// Snapshot loaded ammo before deleting from hands so we can encode it on the prop.
+				s16 loaded_ammo = (s16)(player->hands[HAND_RIGHT].loadedammo[0] + player->hands[HAND_LEFT].loadedammo[0]);
+				player->hands[HAND_RIGHT].loadedammo[0] = 0;
+				player->hands[HAND_RIGHT].loadedammo[1] = 0;
+				player->hands[HAND_LEFT].loadedammo[0] = 0;
+				player->hands[HAND_LEFT].loadedammo[1] = 0;
+
+				weaponDeleteFromChr(chr, HAND_RIGHT);
+				weaponDeleteFromChr(chr, HAND_LEFT);
+
+				s32 modelnum = playermgrGetModelOfWeapon(weaponnum);
+				if (modelnum >= 0) {
+					struct prop *prop = weaponCreateForChr(chr, modelnum, weaponnum, OBJFLAG_WEAPON_AICANNOTUSE, NULL, NULL);
+
+					if (prop && prop->obj) {
+						struct defaultobj *obj = prop->obj;
+						f32 angle = chrGetInverseTheta(chr);
+
+						// Encode loaded rounds so pickup gives exactly what was in the mag
+						prop->weapon->ammo_qty = loaded_ammo;
+
+						objSetDropped(prop, DROPTYPE_DEFAULT);
+
+						// Set pickup restrictions before objDrop
+						if (obj->hidden & OBJHFLAG_PROJECTILE) {
+							struct prop *target_prop = propFindAimingAt(HAND_RIGHT, false, FINDPROPCONTEXT_QUERY);
+
+							if (target_prop && target_prop->type != PROPTYPE_PLAYER) {
+								target_prop = NULL;
+							}
+
+							obj->projectile->pickuptimer240 = TICKS(300);
+							obj->projectile->pickupby = target_prop ? target_prop : prop;
+						}
+
+						objDrop(prop, false);
+
+						// Apply velocity after objDrop
+						if (obj->hidden & OBJHFLAG_PROJECTILE) {
+							f32 speed = throw_item ? 13.333333015442f : 2.5f;
+							prop->pos.x += sinf(angle) * 50.0f;
+							prop->pos.z += cosf(angle) * 50.0f;
+							obj->projectile->speed.x = sinf(angle) * speed;
+							obj->projectile->speed.z = cosf(angle) * speed;
+						}
+					}
+				}
+
+				invRemoveItemByNum(weaponnum);
+
+				player->hands[1].state = HANDSTATE_IDLE;
+				player->hands[1].ejecttype = EJECTTYPE_GUN;
+				player->hands[0].ejectstate = EJECTSTATE_INIT;
+				player->hands[0].ejecttype = EJECTTYPE_GUN;
+				player->hands[0].state = HANDSTATE_IDLE;
+
+				bgunEquipWeapon2(HAND_RIGHT, WEAPON_UNARMED);
+				bgunEquipWeapon2(HAND_LEFT, WEAPON_NONE);
+				player->gunctrl.weaponnum = WEAPON_UNARMED;
+
+				player->isdropping = 1;
+				player->droptimer60 = TICKS(60);
+			}
+		}
+	}
+
+	// Handle drop cooldown timer
+	if (g_Vars.currentplayer->isdropping) {
+		if (g_Vars.currentplayer->droptimer60 > 0) {
+			g_Vars.currentplayer->droptimer60 -= g_Vars.lvupdate60;
+			if (g_Vars.currentplayer->droptimer60 <= 0) {
+				g_Vars.currentplayer->isdropping = 0;
+			}
+		} else {
+			g_Vars.currentplayer->isdropping = 0;
+		}
 	}
 
 	if (!movedata.invertpitch) {

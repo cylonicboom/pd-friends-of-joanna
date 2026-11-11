@@ -106,6 +106,60 @@ void rngSetSeed(u32 seed);
 bool var8005d9b0 = false;
 s32 g_StageNum = STAGE_TITLE;
 u32 g_MainMemaHeapSize = 1024 * 300;
+
+/**
+ * fojo (#352): the mema heap sits flush against a read-only guard.
+ *
+ * It was a MEMPOOL_STAGE allocation with the stage's next allocations right
+ * behind it - langReset's text banks first, exactly as the vanilla note in
+ * memaReset says ("mema can allocate past the end of its heap. This would
+ * overflow into the gun names language file"). Something at the title picker
+ * writes past the end of the heap: it corrupted the MPMENU bank (the Air Base
+ * hangar blurb, a wild char* in menuCalculateItemSize), then with the banks
+ * sealed elsewhere the font glyph table, then the hud message array. The heap
+ * now ends exactly where MEMA_GUARD read-only bytes begin, so that write
+ * faults on the instruction that makes it.
+ *
+ * One region, grown only, reused every stage; an outgrown region is left
+ * mapped (stale mema pointers from an earlier stage keep pointing at memory)
+ * and its guard stays sealed. Falls back to the stage pool if unmappable.
+ */
+#define MEMA_GUARD (64 * 1024)
+
+u8 *g_MemaGuardStart = NULL;
+u32 g_MemaGuardSize = 0;
+static u8 *g_MemaRegion = NULL;
+static u32 g_MemaRegionSize = 0;
+
+static void *mainMemaHeap(u32 size)
+{
+  if (g_MemaRegion == NULL || size > g_MemaRegionSize) {
+    // 64K multiples keep the guard page-aligned on 4K and 16K page systems
+    const u32 rsize = (size + MEMA_GUARD - 1) / MEMA_GUARD * MEMA_GUARD;
+    u8 *region = sysMemPagesAlloc(rsize + MEMA_GUARD);
+
+    if (region == NULL) {
+      sysLogPrintf(LOG_WARNING, "mema: could not map 0x%x bytes; heap goes in the stage pool, unguarded", rsize + MEMA_GUARD);
+      return mempAlloc(size, MEMPOOL_STAGE);
+    }
+
+    g_MemaRegion = region;
+    g_MemaRegionSize = rsize;
+    g_MemaGuardStart = region + rsize;
+    g_MemaGuardSize = MEMA_GUARD;
+
+    if (!sysMemPagesProtect(g_MemaGuardStart, MEMA_GUARD, true)) {
+      sysLogPrintf(LOG_WARNING, "mema: guard at %p could not be sealed (no page protection here)", (void *)g_MemaGuardStart);
+    }
+  }
+
+  // the heap's last byte is the byte before the guard
+  u8 *heap = g_MemaGuardStart - size;
+  memset(heap, 0, size);
+  sysLogPrintf(LOG_NOTE, "mema: heap %p (+0x%x), guard %p (+0x%x)", (void *)heap, size, (void *)g_MemaGuardStart, g_MemaGuardSize);
+
+  return heap;
+}
 bool var8005d9bc = false;
 s32 var8005d9c0 = 0;
 s32 var8005d9c4 = 0;
@@ -300,17 +354,14 @@ struct stageallocation g_StageAllocations4Mb[] = {
 };
 
 Gfx var8005dcc8[] = {
-	gsSPSegment(0x00, 0x00000000),
-	gsSPDisplayList(&var800613a0),
-	gsSPDisplayList(&var80061380),
-	gsDPFullSync(),
+    gsSPSegment(0x00, 0x00000000), gsSPDisplayList(&var800613a0),
+    gsSPDisplayList(&var80061380), gsDPFullSync(),
 	gsSPEndDisplayList(),
 };
 
 s32 g_MainIsBooting = 1;
 
-void mainInit(void)
-{
+void mainInit(void) {
 	s32 x;
 	s32 i;
 	s32 j;
@@ -994,8 +1045,7 @@ void mainProc(void) {
  * then this function would have looked up the given variable name in the table
  * and written the new value to the variable's address.
  */
-void mainOverrideVariable(char *name, void *value)
-{
+void mainOverrideVariable(char *name, void *value) {
 	// empty
 }
 
@@ -1009,8 +1059,7 @@ void mainOverrideVariable(char *name, void *value)
  * Decomp patches these reads in its build system so it can be played
  * without the development board.
  */
-void mainLoop(void)
-{
+void mainLoop(void) {
 	s32 ending = false;
 	s32 index;
 	s32 numplayers;
@@ -1055,11 +1104,11 @@ void mainLoop(void)
 
 			if (IS4MB()) {
 				if (g_StageNum < STAGE_TITLE && getNumPlayers() >= 2) {
-					index = 0; \
-					while (g_StageAllocations4Mb[index].stagenum) { \
-						if (g_StageAllocations4Mb[index].stagenum == g_StageNum + 400) { \
-							break; \
-						} \
+          index = 0;
+          while (g_StageAllocations4Mb[index].stagenum) {
+            if (g_StageAllocations4Mb[index].stagenum == g_StageNum + 400) {
+              break;
+            }
 						index++;
 					}
 
@@ -1068,7 +1117,8 @@ void mainLoop(void)
 					}
 				}
 
-				if (index);
+        if (index)
+          ;
 
 				if (index < 0) {
 					index = 0;
@@ -1085,11 +1135,11 @@ void mainLoop(void)
 			} else {
 				// 8MB
 				if (g_StageNum < STAGE_TITLE && getNumPlayers() >= 2) {
-					index = 0; \
-					while (g_StageAllocations8Mb[index].stagenum) { \
-						if (g_StageNum + 400 == g_StageAllocations8Mb[index].stagenum) { \
-							break; \
-						} \
+          index = 0;
+          while (g_StageAllocations8Mb[index].stagenum) {
+            if (g_StageNum + 400 == g_StageAllocations8Mb[index].stagenum) {
+              break;
+            }
 						index++;
 					}
 
@@ -1147,7 +1197,7 @@ void mainLoop(void)
 			g_MainMemaHeapSize = strtol(argFindByPrefix(1, "-ma"), NULL, 0) * 1024;
 		}
 
-		memaReset(mempAlloc(g_MainMemaHeapSize, MEMPOOL_STAGE), g_MainMemaHeapSize);
+    memaReset(mainMemaHeap(g_MainMemaHeapSize), g_MainMemaHeapSize);
 		langReset(g_StageNum);
 		playermgrReset();
 
@@ -1218,10 +1268,14 @@ void mainLoop(void)
 
 		while (g_MainChangeToStageNum < 0) {
 			const s32 cycles = osGetCount() - g_Vars.thisframestartt;
-			if (!g_Vars.mininc60 || (cycles >= g_Vars.mininc60 * CYCLES_PER_FRAME - CYCLES_PER_FRAME / 2)) {
+      if (!g_Vars.mininc60 || (cycles >= g_Vars.mininc60 * CYCLES_PER_FRAME -
+                                             CYCLES_PER_FRAME / 2)) {
 				schedStartFrame(&g_Sched);
 				mainTick();
 				schedEndFrame(&g_Sched);
+        // zone profiler: the frame is netStartFrame .. netEndFrame inclusive;
+        // commit its table and write the frame mark
+        profFrameEnd((u32)g_Vars.lvframenum);
 			}
 
       // The frame is presented and audio is queued; the loop is about to idle.
@@ -1278,12 +1332,24 @@ void mainLoop(void)
 	}
 }
 
-void mainTick(void)
-{
+void mainTick(void) {
 	Gfx *gdl = NULL;
 	Gfx *gdlstart = NULL;
 	OSScMsg msg = {OS_SC_DONE_MSG};
 	s32 i;
+
+  g_WatchdogFrame++;
+
+  {
+    // netplay diag: a frame that took seconds says what the sim was fed.
+    static u64 s_lastus = 0;
+    const u64 nowus = sysGetMicroseconds();
+    if (s_lastus && nowus - s_lastus > 2000000ull) {
+      sysLogPrintf(LOG_WARNING, "mainTick: previous frame took %.1f s (stage 0x%02x lvupdate240 %d diffframe240 %d players %d chrs %d)",
+          (nowus - s_lastus) / 1e6, g_StageNum, g_Vars.lvupdate240, g_Vars.diffframe240, PLAYERCOUNT(), g_NumChrs);
+    }
+    s_lastus = nowus;
+  }
 
 	if (g_MainChangeToStageNum < 0) {
     if (inputKeyJustPressed(VK_F2) && inputGetKeyModState() & KM_SHIFT) {
@@ -1292,6 +1358,7 @@ void mainTick(void)
     }
 
 		frametimeCalculate();
+	profile00009a98();
 		profileReset();
 		profileSetMarker(PROFILE_MAINTICK_START);
 		joyDebugJoy();
@@ -1300,8 +1367,12 @@ void mainTick(void)
 		if (g_MainGameLogicEnabled) {
 			gdl = gdlstart = gfxGetMasterDisplayList();
 
-			gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0x0000, G_TX_LOADTILE, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
-			gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 0x0100, 6, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
+      gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 0, 0x0000, G_TX_LOADTILE,
+                 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD,
+                 G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
+      gDPSetTile(gdl++, G_IM_FMT_RGBA, G_IM_SIZ_4b, 0, 0x0100, 6, 0,
+                 G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD,
+                 G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOLOD);
 
       // Determinism harness: capture (record) or overwrite (replay) this
       // frame's joy ring, after joyDebugJoy consumed it and before anything
@@ -1322,10 +1393,12 @@ void mainTick(void)
 					setCurrentPlayerNum(playermgrGetPlayerAtOrder(i));
 
 					if (g_StageNum != STAGE_TEST_OLD || !titleIsKeepingMode()) {
-						viSetViewPosition(g_Vars.currentplayer->viewleft, g_Vars.currentplayer->viewtop);
-						viSetFovAspectAndSize(
-								g_Vars.currentplayer->fovy, g_Vars.currentplayer->aspect,
-								g_Vars.currentplayer->viewwidth, g_Vars.currentplayer->viewheight);
+            viSetViewPosition(g_Vars.currentplayer->viewleft,
+                              g_Vars.currentplayer->viewtop);
+            viSetFovAspectAndSize(g_Vars.currentplayer->fovy,
+                                  g_Vars.currentplayer->aspect,
+                                  g_Vars.currentplayer->viewwidth,
+                                  g_Vars.currentplayer->viewheight);
 					}
 
           PROF_BEGIN(PROF_Z_TICKPLAYER);
@@ -1358,7 +1431,9 @@ void mainTick(void)
 		}
 
 		if (g_MainGameLogicEnabled) {
+      PROF_BEGIN(PROF_Z_GFXSWAP);
 			gfxSwapBuffers();
+      PROF_END();
 			viUpdateMode();
 		}
 
@@ -1368,8 +1443,7 @@ void mainTick(void)
 	}
 }
 
-void mainEndStage(void)
-{
+void mainEndStage(void) {
 	sndStopNosedive();
 
   // netplay: stop any spectate before the stage tears down (no-op otherwise)
@@ -1416,8 +1490,7 @@ void mainEndStage(void)
 /**
  * Change to the given stage at the end of the current frame.
  */
-void mainChangeToStage(s32 stagenum)
-{
+void mainChangeToStage(s32 stagenum) {
 	pak0f11c6d0();
 
   // If returning to title screen, ensure we reload the boot mod (mod_fojo)

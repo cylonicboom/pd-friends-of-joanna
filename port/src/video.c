@@ -90,7 +90,7 @@ s32 videoInit(void)
 		.wapi = wmAPI,
 		.rapi = renderingAPI,
 		.window_settings = {
-			.title = "Perfect Dark",
+			.title = "Friends of Joanna",
 			.width = vidWidth,
 			.height = vidHeight,
 			.x = 100,
@@ -112,6 +112,7 @@ s32 videoInit(void)
 	gfx_set_texture_filter((enum FilteringMode)texFilter);
 	gfx_set_mipmap_filter((enum MipmapFilteringMode)texMipmapFilter);
 	videoSetAnisotropicFilter(texAnisotropicFilter);
+	optionsMenuInit();
 
 	initDone = true;
 	return 0;

@@ -1,0 +1,8 @@
+{
+  "modName": "mod_fojo-characters-fojo",
+  "modVersion": "1.0",
+  "description": "Friends of Joanna character bios (ChrBio blocks in modconfig.txt). The heads they belong to are in mod_fojo-characters-port4p.",
+  "author": "Catherine Reprobate",
+  "imports": [],
+  "files": []
+}

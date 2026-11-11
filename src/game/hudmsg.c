@@ -20,6 +20,7 @@
 #include "lib/memp.h"
 #include "lib/mtx.h"
 #include "lib/snd.h"
+#include "game/hudtint.h"
 #include "lib/str.h"
 #include "lib/vi.h"
 #include "data.h"
@@ -207,7 +208,7 @@ Gfx *hudmsgRenderMissionTimer(Gfx *gdl, u32 alpha)
 
 	textcolour = textcolour * 160 / 255;
 	if (g_Is4Mb);
-	textcolour |= 0x00ff0000;
+	textcolour |= hudTint(0x00ff0000);
 
 	formatTime(buffer, playerGetMissionTime(), TIMEPRECISION_HUNDREDTHS);
 
@@ -251,7 +252,7 @@ Gfx *hudmsgRenderZoomRange(Gfx *gdl, u32 alpha)
 	s32 y2;
 	u32 colour;
 
-	colour = (alpha * 0xa0 / 255) | 0x00ff0000;
+	colour = (alpha * 0xa0 / 255) | hudTint(0x00ff0000);
 	viewtop = viGetViewTop();
 	viewleft = viGetViewLeft() / g_ScaleX;
 	viewhalfwidth = (viGetViewWidth() / g_ScaleX) >> 1;
@@ -363,7 +364,7 @@ Gfx *hudmsgRenderLives(Gfx *gdl, u32 alpha)
 	char buffer[16];
 	s32 playercount;
 
-	textcolour = (alpha * 160 / 255) | 0x00ff0000;
+	textcolour = (alpha * 160 / 255) | hudTint(0x00ff0000);
 
 	viewleft = viGetViewLeft() / g_ScaleX;
 	viewtop = viGetViewTop();
@@ -441,7 +442,7 @@ static Gfx *hudmsgRenderPlayerNameStack(Gfx *gdl, u32 alpha)
 {
 	const s32 viewleft = viGetViewLeft() / g_ScaleX;
 	const s32 viewwidth = viGetViewWidth() / g_ScaleX;
-	const u32 textcolour = (alpha * 160 / 255) | 0x00ff0000;
+	const u32 textcolour = (alpha * 160 / 255) | hudTint(0x00ff0000);
 	s32 liney = viGetViewTop() + g_HudPaddingY + 2;
 	char label[32];
 	s32 i;
@@ -549,7 +550,7 @@ Gfx *hudmsgRenderPlayerName(Gfx *gdl, u32 alpha)
 	x = viewleft + viewwidth - g_HudPaddingX - textwidth - 3;
 	y = viewtop + g_HudPaddingY + 2;
 
-	textcolour = (alpha * 160 / 255) | 0x00ff0000;
+	textcolour = (alpha * 160 / 255) | hudTint(0x00ff0000);
 
 #ifndef PLATFORM_N64
 	if (PLAYERCOUNT() < 2 || (PLAYERCOUNT() == 2 && optionsGetScreenSplit() == SCREENSPLIT_HORIZONTAL)) {
@@ -898,9 +899,19 @@ void hudmsgCreateAsSubtitle(char *srctext, s32 type, u8 colourindex, s32 audioch
 		s32 wrapwidth;
 		char accum[250];
 		char prewrap[250];
+#ifndef PLATFORM_N64
+		// textWrap's dst is unbounded and its output is longer than its
+		// input — a newline per wrapped word, plus g_WrapIndentCount spaces,
+		// and that count is zero because nothing calls textSetWrapIndent.
+		// prewrap is capped at sizeof(prewrap) - 2 below, so 1024 covers the
+		// worst input at three output bytes per two input bytes.
+		char postwrap[1024];
+#else
 		char postwrap[250];
+#endif
 		char msg[250];
 		s32 msglen;
+		s32 prewraplen;
 		bool split;
 		s32 accumlen;
 		s32 linecount;
@@ -958,7 +969,13 @@ void hudmsgCreateAsSubtitle(char *srctext, s32 type, u8 colourindex, s32 audioch
 				// - if it's a space at the start of the string
 				// - if it's a consecutive space
 				// - if it's a line break (sometimes copy a space instead)
-				if (msglen < 249) {
+				// msg picks up a trailing space after this loop, then a
+				// '\n' and a '\0' when it is queued on its own, so stop
+				// three bytes short of the end and not one. This used to be
+				// slack: srctext is a langGet result, and langGet applies
+				// the text gags now, so a line that is 80 bytes in the bank
+				// can arrive here several hundred bytes long.
+				if (msglen < (s32)sizeof(msg) - 3) {
 					bool ignore = false;
 
 					if (srctext[i] == ' ') {
@@ -1005,16 +1022,21 @@ void hudmsgCreateAsSubtitle(char *srctext, s32 type, u8 colourindex, s32 audioch
 			// Rebuild prewrap by concatenating the accumulator and msg.
 			// prewrap will be everything that's been read so far and has yet to
 			// be queued.
-			for (j = 0; j < accumlen; j++) {
-				prewrap[j] = accum[j];
+			// accumlen + msglen can be twice what prewrap holds, so build it
+			// with its own index and leave room for the break and the
+			// terminator.
+			prewraplen = 0;
+
+			for (j = 0; j < accumlen && prewraplen < (s32)sizeof(prewrap) - 2; j++) {
+				prewrap[prewraplen++] = accum[j];
 			}
 
-			for (j = 0; j < msglen; j++) {
-				prewrap[j + accumlen] = msg[j];
+			for (j = 0; j < msglen && prewraplen < (s32)sizeof(prewrap) - 2; j++) {
+				prewrap[prewraplen++] = msg[j];
 			}
 
-			prewrap[accumlen + msglen] = '\n';
-			prewrap[accumlen + msglen + 1] = '\0';
+			prewrap[prewraplen] = '\n';
+			prewrap[prewraplen + 1] = '\0';
 
 			// Apply text wrapping to prewrap
 			textWrap(wrapwidth, prewrap, postwrap, g_CharsHandelGothicSm, g_FontHandelGothicSm);
@@ -1061,11 +1083,12 @@ void hudmsgCreateAsSubtitle(char *srctext, s32 type, u8 colourindex, s32 audioch
 			}
 
 			if (append) {
-				for (j = 0; j < msglen; j++) {
-					accum[accumlen + j] = msg[j];
+				// What resets accumlen is the wrapped line count, which is
+				// measured in pixels, so nothing here bounds the accumulator
+				// in bytes. Leave room for the break and the terminator.
+				for (j = 0; j < msglen && accumlen < (s32)sizeof(accum) - 2; j++) {
+					accum[accumlen++] = msg[j];
 				}
-
-				accumlen += msglen;
 			}
 
 			msg[msglen] = '\0';
@@ -1336,6 +1359,44 @@ void hudmsgCreateFromArgs(char *text, s32 type, s32 conf00, s32 conf01, s32 conf
 			if (textwidth > wrapwidth)
 #endif
 			{
+#ifndef PLATFORM_N64
+				// stacktext is char[400] and the loop bound let writeindex
+				// REACH 400, so the '\n' and the '\0' below landed at [400]
+				// and [401]. Vanilla text never got close; langChaosTransform
+				// above can hand back a string LONGER than the caller's (up
+				// to UWU_BIGLEN), and Lua text arrives here unmeasured, so
+				// the cap is load-bearing now. Leave two bytes for them.
+				//
+				// textWrap's output is longer than its input (a newline, plus
+				// g_WrapIndentCount spaces, per wrapped word) and msg->text is
+				// only 400 bytes, so wrap into a scratch and copy in bounded.
+				// 1024 covers a 398-byte input at one extra byte per word;
+				// nothing in the build calls textSetWrapIndent, so the indent
+				// term is zero (see still-open note if that ever changes).
+				char wrapped[1024];
+
+				i = 0;
+				writeindex = 0;
+
+				while (i < (s32)sizeof(stacktext) - 2 && text[i] != '\0') {
+					if (text[i] != '\n') {
+						stacktext[writeindex++] = text[i];
+					}
+
+					i++;
+				}
+
+				stacktext[writeindex++] = '\n';
+				stacktext[writeindex] = '\0';
+
+				wrapped[0] = '\0';
+				textWrap(wrapwidth, stacktext, wrapped, *conf04, *conf08);
+				wrapped[sizeof(wrapped) - 1] = '\0';
+
+				strncpy(msg->text, wrapped, sizeof(msg->text) - 1);
+				msg->text[sizeof(msg->text) - 1] = '\0';
+				textMeasure(&textheight, &textwidth, msg->text, *conf04, *conf08, 0);
+#else
 				i = 0;
 				writeindex = 0;
 
@@ -1352,9 +1413,10 @@ void hudmsgCreateFromArgs(char *text, s32 type, s32 conf00, s32 conf01, s32 conf
 
 				textWrap(wrapwidth, stacktext, msg->text, *conf04, *conf08);
 				textMeasure(&textheight, &textwidth, msg->text, *conf04, *conf08, 0);
+#endif
 			} else {
-				strncpy(msg->text, text, 399);
-				msg->text[399] = '\0';
+				strncpy(msg->text, text, sizeof(msg->text) - 1);
+				msg->text[sizeof(msg->text) - 1] = '\0';
 			}
 
 			msg->flags = flags;
@@ -1710,10 +1772,10 @@ Gfx *hudmsgsRender(Gfx *gdl)
 
 			alpha = 192.0f * sin;
 
-			textcolour = (msg->textcolour & 0xffffff00) + alpha;
+			textcolour = (hudTint(msg->textcolour) & 0xffffff00) + alpha;
 			glowcolour = msg->glowcolour;
 		} else {
-			textcolour = msg->textcolour | 0xa0;
+			textcolour = hudTint(msg->textcolour) | 0xa0;
 			glowcolour = msg->glowcolour;
 		}
 
@@ -1766,7 +1828,7 @@ Gfx *hudmsgsRender(Gfx *gdl)
 			break;
 		case HUDMSGSTATE_FADINGIN:
 			{
-				u32 bordercolour = msg->textcolour | 0x40;
+				u32 bordercolour = hudTint(msg->textcolour) | 0x40;
 				f32 tmp;
 				f32 spc0;
 
@@ -1824,7 +1886,7 @@ Gfx *hudmsgsRender(Gfx *gdl)
 			break;
 		case HUDMSGSTATE_ONSCREEN:
 			if (msg->boxed) {
-				u32 bordercolour = msg->textcolour | 0x40;
+				u32 bordercolour = hudTint(msg->textcolour) | 0x40;
 
 				if (msg->opacity != 255) {
 					u32 alpha = (msg->opacity * (bordercolour & 0xff)) / 255;
@@ -1858,7 +1920,7 @@ Gfx *hudmsgsRender(Gfx *gdl)
 				f32 spa8 = (sqrtf(msg->width * msg->width + msg->height * msg->height) + 92.0f) / PALUPF(7.0f);
 				f32 tmp;
 
-				bordercolour = msg->textcolour | 0x40;
+				bordercolour = hudTint(msg->textcolour) | 0x40;
 
 				if (msg->opacity != 255) {
 					u32 alpha = (msg->opacity * (bordercolour & 0xff)) / 255;

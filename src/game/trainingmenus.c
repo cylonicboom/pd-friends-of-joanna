@@ -1437,8 +1437,9 @@ MenuItemHandlerResult ciOfficeInformationMenuHandler(s32 operation, struct menui
 		break;
 	case MENUOP_GETOPTIONTEXT:
 		if (data->list.value < numunlockedchrbios) {
-			chrbio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot(data->list.value));
-			return (uintptr_t) langGet(chrbio->name);
+			struct biocharid *ch = ciGetChrBioBySlot(data->list.value);
+			chrbio = ciGetChrBio(ch);
+			return (uintptr_t) chrBioText(chrbio->name, chrbio->flags);
 		} else {
 			miscbio = ciGetMiscBio(ciGetMiscBioIndexBySlot(data->list.value - numunlockedchrbios));
 			return (uintptr_t) langGet(miscbio->name);
@@ -1528,9 +1529,10 @@ struct menudialogdef g_NowSafeMenuDialog = {
 
 MenuDialogHandlerResult ciCharacterProfileMenuDialog(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
-	u32 bodynum = ciGetChrBioBodynumBySlot(g_ChrBioSlot);
+	struct biocharid *ch = ciGetChrBioBySlot(g_ChrBioSlot);
+	u32 bodynum = ch->bodynum;
 	u32 mpbodynum = mpGetMpbodynumByBodynum(bodynum);
-	u32 mpheadnum = mpGetMpheadnumByMpbodynum(mpbodynum);
+	u32 mpheadnum = (ch->mpheadnum >= 0) ? ch->mpheadnum : mpGetMpheadnumByMpbodynum(mpbodynum);
 	f32 x;
 	f32 y;
 	f32 scale;
@@ -1692,24 +1694,24 @@ MenuDialogHandlerResult ciCharacterProfileMenuDialog(s32 operation, struct menud
 
 char *ciMenuTextChrBioName(struct menuitem *item)
 {
-	struct chrbio *bio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot(g_ChrBioSlot));
-	sprintf(g_StringPointer, "%s\n", langGet(bio->name));
+	struct chrbio *bio = ciGetChrBio(ciGetChrBioBySlot(g_ChrBioSlot));
+	sprintf(g_StringPointer, "%s\n", chrBioText(bio->name, bio->flags));
 
 	return g_StringPointer;
 }
 
 char *ciMenuTextChrBioAge(struct menuitem *item)
 {
-	struct chrbio *bio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot(g_ChrBioSlot));
-	sprintf(g_StringPointer, "%s\n", langGet(bio->age));
+	struct chrbio *bio = ciGetChrBio(ciGetChrBioBySlot(g_ChrBioSlot));
+	sprintf(g_StringPointer, "%s\n", chrBioText(bio->age, bio->flags));
 
 	return g_StringPointer;
 }
 
 char *ciMenuTextChrBioRace(struct menuitem *item)
 {
-	struct chrbio *bio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot(g_ChrBioSlot));
-	sprintf(g_StringPointer, "%s\n", langGet(bio->race));
+	struct chrbio *bio = ciGetChrBio(ciGetChrBioBySlot(g_ChrBioSlot));
+	sprintf(g_StringPointer, "%s\n", chrBioText(bio->race, bio->flags));
 
 	return g_StringPointer;
 }

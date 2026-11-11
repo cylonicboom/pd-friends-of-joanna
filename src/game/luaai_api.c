@@ -1051,7 +1051,9 @@ static int l_pd_bio_text(lua_State *L)
 			lua_pushnil(L);
 			return 1;
 		}
-		bio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot((s32)slot));
+		/* This tree's bio table is keyed by character (body and head), and
+		 * its entries can be literal strings rather than text ids. */
+		bio = ciGetChrBio(ciGetChrBioBySlot((s32)slot));
 		if (bio == NULL) {
 			lua_pushnil(L);
 			return 1;

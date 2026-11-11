@@ -28,6 +28,7 @@
 #include "mpsetups.h"
 #include "optionsmenu.h"
 #include "system.h"
+#include "mpprofiles.h"
 #include "types.h"
 #include <stdlib.h>
 #include <ultra64.h>
@@ -70,13 +71,13 @@ MenuItemHandlerResult menuhandlerMpDropOut(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-char *mpGetCurrentPlayerName(struct menuitem *item)
-{
+char *mpGetCurrentPlayerName(struct menuitem *item) {
 	return g_PlayerConfigsArray[g_MpPlayerNum].base.name;
 }
 
-MenuItemHandlerResult menuhandlerMpTeamsLabel(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpTeamsLabel(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_CHECKDISABLED) {
 		if ((g_MpSetup.options & MPOPTION_TEAMSENABLED) == 0) {
 			return true;
@@ -117,10 +118,7 @@ struct menuitem g_MpDropOutMenuItems[] = {
 struct menudialogdef g_MpDropOutMenuDialog = {
 	MENUDIALOGTYPE_DANGER,
 	L_MPMENU_195, // "Drop Out"
-	g_MpDropOutMenuItems,
-	NULL,
-	0,
-	NULL,
+    g_MpDropOutMenuItems,  NULL, 0, NULL,
 };
 
 // HACK: degrade to AIO if Japanese Jo doesn't malefail during typing sequence
@@ -728,8 +726,9 @@ MenuItemHandlerResult menuhandlerMpControlStyle(s32 operation,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpWeaponSlot(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpWeaponSlot(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->dropdown.value = mpGetNumWeaponOptions();
@@ -746,13 +745,13 @@ MenuItemHandlerResult menuhandlerMpWeaponSlot(s32 operation, struct menuitem *it
 	return 0;
 }
 
-char *mpMenuTextWeaponNameForSlot(struct menuitem *item)
-{
+char *mpMenuTextWeaponNameForSlot(struct menuitem *item) {
 	return mpGetWeaponLabel(mpGetWeaponSlot(item->param));
 }
 
-MenuItemHandlerResult menuhandlerMpWeaponSetDropdown(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpWeaponSetDropdown(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->dropdown.value = func0f189058(item->param);
@@ -879,8 +878,9 @@ MenuItemHandlerResult menuhandlerMpAimControl(s32 operation,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpCheckboxOption(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpCheckboxOption(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		if ((g_MpSetup.options & item->param3) == 0) {
@@ -897,8 +897,9 @@ MenuItemHandlerResult menuhandlerMpCheckboxOption(s32 operation, struct menuitem
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpTeamsEnabled(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpTeamsEnabled(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	if (operation == MENUOP_CHECKDISABLED) {
 		if (g_MpSetup.scenario == MPSCENARIO_CAPTURETHECASE ||
 				g_MpSetup.scenario == MPSCENARIO_KINGOFTHEHILL) {
@@ -911,19 +912,23 @@ MenuItemHandlerResult menuhandlerMpTeamsEnabled(s32 operation, struct menuitem *
 	return menuhandlerMpCheckboxOption(operation, item, data);
 }
 
-MenuItemHandlerResult menuhandlerMpDisplayOptionCheckbox(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMpDisplayOptionCheckbox(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
-		if ((g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions & item->param3) == 0) {
+    if ((g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions &
+         item->param3) == 0) {
 			return false;
 		}
 		return true;
 	case MENUOP_SET:
-		g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions &= ~(u8)item->param3;
+    g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions &=
+        ~(u8)item->param3;
 
 		if (data->checkbox.value) {
-			g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions |= (u8)item->param3;
+      g_PlayerConfigsArray[g_MpPlayerNum].base.displayoptions |=
+          (u8)item->param3;
 		}
 		break;
 	}
@@ -1089,8 +1094,9 @@ MenuItemHandlerResult menuhandlerMpConfirmSaveChr(s32 operation,
 }
 
 extern struct menudialogdef g_StatusErrorDialog;
-MenuItemHandlerResult menuhandlerMpSetupName(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSetupName(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	char *name = data->keyboard.string;
 	s32 err;
 
@@ -1106,8 +1112,7 @@ MenuItemHandlerResult menuhandlerMpSetupName(s32 operation, struct menuitem *ite
 		if (!err) {
 			menuPushDialog(&g_FilemgrFileSavedMenuDialog);
 			g_MpCurrentSetup = g_MpSetupFile.numsetups - 1;
-		}
-		else {
+    } else {
 			menuPushDialog(&g_StatusErrorDialog);
 		}
 		break;
@@ -1116,8 +1121,9 @@ MenuItemHandlerResult menuhandlerMpSetupName(s32 operation, struct menuitem *ite
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSaveSetupOverwrite(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSaveSetupOverwrite(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		menuPopDialog();
 		mpsetupSaveSetup(g_MpCurrentSetup, true);
@@ -1127,8 +1133,9 @@ MenuItemHandlerResult menuhandlerMpSaveSetupOverwrite(s32 operation, struct menu
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSaveSetupCopy(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSaveSetupCopy(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		menuPopDialog();
 		menuPushDialog(&g_MpSaveSetupNameMenuDialog);
@@ -1138,14 +1145,11 @@ MenuItemHandlerResult menuhandlerMpSaveSetupCopy(s32 operation, struct menuitem 
 }
 
 #if VERSION >= VERSION_NTSC_1_0
-char *mpMenuTextSetupName(struct menuitem *item)
-{
-	return g_MpSetup.name;
-}
+char *mpMenuTextSetupName(struct menuitem *item) { return g_MpSetup.name; }
 #endif
 
-MenuItemHandlerResult func0f179b68(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult func0f179b68(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = g_PlayerConfigsArray[g_MpPlayerNum].base.unk18;
@@ -1161,8 +1165,8 @@ MenuItemHandlerResult func0f179b68(s32 operation, struct menuitem *item, union h
 	return 0;
 }
 
-MenuItemHandlerResult func0f179c14(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult func0f179c14(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = g_PlayerConfigsArray[g_MpPlayerNum].base.unk1a;
@@ -1178,8 +1182,8 @@ MenuItemHandlerResult func0f179c14(s32 operation, struct menuitem *item, union h
 	return 0;
 }
 
-MenuItemHandlerResult func0f179cc0(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult func0f179cc0(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = g_PlayerConfigsArray[g_MpPlayerNum].base.unk1c;
@@ -1195,8 +1199,8 @@ MenuItemHandlerResult func0f179cc0(s32 operation, struct menuitem *item, union h
 	return 0;
 }
 
-MenuItemHandlerResult func0f179d6c(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult func0f179d6c(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		func0f187fbc(g_MpPlayerNum);
 	}
@@ -1247,15 +1251,19 @@ static s32 mpCharacterGetSafePreviewMpheadnum(s32 mpheadnum, s32 mpbodynum) {
 /**
  * This function is used by both player body selection and bot body selection.
  */
-MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data, s32 mpbodynum, s32 mpheadnum, bool isplayer)
-{
+MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data,
+                                                 s32 mpbodynum, s32 mpheadnum,
+                                                 bool isplayer) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->carousel.value = mpGetNumBodies();
 		break;
 	case MENUOP_11:
 		g_Menus[g_MpPlayerNum].menumodel.newanimnum = ANIM_01FC;
-		g_Menus[g_MpPlayerNum].menumodel.newparams = MENUMODELPARAMS_SET_MP_HEADBODY(mpheadnum, mpbodynum);
+    g_Menus[g_MpPlayerNum].menumodel.newparams =
+        MENUMODELPARAMS_SET_MP_HEADBODY(mpheadnum, mpbodynum);
 		g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 += g_Vars.diffframe60;
 
 		if (g_Menus[g_MpPlayerNum].menumodel.zoomtimer60 > TICKS(480)) {
@@ -1266,9 +1274,11 @@ MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation, struct menuitem 
 			g_Menus[g_MpPlayerNum].menumodel.rottimer60 -= g_Vars.diffframe60;
 		} else {
 #if VERSION >= VERSION_PAL_BETA
-			f32 value = g_Menus[g_MpPlayerNum].menumodel.curroty + 0.01f * g_Vars.diffframe60freal;
+      f32 value = g_Menus[g_MpPlayerNum].menumodel.curroty +
+                  0.01f * g_Vars.diffframe60freal;
 #else
-			f32 value = g_Menus[g_MpPlayerNum].menumodel.curroty + 0.01f * g_Vars.diffframe60f;
+      f32 value = g_Menus[g_MpPlayerNum].menumodel.curroty +
+                  0.01f * g_Vars.diffframe60f;
 #endif
 			g_Menus[g_MpPlayerNum].menumodel.newroty = value;
 			g_Menus[g_MpPlayerNum].menumodel.curroty = value;
@@ -1278,7 +1288,8 @@ MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation, struct menuitem 
 		g_Menus[g_MpPlayerNum].menumodel.zoom = 30;
 		break;
 	case MENUOP_21:
-		if (!challengeIsFeatureUnlocked(mpGetBodyRequiredFeature(data->carousel.value))) {
+    if (!challengeIsFeatureUnlocked(
+            mpGetBodyRequiredFeature(data->carousel.value))) {
 			return 1;
 		}
 		break;
@@ -1294,7 +1305,8 @@ MenuItemHandlerResult mpCharacterBodyMenuHandler(s32 operation, struct menuitem 
 	case MENUOP_CHECKPREFOCUSED:
 		g_Menus[g_MpPlayerNum].menumodel.removingpiece = false;
 
-		menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1, MENUMODELFLAG_HASSCALE);
+    menuConfigureModel(&g_Menus[g_MpPlayerNum].menumodel, 0, 0, 0, 0, 0, 0, 1,
+                       MENUMODELFLAG_HASSCALE);
 
 		g_Menus[g_MpPlayerNum].menumodel.curposx = 8.2f;
 		g_Menus[g_MpPlayerNum].menumodel.newposx = 8.2f;
@@ -1356,17 +1368,18 @@ MenuItemHandlerResult menuhandlerMpCharacterBody(s32 operation,
 			g_PlayerConfigsArray[g_MpPlayerNum].base.mpheadnum, true);
 }
 
-MenuDialogHandlerResult menudialog0017a174(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialog0017a174(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_OPEN:
 		break;
 	case MENUOP_CLOSE:
 		break;
 	case MENUOP_TICK:
-		if (g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef
-				&& g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[1]
-				&& g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[2]) {
+    if (g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef &&
+        g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[1] &&
+        g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[2]) {
 			union handlerdata data;
 			menuhandlerMpCharacterBody(MENUOP_11, &dialogdef->items[2], &data);
 		}
@@ -1375,8 +1388,9 @@ MenuDialogHandlerResult menudialog0017a174(s32 operation, struct menudialogdef *
 	return 0;
 }
 
-MenuItemHandlerResult mpChallengesListHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpChallengesListHandler(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	Gfx *gdl;
 	struct menuitemrenderdata *renderdata;
 	s32 challengeindex;
@@ -1409,8 +1423,8 @@ MenuItemHandlerResult mpChallengesListHandler(s32 operation, struct menuitem *it
 
 		name = challengeGetName2(g_MpPlayerNum, challengeindex);
 
-		gdl = textRenderProjected(gdl, &x, &y, name,
-				g_CharsHandelGothicSm, g_FontHandelGothicSm, renderdata->colour,
+    gdl = textRenderProjected(gdl, &x, &y, name, g_CharsHandelGothicSm,
+                              g_FontHandelGothicSm, renderdata->colour,
 				viGetWidth(), viGetHeight(), 0, 0);
 
 		gdl = text0f153780(gdl);
@@ -1428,32 +1442,32 @@ MenuItemHandlerResult mpChallengesListHandler(s32 operation, struct menuitem *it
 
 		for (i = 0, loopx = 10; i < maxplayers; i++) {
 #if VERSION >= VERSION_NTSC_1_0
-			if (challengeIsCompletedByPlayerWithNumPlayers2(g_MpPlayerNum, challengeindex, i + 1)) {
-				gDPSetEnvColorViaWord(gdl++, 0xb2efff00 | (renderdata->colour & 0xff) * 255 / 256);
+      if (challengeIsCompletedByPlayerWithNumPlayers2(g_MpPlayerNum,
+                                                      challengeindex, i + 1)) {
+        gDPSetEnvColorViaWord(gdl++, 0xb2efff00 | (renderdata->colour & 0xff) *
+                                                      255 / 256);
 			} else {
-				gDPSetEnvColorViaWord(gdl++, 0x30407000 | (renderdata->colour & 0xff) * 255 / 256);
+        gDPSetEnvColorViaWord(gdl++, 0x30407000 | (renderdata->colour & 0xff) *
+                                                      255 / 256);
 			}
 #else
-			if (challengeIsCompletedByPlayerWithNumPlayers2(g_MpPlayerNum, challengeindex, i + 1)) {
+      if (challengeIsCompletedByPlayerWithNumPlayers2(g_MpPlayerNum,
+                                                      challengeindex, i + 1)) {
 				gDPSetEnvColorViaWord(gdl++, 0xb2efffff);
 			} else {
 				gDPSetEnvColorViaWord(gdl++, 0x304070ff);
 			}
 #endif
 
-			gDPSetCombineLERP(gdl++,
-					TEXEL0, 0, ENVIRONMENT, 0,
-					TEXEL0, 0, ENVIRONMENT, 0,
-					TEXEL0, 0, ENVIRONMENT, 0,
-					TEXEL0, 0, ENVIRONMENT, 0);
+      gDPSetCombineLERP(gdl++, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                        ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                        ENVIRONMENT, 0);
 
-			gSPTextureRectangle(gdl++,
-					((renderdata->x + loopx) << 2) * g_ScaleX,
+      gSPTextureRectangle(gdl++, ((renderdata->x + loopx) << 2) * g_ScaleX,
 					(renderdata->y + size) << 2,
 					((renderdata->x + size + loopx) << 2) * g_ScaleX,
-					(renderdata->y + size * 2) << 2,
-					G_TX_RENDERTILE,
-					0, 0x0160, 0x0400 / g_ScaleX, 0xfc00);
+                          (renderdata->y + size * 2) << 2, G_TX_RENDERTILE, 0,
+                          0x0160, 0x0400 / g_ScaleX, 0xfc00);
 
 			loopx += 13;
 		}
@@ -1470,68 +1484,65 @@ MenuItemHandlerResult mpChallengesListHandler(s32 operation, struct menuitem *it
 const char var7f1b7ea8[] = "Menu99 -> Calling Camera Module Start\n";
 const char var7f1b7ed0[] = "Menu99 -> Calling Camera Module Finish\n";
 
-char *mpMenuTextKills(struct menuitem *item)
-{ \
+char *mpMenuTextKills(struct menuitem *item) {
 	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].kills);
 	return g_StringPointer;
 }
 
-char *mpMenuTextDeaths(struct menuitem *item)
-{ \
+char *mpMenuTextDeaths(struct menuitem *item) {
 	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].deaths);
 	return g_StringPointer;
 }
 
-char *mpMenuTextGamesPlayed(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].gamesplayed);
+char *mpMenuTextGamesPlayed(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].gamesplayed);
 	return g_StringPointer;
 }
 
-char *mpMenuTextGamesWon(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].gameswon);
+char *mpMenuTextGamesWon(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].gameswon);
 	return g_StringPointer;
 }
 
-char *mpMenuTextGamesLost(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].gameslost);
+char *mpMenuTextGamesLost(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].gameslost);
 	return g_StringPointer;
 }
 
-char *mpMenuTextHeadShots(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].headshots);
+char *mpMenuTextHeadShots(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].headshots);
 	return g_StringPointer;
 }
 
-char *mpMenuTextMedalAccuracy(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].accuracymedals);
+char *mpMenuTextMedalAccuracy(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].accuracymedals);
 	return g_StringPointer;
 }
 
-char *mpMenuTextMedalHeadShot(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].headshotmedals);
+char *mpMenuTextMedalHeadShot(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].headshotmedals);
 	return g_StringPointer;
 }
 
-char *mpMenuTextMedalKillMaster(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].killmastermedals);
+char *mpMenuTextMedalKillMaster(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].killmastermedals);
 	return g_StringPointer;
 }
 
-char *mpMenuTextMedalSurvivor(struct menuitem *item)
-{ \
-	sprintf(g_StringPointer, "%d\n", g_PlayerConfigsArray[g_MpPlayerNum].survivormedals);
+char *mpMenuTextMedalSurvivor(struct menuitem *item) {
+  sprintf(g_StringPointer, "%d\n",
+          g_PlayerConfigsArray[g_MpPlayerNum].survivormedals);
 	return g_StringPointer;
 }
 
-char *mpMenuTextAmmoUsed(struct menuitem *item)
-{
+char *mpMenuTextAmmoUsed(struct menuitem *item) {
 	s32 value = g_PlayerConfigsArray[g_MpPlayerNum].ammoused;
 
 	if (value > 100000) {
@@ -1550,14 +1561,13 @@ char *mpMenuTextAmmoUsed(struct menuitem *item)
 	return g_StringPointer;
 }
 
-char *mpMenuTextDistance(struct menuitem *item)
-{
-	sprintf(g_StringPointer, "%s%s%.1fkm\n", "", "", g_PlayerConfigsArray[g_MpPlayerNum].distance / 10.0f);
+char *mpMenuTextDistance(struct menuitem *item) {
+  sprintf(g_StringPointer, "%s%s%.1fkm\n", "", "",
+          g_PlayerConfigsArray[g_MpPlayerNum].distance / 10.0f);
 	return g_StringPointer;
 }
 
-char *mpMenuTextTime(struct menuitem *item)
-{
+char *mpMenuTextTime(struct menuitem *item) {
 	u32 raw = g_PlayerConfigsArray[g_MpPlayerNum].time;
 	s32 secs = raw % 60;
 	s32 hours;
@@ -1584,20 +1594,19 @@ char *mpMenuTextTime(struct menuitem *item)
 	return g_StringPointer;
 }
 
-char *mpMenuTextAccuracy(struct menuitem *item)
-{
+char *mpMenuTextAccuracy(struct menuitem *item) {
 #if VERSION < VERSION_NTSC_1_0
 	if (g_PlayerConfigsArray[g_MpPlayerNum].gamesplayed < 8) {
 		return "-\n";
 	}
 #endif
 
-	sprintf(g_StringPointer, "%s%s%.1f%%", "", "", g_PlayerConfigsArray[g_MpPlayerNum].accuracy / 10.0f);
+  sprintf(g_StringPointer, "%s%s%.1f%%", "", "",
+          g_PlayerConfigsArray[g_MpPlayerNum].accuracy / 10.0f);
 	return g_StringPointer;
 }
 
-void mpFormatDamageValue(char *dst, f32 damage)
-{
+void mpFormatDamageValue(char *dst, f32 damage) {
 #if VERSION >= VERSION_NTSC_1_0
 	if (damage < 1000) {
 		sprintf(dst, "%s%s%.1f", "", "", damage);
@@ -1628,20 +1637,20 @@ void mpFormatDamageValue(char *dst, f32 damage)
 #endif
 }
 
-char *mpMenuTextPainReceived(struct menuitem *item)
-{
-	mpFormatDamageValue(g_StringPointer, g_PlayerConfigsArray[g_MpPlayerNum].painreceived / 10.0f);
+char *mpMenuTextPainReceived(struct menuitem *item) {
+  mpFormatDamageValue(g_StringPointer,
+                      g_PlayerConfigsArray[g_MpPlayerNum].painreceived / 10.0f);
 	return g_StringPointer;
 }
 
-char *mpMenuTextDamageDealt(struct menuitem *item)
-{
-	mpFormatDamageValue(g_StringPointer, g_PlayerConfigsArray[g_MpPlayerNum].damagedealt / 10.0f);
+char *mpMenuTextDamageDealt(struct menuitem *item) {
+  mpFormatDamageValue(g_StringPointer,
+                      g_PlayerConfigsArray[g_MpPlayerNum].damagedealt / 10.0f);
 	return g_StringPointer;
 }
 
-MenuItemHandlerResult mpMedalMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpMedalMenuHandler(s32 operation, struct menuitem *item,
+                                         union handlerdata *data) {
 	if (operation == MENUOP_RENDER) {
 		Gfx *gdl = data->type19.gdl;
 		struct menuitemrenderdata *renderdata = data->type19.renderdata2;
@@ -1676,19 +1685,17 @@ MenuItemHandlerResult mpMedalMenuHandler(s32 operation, struct menuitem *item, u
 		}
 
 #if VERSION >= VERSION_NTSC_1_0
-		colour = (colour & 0xffffff00) | (colour & 0xff) * (renderdata->colour & 0xff) >> 8;
+    colour = (colour & 0xffffff00) |
+             (colour & 0xff) * (renderdata->colour & 0xff) >> 8;
 #endif
 
 		gDPSetEnvColorViaWord(gdl++, colour);
 
-		gDPSetCombineLERP(gdl++,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0);
+    gDPSetCombineLERP(gdl++, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT,
+                      0, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0);
 
-		gSPTextureRectangle(gdl++,
-				((renderdata->x + 9) << 2) * g_ScaleX, renderdata->y << 2,
+    gSPTextureRectangle(
+        gdl++, ((renderdata->x + 9) << 2) * g_ScaleX, renderdata->y << 2,
 				((renderdata->x + 20) << 2) * g_ScaleX, (renderdata->y + 11) << 2,
 				G_TX_RENDERTILE, 0, 0x0160, 1024 / g_ScaleX, -1024);
 
@@ -1698,15 +1705,16 @@ MenuItemHandlerResult mpMedalMenuHandler(s32 operation, struct menuitem *item, u
 	return 0;
 }
 
-char *mpMenuTitleStatsForPlayerName(struct menudialogdef *dialogdef)
-{
+char *mpMenuTitleStatsForPlayerName(struct menudialogdef *dialogdef) {
 	// "Stats for %s"
-	sprintf(g_StringPointer, langGet(L_MPMENU_145), g_PlayerConfigsArray[g_MpPlayerNum].base.name);
+  sprintf(g_StringPointer, langGet(L_MPMENU_145),
+          g_PlayerConfigsArray[g_MpPlayerNum].base.name);
 	return g_StringPointer;
 }
 
-MenuItemHandlerResult menuhandlerMpUsernamePassword(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpUsernamePassword(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
 	if (operation == MENUOP_CHECKHIDDEN) {
 		if (g_PlayerConfigsArray[g_MpPlayerNum].title != MPPLAYERTITLE_PERFECT) {
 			return true;
@@ -1864,8 +1872,9 @@ struct menudialogdef g_MpSaveSetupExistsMenuDialog = {
 };
 
 #ifndef PLATFORM_N64
-MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	static const char *labels[] = {
 		"Select Dark",
 		"Select Classic",
@@ -1877,8 +1886,7 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 	case MENUOP_GETOPTIONCOUNT:
 		data->list.value = mpGetNumWeaponOptions() + 4;
 		break;
-	case MENUOP_GETOPTIONTEXT:
-		{
+  case MENUOP_GETOPTIONTEXT: {
 			s32 numweapons = mpGetNumWeaponOptions();
 
 			if (data->list.value < numweapons) {
@@ -1887,8 +1895,7 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 				return (intptr_t)labels[data->list.value - numweapons];
 			}
 		}
-	case MENUOP_SET:
-		{
+  case MENUOP_SET: {
 			s32 numweapons = mpGetNumWeaponOptions();
 			s32 mpweaponnum = data->list.value;
 			s32 optionindex = mpweaponnum;
@@ -1904,7 +1911,8 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 						optionindex = mpweaponnum;
 					}
 
-					g_MpWeaponSetRandomFilters[optionindex] = 1 - g_MpWeaponSetRandomFilters[optionindex];
+        g_MpWeaponSetRandomFilters[optionindex] =
+            1 - g_MpWeaponSetRandomFilters[optionindex];
 				}
 			} else {
 				s32 index = data->list.value - numweapons;
@@ -1913,10 +1921,9 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 				case 0:
 					// Select Dark
 					for (i = 0; i < ARRAYCOUNT(g_MpWeapons); i++) {
-						if ((i >= MPWEAPON_NONE && i <= MPWEAPON_XRAYSCANNER)
-								|| i == MPWEAPON_CLOAKINGDEVICE
-								|| i == MPWEAPON_COMBATBOOST
-								|| i >= MPWEAPON_SHIELD) {
+          if ((i >= MPWEAPON_NONE && i <= MPWEAPON_XRAYSCANNER) ||
+              i == MPWEAPON_CLOAKINGDEVICE || i == MPWEAPON_COMBATBOOST ||
+              i >= MPWEAPON_SHIELD) {
 							g_MpWeaponSetRandomFilters[i] = 1;
 						} else {
 							g_MpWeaponSetRandomFilters[i] = 0;
@@ -1947,13 +1954,11 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 					break;
 				}
 			}
-		}
-		break;
+  } break;
 	case MENUOP_GETSELECTEDINDEX:
 		data->list.value = 0x000fffff;
 		break;
-	case MENUOP_GETLISTITEMCHECKBOX:
-		{
+  case MENUOP_GETLISTITEMCHECKBOX: {
 			s32 numweapons = mpGetNumWeaponOptions();
 			s32 mpweaponnum = data->list.value;
 			s32 optionindex = mpweaponnum;
@@ -1971,8 +1976,7 @@ MenuItemHandlerResult mpSelectRandomWeaponListHandler(s32 operation, struct menu
 
 				data->list.unk04 = g_MpWeaponSetRandomFilters[optionindex];
 			}
-		}
-		break;
+  } break;
 	}
 
 	return 0;
@@ -1991,21 +1995,19 @@ struct menuitem g_MpSelectRandomWeaponsMenuItems[] = {
 };
 
 struct menudialogdef g_MpSelectRandomWeaponsMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t)"Select Weapons",
-	g_MpSelectRandomWeaponsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_LITERAL_TEXT,
-	NULL,
+    MENUDIALOGTYPE_DEFAULT,           (uintptr_t)"Select Weapons",
+    g_MpSelectRandomWeaponsMenuItems, NULL,
+    MENUDIALOGFLAG_LITERAL_TEXT,      NULL,
 };
 
-MenuItemHandlerResult menuhandlerMpSelectRandomWeapons(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMpSelectRandomWeapons(s32 operation, struct menuitem *item,
+                                 union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_CHECKDISABLED:
 	case MENUOP_CHECKHIDDEN:
-		if (g_MpWeaponSetNum == WEAPONSET_RANDOM
-				|| g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
+    if (g_MpWeaponSetNum == WEAPONSET_RANDOM ||
+        g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
 			return false;
 		}
 		return true;
@@ -2016,8 +2018,9 @@ MenuItemHandlerResult menuhandlerMpSelectRandomWeapons(s32 operation, struct men
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpAutoRandomWeapon(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpAutoRandomWeapon(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
 	static const char *labels[] = {
 		"Off",
 		"Start",
@@ -2027,8 +2030,8 @@ MenuItemHandlerResult menuhandlerMpAutoRandomWeapon(s32 operation, struct menuit
 	switch (operation) {
 	case MENUOP_CHECKDISABLED:
 	case MENUOP_CHECKHIDDEN:
-		if (g_MpWeaponSetNum == WEAPONSET_RANDOM
-				|| g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
+    if (g_MpWeaponSetNum == WEAPONSET_RANDOM ||
+        g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
 			return false;
 		}
 		return true;
@@ -2038,7 +2041,8 @@ MenuItemHandlerResult menuhandlerMpAutoRandomWeapon(s32 operation, struct menuit
 	case MENUOP_GETOPTIONTEXT:
 		return (intptr_t)labels[data->dropdown.value];
 	case MENUOP_SET:
-		g_MpSetup.options &= ~(MPOPTION_AUTORANDOMWEAPON_START | MPOPTION_AUTORANDOMWEAPON_END);
+    g_MpSetup.options &=
+        ~(MPOPTION_AUTORANDOMWEAPON_START | MPOPTION_AUTORANDOMWEAPON_END);
 
 		if (data->dropdown.value == AUTORANDOMWEAPON_START) {
 			g_MpSetup.options |= MPOPTION_AUTORANDOMWEAPON_START;
@@ -2065,7 +2069,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		1,
-		MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_DROPDOWN_BELOW |
+            MENUITEMFLAG_LOCKABLEMINOR,
 		L_MPMENU_174, // "Set:"
 		0,
 		menuhandlerMpWeaponSetDropdown,
@@ -2099,7 +2104,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_00000002 | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_SMALLFONT,
 		L_MPMENU_175, // "Current Weapon Setup:"
 		0,
 		NULL,
@@ -2107,7 +2113,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_176, // "1:"
 		0,
 		menuhandlerMpWeaponSlot,
@@ -2115,7 +2122,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_177, // "2:"
 		1,
 		menuhandlerMpWeaponSlot,
@@ -2123,7 +2131,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_178, // "3:"
 		2,
 		menuhandlerMpWeaponSlot,
@@ -2131,7 +2140,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_179, // "4:"
 		3,
 		menuhandlerMpWeaponSlot,
@@ -2139,7 +2149,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_180, // "5:"
 		4,
 		menuhandlerMpWeaponSlot,
@@ -2147,7 +2158,8 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_MPWEAPONSLOT,
+        MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_MPWEAPONSLOT,
 		L_MPMENU_181, // "6:"
 		5,
 		menuhandlerMpWeaponSlot,
@@ -2174,17 +2186,15 @@ struct menuitem g_MpWeaponsMenuItems[] = {
 struct menudialogdef g_MpWeaponsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_173, // "Weapons"
-	g_MpWeaponsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpWeaponsMenuItems,   NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpQuickTeamWeaponsMenuItems[] = {
 	{
 		MENUITEMTYPE_DROPDOWN,
 		0,
-		MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_DROPDOWN_BELOW | MENUITEMFLAG_LOCKABLEMINOR,
+        MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_DROPDOWN_BELOW |
+            MENUITEMFLAG_LOCKABLEMINOR,
 		L_MPMENU_174, // "Set:"
 		0,
 		menuhandlerMpWeaponSetDropdown,
@@ -2469,10 +2479,7 @@ struct menuitem g_MpControlMenuItems[] = {
 struct menudialogdef g_MpControlMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_199, // "Control"
-	g_MpControlMenuItems,
-	NULL,
-	0,
-	NULL,
+    g_MpControlMenuItems,   NULL, 0, NULL,
 };
 
 struct menuitem g_MpCompletedChallengesMenuItems[] = {
@@ -2497,41 +2504,20 @@ struct menudialogdef g_MpCompletedChallengesMenuDialog = {
 };
 
 #if VERSION >= VERSION_NTSC_1_0
-char *mpMenuTextUsernamePassword(struct menuitem *item)
-{
+char *mpMenuTextUsernamePassword(struct menuitem *item) {
 	// Phrases included here to assist people searching the code for them:
 	// EnTROpIcDeCAy
 	// ZeRo-Tau
 
 	u8 username[] = {
-		'E' + 9 * 1,
-		'n' + 9 * 2,
-		'T' + 9 * 3,
-		'R' + 9 * 4,
-		'O' + 9 * 5,
-		'p' + 9 * 6,
-		'I' + 9 * 7,
-		'c' + 9 * 8,
-		'D' + 9 * 9,
-		'e' + 9 * 10,
-		'C' + 9 * 11,
-		'A' + 9 * 12,
-		'y' + 9 * 13,
-		'\n' + 9 * 14,
-		'\0' + 9 * 15,
+      'E' + 9 * 1,  'n' + 9 * 2,  'T' + 9 * 3,  'R' + 9 * 4,   'O' + 9 * 5,
+      'p' + 9 * 6,  'I' + 9 * 7,  'c' + 9 * 8,  'D' + 9 * 9,   'e' + 9 * 10,
+      'C' + 9 * 11, 'A' + 9 * 12, 'y' + 9 * 13, '\n' + 9 * 14, '\0' + 9 * 15,
 	};
 
 	u8 password[] = {
-		'Z' + 4 * 1,
-		'e' + 4 * 2,
-		'R' + 4 * 3,
-		'o' + 4 * 4,
-		'-' + 4 * 5,
-		'T' + 4 * 6,
-		'a' + 4 * 7,
-		'u' + 4 * 8,
-		'\n' + 4 * 9,
-		'\0' + 4 * 10,
+      'Z' + 4 * 1, 'e' + 4 * 2, 'R' + 4 * 3, 'o' + 4 * 4,  '-' + 4 * 5,
+      'T' + 4 * 6, 'a' + 4 * 7, 'u' + 4 * 8, '\n' + 4 * 9, '\0' + 4 * 10,
 	};
 
 	u32 stack;
@@ -2953,9 +2939,8 @@ MenuItemHandlerResult mpPlayerNameMenuHandler(s32 operation,
 	case MENUOP_GETTEXT:
 		i = 0;
 
-		while (g_PlayerConfigsArray[g_MpPlayerNum].base.name[i] != '\n'
-				&& g_PlayerConfigsArray[g_MpPlayerNum].base.name[i] != '\0'
-				&& i < 11) {
+    while (g_PlayerConfigsArray[g_MpPlayerNum].base.name[i] != '\n' &&
+           g_PlayerConfigsArray[g_MpPlayerNum].base.name[i] != '\0' && i < 11) {
 			name[i] = g_PlayerConfigsArray[g_MpPlayerNum].base.name[i];
 			i++;
 		}
@@ -2966,6 +2951,18 @@ MenuItemHandlerResult mpPlayerNameMenuHandler(s32 operation,
 		}
 		break;
 	case MENUOP_SETTEXT:
+#ifndef PLATFORM_N64
+    {
+      // NAMEDIAG (#352) - temporary probe
+      char hex[18 * 3 + 1];
+      s32 h;
+      for (h = 0; h < 18; h++) {
+        sprintf(&hex[h * 3], "%02x ", (u8)name[h]);
+      }
+      printf("NAMEDIAG: settext player=%d kbstring=%p bytes=%s\n", g_MpPlayerNum, (void *)name, hex);
+      fflush(stdout);
+    }
+#endif
 		i = 0;
 
 		while (i < 11 && name[i] != '\0') {
@@ -3228,14 +3225,16 @@ MenuItemHandlerResult menuhandlerMpTimeLimitSlider(s32 operation,
 		if (data->slider.value == 60) {
 			sprintf(data->slider.label, langGet(L_MPMENU_112)); // "No Limit"
 		} else {
-			sprintf(data->slider.label, langGet(L_MPMENU_114), data->slider.value + 1); // "%d Min"
+      sprintf(data->slider.label, langGet(L_MPMENU_114),
+              data->slider.value + 1); // "%d Min"
 		}
 	}
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpScoreLimitSlider(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpScoreLimitSlider(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = g_MpSetup.scorelimit;
@@ -3247,15 +3246,17 @@ MenuItemHandlerResult menuhandlerMpScoreLimitSlider(s32 operation, struct menuit
 		if (data->slider.value == 100) {
 			sprintf(data->slider.label, langGet(L_MPMENU_112)); // "No Limit"
 		} else {
-			sprintf(data->slider.label, langGet(L_MPMENU_113), data->slider.value + 1); // "%d"
+      sprintf(data->slider.label, langGet(L_MPMENU_113),
+              data->slider.value + 1); // "%d"
 		}
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpTeamScoreLimitSlider(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMpTeamScoreLimitSlider(s32 operation, struct menuitem *item,
+                                  union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETSLIDER:
 		data->slider.value = mpCalculateTeamScoreLimit();
@@ -3267,15 +3268,17 @@ MenuItemHandlerResult menuhandlerMpTeamScoreLimitSlider(s32 operation, struct me
 		if (data->slider.value == 400) {
 			sprintf(data->slider.label, langGet(L_MPMENU_112)); // "No Limit"
 		} else {
-			sprintf(data->slider.label, langGet(L_MPMENU_113), data->slider.value + 1); // "%d"
+      sprintf(data->slider.label, langGet(L_MPMENU_113),
+              data->slider.value + 1); // "%d"
 		}
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpRestoreScoreDefaults(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+menuhandlerMpRestoreScoreDefaults(s32 operation, struct menuitem *item,
+                                  union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		func0f187fec();
 	}
@@ -3365,21 +3368,26 @@ menuhandlerMpRestoreHandicapDefaults(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogMpReady(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpReady(s32 operation,
+                                          struct menudialogdef *dialogdef,
+                                          union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
-		if (g_PlayerConfigsArray[g_MpPlayerNum].fileguid.fileid && g_PlayerConfigsArray[g_MpPlayerNum].fileguid.deviceserial) {
-			filemgrSaveOrLoad(&g_PlayerConfigsArray[g_MpPlayerNum].fileguid, FILEOP_SAVE_MPPLAYER, g_MpPlayerNum);
+    if (g_PlayerConfigsArray[g_MpPlayerNum].fileguid.fileid &&
+        g_PlayerConfigsArray[g_MpPlayerNum].fileguid.deviceserial) {
+      filemgrSaveOrLoad(&g_PlayerConfigsArray[g_MpPlayerNum].fileguid,
+                        FILEOP_SAVE_MPPLAYER, g_MpPlayerNum);
 		}
 	}
 
 	return false;
 }
 
-MenuDialogHandlerResult menudialogMpSimulant(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpSimulant(s32 operation,
+                                             struct menudialogdef *dialogdef,
+                                             union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
-		if ((u8)g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.name[0] == '\0') {
+    if ((u8)g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+            .base.name[0] == '\0') {
 			menuPopDialog();
 		}
 	}
@@ -3441,10 +3449,7 @@ struct menuitem g_MpCharacterMenuItems[] = {
 struct menudialogdef g_MpCharacterMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_143, // "Character"
-	g_MpCharacterMenuItems,
-	menudialog0017a174,
-	MENUDIALOGFLAG_0002,
-	NULL,
+    g_MpCharacterMenuItems, menudialog0017a174, MENUDIALOGFLAG_0002, NULL,
 };
 
 struct menuitem g_MpPlayerNameMenuItems[] = {
@@ -3467,6 +3472,92 @@ struct menudialogdef g_MpPlayerNameMenuDialog = {
 	0,
 	NULL,
 };
+
+#ifndef PLATFORM_N64
+/**
+ * fojo: a new player, made and saved by naming it.
+ *
+ * The keyboard's own order of events is the stock one - SETTEXT with the
+ * string, then the keyboard dialog is popped, then SET - so the work is done
+ * in SET, with the keyboard already gone, the way the agent name keyboard
+ * pushes its next dialog from SET.
+ *
+ * There is no save row and no question about where: mpProfileCreateBlank()
+ * writes a blank profile under the name to a controller pak page with room,
+ * and the pool grows a page if none has any. The new file is then loaded into
+ * the seat exactly as picking it from Load Player would.
+ */
+static char g_FojoNewPlayerName[MPPROFILE_NAME_MAX + 1];
+
+MenuItemHandlerResult fojoNewPlayerNameMenuHandler(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
+  char *name = data->keyboard.string;
+  s32 i;
+
+  switch (operation) {
+  case MENUOP_GETTEXT:
+    for (i = 0; i < 11; i++) {
+      name[i] = '\0';
+    }
+    break;
+  case MENUOP_SETTEXT:
+    snprintf(g_FojoNewPlayerName, sizeof(g_FojoNewPlayerName), "%s", name);
+    break;
+  case MENUOP_SET: {
+    struct fileguid guid;
+    const s32 playernum = g_MpPlayerNum;
+    const s32 ret = mpProfileCreateBlank(g_FojoNewPlayerName, &guid);
+
+    if (ret != 0) {
+      // TODO(catherine): nothing is shown to the player here yet. What it
+      // says is hers to write; the row that would have started the game
+      // stays disabled, which is the only sign.
+      sysLogPrintf(LOG_ERROR, "new player: could not create \"%s\" (%d)",
+                   g_FojoNewPlayerName, ret);
+      break;
+    }
+
+    sysLogPrintf(LOG_NOTE, "new player: \"%s\" saved as %04x-%04x",
+                 g_FojoNewPlayerName, (u32)guid.deviceserial, (u32)guid.fileid);
+
+    if (g_FileLists[0]) {
+      g_FileLists[0]->timeuntilupdate = 1;
+    }
+
+    filemgrSaveOrLoad(&guid, FILEOP_LOAD_MPPLAYER, playernum);
+
+    iniProcessPendingProfiles();
+    iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1,
+                          playernum);
+    updatePlayerNames();
+  } break;
+  }
+
+  return 0;
+}
+
+struct menuitem g_FojoNewPlayerMenuItems[] = {
+    {
+        MENUITEMTYPE_KEYBOARD,
+        0,
+        0,
+        0,
+        0,
+        fojoNewPlayerNameMenuHandler,
+    },
+    {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_FojoNewPlayerMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    L_MPMENU_142, // "Player Name"
+    g_FojoNewPlayerMenuItems,
+    NULL,
+    0,
+    NULL,
+};
+#endif
 
 struct menuitem g_MpLoadSettingsMenuItems[] = {
 	{
@@ -3496,7 +3587,8 @@ struct menuitem g_MpLoadSettingsMenuItems[] = {
 	{
 		MENUITEMTYPE_LABEL,
 		0,
-		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING | MENUITEMFLAG_SMALLFONT,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_LESSLEFTPADDING |
+            MENUITEMFLAG_SMALLFONT,
 		(uintptr_t)"Menu Alt: Toggle Presets\n",
 		0,
 		NULL,
@@ -3657,10 +3749,7 @@ struct menuitem g_MpLimitsMenuItems[] = {
 struct menudialogdef g_MpLimitsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_107, // "Limits"
-	g_MpLimitsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpLimitsMenuItems,    NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpHandicapsMenuItems[] = {
@@ -3726,10 +3815,7 @@ struct menuitem g_MpHandicapsMenuItems[] = {
 struct menudialogdef g_MpHandicapsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPWEAPONS_184, // "Player Handicaps"
-	g_MpHandicapsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpHandicapsMenuItems, NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpReadyMenuItems[] = {
@@ -3857,13 +3943,13 @@ MenuItemHandlerResult mpAddChangeSimulantMenuHandler(s32 operation,
 	return 0;
 }
 
-char *mpMenuTextSimulantDescription(struct menuitem *item)
-{
+char *mpMenuTextSimulantDescription(struct menuitem *item) {
 	return langGet(L_MISC_106 + g_Menus[g_MpPlayerNum].mpsetup.unke24);
 }
 
-MenuItemHandlerResult menuhandlerMpSimulantHead(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSimulantHead(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	s32 start = 0;
 
 	if (item->param2 == 1) {
@@ -3877,38 +3963,50 @@ MenuItemHandlerResult menuhandlerMpSimulantHead(s32 operation, struct menuitem *
 	 */
 	switch (operation) {
 	case MENUOP_SET:
-		g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum = start + data->carousel.value;
+    g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum =
+        start + data->carousel.value;
 	case MENUOP_FOCUS:
-		if (operation == MENUOP_FOCUS
-				&& item->param2 == 1
-				&& g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum < start) {
-			g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum = start;
+    if (operation == MENUOP_FOCUS && item->param2 == 1 &&
+        g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+                .base.mpheadnum < start) {
+      g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+          .base.mpheadnum = start;
 		}
 		break;
 	}
 
-	return mpCharacterHeadMenuHandler(operation, item, data, g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum, 0);
+  return mpCharacterHeadMenuHandler(
+      operation, item, data,
+      g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+          .base.mpheadnum,
+      0);
 }
 
-MenuItemHandlerResult menuhandlerMpSimulantBody(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSimulantBody(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	if (operation == MENUOP_SET) {
-		g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpbodynum = data->carousel.value;
+    g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpbodynum =
+        data->carousel.value;
 	}
 
-	return mpCharacterBodyMenuHandler(operation, item, data,
-			g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpbodynum,
-			g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.mpheadnum,
+  return mpCharacterBodyMenuHandler(
+      operation, item, data,
+      g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+          .base.mpbodynum,
+      g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+          .base.mpheadnum,
 			false);
 }
 
-MenuDialogHandlerResult menudialog0017ccfc(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialog0017ccfc(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_TICK:
-		if (g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef
-				&& g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[0]
-				&& g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[1]) {
+    if (g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef &&
+        g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[0] &&
+        g_Menus[g_MpPlayerNum].curdialog->focuseditem != &dialogdef->items[1]) {
 			union handlerdata data;
 			menuhandlerMpCharacterBody(MENUOP_11, &dialogdef->items[1], &data);
 		}
@@ -3917,20 +4015,26 @@ MenuDialogHandlerResult menudialog0017ccfc(s32 operation, struct menudialogdef *
 	return menudialogMpSimulant(operation, dialogdef, data);
 }
 
-MenuItemHandlerResult mpBotDifficultyMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpBotDifficultyMenuHandler(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	s32 count = 0;
 	s32 i;
 
 	switch (operation) {
 	case MENUOP_SET:
-		mpSetBotDifficulty(g_Menus[g_MpPlayerNum].mpsetup.slotindex, data->dropdown.value);
+    mpSetBotDifficulty(g_Menus[g_MpPlayerNum].mpsetup.slotindex,
+                       data->dropdown.value);
 		mpGenerateBotNames();
 		break;
 	case MENUOP_GETSELECTEDINDEX:
-		if (g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].difficulty >= 0
-				&& g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].difficulty < BOTDIFF_DISABLED) {
-			data->dropdown.value = g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].difficulty;
+    if (g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+                .difficulty >= 0 &&
+        g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].difficulty <
+            BOTDIFF_DISABLED) {
+      data->dropdown.value =
+          g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex]
+              .difficulty;
 		} else {
 			data->dropdown.value = 0;
 		}
@@ -3962,8 +4066,9 @@ MenuItemHandlerResult mpBotDifficultyMenuHandler(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpDeleteSimulant(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpDeleteSimulant(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		mpRemoveSimulant(g_Menus[g_MpPlayerNum].mpsetup.slotindex);
 		menuPopDialog();
@@ -3973,8 +4078,9 @@ MenuItemHandlerResult menuhandlerMpDeleteSimulant(s32 operation, struct menuitem
 }
 
 #ifndef PLATFORM_N64
-MenuItemHandlerResult menuhandlerMpCopySimulant(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpCopySimulant(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		mpCopySimulant(g_Menus[g_MpPlayerNum].mpsetup.slotindex);
@@ -3990,14 +4096,16 @@ MenuItemHandlerResult menuhandlerMpCopySimulant(s32 operation, struct menuitem *
 }
 #endif
 
-char *mpMenuTitleEditSimulant(struct menudialogdef *dialogdef)
-{
-	sprintf(g_StringPointer, "%s", &g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.name);
+char *mpMenuTitleEditSimulant(struct menudialogdef *dialogdef) {
+  sprintf(
+      g_StringPointer, "%s",
+      &g_BotConfigsArray[g_Menus[g_MpPlayerNum].mpsetup.slotindex].base.name);
 	return g_StringPointer;
 }
 
-MenuItemHandlerResult menuhandlerMpChangeSimulantType(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpChangeSimulantType(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		s32 i;
 		s32 count = 0;
@@ -4019,8 +4127,9 @@ MenuItemHandlerResult menuhandlerMpChangeSimulantType(s32 operation, struct menu
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpClearAllSimulants(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpClearAllSimulants(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		s32 i;
 		for (i = 0; i < MAX_BOTS; i++) {
@@ -4031,8 +4140,9 @@ MenuItemHandlerResult menuhandlerMpClearAllSimulants(s32 operation, struct menui
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpAddSimulant(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpAddSimulant(s32 operation,
+                                               struct menuitem *item,
+                                               union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		g_Menus[g_MpPlayerNum].mpsetup.slotindex = -1;
@@ -4047,8 +4157,9 @@ MenuItemHandlerResult menuhandlerMpAddSimulant(s32 operation, struct menuitem *i
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSimulantSlot(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSimulantSlot(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_SET:
 		g_Menus[g_MpPlayerNum].mpsetup.slotindex = item->param;
@@ -4075,23 +4186,22 @@ MenuItemHandlerResult menuhandlerMpSimulantSlot(s32 operation, struct menuitem *
 	return 0;
 }
 
-char *mpMenuTextSimulantName(struct menuitem *item)
-{
+char *mpMenuTextSimulantName(struct menuitem *item) {
 	s32 index = item->param;
 
-	if (g_BotConfigsArray[index].base.name[0] == '\0' || (g_MpSetup.chrslots & 1 << (index + 4)) == 0) {
+  if (g_BotConfigsArray[index].base.name[0] == '\0' ||
+      (g_MpSetup.chrslots & 1 << (index + 4)) == 0) {
 		return "";
 	}
 
 	return g_BotConfigsArray[index].base.name;
 }
 
-char *func0f17d3dc(struct menuitem *item)
-{
+char *func0f17d3dc(struct menuitem *item) {
 	s32 index = item->param;
 
-	if (g_BotConfigsArray[index].base.name[0] == '\0'
-			|| ((g_MpSetup.chrslots & 1 << (index + 4)) == 0)) {
+  if (g_BotConfigsArray[index].base.name[0] == '\0' ||
+      ((g_MpSetup.chrslots & 1 << (index + 4)) == 0)) {
 		return "";
 	}
 
@@ -4099,8 +4209,9 @@ char *func0f17d3dc(struct menuitem *item)
 	return g_StringPointer;
 }
 
-MenuDialogHandlerResult menudialogMpSimulants(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpSimulants(s32 operation,
+                                              struct menudialogdef *dialogdef,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		g_Menus[g_MpPlayerNum].mpsetup.slotcount = 0;
 	}
@@ -4238,12 +4349,9 @@ struct menuitem g_MpEditSimulantMenuItems[] = {
 };
 
 struct menudialogdef g_MpEditSimulantMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t)&mpMenuTitleEditSimulant,
-	g_MpEditSimulantMenuItems,
-	menudialogMpSimulant,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    MENUDIALOGTYPE_DEFAULT,    (uintptr_t)&mpMenuTitleEditSimulant,
+    g_MpEditSimulantMenuItems, menudialogMpSimulant,
+    MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpSimulantsMenuItems[] = {
@@ -4363,8 +4471,9 @@ struct menudialogdef g_MpSimulantsMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerMpNTeams(s32 operation, struct menuitem *item, union handlerdata *data, s32 numteams)
-{
+MenuItemHandlerResult menuhandlerMpNTeams(s32 operation, struct menuitem *item,
+                                          union handlerdata *data,
+                                          s32 numteams) {
 	if (operation == MENUOP_SET) {
 		s32 numchrs = mpGetNumChrs();
 		s32 array[] = {0, 0, 0, 0};
@@ -4388,9 +4497,11 @@ MenuItemHandlerResult menuhandlerMpNTeams(s32 operation, struct menuitem *item, 
 			struct mpchrconfig *mpchr = mpGetChrConfigBySlotNum(i);
 
 #if VERSION >= VERSION_NTSC_1_0
-			if (teamsremaining);
+      if (teamsremaining)
+        ;
 #else
-			if (start);
+      if (start)
+        ;
 #endif
 
 			if (teamsremaining >= chrsremaining) {
@@ -4441,23 +4552,27 @@ MenuItemHandlerResult menuhandlerMpNTeams(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpTwoTeams(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpTwoTeams(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	return menuhandlerMpNTeams(operation, item, data, 2);
 }
 
-MenuItemHandlerResult menuhandlerMpThreeTeams(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpThreeTeams(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	return menuhandlerMpNTeams(operation, item, data, 3);
 }
 
-MenuItemHandlerResult menuhandlerMpFourTeams(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpFourTeams(s32 operation,
+                                             struct menuitem *item,
+                                             union handlerdata *data) {
 	return menuhandlerMpNTeams(operation, item, data, 4);
 }
 
-MenuItemHandlerResult menuhandlerMpMaximumTeams(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpMaximumTeams(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		s32 i;
 		u8 team = 0;
@@ -4480,8 +4595,9 @@ MenuItemHandlerResult menuhandlerMpMaximumTeams(s32 operation, struct menuitem *
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpHumansVsSimulants(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpHumansVsSimulants(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		s32 i;
 
@@ -4499,8 +4615,9 @@ MenuItemHandlerResult menuhandlerMpHumansVsSimulants(s32 operation, struct menui
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpHumanSimulantPairs(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpHumanSimulantPairs(s32 operation,
+                                                      struct menuitem *item,
+                                                      union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		u8 team_ids[4] = {0, 1, 2, 3};
 		s32 i;
@@ -4529,8 +4646,7 @@ MenuItemHandlerResult menuhandlerMpHumanSimulantPairs(s32 operation, struct menu
 	return 0;
 }
 
-char *mpMenuTextChrNameForTeamSetup(struct menuitem *item)
-{
+char *mpMenuTextChrNameForTeamSetup(struct menuitem *item) {
 	struct mpchrconfig *mpchr = mpGetChrConfigBySlotNum(item->param);
 
 	if (mpchr) {
@@ -4540,8 +4656,8 @@ char *mpMenuTextChrNameForTeamSetup(struct menuitem *item)
 	return "";
 }
 
-MenuItemHandlerResult func0f17dac4(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult func0f17dac4(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->list.value = scenarioGetMaxTeams();
@@ -4557,8 +4673,9 @@ MenuItemHandlerResult func0f17dac4(s32 operation, struct menuitem *item, union h
 	return menuhandlerMpTeamsLabel(operation, item, data);
 }
 
-MenuItemHandlerResult menuhandlerMpTeamSlot(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpTeamSlot(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	struct mpchrconfig *mpchr;
 
 	switch (operation) {
@@ -4589,8 +4706,7 @@ MenuItemHandlerResult menuhandlerMpTeamSlot(s32 operation, struct menuitem *item
 	return func0f17dac4(operation, item, data);
 }
 
-char *mpMenuTextSelectTuneOrTunes(struct menuitem *item)
-{
+char *mpMenuTextSelectTuneOrTunes(struct menuitem *item) {
 	if (mpGetUsingMultipleTunes()) {
 		return langGet(L_MPMENU_069); // "Select Tune"
 	}
@@ -4669,10 +4785,7 @@ struct menuitem g_MpAutoTeamMenuItems[] = {
 struct menudialogdef g_MpAutoTeamMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_075, // "Auto Team"
-	g_MpAutoTeamMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpAutoTeamMenuItems,  NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpTeamsMenuItems[] = {
@@ -4941,10 +5054,7 @@ struct menuitem g_MpTeamsMenuItems[] = {
 struct menudialogdef g_MpTeamsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_070, // "Team Control"
-	g_MpTeamsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpTeamsMenuItems,     NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 u32 var80085ce8[] = {
@@ -4963,8 +5073,9 @@ u32 var80085ce8[] = {
  * If multiple tracks are disabled, the listing contains the track listing plus
  * 3 items for Select All, Select None and Randomize.
  */
-MenuItemHandlerResult mpSelectTuneListHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpSelectTuneListHandler(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->list.value = mpGetNumUnlockedTracks();
@@ -4975,8 +5086,7 @@ MenuItemHandlerResult mpSelectTuneListHandler(s32 operation, struct menuitem *it
 			data->list.value++;
 		}
 		break;
-	case MENUOP_GETOPTIONTEXT:
-		{
+  case MENUOP_GETOPTIONTEXT: {
 			s32 numtracks = mpGetNumUnlockedTracks();
 
 			if (data->list.value < numtracks) {
@@ -4989,8 +5099,7 @@ MenuItemHandlerResult mpSelectTuneListHandler(s32 operation, struct menuitem *it
 
 			return (uintptr_t) langGet(var80085ce8[data->list.value - numtracks]);
 		}
-	case MENUOP_SET:
-		{
+  case MENUOP_SET: {
 			s32 numtracks = mpGetNumUnlockedTracks();
 
 			if (data->list.value < numtracks) {
@@ -5019,8 +5128,7 @@ MenuItemHandlerResult mpSelectTuneListHandler(s32 operation, struct menuitem *it
 				mpSetTrackToRandom();
 				g_Vars.modifiedfiles |= MODFILE_MPSETUP;
 			}
-		}
-		break;
+  } break;
 	case MENUOP_GETSELECTEDINDEX:
 		if (mpGetUsingMultipleTunes()) {
 			data->list.value = 0x000fffff;
@@ -5039,22 +5147,21 @@ MenuItemHandlerResult mpSelectTuneListHandler(s32 operation, struct menuitem *it
 			musicStartTrackAsMenu(mpGetTrackMusicNum(data->list.value));
 		}
 		break;
-	case MENUOP_GETLISTITEMCHECKBOX:
-		{
+  case MENUOP_GETLISTITEMCHECKBOX: {
 			s32 numtracks = mpGetNumUnlockedTracks();
 
 			if (mpGetUsingMultipleTunes() && data->list.value < numtracks) {
 				data->list.unk04 = mpIsMultiTrackSlotEnabled(data->list.value);
 			}
-		}
-		break;
+  } break;
 	}
 
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogMpSelectTune(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpSelectTune(s32 operation,
+                                               struct menudialogdef *dialogdef,
+                                               union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		g_MusicInterval240 = 80;
 	}
@@ -5066,8 +5173,7 @@ MenuDialogHandlerResult menudialogMpSelectTune(s32 operation, struct menudialogd
 	return false;
 }
 
-char *mpMenuTextCurrentTrack(struct menuitem *item)
-{
+char *mpMenuTextCurrentTrack(struct menuitem *item) {
 	s32 slotnum;
 
 	if (mpGetUsingMultipleTunes()) {
@@ -5083,8 +5189,9 @@ char *mpMenuTextCurrentTrack(struct menuitem *item)
 	return langGet(L_MPMENU_067); // "Random"
 }
 
-MenuItemHandlerResult menuhandlerMpMultipleTunes(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpMultipleTunes(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GET:
 		return mpGetUsingMultipleTunes();
@@ -5096,8 +5203,9 @@ MenuItemHandlerResult menuhandlerMpMultipleTunes(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult mpTeamNameMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpTeamNameMenuHandler(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	char *name = data->keyboard.string;
 	s32 i;
 
@@ -5105,10 +5213,13 @@ MenuItemHandlerResult mpTeamNameMenuHandler(s32 operation, struct menuitem *item
 	case MENUOP_GETTEXT:
 		i = 0;
 
-		while (g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] != '\n'
-				&& g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] != '\0'
-				&& i < 11) {
-			name[i] = g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i];
+    while (g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] !=
+               '\n' &&
+           g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] !=
+               '\0' &&
+           i < 11) {
+      name[i] =
+          g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i];
 			i++;
 		}
 
@@ -5121,7 +5232,8 @@ MenuItemHandlerResult mpTeamNameMenuHandler(s32 operation, struct menuitem *item
 		i = 0;
 
 		while (i < 11 && name[i] != '\0') {
-			g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] = name[i];
+      g_BossFile.teamnames[g_Menus[g_MpPlayerNum].mpsetup.slotindex][i] =
+          name[i];
 			i++;
 		}
 
@@ -5145,16 +5257,16 @@ MenuItemHandlerResult mpTeamNameMenuHandler(s32 operation, struct menuitem *item
  * colours are consecutive, so the index of the team is determined by
  * subtracting the first team's colour text ID.
  */
-char *mpMenuTextTeamName(struct menuitem *item)
-{
+char *mpMenuTextTeamName(struct menuitem *item) {
 	s32 index = item->param2;
 	index -= L_OPTIONS_008;
 
 	return g_BossFile.teamnames[index];
 }
 
-MenuItemHandlerResult menuhandlerMpTeamNameSlot(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpTeamNameSlot(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_Menus[g_MpPlayerNum].mpsetup.slotindex = item->param2 - 0x5608;
 		menuPushDialog(&g_MpChangeTeamNameMenuDialog);
@@ -5163,17 +5275,17 @@ MenuItemHandlerResult menuhandlerMpTeamNameSlot(s32 operation, struct menuitem *
 	return 0;
 }
 
-char *func0f17e318(struct menudialogdef *dialogdef)
-{
-	sprintf(g_StringPointer, langGet(L_MPMENU_056), challengeGetNameBySlot(g_Menus[g_MpPlayerNum].mpsetup.slotindex));
+char *func0f17e318(struct menudialogdef *dialogdef) {
+  sprintf(g_StringPointer, langGet(L_MPMENU_056),
+          challengeGetNameBySlot(g_Menus[g_MpPlayerNum].mpsetup.slotindex));
 	return g_StringPointer;
 }
 
 /**
  * An "Accept" item somewhere. Probably accepting a challenge.
  */
-MenuItemHandlerResult menuhandler0017e38c(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandler0017e38c(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 #if VERSION >= VERSION_NTSC_1_0
 		challengeUnsetCurrent();
@@ -5186,14 +5298,15 @@ MenuItemHandlerResult menuhandler0017e38c(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
-MenuDialogHandlerResult menudialog0017e3fc(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialog0017e3fc(s32 operation,
+                                           struct menudialogdef *dialogdef,
+                                           union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_OPEN:
 		g_Menus[g_MpPlayerNum].menumodel.curparams = 0;
 
-		g_Menus[g_MpPlayerNum].training.mpconfig = challengeLoadBySlot(
-				g_Menus[g_MpPlayerNum].training.unke1c,
+    g_Menus[g_MpPlayerNum].training.mpconfig =
+        challengeLoadBySlot(g_Menus[g_MpPlayerNum].training.unke1c,
 				g_Menus[g_MpPlayerNum].menumodel.allocstart,
 				g_Menus[g_MpPlayerNum].menumodel.alloclen);
 		break;
@@ -5222,12 +5335,9 @@ struct menuitem g_MpSelectTunesMenuItems[] = {
 };
 
 struct menudialogdef g_MpSelectTunesMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t)&mpMenuTextSelectTuneOrTunes,
-	g_MpSelectTunesMenuItems,
-	menudialogMpSelectTune,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    MENUDIALOGTYPE_DEFAULT,    (uintptr_t)&mpMenuTextSelectTuneOrTunes,
+    g_MpSelectTunesMenuItems,  menudialogMpSelectTune,
+    MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpSoundtrackMenuItems[] = {
@@ -5407,10 +5517,7 @@ struct menuitem g_MpTeamNamesMenuItems[] = {
 struct menudialogdef g_MpTeamNamesMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	L_MPMENU_059, // "Team Names"
-	g_MpTeamNamesMenuItems,
-	NULL,
-	MENUDIALOGFLAG_MPLOCKABLE,
-	NULL,
+    g_MpTeamNamesMenuItems, NULL, MENUDIALOGFLAG_MPLOCKABLE, NULL,
 };
 
 struct menuitem g_MpConfirmChallengeViaListOrDetailsMenuItems[] = {
@@ -5586,16 +5693,14 @@ struct menuitem g_MpConfirmChallengeMenuItems[] = {
 };
 
 struct menudialogdef g_MpConfirmChallengeMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t)&func0f17e318,
-	g_MpConfirmChallengeMenuItems,
-	menudialog0017e3fc,
-	MENUDIALOGFLAG_STARTSELECTS,
-	NULL,
+    MENUDIALOGTYPE_DEFAULT,        (uintptr_t)&func0f17e318,
+    g_MpConfirmChallengeMenuItems, menudialog0017e3fc,
+    MENUDIALOGFLAG_STARTSELECTS,   NULL,
 };
 
-MenuItemHandlerResult mpChallengesListMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult mpChallengesListMenuHandler(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	Gfx *gdl;
 	struct menuitemrenderdata *renderdata;
 	s32 x;
@@ -5653,7 +5758,10 @@ MenuItemHandlerResult mpChallengesListMenuHandler(s32 operation, struct menuitem
 		y = renderdata->y + 1;
 
 		gdl = text0f153628(gdl);
-		gdl = textRenderProjected(gdl, &x, &y, challengeGetNameBySlot(data->type19.unk04), g_CharsHandelGothicSm, g_FontHandelGothicSm, renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
+    gdl = textRenderProjected(
+        gdl, &x, &y, challengeGetNameBySlot(data->type19.unk04),
+        g_CharsHandelGothicSm, g_FontHandelGothicSm, renderdata->colour,
+        viGetWidth(), viGetHeight(), 0, 0);
 		gdl = text0f153780(gdl);
 
 		gDPPipeSync(gdl++);
@@ -5669,29 +5777,32 @@ MenuItemHandlerResult mpChallengesListMenuHandler(s32 operation, struct menuitem
 
 		for (i = 0; i < maxchrs; i++) {
 #if VERSION >= VERSION_NTSC_1_0
-			if (challengeIsCompletedByAnyChrWithNumPlayersBySlot(data->type19.unk04, i + 1)) {
-				gDPSetEnvColorViaWord(gdl++, (renderdata->colour & 0xff) * 0xff >> 8 | 0xffe56500);
+      if (challengeIsCompletedByAnyChrWithNumPlayersBySlot(data->type19.unk04,
+                                                           i + 1)) {
+        gDPSetEnvColorViaWord(gdl++, (renderdata->colour & 0xff) * 0xff >> 8 |
+                                         0xffe56500);
 			} else {
-				gDPSetEnvColorViaWord(gdl++, (renderdata->colour & 0xff) * 0xff >> 8 | 0x43430000);
+        gDPSetEnvColorViaWord(gdl++, (renderdata->colour & 0xff) * 0xff >> 8 |
+                                         0x43430000);
 			}
 #else
-			if (challengeIsCompletedByAnyChrWithNumPlayersBySlot(data->type19.unk04, i + 1)) {
+      if (challengeIsCompletedByAnyChrWithNumPlayersBySlot(data->type19.unk04,
+                                                           i + 1)) {
 				gDPSetEnvColorViaWord(gdl++, 0xffe565ff);
 			} else {
 				gDPSetEnvColorViaWord(gdl++, 0x434300ff);
 			}
 #endif
 
-			gDPSetCombineLERP(gdl++,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0,
-				TEXEL0, 0, ENVIRONMENT, 0);
+      gDPSetCombineLERP(gdl++, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                        ENVIRONMENT, 0, TEXEL0, 0, ENVIRONMENT, 0, TEXEL0, 0,
+                        ENVIRONMENT, 0);
 
-			gSPTextureRectangle(gdl++,
-				((renderdata->x + marginleft) << 2) * g_ScaleX, (renderdata->y + 11) << 2,
-				((renderdata->x + marginleft + 11) << 2) * g_ScaleX, (renderdata->y + 22) << 2,
-				G_TX_RENDERTILE, 0, 0x0160, 1024 / g_ScaleX, -1024);
+      gSPTextureRectangle(gdl++, ((renderdata->x + marginleft) << 2) * g_ScaleX,
+                          (renderdata->y + 11) << 2,
+                          ((renderdata->x + marginleft + 11) << 2) * g_ScaleX,
+                          (renderdata->y + 22) << 2, G_TX_RENDERTILE, 0, 0x0160,
+                          1024 / g_ScaleX, -1024);
 
 			marginleft += 13;
 		}
@@ -5708,8 +5819,8 @@ MenuItemHandlerResult mpChallengesListMenuHandler(s32 operation, struct menuitem
  * This is for a separator and fixed height thing in the dialog at:
  * Combat Simulator > Advanced Setup > Challenges > pick one > Accept
  */
-MenuItemHandlerResult menuhandler0017e9d8(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandler0017e9d8(s32 operation, struct menuitem *item,
+                                          union handlerdata *data) {
 	if (operation == MENUOP_CHECKHIDDEN) {
 		if (g_BossFile.locktype != MPLOCKTYPE_CHALLENGE) {
 			return true;
@@ -5719,8 +5830,9 @@ MenuItemHandlerResult menuhandler0017e9d8(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpAbortChallenge(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpAbortChallenge(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	if (operation == MENUOP_CHECKHIDDEN) {
 		if (g_BossFile.locktype != MPLOCKTYPE_CHALLENGE) {
 			return true;
@@ -5734,8 +5846,9 @@ MenuItemHandlerResult menuhandlerMpAbortChallenge(s32 operation, struct menuitem
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpStartChallenge(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpStartChallenge(s32 operation,
+                                                  struct menuitem *item,
+                                                  union handlerdata *data) {
 	if (operation == MENUOP_CHECKHIDDEN) {
 		if (g_BossFile.locktype != MPLOCKTYPE_CHALLENGE) {
 			return true;
@@ -5748,8 +5861,7 @@ MenuItemHandlerResult menuhandlerMpStartChallenge(s32 operation, struct menuitem
 	return 0;
 }
 
-char *mpMenuTextChallengeName(struct menuitem *item)
-{
+char *mpMenuTextChallengeName(struct menuitem *item) {
 #if VERSION >= VERSION_NTSC_1_0
 	if (g_BossFile.locktype != MPLOCKTYPE_CHALLENGE) {
 		return langGet(L_MPMENU_050); // "Combat Challenges"
@@ -5760,17 +5872,17 @@ char *mpMenuTextChallengeName(struct menuitem *item)
 	return g_StringPointer;
 }
 
-MenuDialogHandlerResult mpCombatChallengesMenuDialog(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult
+mpCombatChallengesMenuDialog(s32 operation, struct menudialogdef *dialogdef,
+                             union handlerdata *data) {
 	if (operation == MENUOP_TICK) {
-		if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE
-				&& g_Menus[g_MpPlayerNum].curdialog
-				&& g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef
-				&& !challengeIsLoaded()) {
+    if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE &&
+        g_Menus[g_MpPlayerNum].curdialog &&
+        g_Menus[g_MpPlayerNum].curdialog->definition == dialogdef &&
+        !challengeIsLoaded()) {
 			g_Menus[g_MpPlayerNum].menumodel.curparams = 0x4fac5ace;
 
-			challengeLoadAndStoreCurrent(
-					g_Menus[g_MpPlayerNum].menumodel.allocstart,
+      challengeLoadAndStoreCurrent(g_Menus[g_MpPlayerNum].menumodel.allocstart,
 					g_Menus[g_MpPlayerNum].menumodel.alloclen);
 		}
 	}
@@ -5815,8 +5927,8 @@ struct menudialogdef g_MpChallengesMenuDialog = {
 	NULL,
 };
 
-MenuItemHandlerResult menuhandlerMpLock(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpLock(s32 operation, struct menuitem *item,
+                                        union handlerdata *data) {
 	u16 labels[] = {
 		L_MPMENU_045, // "None"
 		L_MPMENU_046, // "Last Winner"
@@ -5846,15 +5958,17 @@ MenuItemHandlerResult menuhandlerMpLock(s32 operation, struct menuitem *item, un
 		g_Vars.modifiedfiles |= MODFILE_MPSETUP;
 		break;
 	case MENUOP_GETSELECTEDINDEX:
-		data->dropdown.value = mpGetLockType() == MPLOCKTYPE_CHALLENGE ? 0 : mpGetLockType();
+    data->dropdown.value =
+        mpGetLockType() == MPLOCKTYPE_CHALLENGE ? 0 : mpGetLockType();
 		break;
 	}
 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSavePlayer(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSavePlayer(s32 operation,
+                                              struct menuitem *item,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		if (g_PlayerConfigsArray[g_MpPlayerNum].fileguid.fileid == 0) {
 			filemgrPushSelectLocationDialog(6, FILETYPE_MPPLAYER);
@@ -5866,8 +5980,7 @@ MenuItemHandlerResult menuhandlerMpSavePlayer(s32 operation, struct menuitem *it
 	return 0;
 }
 
-char *mpMenuTextSavePlayerOrCopy(struct menuitem *item)
-{
+char *mpMenuTextSavePlayerOrCopy(struct menuitem *item) {
 	if (g_PlayerConfigsArray[g_MpPlayerNum].fileguid.fileid == 0) {
 		return langGet(L_MPMENU_038); // "Save Player"
 	}
@@ -5895,13 +6008,13 @@ MenuItemHandlerResult menuhandler0017ef30(s32 operation, struct menuitem *item,
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSaveSettings(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSaveSettings(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		if (g_MpCurrentSetup < 0) {
 			menuPushDialog(&g_MpSaveSetupNameMenuDialog);
-		}
-		else {
+    } else {
 			menuPushDialog(&g_MpSaveSetupExistsMenuDialog);
 		}
 	}
@@ -5932,13 +6045,13 @@ char *mpMenuTextArenaName(struct menuitem *item) {
 	return "\n";
 }
 
-char *mpMenuTextWeaponSetName(struct menuitem *item)
-{
+char *mpMenuTextWeaponSetName(struct menuitem *item) {
 	return mpGetWeaponSetName(mpGetWeaponSet());
 }
 
-MenuDialogHandlerResult menudialogMpGameSetup(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpGameSetup(s32 operation,
+                                              struct menudialogdef *dialogdef,
+                                              union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		g_Vars.mpsetupmenu = MPSETUPMENU_ADVSETUP;
 		g_Vars.usingadvsetup = true;
@@ -5947,8 +6060,9 @@ MenuDialogHandlerResult menudialogMpGameSetup(s32 operation, struct menudialogde
 	return false;
 }
 
-MenuDialogHandlerResult menudialogMpQuickGo(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult menudialogMpQuickGo(s32 operation,
+                                            struct menudialogdef *dialogdef,
+                                            union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		g_Vars.mpsetupmenu = MPSETUPMENU_QUICKGO;
 	}
@@ -5956,8 +6070,7 @@ MenuDialogHandlerResult menudialogMpQuickGo(s32 operation, struct menudialogdef 
 	return false;
 }
 
-void mpConfigureQuickTeamPlayers(void)
-{
+void mpConfigureQuickTeamPlayers(void) {
 	s32 i;
 
 	if (g_Vars.mpquickteam != MPQUICKTEAM_NONE) {
@@ -6000,8 +6113,7 @@ void mpConfigureQuickTeamPlayers(void)
 	}
 }
 
-void mpConfigureQuickTeamSimulants(void)
-{
+void mpConfigureQuickTeamSimulants(void) {
 	struct mpchrconfig *mpchr;
 	s32 numchrs;
 	s32 botnum;
@@ -6071,8 +6183,9 @@ void func0f17f428(void) {
 	}
 }
 
-MenuItemHandlerResult menuhandlerMpFinishedSetup(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpFinishedSetup(s32 operation,
+                                                 struct menuitem *item,
+                                                 union handlerdata *data) {
 #if VERSION >= VERSION_NTSC_1_0
 	if (operation == MENUOP_CHECKPREFOCUSED) {
 		return true;
@@ -6086,8 +6199,9 @@ MenuItemHandlerResult menuhandlerMpFinishedSetup(s32 operation, struct menuitem 
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerQuickTeamSeparator(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerQuickTeamSeparator(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
 	if (operation == MENUOP_CHECKHIDDEN) {
 		if (g_Vars.mpquickteam == MPQUICKTEAM_PLAYERSONLY) {
 			return true;
@@ -6097,8 +6211,9 @@ MenuItemHandlerResult menuhandlerQuickTeamSeparator(s32 operation, struct menuit
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerPlayerTeam(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerPlayerTeam(s32 operation,
+                                            struct menuitem *item,
+                                            union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 #if VERSION >= VERSION_JPN_FINAL
@@ -6130,11 +6245,13 @@ MenuItemHandlerResult menuhandlerPlayerTeam(s32 operation, struct menuitem *item
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpNumberOfSimulants(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpNumberOfSimulants(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
-		data->dropdown.value = !challengeIsFeatureUnlocked(MPFEATURE_8BOTS) ? 4 : MAX_BOTS;
+    data->dropdown.value =
+        !challengeIsFeatureUnlocked(MPFEATURE_8BOTS) ? 4 : MAX_BOTS;
 		break;
 	case MENUOP_GETOPTIONTEXT:
 		sprintf(g_StringPointer, "%d\n", data->dropdown.value + 1);
@@ -6146,8 +6263,8 @@ MenuItemHandlerResult menuhandlerMpNumberOfSimulants(s32 operation, struct menui
 		data->dropdown.value = g_Vars.mpquickteamnumsims - 1;
 		break;
 	case MENUOP_CHECKHIDDEN:
-		if (g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSANDSIMS
-				&& g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSVSSIMS) {
+    if (g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSANDSIMS &&
+        g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSVSSIMS) {
 			return true;
 		}
 		break;
@@ -6156,8 +6273,9 @@ MenuItemHandlerResult menuhandlerMpNumberOfSimulants(s32 operation, struct menui
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpSimulantsPerTeam(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpSimulantsPerTeam(s32 operation,
+                                                    struct menuitem *item,
+                                                    union handlerdata *data) {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
 		data->dropdown.value = 2;
@@ -6181,8 +6299,9 @@ MenuItemHandlerResult menuhandlerMpSimulantsPerTeam(s32 operation, struct menuit
 	return 0;
 }
 
-MenuItemHandlerResult mpQuickTeamSimulantDifficultyHandler(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult
+mpQuickTeamSimulantDifficultyHandler(s32 operation, struct menuitem *item,
+                                     union handlerdata *data) {
 	s32 count = 0;
 	s32 i;
 
@@ -6214,9 +6333,9 @@ MenuItemHandlerResult mpQuickTeamSimulantDifficultyHandler(s32 operation, struct
 		data->dropdown.value = g_Vars.mpsimdifficulty;
 		break;
 	case MENUOP_CHECKHIDDEN:
-		if (g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSANDSIMS
-				&& g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSVSSIMS
-				&& g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSIMTEAMS) {
+    if (g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSANDSIMS &&
+        g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSVSSIMS &&
+        g_Vars.mpquickteam != MPQUICKTEAM_PLAYERSIMTEAMS) {
 			return true;
 		}
 	}
@@ -6224,8 +6343,9 @@ MenuItemHandlerResult mpQuickTeamSimulantDifficultyHandler(s32 operation, struct
 	return 0;
 }
 
-MenuItemHandlerResult menuhandlerMpQuickTeamOption(s32 operation, struct menuitem *item, union handlerdata *data)
-{
+MenuItemHandlerResult menuhandlerMpQuickTeamOption(s32 operation,
+                                                   struct menuitem *item,
+                                                   union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_Vars.mpquickteam = item->param;
 
@@ -6247,8 +6367,9 @@ MenuItemHandlerResult menuhandlerMpQuickTeamOption(s32 operation, struct menuite
 	return 0;
 }
 
-MenuDialogHandlerResult menudialogCombatSimulator(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
-{
+MenuDialogHandlerResult
+menudialogCombatSimulator(s32 operation, struct menudialogdef *dialogdef,
+                          union handlerdata *data) {
 	if (operation == MENUOP_OPEN) {
 		g_Vars.waitingtojoin[0] = false;
 		g_Vars.waitingtojoin[1] = false;
@@ -6256,9 +6377,10 @@ MenuDialogHandlerResult menudialogCombatSimulator(s32 operation, struct menudial
 		g_Vars.waitingtojoin[3] = false;
 	}
 
-	if (g_Menus[g_MpPlayerNum].curdialog
-			&& g_Menus[g_MpPlayerNum].curdialog->definition == &g_CombatSimulatorMenuDialog
-			&& operation == MENUOP_TICK) {
+  if (g_Menus[g_MpPlayerNum].curdialog &&
+      g_Menus[g_MpPlayerNum].curdialog->definition ==
+          &g_CombatSimulatorMenuDialog &&
+      operation == MENUOP_TICK) {
 		g_Vars.mpsetupmenu = MPSETUPMENU_GENERAL;
 		g_Vars.mpquickteam = MPQUICKTEAM_NONE;
 		g_Vars.usingadvsetup = false;
@@ -6284,8 +6406,7 @@ MenuItemHandlerResult menuhandlerMpAdvancedSetup(s32 operation,
  * When a player is loading a saved setup, check which dialogs the other players
  * have open and close them if they no longer apply or need to be updated.
  */
-void mpCloseDialogsForNewSetup(void)
-{
+void mpCloseDialogsForNewSetup(void) {
 	s32 i;
 	s32 prevplayernum = g_MpPlayerNum;
 	s32 j;
@@ -6309,19 +6430,31 @@ void mpCloseDialogsForNewSetup(void)
 					// Loop through the siblings (left/right) in this layer
 					for (k = 0; k < g_Menus[g_MpPlayerNum].layers[j].numsiblings; k++) {
 						if (g_Menus[g_MpPlayerNum].layers[j].siblings[k]) {
-							struct menudialogdef *dialogdef = g_Menus[g_MpPlayerNum].layers[j].siblings[k]->definition;
+              struct menudialogdef *dialogdef =
+                  g_Menus[g_MpPlayerNum].layers[j].siblings[k]->definition;
 
-							if (dialogdef == &g_MpSaveSetupNameMenuDialog) ok = false;
-							if (dialogdef == &g_MpSaveSetupExistsMenuDialog) ok = false;
-							if (dialogdef == &g_MpAddSimulantMenuDialog) ok = false;
-							if (dialogdef == &g_MpChangeSimulantMenuDialog) ok = false;
-							if (dialogdef == &g_MpEditSimulantMenuDialog) ok = false;
-							if (dialogdef == &g_MpCombatOptionsMenuDialog) ok = false;
-							if (dialogdef == &g_HtbOptionsMenuDialog) ok = false;
-							if (dialogdef == &g_CtcOptionsMenuDialog) ok = false;
-							if (dialogdef == &g_KohOptionsMenuDialog) ok = false;
-							if (dialogdef == &g_HtmOptionsMenuDialog) ok = false;
-							if (dialogdef == &g_PacOptionsMenuDialog) ok = false;
+              if (dialogdef == &g_MpSaveSetupNameMenuDialog)
+                ok = false;
+              if (dialogdef == &g_MpSaveSetupExistsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_MpAddSimulantMenuDialog)
+                ok = false;
+              if (dialogdef == &g_MpChangeSimulantMenuDialog)
+                ok = false;
+              if (dialogdef == &g_MpEditSimulantMenuDialog)
+                ok = false;
+              if (dialogdef == &g_MpCombatOptionsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_HtbOptionsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_CtcOptionsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_KohOptionsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_HtmOptionsMenuDialog)
+                ok = false;
+              if (dialogdef == &g_PacOptionsMenuDialog)
+                ok = false;
 						}
 					}
 				}
@@ -6702,10 +6835,7 @@ struct menuitem g_MpAbortMenuItems[] = {
 struct menudialogdef g_MpAbortMenuDialog = {
 	MENUDIALOGTYPE_DANGER,
 	L_MPMENU_052, // "Abort"
-	g_MpAbortMenuItems,
-	NULL,
-	0,
-	NULL,
+    g_MpAbortMenuItems,    NULL, 0, NULL,
 };
 
 struct menuitem g_MpAdvancedSetupMenuItems[] = {
@@ -6784,7 +6914,8 @@ struct menuitem g_MpAdvancedSetupMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_LOCKABLEMAJOR,
+        MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_OPENSDIALOG |
+            MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_LOCKABLEMAJOR,
 		(uintptr_t)"Manage Settings\n",
 		0,
 		(void *)&g_ManageSettingsDialog,
@@ -6792,7 +6923,8 @@ struct menuitem g_MpAdvancedSetupMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
-		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LOCKABLEMINOR | MENUITEMFLAG_LOCKABLEMAJOR,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LOCKABLEMINOR |
+            MENUITEMFLAG_LOCKABLEMAJOR,
 		L_MPMENU_018, // "Load Settings"
 		0,
 		(void *)&g_MpLoadSettingsMenuDialog,
@@ -7248,10 +7380,7 @@ struct menuitem g_MpExtGameOptionsMenuItems[] = {
 };
 
 struct menudialogdef g_ExtGameOptionsMenuDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t) "More Options\n",
-	g_MpExtGameOptionsMenuItems,
-	NULL,
-	MENUDIALOGFLAG_LITERAL_TEXT,
-	NULL,
+    MENUDIALOGTYPE_DEFAULT,      (uintptr_t)"More Options\n",
+    g_MpExtGameOptionsMenuItems, NULL,
+    MENUDIALOGFLAG_LITERAL_TEXT, NULL,
 };

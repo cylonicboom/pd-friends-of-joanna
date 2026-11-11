@@ -61,7 +61,7 @@ struct cheat g_Cheats[] = {
 #else
 	{ L_MPWEAPONS_089, TIME(1 m, 12 s),   SOLOSTAGEINDEX_DEFENSE,        DIFF_A,  CHEATFLAG_TIMED                              }, // Super Shield
 #endif
-	{ L_MPWEAPONS_090, 0,                 SOLOSTAGEINDEX_DEFECTION,      DIFF_A,  CHEATFLAG_COMPLETION                         }, // Classic Sight
+	{ L_MPWEAPONS_215, 0,                 0,                             0,       CHEATFLAG_ALWAYSUNLOCKED                      }, // Moon Jump (FOJ, reuses classic sight slot)
 	{ L_MPWEAPONS_091, 0,                 SOLOSTAGEINDEX_AIRBASE,        DIFF_A,  CHEATFLAG_COMPLETION                         }, // Team Heads Only
 #if VERSION >= VERSION_NTSC_1_0
 	{ L_MPWEAPONS_092, TIME(7 m, 59 s),   SOLOSTAGEINDEX_RESCUE,         DIFF_PA, CHEATFLAG_TIMED                              }, // Play as Elvis
@@ -102,6 +102,7 @@ struct cheat g_Cheats[] = {
 	{ L_MPWEAPONS_116, WEAPON_RCP45,      0,                             0,       CHEATFLAG_FIRINGRANGE                        }, // RC-P45
 #ifndef PLATFORM_N64
 	{ L_MPWEAPONS_215, 0,                 SOLOSTAGEINDEX_EXTRACTION,     DIFF_A,  CHEATFLAG_COMPLETION                         }, // Dual wield all guns
+	{ L_MPWEAPONS_215, 0,                 0,                             0,       CHEATFLAG_ALWAYSUNLOCKED                     }, // Allow Pausing (FOJ)
 #endif
 };
 
@@ -109,6 +110,10 @@ u32 cheatIsUnlocked(s32 cheat_id)
 {
 	struct cheat *cheat = &g_Cheats[cheat_id];
 	u32 unlocked = 0;
+
+	if (cheat->flags & CHEATFLAG_ALWAYSUNLOCKED) {
+		return 1;
+	}
 
 	if (cheat->flags & CHEATFLAG_FIRINGRANGE) {
 		if (frIsClassicWeaponUnlocked(cheat->time)) {
@@ -136,6 +141,18 @@ u32 cheatIsUnlocked(s32 cheat_id)
 	}
 
 	return unlocked;
+}
+
+/**
+ * Whether the player may pause at all, in solo or mp.
+ *
+ * Pausing is off in fojo. Turning the cheat on restores vanilla behaviour
+ * exactly - the mp pause option comes back, and solo pauses with the blurred
+ * background as it always did. Route every pause decision through here.
+ */
+bool pauseIsAllowed(void)
+{
+	return cheatIsActive(CHEAT_ALLOWPAUSING);
 }
 
 bool cheatIsActive(s32 cheat_id)
@@ -281,6 +298,10 @@ void cheatsReset(void)
 	} else {
 		g_CheatsActiveBank0 = 0;
 		g_CheatsActiveBank1 = 0;
+		// Allow moon jump in CI training if enabled
+		if (g_CheatsEnabledBank0 & (1 << CHEAT_MOONJUMP)) {
+			g_CheatsActiveBank0 |= (1 << CHEAT_MOONJUMP);
+		}
 	}
 
 	// Set any "always on" cheats to active and properly activate all active cheats
@@ -319,7 +340,7 @@ MenuItemHandlerResult cheatCheckboxMenuHandler(s32 operation, struct menuitem *i
 			return false;
 		}
 
-		if (g_CheatsEnabledBank1 & (1 << item->param)) {
+		if (g_CheatsEnabledBank1 & (1 << (item->param - 32))) {
 			return true;
 		}
 
@@ -344,11 +365,22 @@ MenuItemHandlerResult cheatCheckboxMenuHandler(s32 operation, struct menuitem *i
 				}
 			} else {
 				// Bank 1
-				if (g_CheatsEnabledBank1 & (1 << item->param)) {
+				if (g_CheatsEnabledBank1 & (1 << (item->param - 32))) {
 					if (1);
-					g_CheatsEnabledBank1 = g_CheatsEnabledBank1 & ~(1 << item->param);
+					g_CheatsEnabledBank1 = g_CheatsEnabledBank1 & ~(1 << (item->param - 32));
 				} else {
-					g_CheatsEnabledBank1 = g_CheatsEnabledBank1 | 1 << item->param;
+					g_CheatsEnabledBank1 = g_CheatsEnabledBank1 | 1 << (item->param - 32);
+				}
+			}
+
+			// Moon Jump is allowed in CI training and takes effect immediately
+			// without a level restart, so sync the active bank now.
+			if (item->param == CHEAT_MOONJUMP && g_Vars.stagenum == STAGE_CITRAINING) {
+				if (g_CheatsEnabledBank0 & (1 << CHEAT_MOONJUMP)) {
+					g_CheatsActiveBank0 |= (1 << CHEAT_MOONJUMP);
+				} else {
+					g_CheatsActiveBank0 &= ~(1 << CHEAT_MOONJUMP);
+					g_NoFall[0] = false;
 				}
 			}
 		}
@@ -399,10 +431,22 @@ MenuItemHandlerResult cheatMenuHandleBuddyCheckbox(s32 operation, struct menuite
 	return 0;
 }
 
+static const char *cheatGetNameStr(s32 cheat_id)
+{
+	if (cheat_id == CHEAT_MOONJUMP) {
+		return "Moon Jump\n";
+	}
+
+	if (cheat_id == CHEAT_ALLOWPAUSING) {
+		return "Allow Pausing\n";
+	}
+	return langGet(g_Cheats[cheat_id].nametextid);
+}
+
 char *cheatGetNameIfUnlocked(struct menuitem *item)
 {
 	if (cheatIsUnlocked(item->param)) {
-		return langGet(g_Cheats[item->param].nametextid);
+		return (char *)cheatGetNameStr(item->param);
 	}
 
 	return langGet(L_MPWEAPONS_074); // "----------"
@@ -868,7 +912,7 @@ s32 cheatGetTime(s32 cheat_id)
 #if VERSION >= VERSION_NTSC_1_0
 char *cheatGetName(s32 cheat_id)
 {
-	return langGet(g_Cheats[cheat_id].nametextid);
+	return (char *)cheatGetNameStr(cheat_id);
 }
 #endif
 
@@ -948,6 +992,14 @@ struct menudialogdef g_CheatsConfirmUnlockMenuDialog = {
 struct menuitem g_CheatsFunMenuItems[] = {
 	{
 		MENUITEMTYPE_CHECKBOX,
+		CHEAT_ALLOWPAUSING,
+		0,
+		(uintptr_t)&cheatGetNameIfUnlocked,
+		0,
+		cheatCheckboxMenuHandler,
+	},
+	{
+		MENUITEMTYPE_CHECKBOX,
 		CHEAT_DKMODE,
 		0,
 		(uintptr_t)&cheatGetNameIfUnlocked,
@@ -986,6 +1038,14 @@ struct menuitem g_CheatsFunMenuItems[] = {
 		0,
 		cheatCheckboxMenuHandler,
 	},
+	// {
+	// 	MENUITEMTYPE_CHECKBOX,
+	// 	CHEAT_MOONJUMP,
+	// 	0,
+	// 	(uintptr_t)&cheatGetNameIfUnlocked,
+	// 	0,
+	// 	cheatCheckboxMenuHandler,
+	// },
 	{
 		MENUITEMTYPE_CHECKBOX,
 		CHEAT_SLOMO,
@@ -1259,10 +1319,10 @@ struct menuitem g_CheatsSoloWeaponsMenuItems[] = {
 
 struct menudialogdef g_CheatsSoloWeaponsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
-	L_MPWEAPONS_122, // "Weapons for Jo in Solo"
+	(uintptr_t)"Weapons for Jo and Friends", // "Weapons for Jo in Solo"
 	g_CheatsSoloWeaponsMenuItems,
 	cheatMenuHandleDialog,
-	0,
+	MENUDIALOGFLAG_LITERAL_TEXT,
 	NULL,
 };
 
@@ -1368,22 +1428,14 @@ struct menuitem g_CheatsClassicWeaponsMenuItems[] = {
 
 struct menudialogdef g_CheatsClassicWeaponsMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
-	L_MPWEAPONS_123, // "Classic Weapons for Jo in Solo"
+	(uintptr_t)"Classic Weapons for Jo and Friends", // "Classic Weapons for Jo in Solo"
 	g_CheatsClassicWeaponsMenuItems,
 	cheatMenuHandleDialog,
-	0,
+	MENUDIALOGFLAG_LITERAL_TEXT,
 	NULL,
 };
 
 struct menuitem g_CheatsWeaponsMenuItems[] = {
-	{
-		MENUITEMTYPE_CHECKBOX,
-		CHEAT_CLASSICSIGHT,
-		0,
-		(uintptr_t)&cheatGetNameIfUnlocked,
-		0,
-		cheatCheckboxMenuHandler,
-	},
 	{
 		MENUITEMTYPE_CHECKBOX,
 		CHEAT_UNLIMITEDAMMOLAPTOP,

@@ -166,7 +166,7 @@ MenuItemHandlerResult menuhandlerMpPause(s32 operation, struct menuitem *item, u
 	}
 
 	if (operation == MENUOP_CHECKHIDDEN) {
-		if (PLAYERCOUNT() == 1) {
+		if (!pauseIsAllowed()) {
 			return true;
 		}
 	}

@@ -70,6 +70,11 @@ s16 *g_Chrnums;
 s16 *g_ChrIndexes;
 struct chrdata *g_CurModelChr;
 
+#ifndef PLATFORM_N64
+struct chrdata *g_JointScaleChr = NULL;
+f32 g_JointScaleOverride[MAX_JOINT_OVERRIDES][3];
+#endif
+
 struct var80062960 *var80062960 = NULL;
 s32 var80062964 = 0;
 f32 var80062968 = 0;
@@ -1470,7 +1475,15 @@ void chrRemove(struct prop *prop, bool free)
 		chrClearReferences(prop - g_Vars.props);
 		projectilesUnrefOwner(prop);
 
-		if (g_Vars.normmplayerisrunning == false && g_MissionConfig.iscoop) {
+#ifndef PLATFORM_N64
+		// The proportion editor holds a raw chr pointer. Drop it here, next to
+		// the other reference cleanup, or a recycled slot inherits the override.
+		if (g_JointScaleChr == chr) {
+			g_JointScaleChr = NULL;
+		}
+#endif
+
+		if (aiBuddiesActive()) {
 			s32 i;
 
 			for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
@@ -1776,6 +1789,59 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 				scale = 2.5f;
 			}
 		}
+
+		// Apply per-head scale from modconfig HeadsAndBodies entries.
+		// Multiplies the neck joint matrix, scaling the head only (same trick DK mode uses).
+		// A value of 1.0 leaves the head unchanged.
+		if (joint == neckjoint) {
+			s32 hn = g_CurModelChr->headnum;
+			if (hn >= 0 && hn < g_NumHeadsAndBodies) {
+				f32 headscale = g_HeadsAndBodies[hn].scale;
+				if (headscale > 0.0f && headscale != 1.0f) {
+					scale *= headscale;
+				}
+			}
+		}
+
+#ifndef PLATFORM_N64
+		// Per-chr joint scale override from the proportion editor. Only the
+		// latched chr is affected; every other chr takes the vanilla path.
+		//
+		// Applied here, on the raw joint matrix, rather than in the rotation
+		// block below where the uniform scales land. A uniform scale commutes
+		// with the change of basis that block performs, so DK mode and the
+		// per-head scale are safe there; an anisotropic one does not, and has
+		// to be applied while the matrix still expresses the joint's own axes.
+		// It also means every joint is reachable, not just the four named ones.
+		if (g_JointScaleChr == g_CurModelChr && joint >= 0 && joint < MAX_JOINT_OVERRIDES) {
+			f32 *s3 = g_JointScaleOverride[joint];
+
+			// A zero axis is treated as unset rather than as a collapse, so an
+			// uninitialised table is inert. Same idiom as the per-head scale above.
+			if (s3[0] > 0.0f && s3[1] > 0.0f && s3[2] > 0.0f
+					&& (s3[0] != 1.0f || s3[1] != 1.0f || s3[2] != 1.0f)) {
+				mtxScale3(s3[0], s3[1], s3[2], mtx);
+			}
+		}
+#endif
+
+#ifndef PLATFORM_N64
+		// Chaos "Yassify". Human-only, like DK mode: the Skedar skeleton's
+		// joints sit differently and these multipliers are tuned for the human
+		// proportions, so applying them there just looks broken.
+		if (g_ChaosYassify && CHRRACE(g_CurModelChr) == RACE_HUMAN) {
+			if (joint == waistjoint) {
+				yassxz = g_ChaosYassifyWaist;
+			} else if (joint == lshoulderjoint || joint == rshoulderjoint) {
+				yassxz = g_ChaosYassifyShoulder;
+			} else if (joint == neckjoint) {
+				// Slightly wider than tall so the face reads as cheekbones
+				// rather than as a plain DK-mode balloon head.
+				yassxz = g_ChaosYassifyNeck * 1.12f;
+				yassy = g_ChaosYassifyNeck;
+			}
+		}
+#endif
 
 		if (joint == lshoulderjoint || joint == rshoulderjoint || joint == waistjoint || joint == neckjoint) {
 			xrot = 0.0f;
@@ -4073,8 +4139,31 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 			var8005efc4 = chr0f024b18;
 		}
 
+#ifndef PLATFORM_N64
+		// Skin match: the body's masked texels take this head's skin tone.
+		// Three layers of eligibility - the setting, the vanilla non-human
+		// denylist on both sides (bodyGetRace calls Maians human, so the
+		// switch is its own), then whether a sidecar exists, which the
+		// renderer settles. The bracket closes before the attached props so a
+		// held gun never inherits the head.
+		bool skinmatch = g_SkinMatchEnabled
+			&& chr->headnum >= 0 && chr->bodynum >= 0
+			&& skinmatchBodyEligible(chr->bodynum)
+			&& skinmatchHeadEligible(chr->headnum);
+
+		if (skinmatch) {
+			gDPSkinMatchEXT(renderdata.gdl++, g_HeadsAndBodies[chr->headnum].filenum & 0xffff, 1);
+		}
+#endif
+
 		// Render the chr's model
 		modelRender(&renderdata, model);
+
+#ifndef PLATFORM_N64
+		if (skinmatch) {
+			gDPSkinMatchEXT(renderdata.gdl++, 0, 0);
+		}
+#endif
 
 		// Render attached props (eg. held guns and attached mines/knives/bolts)
 		child = prop->child;
@@ -5529,6 +5618,31 @@ struct prop *chrGetTargetProp(struct chrdata *chr)
 	}
 
 	return ret;
+}
+
+/**
+ * fojo: the pronoun to use when talking about this chr.
+ *
+ * The head's ismale bit, the same check chrChoke uses to pick male or female
+ * argh/cough samples, so a modded head declares it with the HeadsAndBodies
+ * "ismale" key. A chr whose body carries its own head has
+ * headnum < 0; that falls back to the body's bit.
+ */
+s32 chrGetPronoun(struct chrdata *chr)
+{
+	s32 num;
+
+	if (chr == NULL) {
+		return PRONOUN_SHE;
+	}
+
+	num = chr->headnum >= 0 ? chr->headnum : chr->bodynum;
+
+	if (num >= 0 && num < g_NumHeadsAndBodies && g_HeadsAndBodies[num].ismale) {
+		return PRONOUN_HE;
+	}
+
+	return PRONOUN_SHE;
 }
 
 bool chrUpdateGeometry(struct prop *prop, u8 **start, u8 **end)

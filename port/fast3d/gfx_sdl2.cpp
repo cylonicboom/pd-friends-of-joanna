@@ -5,6 +5,7 @@
 
 #include "platform.h"
 #include "system.h"
+#include "imgui_overlay.h"
 #include "nametrace.h" // NAMETRACE: temporary
 
 #include "gfx_window_manager_api.h"
@@ -289,11 +290,31 @@ static void gfx_sdl_get_dimensions(uint32_t* width, uint32_t* height, int32_t* p
     SDL_GetWindowPosition(wnd, static_cast<int*>(posX), static_cast<int*>(posY));
 }
 
+// A close only asks; pdmain's frame loop leaves at the end of the frame, where
+// the save queue has nothing half-written (sysRequestQuit). Asking again while
+// that request is still pending - the loop is stuck and never reached the end
+// of a frame - quits here, as a close always used to.
+static void gfx_sdl_quit_requested(const char *why) {
+    nameTracef("quit request: %s (pending=%d)", why, sysQuitRequested());
+    if (sysQuitRequested() != SYS_QUIT_NONE) {
+        sysLogPrintf(LOG_WARNING, "SDL: %s again before the frame ended; quitting now", why);
+        exit(0);
+    }
+
+    sysLogPrintf(LOG_NOTE, "SDL: %s; quitting at the end of the frame", why);
+    sysRequestQuit(SYS_QUIT_WINDOW);
+}
+
 static void gfx_sdl_handle_events(void) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        imguiOverlayProcessEvent(&event);
         switch (event.type) {
             case SDL_KEYDOWN:
+                if (event.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) {
+                    nameTracef("SDL keydown sym=0x%x scancode=%d mod=0x%x", (unsigned)event.key.keysym.sym,
+                               (int)event.key.keysym.scancode, (unsigned)event.key.keysym.mod);
+                }
                 if (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT)) {
                     // alt-enter received, switch fullscreen state
                     set_fullscreen(!fullscreen_state, true);
@@ -309,11 +330,11 @@ static void gfx_sdl_handle_events(void) {
                            event.window.windowID == SDL_GetWindowID(wnd)) {
                     // We listen specifically for main window close because closing main window
                     // on macOS does not trigger SDL_Quit.
-                    exit(0);
+                    gfx_sdl_quit_requested("main window closed");
                 }
                 break;
             case SDL_QUIT:
-                exit(0);
+                gfx_sdl_quit_requested("SDL_QUIT");
                 break;
         }
     }

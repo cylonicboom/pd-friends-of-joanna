@@ -8,6 +8,7 @@ void bodiesInit(void);
 
 void bodiesReset(s32 stagenum);
 
+void fojoPatchGuardHeads(void);
 
 u32 bodyGetRace(s32 bodynum);
 bool bodyLoad(s32 bodynum);

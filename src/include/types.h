@@ -121,37 +121,45 @@ struct fileguid {
 };
 
 struct g_vars {
-	// lv values pause when the game is paused, and reset when a new level is loaded
-	// diff values run all the time
-	// names ending in f are the same as their non-f counterparts, but as a float
-	// names ending in freal are the same as f but multiplied by 1.2 on PAL
-	// names ending in 60 mean their units are 60ths of a second
-	// names ending in 240 mean their units are 240ths of a second
+  // lv values pause when the game is paused, and reset when a new level is
+  // loaded diff values run all the time names ending in f are the same as their
+  // non-f counterparts, but as a float names ending in freal are the same as f
+  // but multiplied by 1.2 on PAL names ending in 60 mean their units are 60ths
+  // of a second names ending in 240 mean their units are 240ths of a second
 	// names ending in t mean their units are CPU ticks/cycles
 
-	/*0x000*/ s32 diffframe60;         // time between current frame start and previous frame start in 60ths of a second
+  /*0x000*/ s32 diffframe60;  // time between current frame start and previous
+                              // frame start in 60ths of a second
 	/*0x004*/ f32 diffframe60f;        // always .0 decimal
-	/*0x008*/ s32 lvframe60;           // incrementing 60ths, but it doesn't apply remainder so it drops behind lvframe240 / 4
+  /*0x008*/ s32 lvframe60; // incrementing 60ths, but it doesn't apply remainder
+                           // so it drops behind lvframe240 / 4
 	/*0x00c*/ s32 lvframenum;          // increments by 1 each frame
 	/*0x010*/ f32 diffframe60freal;
 	/*0x014*/ s32 prevframestartt;     // cycle count at start of previous frame
 	/*0x018*/ s32 thisframestartt;     // cycle count at start of current frame
-	/*0x01c*/ s32 diffframet;          // previous frame's duration in ticks, including any wait time after it finished
+  /*0x01c*/ s32 diffframet; // previous frame's duration in ticks, including any
+                            // wait time after it finished
 	/*0x020*/ s32 lostframetime60t;
 	/*0x024*/ s32 lostframetime240t;
-	/*0x028*/ u32 mininc60;            // minimum amount of time between frames (always set to 1, ie. max 60fps)
+  /*0x028*/ u32 mininc60; // minimum amount of time between frames (always set
+                          // to 1, ie. max 60fps)
 	/*0x02c*/ s32 roomportalrecursionlimit;
 	/*0x030*/ s32 lvframe240;          // incrementing 240ths
 	/*0x034*/ s32 lvupdate240;         // update multiplier, capped at 4 if slow motion
-	/*0x038*/ s32 lvupdate60;          // update multiplier, factoring in remainder from previous frame
-	/*0x03c*/ s32 lvupdate240rem;      // update multiplier's remainder for next frame's lvupdate60 (0 - 3)
-	/*0x040*/ s32 diffframe240;        // time between current frame start and previous frame start in 240ths of a second
+  /*0x038*/ s32 lvupdate60;  // update multiplier, factoring in remainder from
+                             // previous frame
+  /*0x03c*/ s32 lvupdate240rem; // update multiplier's remainder for next
+                                // frame's lvupdate60 (0 - 3)
+  /*0x040*/ s32 diffframe240;   // time between current frame start and previous
+                                // frame start in 240ths of a second
 	/*0x044*/ f32 lvupdate60f;         // with decimal
 	/*0x048*/ f32 diffframe240f;       // always .0 decimal
 	/*0x04c*/ f32 lvupdate60freal;
 	/*0x050*/ f32 lvupdate60frealprev; // previous frame's lvupdate60freal
-	/*0x054*/ s32 prevframestart240;   // previous frame's start time in 240ths (incrementing)
-	/*0x058*/ s32 thisframestart240;   // current frame's start time in 240ths (incrementing)
+  /*0x054*/ s32
+      prevframestart240; // previous frame's start time in 240ths (incrementing)
+  /*0x058*/ s32
+      thisframestart240; // current frame's start time in 240ths (incrementing)
 	/*0x05c*/ f32 diffframe240freal;
 	/*0x060*/ s16 *waypointnums; // ordered by room asc, padnum asc
 	/*0x064*/ struct player *players[MAX_PLAYERS];
@@ -160,7 +168,8 @@ struct g_vars {
 	/*0x284*/ struct player *currentplayer;
 	/*0x288*/ struct playerstats *currentplayerstats;
 	/*0x28c*/ s32 currentplayernum; // 0-3 - controller numbers I think
-	/*0x290*/ s32 currentplayerindex; // 0-3 - but 2 or 3 probably only used in combat simulator
+  /*0x290*/ s32 currentplayerindex; // 0-3 - but 2 or 3 probably only used in
+                                    // combat simulator
 	/*0x294*/ s32 bondplayernum;
 	/*0x298*/ s32 coopplayernum;
 	/*0x29c*/ s32 antiplayernum;
@@ -187,7 +196,8 @@ struct g_vars {
 	/*0x2bc*/ s32 roomcount;
 	/*0x2c0*/ s32 hitboundscount;
 	/*0x2c4*/ struct modelnode *hitnodes[20];
-	/*0x314*/ u32 mplayerisrunning;     // combat sim with any number of players, coop with human buddy, and counter-op
+  /*0x314*/ u32 mplayerisrunning; // combat sim with any number of players, coop
+                                  // with human buddy, and counter-op
 	/*0x318*/ u32 normmplayerisrunning; // combat sim with any number of players
 	/*0x31c*/ s32 lvmpbotlevel;
 	/*0x320*/ s32 lockscreen;
@@ -203,14 +213,16 @@ struct g_vars {
 	/*0x348*/ struct prop **onscreenprops; // sorted by distance, furthest first
 	/*0x34c*/ struct prop **endonscreenprops;
 	/*0x350*/ s32 numonscreenprops;
-	/*0x354*/ struct prop *pausedprops; // head of a doubly linked list, prev pointer points to activepropstail
+  /*0x354*/ struct prop *pausedprops; // head of a doubly linked list, prev
+                                      // pointer points to activepropstail
 	/*0x358*/ u8 numpropstates;
 	/*0x359*/ u8 allocstateindex;
 	/*0x35a*/ u8 runstateindex;
 	/*0x35b*/ u8 alwaystick;
 	/*0x35c*/ u16 updateframe;
 	/*0x35e*/ u16 prevupdateframe;
-#ifdef AVOID_UB // there will be an OOB access otherwise; this does fuck up the offsets here though
+#ifdef AVOID_UB // there will be an OOB access otherwise; this does fuck up the
+                // offsets here though
 	/*0x360*/ struct propstate propstates[8];
 #else
 	/*0x360*/ struct propstate propstates[7];
@@ -259,8 +271,10 @@ struct g_vars {
 	/*0x4cc*/ s32 in_cutscene;
 	/*0x4d0*/ u8 paksneededformenu;
 	/*0x4d1*/ u8 paksneededforgame;
-	/*0x4d2*/ s8 autocutnum; // cutscene scene number (0, 1 or 2), set to -1 while loading cutscene
-	/*0x4d3*/ s8 autocutplaying; // true if playing a cutscene via the menu, false when a button is pressed
+  /*0x4d2*/ s8 autocutnum; // cutscene scene number (0, 1 or 2), set to -1 while
+                           // loading cutscene
+  /*0x4d3*/ s8 autocutplaying; // true if playing a cutscene via the menu, false
+                               // when a button is pressed
 	/*0x4d4*/ s8 autocutgroupcur; // index into g_Cutscenes
 	/*0x4d5*/ s8 autocutgroupleft; // number of cutscenes left to play
 	/*0x4d6*/ s8 autocutfinished; // true if cutscene reached natural end
@@ -272,9 +286,9 @@ struct g_vars {
 	/*0x4e2*/ u8 cutsceneskip60ths;
 	/*0x4e3*/ u8 langfilteron;
 
-	// 000f = Counter: if 10-15 then ticks down 1 per 7 frames, if under 10 then 1 per frame.
-	// 00f0 = One bit per pak. These paks are checked and ticked.
-	// 0f00 = One bit per pak. These paks are checked but not ticked.
+  // 000f = Counter: if 10-15 then ticks down 1 per 7 frames, if under 10 then 1
+  // per frame. 00f0 = One bit per pak. These paks are checked and ticked. 0f00
+  // = One bit per pak. These paks are checked but not ticked.
 	/*0x4e4*/ u16 pakstocheck;
 
 	/*0x4e8*/ u32 unk0004e8;
@@ -450,7 +464,8 @@ struct anim {
 	/*0x64*/ f32 loopmerge;
 	/*0x68*/ void (*flipfunc)(void);
 	/*0x6c*/ u32 unk6c;
-	/*0x70*/ bool (*unk70)(struct model *model, struct coord *arg1, struct coord *arg2, f32 *ground);
+  /*0x70*/ bool (*unk70)(struct model *model, struct coord *arg1,
+                         struct coord *arg2, f32 *ground);
 	/*0x74*/ f32 playspeed;
 	/*0x78*/ f32 newplay;
 	/*0x7c*/ f32 oldplay;
@@ -749,7 +764,8 @@ struct waygroup {
 
 struct waypoint {
 	s32 padnum;
-	s32 *neighbours; // most significant two bits are booleans, remaining bits are waypoint index
+  s32 *neighbours; // most significant two bits are booleans, remaining bits are
+                   // waypoint index
 	s32 groupnum;
 	s32 step;
 };
@@ -816,7 +832,8 @@ struct aibot {
 	/*0x0a4*/ f32 roty;
 	/*0x0a8*/ f32 angleoffset;
 	/*0x0ac*/ f32 speedtheta;
-	/*0x0b0*/ f32 lookangle; // likely to be the turn angle to 360 degrees, in radians
+  /*0x0b0*/ f32
+      lookangle; // likely to be the turn angle to 360 degrees, in radians
 	/*0x0b4*/ f32 moveratex;
 	/*0x0b8*/ f32 moveratey;
 	/*0x0bc*/ s32 lastknownhill;
@@ -834,7 +851,8 @@ struct aibot {
 	/*0x108*/ struct coord shotspeed; // "boost" when aibot is shot
 	/*0x114*/ s32 feudplayernum;
 	/*0x118*/ s32 commandtimer60;
-	/*0x11c*/ s32 shootdelaytimer60; // ticks up when target onscreen, down when offscreen, always >= 0
+  /*0x11c*/ s32 shootdelaytimer60; // ticks up when target onscreen, down when
+                                   // offscreen, always >= 0
 	/*0x120*/ s32 targetlastseen60;
 	/*0x124*/ s32 lastseenanytarget60;
 	/*0x128*/ bool targetinsight;
@@ -920,7 +938,8 @@ struct geotilef {
 	union {
 		// The arrays are surely the correct type here, but they create
 		// mismatches in code that has already been matched using individual
-		// properties (eg. cdCollectGeoForCylFromList). @TODO: Rematch them using the arrays.
+    // properties (eg. cdCollectGeoForCylFromList). @TODO: Rematch them using
+    // the arrays.
 		struct {
 			/*0x06*/ u8 min[3]; // These are indexes into vertices
 			/*0x09*/ u8 max[3];
@@ -998,7 +1017,8 @@ struct act_die {
 	/*0x34*/ f32 thudframe2;
 	/*0x38*/ f32 timeextra;
 	/*0x3c*/ f32 elapseextra;
-	/*0x40*/ struct coord extraspeed; // for changing position while airborne (eg. when shot by magnum)
+  /*0x40*/ struct coord extraspeed; // for changing position while airborne (eg.
+                                    // when shot by magnum)
 	/*0x4c*/ s16 drcarollimagedelay;
 };
 
@@ -1041,8 +1061,10 @@ struct act_attack {
 	/*0x35*/ s8 onehanded;
 	/*0x36*/ s8 dorecoil;
 	/*0x37*/ s8 dooneburst;
-	/*0x38*/ s8 firegun[2]; // whether this gun is going to attempt to fire in this anim
-	/*0x3a*/ s8 everytick[2]; // whether gun's fire rate is high enough to fire on every tick
+  /*0x38*/ s8
+      firegun[2]; // whether this gun is going to attempt to fire in this anim
+  /*0x3a*/ s8 everytick[2]; // whether gun's fire rate is high enough to fire on
+                            // every tick
 	/*0x3c*/ u8 singleshot[2];
 	/*0x3e*/ s8 flip;
 	/*0x40*/ s32 pausecount;
@@ -1091,10 +1113,13 @@ struct waydata {
 	/*0x02*/ s8 gotaimpos;
 	/*0x03*/ s8 gotaimposobj;
 	/*0x04*/ struct coord aimpos; // world coords of next pad
-	/*0x10*/ struct coord obstacleleft;  // world coord of left (from chr's perspective) edge of obj
-	/*0x1c*/ struct coord obstacleright; // world coord of right (from chr's perspective) edge of obj
+  /*0x10*/ struct coord
+      obstacleleft; // world coord of left (from chr's perspective) edge of obj
+  /*0x1c*/ struct coord obstacleright; // world coord of right (from chr's
+                                       // perspective) edge of obj
 	/*0x28*/ s32 age;
-	/*0x2c*/ struct coord aimposobj; // left or right edge + chr's width, or aimpos if no obj
+  /*0x2c*/ struct coord
+      aimposobj; // left or right edge + chr's width, or aimpos if no obj
 
 	// These are the distances between the current waypoint and the previous
 	// when using magic mode.
@@ -1623,7 +1648,8 @@ struct defaultobj {
 		/*0x44*/ struct geotilef *geotilef;
 		/*0x44*/ struct geoblock *geoblock;
 		/*0x44*/ struct geocyl *geocyl;
-		/*0x44*/ struct geocyl *unkgeo; // temporary, to indicate that I don't know which geo pointer is being used
+    /*0x44*/ struct geocyl *unkgeo; // temporary, to indicate that I don't know
+                                    // which geo pointer is being used
 	};
 	union {
 		/*0x48*/ struct projectile *projectile;
@@ -1747,6 +1773,12 @@ struct weaponobj { // objtype 0x08
 	};
 
 	/*0x64*/ struct weaponobj *dualweapon; // other weapon when dual wielding
+
+#ifndef PLATFORM_N64
+  // When > 0, overrides the default pickup ammo quantity (used for
+  // player-dropped guns).
+  s16 ammo_qty;
+#endif
 };
 
 struct packedchr { // objtype 0x09
@@ -2141,7 +2173,8 @@ struct eyespy {
 	/*0x4c*/ struct coord unk4c;
 	/*0x58*/ f32 speed;
 	/*0x5c*/ f32 oldground;
-	/*0x60*/ f32 height; // height above ground - 30 to 160 on G5 and CI training, 80 to 160 elsewhere
+  /*0x60*/ f32 height; // height above ground - 30 to 160 on G5 and CI training,
+                       // 80 to 160 elsewhere
 	/*0x64*/ f32 gravity;
 	/*0x68*/ s8 camerashuttertime;
 	/*0x69*/ u8 hit;
@@ -2323,8 +2356,10 @@ struct hand {
 	/*0x0814*/ struct beam beam;
 	/*0x0840*/ f32 noiseradius;
 	/*0x0844*/ u32 fingerroty;
-	/*0x0848*/ f32 slidetrans; // 0 at rest, positive when back (struct weaponfunc_shoot.slidemax)
-	/*0x084c*/ bool slideinc; // true when moving back, false when moving forward or not moving
+  /*0x0848*/ f32 slidetrans; // 0 at rest, positive when back (struct
+                             // weaponfunc_shoot.slidemax)
+  /*0x084c*/ bool slideinc;  // true when moving back, false when moving forward
+                             // or not moving
 	/*0x0850*/ struct weaponobj *rocket;
 	/*0x0854*/ bool firedrocket;
 	/*0x0858*/ s32 loadedammo[2];
@@ -2494,7 +2529,8 @@ struct fileinfo {
 
 struct gunctrl {
 	/*0x1580*/ s8 weaponnum;
-	/*0x1581*/ s8 prevweaponnum; // previously drawn weapon, switched to when throwing Dragon/Laptop or when ammo depleted
+  /*0x1581*/ s8 prevweaponnum; // previously drawn weapon, switched to when
+                               // throwing Dragon/Laptop or when ammo depleted
 	/*0x1582*/ s8 switchtoweaponnum; // weaponnum to change to
 	/*0x1583*/ u8 dualwielding : 1;
 	/*0x1583*/ u8 prevwasdualwielding : 1;
@@ -2547,7 +2583,9 @@ struct gunctrl {
 
 struct player {
 	/*0x0000*/ s32 cameramode;
-	/*0x0004*/ struct coord memcampos; // Room that the camera is in (differs from the player's room during cutscenes and Slayer rocket)
+  /*0x0004*/ struct coord
+      memcampos; // Room that the camera is in (differs from the player's room
+                 // during cutscenes and Slayer rocket)
 	/*0x0010*/ u16 visionmode;
 	/*0x0014*/ s32 memcamroom;
 	/*0x0018*/ struct coord eraserpos;
@@ -2569,11 +2607,14 @@ struct player {
 	/*0x0078*/ f32 vv_ground; // Ground Y value in absolute coordinates
 	/*0x007c*/ struct coord bdeltapos; // Only y is used? Negative when falling
 
-	// These crouch fields are related to recovering after a fall - not actual crouching
+  // These crouch fields are related to recovering after a fall - not actual
+  // crouching
 	/*0x0088*/ f32 sumcrouch;
-	/*0x008c*/ f32 crouchheight; // Negative, is Y offset to regular standing height
+  /*0x008c*/ f32
+      crouchheight; // Negative, is Y offset to regular standing height
 	/*0x0090*/ s32 crouchtime240; // Set to 60 when landing, counts down
-	/*0x0094*/ f32 crouchfall; // -90 when slowing the descent, increments back to 0 while returning to stand
+  /*0x0094*/ f32 crouchfall; // -90 when slowing the descent, increments back to
+                             // 0 while returning to stand
 
 	/*0x0098*/ s32 swaypos;
 	/*0x009c*/ f32 swayoffset;
@@ -2635,8 +2676,10 @@ struct player {
 	/*0x0168*/ f32 speedsideways;    // range -1 to 1
 	/*0x016c*/ f32 speedstrafe;
 	/*0x0170*/ f32 speedforwards;    // range -1 to 1
-	/*0x0174*/ f32 speedboost;       // speed multiplier - ranges from 1 to 1.25 - kicks in after 3 seconds of full speed
-	/*0x0178*/ s32 speedmaxtime60;   // amount of time player has held full forward speed
+  /*0x0174*/ f32 speedboost; // speed multiplier - ranges from 1 to 1.25 - kicks
+                             // in after 3 seconds of full speed
+  /*0x0178*/ s32
+      speedmaxtime60; // amount of time player has held full forward speed
 	/*0x017c*/ struct coord bondshotspeed;
 	/*0x0188*/ f32 bondfadetime60;
 	/*0x018c*/ f32 bondfadetimemax60;
@@ -2654,10 +2697,11 @@ struct player {
 	/*0x024c*/ s16 invdowntime;
 	/*0x024e*/ s16 usedowntime;
 	/*0x0250*/ u8 activemenumode;
-	/*0x0251*/ u8 ecol_1;
-	/*0x0252*/ u8 ecol_2;
-	/*0x0253*/ u8 ecol_3;
-	/*0x0254*/ s32 erasertime; // related to FarSight's auto tracking
+  /*0x0254*/ u8 ecol_1;
+  /*0x0255*/ u8 ecol_2;
+  /*0x0256*/ u8 ecol_3;
+  /*0x0257*/ u8 flashbang;
+  /*0x0258*/ s32 erasertime; // related to FarSight's auto tracking
 	/*0x0258*/ f32 autoeraserdist;
 	/*0x025c*/ struct prop *autoerasertarget;
 	/*0x0260*/ s32 aimtaptime;
@@ -2667,7 +2711,6 @@ struct player {
 	/*0x0270*/ u8 epcol_0;
 	/*0x0271*/ u8 epcol_1;
 	/*0x0272*/ u8 epcol_2;
-	/*0x0273*/ u8 flashbang;
 	/*0x0274*/ bool waitforzrelease;
 	/*0x0278*/ f32 shieldshowrot;
 	/*0x027c*/ u32 shieldshowrnd;
@@ -2677,11 +2720,11 @@ struct player {
 	/*0x0298*/ struct prop *lift;
 	/*0x029c*/ f32 ladderupdown;
 	/*0x02a0*/ struct coord laddernormal;
-	/*0x02ac*/ bool onladder;
-	/*0x02b0*/ bool inlift;
-	/*0x02b4*/ struct coord posdie;
-	/*0x02c0*/ struct coord bonddampeyesum;
-	/*0x02cc*/ struct coord bonddampeye;
+  /*0x02a8*/ bool onladder;
+  /*0x02ac*/ bool inlift;
+  /*0x02b0*/ struct coord posdie;
+  /*0x02bc*/ struct coord bonddampeyesum;
+  /*0x02c8*/ struct coord bonddampeye;
 	/*0x02d8*/ s32 colourscreenred;
 	/*0x02dc*/ s32 colourscreengreen;
 	/*0x02e0*/ s32 colourscreenblue;
@@ -2774,7 +2817,8 @@ struct player {
 	/*0x16e8*/ s32 syncoffset;
 	/*0x16ec*/ f32 cyclesum;
 	/*0x16f0*/ f32 gunampsum;
-	/*0x16f4*/ f32 gunzoomfovs[3]; // saved zoom levels/fovs for sniper, farsight and horizon scanner
+  /*0x16f4*/ f32 gunzoomfovs[3]; // saved zoom levels/fovs for sniper, farsight
+                                 // and horizon scanner
 	/*0x1700*/ s32 lastroomforoffset;
 	/*0x1704*/ f32 c_screenwidth;
 	/*0x1708*/ f32 c_screenheight;
@@ -2840,7 +2884,8 @@ struct player {
 	/*0x1920*/ u8 buthistindex;
 	/*0x1921*/ u8 buthistlen;
 	/*0x1922*/ u8 invincible;
-	/*0x1924*/ s32 healthdamagetype; // 0-7, decreases based on amount of damage taken
+  /*0x1924*/ s32
+      healthdamagetype; // 0-7, decreases based on amount of damage taken
 	/*0x1928*/ f32 bondleandown;
 	/*0x192c*/ bool mpmenuon;
 	/*0x1930*/ u32 mpmenumode;
@@ -2872,7 +2917,8 @@ struct player {
 	/*0x19b2*/ u8 unk19b2;
 	/*0x19b3*/ u8 dostartnewlife;
 	/*0x19b4*/ f32 crouchoffsetsmall;
-	/*0x19b8*/ s32 crouchoffsetrealsmall; // 0 = standing, -90 = squatting, can be between during transition
+  /*0x19b8*/ s32 crouchoffsetrealsmall; // 0 = standing, -90 = squatting, can be
+                                        // between during transition
 	/*0x19bc*/ f32 vv_height;     // 159 when Jo, regardless of crouch state
 	/*0x19c0*/ f32 vv_headheight; // 172 when Jo, regardless of crouch state
 	/*0x19c4*/ f32 vv_eyeheight;  // 159 when Jo, regardless of crouch state
@@ -2954,7 +3000,8 @@ struct player {
 	/*0x1be7*/ u8 aibuddynums[MAX_BOTS];
 	/*0x1bf0*/ bool bondexploding;
 	/*0x1bf4*/ s32 bondnextexplode; // lvframe60 of next explosion
-	/*0x1bf8*/ s32 bondcurexplode;  // Increases by 1 on each tick even when not exploding
+  /*0x1bf8*/ s32
+      bondcurexplode; // Increases by 1 on each tick even when not exploding
 	/*0x1bfc*/ u8 teleportstate;
 	/*0x1bfd*/ u8 teleporttime;
 	/*0x1bfe*/ u16 teleportpad;
@@ -2984,13 +3031,17 @@ struct player {
   /*ext*/ s8
       livesremaining; // Current lives left for this player (-1 = unlimited)
   /*ext*/ bool respawnpending; // True if player died and can respawn
+  /*ext*/ u8 isdropping;
+  /*ext*/ s16 droptimer60;
 	/*0x1c60*/ s16 fslastradius;
 	/*0x1c62*/ s16 fsscanline;
 	/*0x1c64*/ s32 unk1c64;
 	/*0x1c68*/ u32 unk1c68;
 	/*0x1c6c*/ u32 unk1c6c;
-	/*0x1c70*/ s16 altdowntime; // for alt-modes, used like invdowntime and amdowntime
-	/*0x1c72*/ s16 amdowntime; // for alt-modes, used like invdowntime and amdowntime
+  /*0x1c70*/ s16
+      altdowntime; // for alt-modes, used like invdowntime and amdowntime
+  /*0x1c72*/ s16
+      amdowntime; // for alt-modes, used like invdowntime and amdowntime
 #ifndef PLATFORM_N64
 	/*0x1c74*/ f32 swivelpos[2];
 #endif
@@ -3262,7 +3313,8 @@ struct weaponfunc_shootprojectile {
 struct weaponfunc_throw {
 	struct weaponfunc base;
 	/*0x14*/ s32 projectilemodelnum;
-	/*0x18*/ s16 activatetime60; // time until proxies become active, or timed mine/grenade explodes
+  /*0x18*/ s16 activatetime60; // time until proxies become active, or timed
+                               // mine/grenade explodes
 	/*0x1c*/ s32 recoverytime60; // time before player can throw another
 	/*0x20*/ f32 damage;
 };
@@ -3727,8 +3779,10 @@ struct menuitem {
 	intptr_t param3;
 
 	union {
-		uintptr_t (*handler)(s32 operation, struct menuitem *item, union handlerdata *data);
-		void (*handlervoid)(s32 operation, struct menuitem *item, union handlerdata *data);
+    uintptr_t (*handler)(s32 operation, struct menuitem *item,
+                         union handlerdata *data);
+    void (*handlervoid)(s32 operation, struct menuitem *item,
+                        union handlerdata *data);
 	};
 };
 
@@ -3736,7 +3790,8 @@ struct menudialogdef {
 	u8 type;
 	uintptr_t title;
 	struct menuitem *items;
-	s32 (*handler)(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data);
+  s32 (*handler)(s32 operation, struct menudialogdef *dialogdef,
+                 union handlerdata *data);
 	u32 flags;
 	struct menudialogdef *nextsibling;
 };
@@ -3902,7 +3957,8 @@ struct vtxbatch {
 
 struct room {
 	/*0x00*/ u16 flags;
-	/*0x02*/ s16 loaded240; // 0 when unloaded, 1 when visible, ticks up to 120 when recently visible
+  /*0x02*/ s16 loaded240; // 0 when unloaded, 1 when visible, ticks up to 120
+                          // when recently visible
 	/*0x04*/ u8 portalrecursioncount;
 	/*0x05*/ s8 numportals;
 	/*0x06*/ u8 snakecount;
@@ -4027,7 +4083,8 @@ struct menudialog {
 	/*0x38*/ s32 dstheight;
 	/*0x3c*/ u8 type; // dialog type
 	/*0x3d*/ u8 type2; // used when transitioning
-	/*0x40*/ f32 transitionfrac; // >= 0 means transitioning from one dialog type to another
+  /*0x40*/ f32 transitionfrac; // >= 0 means transitioning from one dialog type
+                               // to another
 	/*0x44*/ u32 colourweight;
 	/*0x48*/ f32 redrawtimer;
 	/*0x4c*/ f32 unk4c;
@@ -4036,7 +4093,8 @@ struct menudialog {
 	/*0x58*/ u32 unk58;
 	/*0x5c*/ s32 unk5c;
 	/*0x60*/ u8 state;
-	/*0x64*/ s32 scroll; // scroll related, 0 when at top, negative when scrolled down
+  /*0x64*/ s32
+      scroll; // scroll related, 0 when at top, negative when scrolled down
 	/*0x68*/ s32 dstscroll; // same value as unk64
 	/*0x6c*/ u8 unk6c;
 	/*0x6d*/ s8 swipedir;
@@ -4046,6 +4104,44 @@ struct menudialog {
 struct menudfc {
 	struct menuitem *item;
 	f32 unk04;
+};
+
+/**
+ * Knobs for the success starfield. The vanilla success bg builds one of these
+ * on the stack (Defense is the slow gray one); MENUBG_SUCCESS_SLOW reads
+ * g_MenuBgSlowStars, which is live-tunable.
+ *
+ * Colours are 0xrrggbbaa. The star colours ignore their alpha byte, because
+ * alpha there is the depth falloff the renderer computes per ring.
+ */
+struct menubgstars {
+	f32 speed;      // vanilla success 5, Defense 2
+	u32 hazetop;
+	u32 hazebottom;
+	u32 starcore;
+	u32 starglow1;
+	u32 starglow2;
+	s32 blur;       // drug blur alpha drawn over the stars, 0-230, 0 is off
+	s32 hazetopinset;    // px the top haze moves down from vanilla's y = -10
+	s32 hazebottominset; // px the bottom haze moves up from vanilla's y = height + 10
+};
+
+/**
+ * Who the slow stars' glows belong to. Each entry takes a run of the stars in
+ * proportion to its weight, and both glows of that run are its colour. Filled
+ * each frame by g_MenuBgGlowShareFn; with no fn, or every weight zero, the
+ * stars fall back to glows A and B.
+ *
+ * colour points at the source rather than copying it, so a tuner editing
+ * through it edits the real thing.
+ */
+#define MENUBG_MAX_GLOWS 8
+
+struct menubgglowshare {
+	s32 count;
+	u32 *colour[MENUBG_MAX_GLOWS]; // 0xrrggbbaa, alpha ignored
+	u32 weight[MENUBG_MAX_GLOWS];
+	const char *label[MENUBG_MAX_GLOWS];
 };
 
 struct menudata_endscreen {
@@ -4249,7 +4345,11 @@ struct menumodel {
 struct menurow {
 	s16 height;
 	u8 itemindex;
+#ifdef PLATFORM_N64
 	s8 blockindex;
+#else
+  s16 blockindex; // blocks[] is bigger than 128 words on the port
+#endif
 };
 
 struct menucolumn {
@@ -4270,7 +4370,16 @@ struct menu {
 	/*0x65c*/ s32 rowend;
 	/*0x660*/ struct menucolumn cols[VERSION >= VERSION_NTSC_1_0 ? 12 : 10];
 	/*0x6d8*/ s32 colend;
+#ifdef PLATFORM_N64
 	/*0x6dc*/ u32 blocks[80]; // for menuitemdata
+#else
+  // for menuitemdata. 80 words is Rare's budget for a stack of dialogs;
+  // a bind row is a dropdown (4 words) and the port's binds dialog alone
+  // has 25 of them, 100 words, which ran straight through blockend, the
+  // repeat timers and into menumodel.allocstart (the CI mission-select
+  // crash, #364). func0f0f1d6c hands these out with no bounds check.
+  u32 blocks[256];
+#endif
 	/*0x81c*/ s32 blockend;
 	/*0x820*/ u8 unk820;
 	/*0x824*/ s32 xrepeattimer60;
@@ -4307,7 +4416,8 @@ struct menu {
 
 struct gamefile {
 	/*0x00*/ char name[11];
-	/*0x0b*/ u8 thumbnail : 5; // stage index of the image to show on file select screen
+  /*0x0b*/ u8 thumbnail
+      : 5; // stage index of the image to show on file select screen
 	/*0x0b*/ u8 autodifficulty : 3;
 	/*0x0c*/ u8 autostageindex;
 	/*0x10*/ u32 totaltime;
@@ -4325,9 +4435,13 @@ struct mpchrconfig {
 	/*0x10*/ u8 mpbodynum;
 	/*0x11*/ u8 team;
 	/*0x14*/ u32 displayoptions;
-	/*0x18*/ u16 unk18;
-	/*0x1a*/ u16 unk1a;
-	/*0x1c*/ u16 unk1c;
+  /*0x18*/ u16
+      unk18; // managed by func0f179b68, possibly health or shield (unused)?
+  /*0x1a*/ u16
+      unk1a; // managed by func0f179c14, possibly health or shield (unused)?
+  /*0x1c*/ u16 unk1c; // managed by func0f179cc0, it's the unused speed modifier
+                      // for the character. the wiring in bondwalk is there but
+                      // the dialog was disabled
 	/*0x1e*/ s8 placement; // 0 = winner, 1 = second place etc
 	/*0x20*/ s32 rankablescore;
 	/*0x24*/ s16 killcounts[MAX_MPCHRS]; // per player - each index is a chrslot
@@ -4545,7 +4659,8 @@ struct scenariodata_htm {
 	/*0x800ac110*/ s16 numpads;
 	/*0x800ac112*/ s16 numterminals;
 	/*0x800ac114*/ s16 padnums[60];
-	/*0x800ac18c*/ struct htmterminal terminals[7]; // only the first element is used
+  /*0x800ac18c*/ struct htmterminal
+      terminals[7]; // only the first element is used
 	/*0x800ac1e0*/ s16 dlplayernum;
 	/*0x800ac1e2*/ s16 playernuminrange;
 	/*0x800ac1e4*/ s32 dlterminalnum;
@@ -4652,7 +4767,8 @@ struct activemenu {
 	/*0x0e*/ u8 slotnum; // 0-8, where 4 is middle
 	/*0x0f*/ u8 fromslotnum; // when moving from one slot to another
 	/*0x10*/ s32 cornertimer;
-	/*0x14*/ s32 returntimer; // time before selection returns to middle after releasing control stick
+  /*0x14*/ s32 returntimer; // time before selection returns to middle after
+                            // releasing control stick
 	/*0x18*/ f32 alphafrac;
 	/*0x1c*/ f32 selpulse; // determines the border colour of the selection box
 
@@ -4671,9 +4787,11 @@ struct activemenu {
 	/*0x28*/ u8 favourites[8];
 
 	/*0x30*/ u8 togglefunc;
-	/*0x31*/ u8 numitems; // number of items in player's inventory; can be higher than the number of AM slots
+  /*0x31*/ u8 numitems; // number of items in player's inventory; can be higher
+                        // than the number of AM slots
 	/*0x32*/ u8 allbots; // when player holds R on the bot command screen
-	/*0x33*/ u8 prevallbots; // used when opening "Pick Target" menu for attack command
+  /*0x33*/ u8
+      prevallbots; // used when opening "Pick Target" menu for attack command
 	/*0x34*/ s8 origscreennum; // original screen number before using allbots
 
 #ifndef PLATFORM_N64
@@ -4796,8 +4914,8 @@ struct smoke {
 	/*0x004*/ s16 age;
 	/*0x006*/ u16 type : 7;
 
-	// If source is set, option 0/1 determines whether the source is a prop/pad effect
-	// If source is null, option 0/1 is the handnum (right/left)
+  // If source is set, option 0/1 determines whether the source is a prop/pad
+  // effect If source is null, option 0/1 is the handnum (right/left)
 	/*0x006*/ u16 option : 1;
 
 	/*0x007*/ u16 unk06_08 : 8;
@@ -5113,7 +5231,8 @@ struct frtarget {
 	/*0x2c*/ f32 rotatetoangle;
 	/*0x30*/ u8 flags;
 	/*0x31*/ u8 silent;            // 0 if playing the hum sound while travelling
-	/*0x32*/ u8 donestopsound;     // 1 if the clank sound has played when stopping travelling
+  /*0x32*/ u8
+      donestopsound; // 1 if the clank sound has played when stopping travelling
 	/*0x33*/ u8 travelling;
 	/*0x34*/ s8 frpadnum;
 	/*0x38*/ s32 invincibletimer;
@@ -5299,8 +5418,12 @@ struct weathercfg {
 	f32 ymin;
 	f32 ymax;
 	f32 zmax;
-	RoomNum skiprooms[WEATHERCFG_MAX_SKIPROOMS]; // if flags has WEATHERFLAG_INCLUDE, rooms that have weather, else rooms that don't
-	f32 windanglerad; // wind fields only used if flags has WEATHERFLAG_FORCE_WINDDIR
+  RoomNum
+      skiprooms[WEATHERCFG_MAX_SKIPROOMS]; // if flags has WEATHERFLAG_INCLUDE,
+                                           // rooms that have weather, else
+                                           // rooms that don't
+  f32 windanglerad;                        // wind fields only used if flags has
+                                           // WEATHERFLAG_FORCE_WINDDIR
 	f32 windspeedx;
 	f32 windspeedz;
 };
@@ -5369,7 +5492,8 @@ struct bgsnake {
 };
 
 struct menuinputs {
-	/*0x00*/ s8 leftright;     // Both control stick and C/D buttons - set on initial press and on key repeat intervals
+  /*0x00*/ s8 leftright; // Both control stick and C/D buttons - set on initial
+                         // press and on key repeat intervals
 	/*0x01*/ s8 updown;        // As above
 	/*0x02*/ u8 select;        // A/Z buttons
 	/*0x03*/ u8 back;          // B button
@@ -5377,7 +5501,8 @@ struct menuinputs {
 	/*0x05*/ s8 yaxis;         // Control stick's current up/down position
 	/*0x06*/ u8 shoulder;      // L or R buttons
 	/*0x07*/ u8 back2;         // Used in keyboard
-	/*0x08*/ s8 leftrightheld; // Same as leftright, but is also set between repeat intervals
+  /*0x08*/ s8 leftrightheld; // Same as leftright, but is also set between
+                             // repeat intervals
 	/*0x09*/ s8 updownheld;    // As above
 	/*0x0a*/ s8 start;
 	/*0x0c*/ s32 unk0c;
@@ -5477,7 +5602,6 @@ struct movedata {
 	/*    */ f32 freelookdy; // ... scaled by sensitivity
 	/*    */ f32 analoglean; // how much we're trying to lean
 #endif
-
 };
 
 struct attackanimgroup {

@@ -318,7 +318,6 @@ extern struct menudialogdef g_AdvancedSetup4MbMenuDialog;
 extern struct filelist *g_FileLists[MAX_PLAYERS];
 extern bool var80075bd0[];
 extern struct headanim g_HeadAnims[2];
-extern s32 var80075d60;
 extern s32 var80075d64;
 extern s32 var80075d68;
 extern s32 g_DebugScreenshotRgb;
@@ -613,6 +612,9 @@ extern char modDirs[64][FS_MAXPATH + 1];        // mod directories
 
 #define TEX_FILTER_2D G_TF_BILERP
 #define ADJUST_ZOOM_FOV(x) (x)
+
+extern struct texturesurfaceconfig g_VanillaTextures[NUM_TEXTURES];
+
 #define PLAYER_DEFAULT_FOV 60.f
 
 #endif // PLATFORM_N64

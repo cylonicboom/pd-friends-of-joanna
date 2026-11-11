@@ -2758,6 +2758,10 @@ void propsTickPlayer(bool islastplayer)
 
 			prop->backgroundedframes = 0;
 
+#ifndef PLATFORM_N64
+			PROF_COUNT(PROF_Z_PROPSTICK, 1); // a foreground prop ticked this frame
+#endif
+
 			// Tick the prop
 			if (prop->type == PROPTYPE_CHR) {
 				chr1 = prop->chr;

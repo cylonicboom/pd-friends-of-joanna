@@ -190,6 +190,99 @@ void text0f1531dc(bool arg0)
 #endif
 }
 
+#ifndef PLATFORM_N64
+// NAMEDIAG (#352) - temporary probe, drop before release. Which string put a
+// glyph with NULL pixel data into the display list.
+#include <stdio.h>
+static const char *g_TextDiagStr = NULL;
+static const char *g_TextDiagFn = "?";
+static struct fontchar *g_TextDiagChars = NULL;
+static const char *g_TextDiagLastStr = NULL;
+
+static void textDiagEnter(const char *fn, const char *text, struct fontchar *chars)
+{
+	g_TextDiagFn = fn;
+	g_TextDiagStr = text;
+	g_TextDiagChars = chars;
+}
+
+static s32 textDiagBadGlyph(struct fontchar *c, const char *site)
+{
+	if (c && c->pixeldata) {
+		return 0;
+	}
+
+	if (g_TextDiagStr != g_TextDiagLastStr) {
+		char hex[64 * 3 + 1];
+		char asc[64 + 1];
+		s32 n = 0;
+		g_TextDiagLastStr = g_TextDiagStr;
+		hex[0] = asc[0] = '\0';
+		if (g_TextDiagStr) {
+			for (n = 0; n < 64 && g_TextDiagStr[n]; n++) {
+				const u8 b = (u8)g_TextDiagStr[n];
+				sprintf(&hex[n * 3], "%02x ", b);
+				asc[n] = (b >= 0x20 && b < 0x7f) ? (char)b : '.';
+				asc[n + 1] = '\0';
+			}
+		}
+		printf("NAMEDIAG: badglyph site=%s fn=%s fontchar=%p chars=%p slot=%ld index=0x%02x str=%p len>=%d ascii='%s' hex=%s\n",
+				site, g_TextDiagFn, (void *)c, (void *)g_TextDiagChars,
+				g_TextDiagChars && c ? (long)(c - g_TextDiagChars) : -9999L,
+				c ? (u32)c->index : 0xffu, (void *)g_TextDiagStr, n, asc, hex);
+		fflush(stdout);
+	}
+
+	return 1;
+}
+#endif
+
+#ifndef PLATFORM_N64
+/**
+ * fojo (#352): fonts live in pages of their own, read-only once loaded.
+ *
+ * They were MEMPOOL_STAGE allocations, reloaded every stage. A stray write
+ * landing in a glyph table wiped a fontchar's pixel pointer, and the fault
+ * surfaced a frame later in the GPU pass (import_texture_ci4) with nothing
+ * pointing back at the writer. Sealed, the write faults where it happens.
+ *
+ * Font data is ROM data plus a deterministic fix-up, so each (font, monospace)
+ * pair is loaded once per session and reused by every later textReset: no
+ * per-stage leak, and nothing to free. If pages cannot be mapped, falls back
+ * to the stage pool as before.
+ */
+struct fontcacheentry {
+	u8 *romstart;
+	bool monospace;
+	struct font *font;
+	u32 len;
+};
+
+static struct fontcacheentry g_FontCache[16];
+static s32 g_FontCacheCount = 0;
+
+struct font *g_FontRoLast = NULL; // for crash reports
+
+/**
+ * For the crash handler: is addr inside a sealed font? Reads only, no locks.
+ */
+s32 textFontRoContains(const void *addr)
+{
+	const uintptr_t a = (uintptr_t)addr;
+	s32 i;
+
+	for (i = 0; i < g_FontCacheCount; i++) {
+		const uintptr_t base = (uintptr_t)g_FontCache[i].font;
+
+		if (a >= base && a < base + g_FontCache[i].len) {
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 void textLoadFont(u8 *romstart, u8 *romend, struct font **fontptr, struct fontchar **charsptr, bool monospace)
 {
 	extern u8 EXT_SEG _fonthandelgothicsmSegmentRomStart;
@@ -219,7 +312,31 @@ void textLoadFont(u8 *romstart, u8 *romend, struct font **fontptr, struct fontch
 #endif
 
 	len = (romptr_t)romend - (romptr_t)romstart;
+
+#ifndef PLATFORM_N64
+	bool paged = false;
+
+	for (i = 0; i < g_FontCacheCount; i++) {
+		if (g_FontCache[i].romstart == romstart && g_FontCache[i].monospace == monospace) {
+			*fontptr = g_FontCache[i].font;
+			*charsptr = g_FontCache[i].font->chars;
+			return;
+		}
+	}
+
+	font = NULL;
+
+	if (g_FontCacheCount < ARRAYCOUNT(g_FontCache)) {
+		font = sysMemPagesAlloc(len);
+		paged = font != NULL;
+	}
+
+	if (font == NULL) {
 	font = mempAlloc(len, MEMPOOL_STAGE);
+	}
+#else
+	font = mempAlloc(len, MEMPOOL_STAGE);
+#endif
 	chars = font->chars;
 
 	dmaExec(font, (romptr_t) romstart, len);
@@ -266,6 +383,20 @@ void textLoadFont(u8 *romstart, u8 *romend, struct font **fontptr, struct fontch
 		// the size for all other text, so changing this increases the line
 		// height of these fonts.
 		(*charsptr)['|' - 0x21].baseline++;
+	}
+#endif
+
+#ifndef PLATFORM_N64
+	if (paged) {
+		const s32 sealed = sysMemPagesProtect(font, len, true);
+		g_FontCache[g_FontCacheCount].romstart = romstart;
+		g_FontCache[g_FontCacheCount].monospace = monospace;
+		g_FontCache[g_FontCacheCount].font = font;
+		g_FontCache[g_FontCacheCount].len = len;
+		g_FontCacheCount++;
+		g_FontRoLast = font;
+		sysLogPrintf(LOG_NOTE, "text: font %p (+0x%x)%s %s", (void *)font, len,
+				monospace ? " mono" : "", sealed ? "sealed read-only" : "NOT sealed (no page protection here)");
 	}
 #endif
 }
@@ -1416,6 +1547,11 @@ Gfx *text0f154f38(Gfx *gdl, s32 *arg1, struct fontchar *curchar, struct fontchar
 	}
 #endif
 
+#ifndef PLATFORM_N64
+	if (textDiagBadGlyph(curchar, "text0f154f38")) {
+		return gdl;
+	}
+#endif
 	gDPSetTextureImage(gdl++, G_IM_FMT_CI, G_IM_SIZ_16b, 1, curchar->pixeldata);
 	gDPLoadSync(gdl++);
 	gDPLoadBlock(gdl++, G_TX_LOADTILE, 0, 0, ((curchar->height * 8 + 17) >> 1) - 1, 2048);
@@ -1481,6 +1617,9 @@ Gfx *text0f154f38(Gfx *gdl, s32 *arg1, struct fontchar *curchar, struct fontchar
 Gfx *text0f1552d4(Gfx *gdl, f32 x, f32 y, f32 widthscale, f32 heightscale,
 		char *text, struct fontchar *chars, struct font *font, u32 colour, s32 hdir, s32 vdir)
 {
+#ifndef PLATFORM_N64
+	textDiagEnter("text0f1552d4", text, chars);
+#endif
 	s32 totalheight;
 	u8 prevchar;
 	s32 textwidth;
@@ -1618,6 +1757,11 @@ Gfx *text0f1552d4(Gfx *gdl, f32 x, f32 y, f32 widthscale, f32 heightscale,
 Gfx *text0f15568c(Gfx *gdl, s32 *x, s32 *y, struct fontchar *curchar, struct fontchar *prevchar,
 		struct font *font, s32 savedx, s32 savedy, s32 width, s32 height, s32 arg10)
 {
+#if !defined(PLATFORM_N64) && VERSION < VERSION_JPN_FINAL
+	if (textDiagBadGlyph(curchar, "text0f15568c")) {
+		return gdl;
+	}
+#endif
 #if VERSION >= VERSION_JPN_FINAL
 	s32 tmp;
 	s32 sp90;
@@ -1894,6 +2038,9 @@ void text0f156030(u32 colour)
 Gfx *textRenderProjected(Gfx *gdl, s32 *x, s32 *y, char *text, struct fontchar *chars, struct font *font,
 		s32 colour, s32 width, s32 height, s32 arg9, s32 lineheight)
 {
+#ifndef PLATFORM_N64
+	textDiagEnter("textRenderProjected", text, chars);
+#endif
 	s32 savedx;
 	s32 savedy;
 	u8 prevchar;
@@ -2147,6 +2294,11 @@ Gfx *text0f1566cc(Gfx *gdl, u32 arg1, u32 arg2)
 Gfx *textRenderChar(Gfx *gdl, s32 *x, s32 *y, struct fontchar *char1, struct fontchar *char2,
 		struct font *font, s32 arg6, s32 arg7, s32 arg8, s32 arg9, s32 arg10)
 {
+#if !defined(PLATFORM_N64) && VERSION < VERSION_JPN_FINAL
+	if (textDiagBadGlyph(char1, "textRenderChar")) {
+		return gdl;
+	}
+#endif
 	s32 tmp;
 	s32 sp38;
 
@@ -2250,6 +2402,9 @@ Gfx *textRender(Gfx *gdl, s32 *x, s32 *y, char *text,
 		struct fontchar *chars, struct font *font, u32 arg6, u32 colour,
 		s32 width, s32 height, u32 arg10, s32 lineheight)
 {
+#ifndef PLATFORM_N64
+	textDiagEnter("textRender", text, chars);
+#endif
 	s32 savedx;
 	s32 savedy;
 #if VERSION >= VERSION_PAL_BETA
@@ -2351,6 +2506,23 @@ Gfx *textRender(Gfx *gdl, s32 *x, s32 *y, char *text,
 					font, savedx, savedy, width * var8007fad0, height, arg10);
 			prevchar = *text;
 			text++;
+#ifndef PLATFORM_N64
+		} else if (g_JpnCacheCacheItems == NULL) {
+			// a byte >= 0x80 in a string on a build with no JPN glyph cache: a
+			// garbage name (an MP player file written with one, 2026-10-22)
+			// walked langGetJpnCharPixels into a NULL table. draw a '?' and
+			// skip the pair rather than crash the file manager.
+			static u32 s_warned = 0;
+			if (s_warned++ < 4) {
+				sysLogPrintf(LOG_WARNING, "textRender: byte 0x%02x in \"%.16s\" with no JPN cache - skipped", (u8)*text, text);
+			}
+			u8 fontID = extTexFontID(font);
+			gDPSetTextureInfoEXT(gdl++, G_TEXTYPE_FONT, fontID, '?' - 0x21, MASK_FONT_OUTLINE);
+			gdl = textRenderChar(gdl, x, y, &chars['?' - 0x21], &chars[prevchar - 0x21],
+					font, savedx, savedy, width * var8007fad0, height, arg10);
+			prevchar = '?';
+			text += (text[1] != '\0') ? 2 : 1;
+#endif
 		} else {
 			u16 codepoint = ((*text & 0x7f) << 7) | (text[1] & 0x7f);
 			struct fontchar sp74 = {0, 0, 12, 11};
@@ -2664,6 +2836,10 @@ void textMeasure(s32 *textheight, s32 *textwidth, char *text, struct fontchar *f
 		}
 	}
 
+	// HACK: adjust the textheight to the lineheight if textheight is 0
+	if (!*textheight) {
+		*textheight += lineheight;
+	}
 	// @bug? Shouldn't this go at the very end of the function?
 	if (g_ScaleX == 1) {
 		*textwidth *= var8007fad0;
@@ -3125,6 +3301,22 @@ void textWrap(s32 wrapwidth, char *src, char *dst, struct fontchar *chars, struc
 				}
 			}
 
+#ifndef PLATFORM_N64
+			// curword is 32 bytes and nothing above bounds the word length.
+			// Vanilla text never has a 30+ character unbroken word; a Lua
+			// script (pd.hud_message) can hand one straight down here, so
+			// consume the tail of an over-long word without storing it.
+			if (isvalidchar && wordlen >= (s32)sizeof(curword) - 2) {
+				src++;
+
+				if (multibyte) {
+					src++;
+				}
+
+				continue;
+			}
+#endif
+
 			if (isvalidchar) {
 				curword[wordlen] = *src;
 				src++;
@@ -3246,6 +3438,15 @@ void textWrap(s32 wrapwidth, char *src, char *dst, struct fontchar *chars, struc
 		v1 = 0;
 
 		while (*src > ' ') {
+#ifndef PLATFORM_N64
+			// See the JPN branch: curword is 32 bytes with no bound on the
+			// word, and script text reaches this via hudmsgCreateFromArgs.
+			if (wordlen >= (s32)sizeof(curword) - 2) {
+				src++;
+				continue;
+			}
+#endif
+
 			curword[wordlen] = *src;
 			v1 += chars[*src - 0x21].width;
 			src++;

@@ -28,6 +28,7 @@
 #include "game/camera.h"
 #include "game/player.h"
 #include "game/stancetuning.h"
+#include "game/fojofriends.h"
 #include "game/modeldef.h"
 #include "game/healthbar.h"
 #include "game/hudmsg.h"
@@ -576,6 +577,7 @@ void playerStartNewLife(void)
 #ifndef PLATFORM_N64
 	g_Vars.currentplayer->prop->chr->blurdrugamount = 0;
 	g_Vars.currentplayer->prop->chr->poisoncounter = 0;
+	g_Vars.currentplayer->blurdose = 0;
 #endif
 
 	hudmsgsSetOn(0xffffffff);
@@ -1232,6 +1234,8 @@ void playerSpawn(void)
 				g_Vars.currentplayer->prop->chr->blurdrugamount = 0;
 				g_Vars.currentplayer->prop->chr->blurnumtimesdied = 0;
 			}
+
+			g_Vars.currentplayer->blurdose = 0;
 		} else {
 #ifndef PLATFORM_N64
 			if (cheatIsActive(CHEAT_CLOAKINGDEVICE)) {
@@ -1241,6 +1245,122 @@ void playerSpawn(void)
 #else
 				bgunSetAmmoQuantity(AMMOTYPE_CLOAK, 7200);
 #endif
+			}
+
+			if (cheatIsActive(CHEAT_TRENTSMAGNUM)) {
+				invGiveSingleWeapon(WEAPON_DY357LX);
+				bgunSetAmmoQuantity(AMMOTYPE_MAGNUM, 80);
+			}
+
+			if (cheatIsActive(CHEAT_FARSIGHT)) {
+				invGiveSingleWeapon(WEAPON_FARSIGHT);
+				bgunSetAmmoQuantity(AMMOTYPE_FARSIGHT, 80);
+			}
+
+			if (cheatIsActive(CHEAT_CLOAKINGDEVICE)) {
+				invGiveSingleWeapon(WEAPON_CLOAKINGDEVICE);
+#if VERSION >= VERSION_PAL_FINAL
+				bgunSetAmmoQuantity(AMMOTYPE_CLOAK, TICKS(7200));
+#else
+				bgunSetAmmoQuantity(AMMOTYPE_CLOAK, 7200);
+#endif
+			}
+
+			if (cheatIsActive(CHEAT_PERFECTDARKNESS)) {
+				invGiveSingleWeapon(WEAPON_NIGHTVISION);
+			}
+
+			if (cheatIsActive(CHEAT_RTRACKER)) {
+				invGiveSingleWeapon(WEAPON_RTRACKER);
+			}
+
+			if (cheatIsActive(CHEAT_ROCKETLAUNCHER)) {
+				invGiveSingleWeapon(WEAPON_ROCKETLAUNCHER);
+				bgunSetAmmoQuantity(AMMOTYPE_ROCKET, 10);
+			}
+
+			if (cheatIsActive(CHEAT_SNIPERRIFLE)) {
+				invGiveSingleWeapon(WEAPON_SNIPERRIFLE);
+				bgunSetAmmoQuantity(AMMOTYPE_RIFLE, 200);
+			}
+
+			if (cheatIsActive(CHEAT_XRAYSCANNER)) {
+				invGiveSingleWeapon(WEAPON_XRAYSCANNER);
+			}
+
+			if (cheatIsActive(CHEAT_SUPERDRAGON)) {
+				invGiveSingleWeapon(WEAPON_SUPERDRAGON);
+				bgunSetAmmoQuantity(AMMOTYPE_RIFLE, 200);
+				bgunSetAmmoQuantity(AMMOTYPE_DEVASTATOR, 20);
+			}
+
+			if (cheatIsActive(CHEAT_LAPTOPGUN)) {
+				invGiveSingleWeapon(WEAPON_LAPTOPGUN);
+				bgunSetAmmoQuantity(AMMOTYPE_SMG, 200);
+			}
+
+			if (cheatIsActive(CHEAT_PHOENIX)) {
+				invGiveSingleWeapon(WEAPON_PHOENIX);
+				bgunSetAmmoQuantity(AMMOTYPE_PISTOL, 200);
+			}
+
+#if VERSION >= VERSION_NTSC_1_0
+			if (cheatIsActive(CHEAT_PSYCHOSISGUN) || cheatIsActive(CHEAT_ALLGUNS)) {
+				bgunSetAmmoQuantity(AMMOTYPE_PSYCHOSIS, 4);
+
+				if (cheatIsActive(CHEAT_PSYCHOSISGUN)) {
+					invGiveSingleWeapon(WEAPON_PSYCHOSISGUN);
+				}
+			}
+#else
+			if (cheatIsActive(CHEAT_PSYCHOSISGUN)) {
+				invGiveSingleWeapon(WEAPON_PSYCHOSISGUN);
+				bgunSetAmmoQuantity(AMMOTYPE_PSYCHOSIS, 4);
+			}
+#endif
+
+			if (cheatIsActive(CHEAT_PP9I)) {
+				invGiveSingleWeapon(WEAPON_PP9I);
+				bgunSetAmmoQuantity(AMMOTYPE_PISTOL, 200);
+			}
+
+			if (cheatIsActive(CHEAT_CC13)) {
+				invGiveSingleWeapon(WEAPON_CC13);
+#ifndef PLATFORM_N64 // give the correct ammo for port
+				bgunSetAmmoQuantity(AMMOTYPE_PISTOL, 200);
+#else
+				bgunSetAmmoQuantity(AMMOTYPE_RIFLE, 200);
+#endif
+			}
+
+			if (cheatIsActive(CHEAT_KL01313)) {
+				invGiveSingleWeapon(WEAPON_KL01313);
+				bgunSetAmmoQuantity(AMMOTYPE_SMG, 200);
+			}
+
+			if (cheatIsActive(CHEAT_KF7SPECIAL)) {
+				invGiveSingleWeapon(WEAPON_KF7SPECIAL);
+				bgunSetAmmoQuantity(AMMOTYPE_RIFLE, 200);
+			}
+
+			if (cheatIsActive(CHEAT_ZZT)) {
+				invGiveSingleWeapon(WEAPON_ZZT);
+				bgunSetAmmoQuantity(AMMOTYPE_SMG, 200);
+			}
+
+			if (cheatIsActive(CHEAT_DMC)) {
+				invGiveSingleWeapon(WEAPON_DMC);
+				bgunSetAmmoQuantity(AMMOTYPE_SMG, 200);
+			}
+
+			if (cheatIsActive(CHEAT_AR53)) {
+				invGiveSingleWeapon(WEAPON_AR53);
+				bgunSetAmmoQuantity(AMMOTYPE_RIFLE, 200);
+			}
+
+			if (cheatIsActive(CHEAT_RCP45)) {
+				invGiveSingleWeapon(WEAPON_RCP45);
+				bgunSetAmmoQuantity(AMMOTYPE_SMG, 200);
 			}
 
 			if (cheatIsActive(CHEAT_PERFECTDARKNESS)) {
@@ -1464,6 +1584,11 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		*headnum = solo ? HEAD_MAIAN_S : HEAD_MAIAN_S;
 		break;
 	}
+
+	// The operative's own body for that outfit, if she has one. Only the
+	// Joanna outfits have words, so Elvis, Trent and the disguises above are
+	// untouched.
+	*bodynum = fojoFriendWardrobeBody(fojoFriendForMpIndex(g_Vars.currentplayerstats->mpindex), *bodynum);
 
 #ifndef PLATFORM_N64
 	// --boot-body: the probe flag wins over the wardrobe. Looked up by name
@@ -2698,6 +2823,98 @@ void playerStopAudioForPause(void)
 u32 var8007083c = 0;
 u32 g_GlobalMenuRoot = 0;
 
+#ifndef PLATFORM_N64
+/**
+ * What an accumulated dose is worth, in blurdrugamount units.
+ *
+ * `(e^(k*d) - 1) / (e^k - 1)` scaled to the cap - the curve from
+ * menu-healing-and-addiction-plan.md, drawn at tools/drug-blur-curves.html.
+ * Exponential rather than linear so that a glance at the menu is nearly free
+ * and a long sit is not: the first seconds buy almost nothing and the last ones
+ * are most of the cost, which is what makes staying in there a decision.
+ */
+static s32 playerBlurDoseTarget(f32 dose)
+{
+	f32 k = g_BlurDoseK;
+	f32 denom;
+
+	if (dose <= 0.0f) {
+		return 0;
+	}
+
+	if (dose > 1.0f) {
+		dose = 1.0f;
+	}
+
+	denom = expf(k) - 1.0f;
+
+	if (denom < 0.0001f) {
+		// k at zero is the linear case, and the expression above is 0/0 there.
+		return (s32)(TICKS(5000) * dose);
+	}
+
+	return (s32)(TICKS(5000) * ((expf(k * dose) - 1.0f) / denom));
+}
+
+/**
+ * Menu time costs vision, charged once a frame while the menu is fully open.
+ *
+ * THE BLUR IS A FLOOR, NOT AN ACCUMULATOR. The target is recomputed from the
+ * cumulative dose every frame and only ever raises blurdrugamount, so it cannot
+ * race lv.c's decay - which is still running underneath, because with pausing
+ * off the world does not stop behind the menu. Cost therefore depends on how
+ * long you have spent in the menu this life and not on how you spaced it.
+ *
+ * The dose is a PER-LIFE budget and is deliberately not cleared when the blur
+ * wears off. Clearing it there would make four short visits cheaper than one
+ * long one, which the design's own simulation showed inverts the trade it is
+ * trying to create.
+ */
+static void playerTickBlurDose(void)
+{
+	struct chrdata *chr;
+	s32 target;
+	f32 secs;
+
+	// Blur.DoseEnabled / the overlay checkbox. Gating the charge and nothing
+	// else is deliberate: blurdose and blurdrugamount are left where they are,
+	// so a blur already standing decays on lv.c's normal schedule rather than
+	// snapping off, and turning it back on resumes the same per-life budget.
+	if (!g_BlurDoseEnabled) {
+		return;
+	}
+
+	if (!g_Vars.currentplayer->prop || !g_Vars.currentplayer->prop->chr) {
+		return;
+	}
+
+	if (g_Vars.currentplayer->invincible) {
+		return;
+	}
+
+	chr = g_Vars.currentplayer->prop->chr;
+	secs = g_BlurDoseFullSecs;
+
+	if (secs < 0.0001f) {
+		secs = 0.0001f;
+	}
+
+	// diffframe60, not lvupdate60: the level clock is what stops when pausing
+	// is allowed, and a paused world should not be charging anyone.
+	g_Vars.currentplayer->blurdose += g_Vars.diffframe60 / (secs * 60.0f);
+
+	if (g_Vars.currentplayer->blurdose > 1.0f) {
+		g_Vars.currentplayer->blurdose = 1.0f;
+	}
+
+	target = playerBlurDoseTarget(g_Vars.currentplayer->blurdose);
+
+	if (chr->blurdrugamount < target) {
+		chr->blurdrugamount = target;
+	}
+}
+#endif
+
 void playerTickPauseMenu(void)
 {
 	bool opened = false;
@@ -2734,7 +2951,13 @@ void playerTickPauseMenu(void)
 
 		if (opened) {
 			struct trainingdata *data = dtGetData();
+			// fojo: only the world freeze is conditional here. the blurred
+			// backdrop is dropped alongside it in menuPushRootDialog. the cheat
+			// gives back vanilla pausing.
+			if (pauseIsAllowed()) {
 			lvSetPaused(true);
+			}
+
 			g_Vars.currentplayer->pausemode = PAUSEMODE_PAUSED;
 
 			if ((g_GlobalMenuRoot == MENUROOT_MAINMENU || g_GlobalMenuRoot == MENUROOT_TRAINING)
@@ -2754,6 +2977,9 @@ void playerTickPauseMenu(void)
 		break;
 	case PAUSEMODE_PAUSED:
 		// Pause menu is fully open
+#ifndef PLATFORM_N64
+		playerTickBlurDose();
+#endif
 		break;
 	case PAUSEMODE_UNPAUSING:
 		// Pause menu is closing
@@ -2762,7 +2988,11 @@ void playerTickPauseMenu(void)
 		if (g_Vars.currentplayer->pausetime60 >= 20) {
 			lvSetPaused(false);
 			g_Vars.currentplayer->pausemode = PAUSEMODE_UNPAUSED;
+
+			// pausing-optional mod: only when no menu is left open
+			if (!g_MenuData.count) {
 			musicEndMenu();
+			}
 		}
 		break;
 	}
@@ -2781,7 +3011,14 @@ void playerUnpause(void)
 {
 	if (g_Vars.currentplayer->pausemode == PAUSEMODE_PAUSED) {
 		lvSetPaused(false);
+
+		// pausing-optional mod: a menu root handing over to the next one
+		// comes through here with a dialog still open, and ending the menu
+		// music then is what started the level's under it.
+		if (!g_MenuData.count) {
 		musicEndMenu();
+		}
+
 		g_Vars.currentplayer->pausemode = PAUSEMODE_UNPAUSED;
 	}
 }
@@ -5578,8 +5815,16 @@ void playerTick(bool arg0)
 								| 1 << CHEAT_HOTSHOT
 								| 1 << CHEAT_HITANDRUN
 								| 1 << CHEAT_ALIEN)) == 0) {
+					s32 buddybody = BODY_DARK_COMBAT;
+					s32 buddyhead = HEAD_VD;
+
+					// fojo: a team mission's buddy wears her seat's operative
+					if (g_MissionConfig.isteam) {
+						fojoBuddyIdentity(playermgrBuddySeatAt(i), &buddybody, &buddyhead);
+					}
+
 					if (stageGetIndex(g_Vars.stagenum) == STAGEINDEX_AIRBASE) {
-						prop = chrSpawnAtCoord(BODY_DARK_COMBAT, HEAD_VD,
+						prop = chrSpawnAtCoord(buddybody, buddyhead,
 								&g_Vars.currentplayer->prop->pos,
 								g_Vars.currentplayer->prop->rooms,
 								BADDEG2RAD(g_Vars.currentplayer->vv_theta / 2),
@@ -5593,7 +5838,7 @@ void playerTick(bool arg0)
 								ailistFindById(GAILIST_INIT_DEFAULT_BUDDY),
 								SPAWNFLAG_ALLOWONSCREEN);
 					} else {
-						prop = chrSpawnAtCoord(BODY_DARK_COMBAT, HEAD_VD,
+						prop = chrSpawnAtCoord(buddybody, buddyhead,
 								&g_Vars.currentplayer->prop->pos,
 								g_Vars.currentplayer->prop->rooms,
 								BADDEG2RAD(g_Vars.currentplayer->vv_theta / 2),
@@ -5626,7 +5871,11 @@ void playerTick(bool arg0)
 						chr->cloakfadefinished = true;
 						chr->cloakfadefrac = 0;
 
+						// fojo: a team mission's buddy carries her operative's guns
+						if (!g_MissionConfig.isteam
+								|| !fojoBuddyArm(playermgrBuddySeatAt(i), chr)) {
 						chrGiveWeapon(chr, MODEL_CHRFALCON2, WEAPON_FALCON2, 0);
+						}
 					}
 				}
 
@@ -6645,6 +6894,11 @@ Gfx *playerRenderHud(Gfx *gdl)
 
 		gdl = lasersightRenderDot(gdl);
 
+#ifndef PLATFORM_N64
+		// Perfect Dark Source crosshairs: the cross on the surface, same pass
+		// and matrices as the dot (sight.c)
+		gdl = sightRenderSurfaceCrosshair(gdl);
+#endif
 
 		if (g_NbombsActive) {
 			gdl = nbombRenderOverlay(gdl);
@@ -6681,12 +6935,14 @@ Gfx *playerRenderHud(Gfx *gdl)
 
 		if (g_Vars.currentplayer->isdead == false
 				&& g_InCutscene == 0
+				&& g_Vars.currentplayer->eyesshutfrac < 0.95f
 				&& (!g_Vars.currentplayer->eyespy || (g_Vars.currentplayer->eyespy && !g_Vars.currentplayer->eyespy->active))
 				&& ((g_Vars.currentplayer->devicesactive & ~g_Vars.currentplayer->devicesinhibit) & DEVICE_NIGHTVISION)) {
 			gdl = bviewDrawNvLens(gdl);
 			gdl = bviewDrawNvBinoculars(gdl);
 		} else if (g_Vars.currentplayer->isdead == false
 				&& g_InCutscene == 0
+				&& g_Vars.currentplayer->eyesshutfrac < 0.95f
 				&& (!g_Vars.currentplayer->eyespy || (g_Vars.currentplayer->eyespy && !g_Vars.currentplayer->eyespy->active))
 				&& ((g_Vars.currentplayer->devicesactive & ~g_Vars.currentplayer->devicesinhibit) & DEVICE_IRSCANNER)) {
 #ifndef PLATFORM_N64

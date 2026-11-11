@@ -18,6 +18,39 @@
 #define CRASH_MSG(...) \
 	if (msglen < CRASH_MAX_MSG) msglen += snprintf(msg + msglen, CRASH_MAX_MSG - msglen, __VA_ARGS__)
 
+#if defined(PLATFORM_WIN32) || defined(PLATFORM_LINUX)
+
+// fojo (#352): the always-loaded text banks are kept read-only (game/lang.c),
+// so a stray write into them faults right where it happens. say so in the
+// report, or the fault reads like any other access violation.
+extern u8 *g_LangRoBase;
+extern u32 g_LangRoSize;
+extern u8 *g_MemaGuardStart;
+extern u32 g_MemaGuardSize;
+s32 textFontRoContains(const void *addr);
+
+static const char *crashFaultRegion(const void *addr)
+{
+	const uintptr_t a = (uintptr_t)addr;
+	const uintptr_t base = (uintptr_t)g_LangRoBase;
+
+	if (base && a >= base && a < base + g_LangRoSize) {
+		return " -- inside the read-only text banks: PC / frame #00 is the stray writer (#352)";
+	}
+
+	if (g_MemaGuardStart && a >= (uintptr_t)g_MemaGuardStart && a < (uintptr_t)g_MemaGuardStart + g_MemaGuardSize) {
+		return " -- in the guard past the mema heap: PC / frame #00 overran the heap (#352)";
+	}
+
+	if (textFontRoContains(addr)) {
+		return " -- inside a read-only font: PC / frame #00 is the stray writer (#352)";
+	}
+
+	return "";
+}
+
+#endif
+
 #if defined(PLATFORM_WIN32)
 
 #include <windows.h>
@@ -81,8 +114,42 @@ static void crashStackTrace(char *msg, PEXCEPTION_POINTERS exinfo)
 	if (SymGetLineFromAddr64(process, (uintptr_t)exinfo->ExceptionRecord->ExceptionAddress, &disp, &line)) {
 		CRASH_MSG(": %s:%lu+%lu", line.FileName, line.LineNumber, disp);
 	}
-	CRASH_MSG("\nMODULE: [%p]\n", crashGetModuleBase(exinfo->ExceptionRecord->ExceptionAddress));
+	CRASH_MSG("\n");
+
+	if (exinfo->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION
+			&& exinfo->ExceptionRecord->NumberParameters >= 2) {
+		const ULONG_PTR access = exinfo->ExceptionRecord->ExceptionInformation[0];
+		const void *addr = (const void *)exinfo->ExceptionRecord->ExceptionInformation[1];
+		CRASH_MSG("FAULT: %s %p%s\n", access == 1 ? "write to" : access == 8 ? "execute at" : "read from",
+				addr, crashFaultRegion(addr));
+	}
+
+	if (g_LangRoBase) {
+		CRASH_MSG("LANGRO: [%p] +%08lx\n", (void *)g_LangRoBase, (unsigned long)g_LangRoSize);
+	}
+
+	CRASH_MSG("MODULE: [%p]\n", crashGetModuleBase(exinfo->ExceptionRecord->ExceptionAddress));
 	CRASH_MSG("MAIN MODULE: [%p]\n", crashGetModuleBase(crashInit));
+
+	// with no PDB the frames below are bare offsets, and offsets only tell
+	// the truth when they are read against the exact executable that produced
+	// them -- a different build of the same source resolves all of them and
+	// lies about all of them. the linker timestamp and mapped size are per
+	// build and can be read back out of the .exe, so printing them here is
+	// enough to match a report to a binary. tools/pdsym checks this line.
+	{
+		const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)crashGetModuleBase(crashInit);
+		if (dos && dos->e_magic == IMAGE_DOS_SIGNATURE) {
+			const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)((const u8 *)dos + dos->e_lfanew);
+			if (nt->Signature == IMAGE_NT_SIGNATURE) {
+				CRASH_MSG("IMAGE: link=%08lx size=%08lx sum=%08lx\n",
+						(unsigned long)nt->FileHeader.TimeDateStamp,
+						(unsigned long)nt->OptionalHeader.SizeOfImage,
+						(unsigned long)nt->OptionalHeader.CheckSum);
+			}
+		}
+	}
+
 	CRASH_MSG("\nBACKTRACE:\n");
 
 	char symbuf[sizeof(SYMBOL_INFO) + CRASH_MAX_SYM * sizeof(TCHAR)];
@@ -138,6 +205,7 @@ static long __stdcall crashHandler(PEXCEPTION_POINTERS exinfo)
 
 	fflush(stderr);
 	fflush(stdout);
+	profCrashFlush();
 
 	crashStackTrace(msg, exinfo);
 
@@ -221,7 +289,7 @@ static void *crashGetModuleBase(const void *addr)
 	return NULL;
 }
 
-static void crashStackTrace(char *msg, s32 sig, void *pc)
+static void crashStackTrace(char *msg, s32 sig, void *pc, void *faultaddr)
 {
 	u32 msglen = 0;
 	void *frames[CRASH_MAX_FRAMES] = { NULL };
@@ -242,6 +310,14 @@ static void crashStackTrace(char *msg, s32 sig, void *pc)
 		CRASH_MSG("%s\n", strings[0]);
 	} else {
 		CRASH_MSG("%p\n", frames[0]);
+	}
+
+	if (sig == SIGSEGV || sig == SIGBUS) {
+		CRASH_MSG("FAULT: %p%s\n", faultaddr, crashFaultRegion(faultaddr));
+	}
+
+	if (g_LangRoBase) {
+		CRASH_MSG("LANGRO: %p +%08lx\n", (void *)g_LangRoBase, (unsigned long)g_LangRoSize);
 	}
 
 	CRASH_MSG("MODULE: %p\n", crashGetModuleBase(frames[0]));
@@ -293,8 +369,9 @@ static void crashHandler(s32 sig, siginfo_t *siginfo, void *ctx)
 
 	fflush(stderr);
 	fflush(stdout);
+	profCrashFlush();
 
-	crashStackTrace(msg, sig, pc);
+	crashStackTrace(msg, sig, pc, siginfo ? siginfo->si_addr : NULL);
 
 	sysFatalError("Crash!\n\n%s", msg);
 }

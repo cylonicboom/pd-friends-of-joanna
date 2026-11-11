@@ -38,6 +38,7 @@
 #include "lib/str.h"
 #include "lib/vi.h"
 #include "mod.h"
+#include "game/fojofriends.h"
 #include "game/missionrow.h"
 #ifndef PLATFORM_N64
 #include "soloprogress.h"
@@ -999,6 +1000,15 @@ MenuDialogHandlerResult endscreenAcceptMissionHandleDialog(
 	switch (operation) {
 	case MENUOP_OPEN:
 		g_Menus[g_MpPlayerNum].menumodel.curparams = 0;
+
+    BRIEFDIAG("accept mission for 0x%02x into %p len=0x%x; stagenum=0x%02x mplayerisrunning=%d normmp=%d numplayers=%d isteam=%d perfectbuddy=%d lvmpbotlevel=%d mpplayernum=%d", g_MissionConfig.stagenum,
+              (void *)g_Menus[g_MpPlayerNum].menumodel.allocstart, (u32)g_Menus[g_MpPlayerNum].menumodel.alloclen,
+              g_Vars.stagenum, g_Vars.mplayerisrunning, g_Vars.normmplayerisrunning, getNumPlayers(), g_MissionConfig.isteam, g_Vars.perfectbuddynum, g_Vars.lvmpbotlevel, g_MpPlayerNum);
+    for (s32 bd_i = 0; bd_i < 4; bd_i++) {
+        BRIEFDIAG("  menu[%d] allocstart=%p alloclen=0x%x ownsalloc=%d", bd_i,
+            (void *)g_Menus[bd_i].menumodel.allocstart, (u32)g_Menus[bd_i].menumodel.alloclen, g_Menus[bd_i].menumodel.ownsalloc);
+    }
+    briefdiagCheck("acceptmission");
 
 		setupLoadBriefing(g_MissionConfig.stagenum,
 				g_Menus[g_MpPlayerNum].menumodel.allocstart,
@@ -2075,6 +2085,7 @@ static char *tmTitleProfileGetMarquee(void *dialogritem) {
   return g_TmTitleProfileMarqueeBuf;
 }
 
+extern struct menudialogdef g_FojoNewPlayerMenuDialog;
 
 /**
  * The row that leaves the picker.
@@ -2111,6 +2122,14 @@ struct menuitem g_TmTitleProfileSelectMenuItems[] = {
         L_MPMENU_029, // "Load Player"
         0,
         (void *)&g_MpLoadPlayerMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG,
+        L_OPTIONS_402, // "New..."
+        0,
+        (void *)&g_FojoNewPlayerMenuDialog,
     },
     {
         MENUITEMTYPE_SEPARATOR,
@@ -5618,6 +5637,14 @@ struct menuitem g_CiOptionsMenuItems[] = {
         (uintptr_t)"Extended\n",
         7,
         (void *)&g_ExtendedMenuDialog,
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Credits\n",
+        8,
+        menuhandlerViewCredits,
     },
 #endif
     {MENUITEMTYPE_END},

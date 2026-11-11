@@ -3024,6 +3024,8 @@ void chrBeginDeath(struct chrdata *chr, struct coord *dir, f32 relangle, s32 hit
 	s32 animnum;
 	u32 stack1;
 	struct prop *prop = chr->prop;
+
+	PROF_EVENT(PROF_E_CHR_DEATH, chr->chrnum, aplayernum);
 	struct model *model = chr->model;
 	u32 stack2;
 	s32 race = CHRRACE(chr);
@@ -15052,6 +15054,7 @@ void cutsceneStart(u32 ailistid)
 {
 	struct prop *prop;
 
+	PROF_EVENT(PROF_E_CUTSCENE_START, ailistid, 0);
 #if PAL
 	var8009e388pf = 0;
 #else
@@ -16081,6 +16084,9 @@ bool chrHasFlagById(struct chrdata *ref, u32 chrnum, u32 flag, u32 bank)
 
 void chrSetStageFlag(struct chrdata *chr, u32 flag)
 {
+	if ((g_StageFlags & flag) != flag) { // a transition, not every pass of a script loop
+		PROF_EVENT(PROF_E_STAGEFLAG_SET, flag, chr ? chr->chrnum : 0xffff);
+	}
 	g_StageFlags |= flag;
 
 #ifndef PLATFORM_N64
@@ -16097,6 +16103,9 @@ void chrSetStageFlag(struct chrdata *chr, u32 flag)
 
 void chrUnsetStageFlag(struct chrdata *chr, u32 flag)
 {
+	if (g_StageFlags & flag) {
+		PROF_EVENT(PROF_E_STAGEFLAG_UNSET, flag, chr ? chr->chrnum : 0xffff);
+	}
 	g_StageFlags = g_StageFlags & ~flag;
 
 #ifndef PLATFORM_N64
@@ -16840,6 +16849,15 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 					chr->headnum = headnum;
 					chr->bodynum = bodynum;
 					chr->race = bodyGetRace(chr->bodynum);
+
+					// Same draw bodyAllocateChr and botmgr make. Without it
+					// the chr keeps chrInit's zero, which is VOICEBOX_MALE0.
+					chr->voicebox = rngRandom() % 3;
+
+					if (!g_HeadsAndBodies[chr->bodynum].ismale) {
+						chr->voicebox = VOICEBOX_FEMALE;
+					}
+
 					chr->flags = 0;
 					chr->flags2 = 0;
 #if VERSION >= VERSION_NTSC_1_0

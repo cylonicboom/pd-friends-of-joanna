@@ -45,6 +45,7 @@
 #ifndef PLATFORM_N64 // All in One Mod
 #include "system.h"
 #include "mod.h"
+#include "mpprofiles.h"
 #include "seatprofile.h"
 #include "mpk.h"
 #endif
@@ -84,68 +85,136 @@ bool g_MpEnableMusicSwitching = false;
 
 struct mpweapon g_MpWeapons[NUM_MPWEAPONS] = {
 	/*0x00*/ { WEAPON_NONE,             0,                    0,   0,                   0,  1, 0,                                MODEL_CHRTT33,          256 },
-	/*0x01*/ { WEAPON_FALCON2,          AMMOTYPE_PISTOL,      80,  0,                   0,  1, 0,                                MODEL_CHRFALCON2,       256 },
-	/*0x02*/ { WEAPON_FALCON2_SILENCER, AMMOTYPE_PISTOL,      80,  0,                   0,  1, MPFEATURE_WEAPON_FALCON2SILENCED, MODEL_CHRFALCON2SIL,    256 },
-	/*0x03*/ { WEAPON_FALCON2_SCOPE,    AMMOTYPE_PISTOL,      80,  0,                   0,  1, MPFEATURE_WEAPON_FALCON2SCOPE,    MODEL_CHRFALCON2SCOPE,  256 },
-	/*0x04*/ { WEAPON_MAGSEC4,          AMMOTYPE_PISTOL,      80,  0,                   0,  1, 0,                                MODEL_CHRLEEGUN1,       256 },
-	/*0x05*/ { WEAPON_MAULER,           AMMOTYPE_PISTOL,      92,  0,                   0,  1, MPFEATURE_WEAPON_MAULER,          MODEL_CHRMAULER,        256 },
-	/*0x06*/ { WEAPON_PHOENIX,          AMMOTYPE_PISTOL,      64,  0,                   0,  1, MPFEATURE_WEAPON_PHOENIX,         MODEL_CHRMAIANPISTOL,   256 },
-	/*0x07*/ { WEAPON_DY357MAGNUM,      AMMOTYPE_MAGNUM,      50,  0,                   0,  1, 0,                                MODEL_CHRDY357,         256 },
-	/*0x08*/ { WEAPON_DY357LX,          AMMOTYPE_MAGNUM,      50,  0,                   0,  1, MPFEATURE_WEAPON_DY357LX,         MODEL_CHRDY357TRENT,    256 },
-	/*0x09*/ { WEAPON_CMP150,           AMMOTYPE_SMG,         100, 0,                   0,  1, 0,                                MODEL_CHRCMP150,        256 },
-	/*0x0a*/ { WEAPON_CYCLONE,          AMMOTYPE_SMG,         150, 0,                   0,  1, 0,                                MODEL_CHRCYCLONE,       256 },
-	/*0x0b*/ { WEAPON_CALLISTO,         AMMOTYPE_SMG,         150, 0,                   0,  1, MPFEATURE_WEAPON_CALLISTO,        MODEL_CHRMAIANSMG,      256 },
-	/*0x0c*/ { WEAPON_RCP120,           AMMOTYPE_SMG,         150, 0,                   0,  1, MPFEATURE_WEAPON_RCP120,          MODEL_CHRRCP120,        256 },
-	/*0x0d*/ { WEAPON_LAPTOPGUN,        AMMOTYPE_SMG,         150, 0,                   0,  1, MPFEATURE_WEAPON_LAPTOPGUN,       MODEL_CHRPCGUN,         256 },
-	/*0x0e*/ { WEAPON_DRAGON,           AMMOTYPE_RIFLE,       150, 0,                   0,  1, 0,                                MODEL_CHRDRAGON,        256 },
-	/*0x0f*/ { WEAPON_K7AVENGER,        AMMOTYPE_RIFLE,       150, 0,                   0,  1, MPFEATURE_WEAPON_K7AVENGER,       MODEL_CHRAVENGER,       256 },
+    /*0x01*/
+    {WEAPON_FALCON2, AMMOTYPE_PISTOL, 80, 0, 0, 1, 0, MODEL_CHRFALCON2, 256},
+    /*0x02*/
+    {WEAPON_FALCON2_SILENCER, AMMOTYPE_PISTOL, 80, 0, 0, 1,
+     MPFEATURE_WEAPON_FALCON2SILENCED, MODEL_CHRFALCON2SIL, 256},
+    /*0x03*/
+    {WEAPON_FALCON2_SCOPE, AMMOTYPE_PISTOL, 80, 0, 0, 1,
+     MPFEATURE_WEAPON_FALCON2SCOPE, MODEL_CHRFALCON2SCOPE, 256},
+    /*0x04*/
+    {WEAPON_MAGSEC4, AMMOTYPE_PISTOL, 80, 0, 0, 1, 0, MODEL_CHRLEEGUN1, 256},
+    /*0x05*/
+    {WEAPON_MAULER, AMMOTYPE_PISTOL, 92, 0, 0, 1, MPFEATURE_WEAPON_MAULER,
+     MODEL_CHRMAULER, 256},
+    /*0x06*/
+    {WEAPON_PHOENIX, AMMOTYPE_PISTOL, 64, 0, 0, 1, MPFEATURE_WEAPON_PHOENIX,
+     MODEL_CHRMAIANPISTOL, 256},
+    /*0x07*/
+    {WEAPON_DY357MAGNUM, AMMOTYPE_MAGNUM, 50, 0, 0, 1, 0, MODEL_CHRDY357, 256},
+    /*0x08*/
+    {WEAPON_DY357LX, AMMOTYPE_MAGNUM, 50, 0, 0, 1, MPFEATURE_WEAPON_DY357LX,
+     MODEL_CHRDY357TRENT, 256},
+    /*0x09*/
+    {WEAPON_CMP150, AMMOTYPE_SMG, 100, 0, 0, 1, 0, MODEL_CHRCMP150, 256},
+    /*0x0a*/
+    {WEAPON_CYCLONE, AMMOTYPE_SMG, 150, 0, 0, 1, 0, MODEL_CHRCYCLONE, 256},
+    /*0x0b*/
+    {WEAPON_CALLISTO, AMMOTYPE_SMG, 150, 0, 0, 1, MPFEATURE_WEAPON_CALLISTO,
+     MODEL_CHRMAIANSMG, 256},
+    /*0x0c*/
+    {WEAPON_RCP120, AMMOTYPE_SMG, 150, 0, 0, 1, MPFEATURE_WEAPON_RCP120,
+     MODEL_CHRRCP120, 256},
+    /*0x0d*/
+    {WEAPON_LAPTOPGUN, AMMOTYPE_SMG, 150, 0, 0, 1, MPFEATURE_WEAPON_LAPTOPGUN,
+     MODEL_CHRPCGUN, 256},
+    /*0x0e*/
+    {WEAPON_DRAGON, AMMOTYPE_RIFLE, 150, 0, 0, 1, 0, MODEL_CHRDRAGON, 256},
+    /*0x0f*/
+    {WEAPON_K7AVENGER, AMMOTYPE_RIFLE, 150, 0, 0, 1, MPFEATURE_WEAPON_K7AVENGER,
+     MODEL_CHRAVENGER, 256},
 	/*0x10*/ { WEAPON_AR34,             AMMOTYPE_RIFLE,       100, 0,                   0,  1, 0,                                MODEL_CHRAR34,          256 },
-	/*0x11*/ { WEAPON_SUPERDRAGON,      AMMOTYPE_RIFLE,       150, AMMOTYPE_DEVASTATOR, 16, 1, MPFEATURE_WEAPON_SUPERDRAGON,     MODEL_CHRSUPERDRAGON,   256 },
-	/*0x12*/ { WEAPON_SHOTGUN,          AMMOTYPE_SHOTGUN,     16,  0,                   0,  1, MPFEATURE_WEAPON_SHOTGUN,         MODEL_CHRSHOTGUN,       256 },
-	/*0x13*/ { WEAPON_REAPER,           AMMOTYPE_REAPER,      200, 0,                   0,  1, MPFEATURE_WEAPON_REAPER,          MODEL_CHRSKMINIGUN,     256 },
-	/*0x14*/ { WEAPON_SNIPERRIFLE,      AMMOTYPE_RIFLE,       50,  0,                   0,  1, 0,                                MODEL_CHRSNIPERRIFLE,   256 },
-	/*0x15*/ { WEAPON_FARSIGHT,         AMMOTYPE_FARSIGHT,    10,  0,                   0,  1, MPFEATURE_WEAPON_FARSIGHT,        MODEL_CHRZ2020,         256 },
-	/*0x16*/ { WEAPON_DEVASTATOR,       AMMOTYPE_DEVASTATOR,  16,  0,                   0,  1, MPFEATURE_WEAPON_DEVASTATOR,      MODEL_CHRDEVASTATOR,    256 },
-	/*0x17*/ { WEAPON_ROCKETLAUNCHER,   AMMOTYPE_ROCKET,      3,   0,                   0,  1, 0,                                MODEL_CHRDYROCKET,      256 },
-	/*0x18*/ { WEAPON_SLAYER,           AMMOTYPE_ROCKET,      3,   0,                   0,  1, MPFEATURE_WEAPON_SLAYER,          MODEL_CHRSKROCKET,      256 },
+    /*0x11*/
+    {WEAPON_SUPERDRAGON, AMMOTYPE_RIFLE, 150, AMMOTYPE_DEVASTATOR, 16, 1,
+     MPFEATURE_WEAPON_SUPERDRAGON, MODEL_CHRSUPERDRAGON, 256},
+    /*0x12*/
+    {WEAPON_SHOTGUN, AMMOTYPE_SHOTGUN, 16, 0, 0, 1, MPFEATURE_WEAPON_SHOTGUN,
+     MODEL_CHRSHOTGUN, 256},
+    /*0x13*/
+    {WEAPON_REAPER, AMMOTYPE_REAPER, 200, 0, 0, 1, MPFEATURE_WEAPON_REAPER,
+     MODEL_CHRSKMINIGUN, 256},
+    /*0x14*/
+    {WEAPON_SNIPERRIFLE, AMMOTYPE_RIFLE, 50, 0, 0, 1, 0, MODEL_CHRSNIPERRIFLE,
+     256},
+    /*0x15*/
+    {WEAPON_FARSIGHT, AMMOTYPE_FARSIGHT, 10, 0, 0, 1, MPFEATURE_WEAPON_FARSIGHT,
+     MODEL_CHRZ2020, 256},
+    /*0x16*/
+    {WEAPON_DEVASTATOR, AMMOTYPE_DEVASTATOR, 16, 0, 0, 1,
+     MPFEATURE_WEAPON_DEVASTATOR, MODEL_CHRDEVASTATOR, 256},
+    /*0x17*/
+    {WEAPON_ROCKETLAUNCHER, AMMOTYPE_ROCKET, 3, 0, 0, 1, 0, MODEL_CHRDYROCKET,
+     256},
+    /*0x18*/
+    {WEAPON_SLAYER, AMMOTYPE_ROCKET, 3, 0, 0, 1, MPFEATURE_WEAPON_SLAYER,
+     MODEL_CHRSKROCKET, 256},
 #if !((VERSION == VERSION_JPN_FINAL) && defined(PLATFORM_N64))
-	/*0x19*/ { WEAPON_COMBATKNIFE,      AMMOTYPE_KNIFE,       5,   0,                   0,  1, 0,                                MODEL_CHRKNIFE,         256 },
+    /*0x19*/
+    {WEAPON_COMBATKNIFE, AMMOTYPE_KNIFE, 5, 0, 0, 1, 0, MODEL_CHRKNIFE, 256},
 #endif
-	/*0x1a*/ { WEAPON_CROSSBOW,         AMMOTYPE_CROSSBOW,    10,  0,                   0,  1, MPFEATURE_WEAPON_CROSSBOW,        MODEL_CHRCROSSBOW,      256 },
-	/*0x1b*/ { WEAPON_TRANQUILIZER,     AMMOTYPE_SEDATIVE,    50,  0,                   0,  1, MPFEATURE_WEAPON_TRANQUILIZER,    MODEL_CHRDRUGGUN,       256 },
-	/*0x1c*/ { WEAPON_GRENADE,          AMMOTYPE_GRENADE,     5,   0,                   0,  0, 0,                                MODEL_CHRGRENADE,       256 },
-	/*0x1d*/ { WEAPON_NBOMB,            AMMOTYPE_NBOMB,       3,   0,                   0,  0, MPFEATURE_WEAPON_NBOMB,           MODEL_CHRNBOMB,         256 },
-	/*0x1e*/ { WEAPON_TIMEDMINE,        AMMOTYPE_TIMED_MINE,  5,   0,                   0,  0, 0,                                MODEL_CHRTIMEDMINE,     384 },
-	/*0x1f*/ { WEAPON_PROXIMITYMINE,    AMMOTYPE_PROXY_MINE,  5,   0,                   0,  0, MPFEATURE_WEAPON_PROXIMITYMINE,   MODEL_CHRPROXIMITYMINE, 384 },
-	/*0x20*/ { WEAPON_REMOTEMINE,       AMMOTYPE_REMOTE_MINE, 5,   0,                   0,  0, MPFEATURE_WEAPON_REMOTEMINE,      MODEL_CHRREMOTEMINE,    384 },
-	/*0x21*/ { WEAPON_LASER,            0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_LASER,           MODEL_CHRLASER,         512 },
+    /*0x1a*/
+    {WEAPON_CROSSBOW, AMMOTYPE_CROSSBOW, 10, 0, 0, 1, MPFEATURE_WEAPON_CROSSBOW,
+     MODEL_CHRCROSSBOW, 256},
+    /*0x1b*/
+    {WEAPON_TRANQUILIZER, AMMOTYPE_SEDATIVE, 50, 0, 0, 1,
+     MPFEATURE_WEAPON_TRANQUILIZER, MODEL_CHRDRUGGUN, 256},
+    /*0x1c*/
+    {WEAPON_GRENADE, AMMOTYPE_GRENADE, 5, 0, 0, 0, 0, MODEL_CHRGRENADE, 256},
+    /*0x1d*/
+    {WEAPON_NBOMB, AMMOTYPE_NBOMB, 3, 0, 0, 0, MPFEATURE_WEAPON_NBOMB,
+     MODEL_CHRNBOMB, 256},
+    /*0x1e*/
+    {WEAPON_TIMEDMINE, AMMOTYPE_TIMED_MINE, 5, 0, 0, 0, 0, MODEL_CHRTIMEDMINE,
+     384},
+    /*0x1f*/
+    {WEAPON_PROXIMITYMINE, AMMOTYPE_PROXY_MINE, 5, 0, 0, 0,
+     MPFEATURE_WEAPON_PROXIMITYMINE, MODEL_CHRPROXIMITYMINE, 384},
+    /*0x20*/
+    {WEAPON_REMOTEMINE, AMMOTYPE_REMOTE_MINE, 5, 0, 0, 0,
+     MPFEATURE_WEAPON_REMOTEMINE, MODEL_CHRREMOTEMINE, 384},
+    /*0x21*/
+    {WEAPON_LASER, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_LASER, MODEL_CHRLASER, 512},
 #ifndef PLATFORM_N64
 	// fix X-Ray Scanner model
-	/*0x22*/ { WEAPON_XRAYSCANNER,      0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_XRAYSCANNER,     MODEL_XRAYSPECS,        256 },
+    /*0x22*/
+    {WEAPON_XRAYSCANNER, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_XRAYSCANNER,
+     MODEL_XRAYSPECS, 256},
 	/*0x23*/ { WEAPON_NIGHTVISION,      0,                    0,   0,                   0,  1, 0,                                MODEL_CHRNIGHTSIGHT,    256 },
 	/*0x24*/ { WEAPON_IRSCANNER,        0,                    0,   0,                   0,  1, 0,                                MODEL_MISC_IRSPECS,     256 },
 #else
-	/*0x22*/ { WEAPON_XRAYSCANNER,      0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_XRAYSCANNER,     MODEL_CHRNIGHTSIGHT,    256 },
+    /*0x22*/
+    {WEAPON_XRAYSCANNER, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_XRAYSCANNER,
+     MODEL_CHRNIGHTSIGHT, 256},
 #endif
-	/*0x25*/ { WEAPON_CLOAKINGDEVICE,   0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_CLOAKINGDEVICE,  MODEL_CHRCLOAKER,       256 },
-	/*0x26*/ { WEAPON_COMBATBOOST,      0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_COMBATBOOST,     MODEL_CHRSPEEDPILL,     256 },
+    /*0x25*/
+    {WEAPON_CLOAKINGDEVICE, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_CLOAKINGDEVICE,
+     MODEL_CHRCLOAKER, 256},
+    /*0x26*/
+    {WEAPON_COMBATBOOST, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_COMBATBOOST,
+     MODEL_CHRSPEEDPILL, 256},
 #ifndef PLATFORM_N64
 	/*0x27*/ { WEAPON_PP9I,             AMMOTYPE_PISTOL,      80,  0,                   0,  1, 0,                                MODEL_CHRWPPK,          256 },
 	/*0x28*/ { WEAPON_CC13,             AMMOTYPE_PISTOL,      80,  0,                   0,  1, 0,                                MODEL_CHRTT33,          256 },
-	/*0x29*/ { WEAPON_KL01313,          AMMOTYPE_SMG,         100, 0,                   0,  1, 0,                                MODEL_CHRSKORPION,      256 },
-	/*0x2a*/ { WEAPON_KF7SPECIAL,       AMMOTYPE_RIFLE,       100, 0,                   0,  1, 0,                                MODEL_CHRKALASH,        256 },
+    /*0x29*/
+    {WEAPON_KL01313, AMMOTYPE_SMG, 100, 0, 0, 1, 0, MODEL_CHRSKORPION, 256},
+    /*0x2a*/
+    {WEAPON_KF7SPECIAL, AMMOTYPE_RIFLE, 100, 0, 0, 1, 0, MODEL_CHRKALASH, 256},
 	/*0x2b*/ { WEAPON_ZZT,              AMMOTYPE_SMG,         100, 0,                   0,  1, 0,                                MODEL_CHRUZI,           256 },
 	/*0x2c*/ { WEAPON_DMC,              AMMOTYPE_SMG,         100, 0,                   0,  1, 0,                                MODEL_CHRMP5K,          256 },
 	/*0x2d*/ { WEAPON_AR53,             AMMOTYPE_RIFLE,       150, 0,                   0,  1, 0,                                MODEL_CHRM16,           256 },
 	/*0x2e*/ { WEAPON_RCP45,            AMMOTYPE_SMG,         150, 0,                   0,  1, 0,                                MODEL_CHRFNP90,         256 },
 #endif
-	/*0x2f*/ { WEAPON_MPSHIELD,         0,                    0,   0,                   0,  1, MPFEATURE_WEAPON_SHIELD,          MODEL_CHRSHIELD,        256 },
+    /*0x2f*/
+    {WEAPON_MPSHIELD, 0, 0, 0, 0, 1, MPFEATURE_WEAPON_SHIELD, MODEL_CHRSHIELD,
+     256},
 	/*0x30*/ { WEAPON_DISABLED }, // 0x25 on N64
 };
 
 #ifndef PLATFORM_N64
 
-#define PLAYER_EXT_CFG_DEFAULT { \
+#define PLAYER_EXT_CFG_DEFAULT                                                 \
+  {                                                                            \
 	.fovy = 60.f, \
 	.fovzoommult = 1.f, \
 	.fovzoom = true, \
@@ -592,8 +661,7 @@ s32 iniRegisterPlayerSave(struct fileguid *fileguid, s32 arg0, s32 playernum) {
  * value 127 will return 1
  * value 255 will return 10
  */
-f32 mpHandicapToDamageScale(u8 value)
-{
+f32 mpHandicapToDamageScale(u8 value) {
 	f32 tmp;
 
 	if (value < 127) {
@@ -609,8 +677,7 @@ f32 mpHandicapToDamageScale(u8 value)
 	return tmp * tmp * 3 - 2;
 }
 
-void func0f187838(struct mpchrconfig *mpchr)
-{
+void func0f187838(struct mpchrconfig *mpchr) {
 	s32 i = 0;
 
 	while (i < ARRAYCOUNT(mpchr->killcounts)) {
@@ -680,8 +747,7 @@ void mpStartMatch(void) {
 	g_Vars.perfectbuddynum = 1;
 }
 
-void mpReset(void)
-{
+void mpReset(void) {
 	s32 i;
 	s32 mpindex = 0;
 
@@ -719,8 +785,8 @@ void mpReset(void)
 		g_PlayerConfigsArray[0].contpad1 = 0;
 		g_PlayerConfigsArray[0].contpad2 = 2;
 
-		if ((g_Vars.coopplayernum >= 0 && g_Vars.coopradaron)
-				|| (g_Vars.antiplayernum >= 0 && g_Vars.antiradaron)) {
+    if ((g_Vars.coopplayernum >= 0 && g_Vars.coopradaron) ||
+        (g_Vars.antiplayernum >= 0 && g_Vars.antiradaron)) {
 			g_PlayerConfigsArray[0].base.displayoptions |= MPDISPLAYOPTION_RADAR;
 		} else {
 			g_PlayerConfigsArray[0].base.displayoptions &= ~MPDISPLAYOPTION_RADAR;
@@ -857,8 +923,7 @@ void mpReset(void)
 	}
 }
 
-void mpCalculateTeamIsOnlyAi(void)
-{
+void mpCalculateTeamIsOnlyAi(void) {
 	s32 playercount = PLAYERCOUNT();
 	s32 i;
 	s32 j;
@@ -883,15 +948,13 @@ void mpCalculateTeamIsOnlyAi(void)
 	}
 }
 
-void func0f187fbc(s32 playernum)
-{
+void func0f187fbc(s32 playernum) {
 	g_PlayerConfigsArray[playernum].base.unk18 = 80;
 	g_PlayerConfigsArray[playernum].base.unk1a = 80;
 	g_PlayerConfigsArray[playernum].base.unk1c = 75;
 }
 
-void func0f187fec(void)
-{
+void func0f187fec(void) {
 	g_MpSetup.timelimit = 9;
 	g_MpSetup.scorelimit = 9;
 	g_MpSetup.teamscorelimit = 19;
@@ -933,14 +996,9 @@ void mpPlayerSetDefaults(s32 playernum, bool autonames) {
 #else
 		  OPTION_FORWARDPITCH
 #endif
-		| OPTION_SIGHTONSCREEN
-		| OPTION_AUTOAIM
-		| OPTION_AMMOONSCREEN
-		| OPTION_SHOWGUNFUNCTION
-		| OPTION_HEADROLL
-		| OPTION_0100
-		| OPTION_ALWAYSSHOWTARGET
-		| OPTION_SHOWZOOMRANGE;
+      | OPTION_SIGHTONSCREEN | OPTION_AUTOAIM | OPTION_AMMOONSCREEN |
+      OPTION_SHOWGUNFUNCTION | OPTION_HEADROLL | OPTION_0100 |
+      OPTION_ALWAYSSHOWTARGET | OPTION_SHOWZOOMRANGE;
 
   iniProcessPendingProfiles();
 
@@ -960,14 +1018,17 @@ void mpPlayerSetDefaults(s32 playernum, bool autonames) {
 		break;
 	}
 
-	g_PlayerConfigsArray[playernum].base.mpheadnum = mpGetMpheadnumByMpbodynum(g_PlayerConfigsArray[playernum].base.mpbodynum);
-	g_PlayerConfigsArray[playernum].base.displayoptions = MPDISPLAYOPTION_RADAR | MPDISPLAYOPTION_HIGHLIGHTTEAMS;
+  g_PlayerConfigsArray[playernum].base.mpheadnum =
+      mpGetMpheadnumByMpbodynum(g_PlayerConfigsArray[playernum].base.mpbodynum);
+  g_PlayerConfigsArray[playernum].base.displayoptions =
+      MPDISPLAYOPTION_RADAR | MPDISPLAYOPTION_HIGHLIGHTTEAMS;
 	g_PlayerConfigsArray[playernum].fileguid.fileid = 0;
 	g_PlayerConfigsArray[playernum].fileguid.deviceserial = 0;
 
 	if (autonames) {
 		// "Player 1" etc
-		sprintf(g_PlayerConfigsArray[playernum].base.name, "%s %d\n", langGet(L_MISC_437), playernum + 1);
+    sprintf(g_PlayerConfigsArray[playernum].base.name, "%s %d\n",
+            langGet(L_MISC_437), playernum + 1);
 	} else {
 		g_PlayerConfigsArray[playernum].base.name[0] = '\0';
 	}
@@ -1007,8 +1068,7 @@ void mpPlayerSetDefaults(s32 playernum, bool autonames) {
   g_PlayerConfigsArray[playernum].teamagentindex = playernum;
 }
 
-void func0f1881d4(s32 index)
-{
+void func0f1881d4(s32 index) {
 	g_BotConfigsArray[index].base.name[0] = '\0';
 	g_BotConfigsArray[index].base.mpheadnum = MPHEAD_DARK_COMBAT;
 	g_BotConfigsArray[index].base.mpbodynum = MPBODY_DARK_COMBAT;
@@ -1091,8 +1151,7 @@ void mpInit(bool resetplayers) {
 }
 
 #if VERSION >= VERSION_PAL_BETA
-void mpGetTeamsWithDefaultName(u8 *mask)
-{
+void mpGetTeamsWithDefaultName(u8 *mask) {
 	s32 i;
 
 	*mask = 0;
@@ -1106,8 +1165,7 @@ void mpGetTeamsWithDefaultName(u8 *mask)
 #endif
 
 #if VERSION >= VERSION_PAL_BETA
-void mpSetTeamNamesToDefault(u8 mask)
-{
+void mpSetTeamNamesToDefault(u8 mask) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(g_BossFile.teamnames); i++) {
@@ -1118,8 +1176,7 @@ void mpSetTeamNamesToDefault(u8 mask)
 }
 #endif
 
-void mpSetDefaultNamesIfEmpty(void)
-{
+void mpSetDefaultNamesIfEmpty(void) {
 	s32 i;
 
 	// Setup file name
@@ -1130,26 +1187,28 @@ void mpSetDefaultNamesIfEmpty(void)
 	// Team names
 	for (i = 0; i < ARRAYCOUNT(g_BossFile.teamnames); i++) {
 		if (g_BossFile.teamnames[i][0] == '\0') {
-			strcpy(g_BossFile.teamnames[i], langGet(L_OPTIONS_008 + i)); // "Red", "Yellow" etc
+      strcpy(g_BossFile.teamnames[i],
+             langGet(L_OPTIONS_008 + i)); // "Red", "Yellow" etc
 		}
 	}
 
 	// Player names
 	for (i = 0; i < MAX_PLAYERS; i++) {
 		if (g_PlayerConfigsArray[i].base.name[0] == '\0') {
-			sprintf(g_PlayerConfigsArray[i].base.name, "%s %d\n", langGet(L_MISC_437), i + 1); // "Player 1" etc
+      sprintf(g_PlayerConfigsArray[i].base.name, "%s %d\n", langGet(L_MISC_437),
+              i + 1); // "Player 1" etc
 		}
 	}
 }
 
-s32 mpCalculateTeamScoreLimit(void)
-{
+s32 mpCalculateTeamScoreLimit(void) {
 	s32 limit = g_MpSetup.teamscorelimit;
 	s32 i;
 
-	if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE
-			&& g_MpSetup.teamscorelimit != 400
-			&& (g_MpSetup.scenario == MPSCENARIO_COMBAT || g_MpSetup.scenario == MPSCENARIO_KINGOFTHEHILL)) {
+  if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE &&
+      g_MpSetup.teamscorelimit != 400 &&
+      (g_MpSetup.scenario == MPSCENARIO_COMBAT ||
+       g_MpSetup.scenario == MPSCENARIO_KINGOFTHEHILL)) {
 		s32 numchrs = 0;
 
 		for (i = 0; i < MAX_PLAYERS; i++) {
@@ -1176,8 +1235,7 @@ s32 mpCalculateTeamScoreLimit(void)
 	return limit;
 }
 
-void mpApplyLimits(void)
-{
+void mpApplyLimits(void) {
 	if (g_MpSetup.timelimit >= 60) {
 		lvSetMpTimeLimit60(0);
 	} else {
@@ -1337,8 +1395,7 @@ s32 mpGetPlayerRankings(struct ranking *rankings) {
  * - The rankable score, which is the returned value. The rankable score is
  *   similar to the team score but uses the number of deaths as a tie breaker.
  */
-s32 mpCalculateTeamScore(s32 teamnum, s32 *result)
-{
+s32 mpCalculateTeamScore(s32 teamnum, s32 *result) {
 	struct mpchrconfig *mpchr;
 	s32 teamscore = 0;
 	s32 teamdeaths = 0;
@@ -1374,8 +1431,7 @@ s32 mpCalculateTeamScore(s32 teamnum, s32 *result)
  * with the winning team first, losing team last. Return the number of rows
  * (teams).
  */
-s32 mpGetTeamRankings(struct ranking *rankings)
-{
+s32 mpGetTeamRankings(struct ranking *rankings) {
 	s32 i;
 	s32 count;
 	s32 apparentscores[MAX_TEAMS];
@@ -1400,7 +1456,8 @@ s32 mpGetTeamRankings(struct ranking *rankings)
 
 		// Check which team has the best remaining score
 		for (i = 0; i < MAX_TEAMS; i++) {
-			if (apparentscores[7 - i] > -8000 && rankablescores[7 - i] >= bestrankablescore) {
+      if (apparentscores[7 - i] > -8000 &&
+          rankablescores[7 - i] >= bestrankablescore) {
 				thisteamnum = 7 - i;
 				bestrankablescore = rankablescores[thisteamnum];
 			}
@@ -1507,8 +1564,7 @@ s32 mpGetNumWeaponOptions(void) {
 	return count;
 }
 
-char *mpGetWeaponLabel(s32 weaponnum)
-{
+char *mpGetWeaponLabel(s32 weaponnum) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(g_MpWeapons); i++) {
@@ -1541,8 +1597,7 @@ const char var7f1b8a5c[] = "Gun index %d -> slot %d = gun %d\n\n";
 const char var7f1b8a80[] = "HOLDER: selecting weapon set %d\n";
 #endif
 
-void mpSetWeaponSlot(s32 slot, s32 mpweaponnum)
-{
+void mpSetWeaponSlot(s32 slot, s32 mpweaponnum) {
 	s32 optionindex = mpweaponnum;
 	s32 i;
 
@@ -1557,8 +1612,7 @@ void mpSetWeaponSlot(s32 slot, s32 mpweaponnum)
 	g_MpSetup.weapons[slot] = optionindex;
 }
 
-s32 mpGetWeaponSlot(s32 slot)
-{
+s32 mpGetWeaponSlot(s32 slot) {
 	s32 count = 0;
 	s32 i;
 
@@ -1571,8 +1625,7 @@ s32 mpGetWeaponSlot(s32 slot)
 	return count;
 }
 
-struct mpweapon *mpGetMpWeaponByLocation(s32 locationindex)
-{
+struct mpweapon *mpGetMpWeaponByLocation(s32 locationindex) {
 	s32 v0 = locationindex + 1;
 	s32 slot = 0;
 	s32 a2 = v0;
@@ -1604,8 +1657,7 @@ struct mpweapon *mpGetMpWeaponByLocation(s32 locationindex)
 	return &g_MpWeapons[mpweaponnum];
 }
 
-s32 mpCountWeaponSetThing(s32 weaponsetindex)
-{
+s32 mpCountWeaponSetThing(s32 weaponsetindex) {
 	s32 i;
 	s32 count = 0;
 
@@ -1615,10 +1667,11 @@ s32 mpCountWeaponSetThing(s32 weaponsetindex)
 	}
 
 	for (i = 0; i < weaponsetindex; i++) {
-		if ((challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3])) || g_MpWeaponSets[i].unk0c != WEAPON_DISABLED) {
+    if ((challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3])) ||
+        g_MpWeaponSets[i].unk0c != WEAPON_DISABLED) {
 			count++;
 		}
 	}
@@ -1626,17 +1679,16 @@ s32 mpCountWeaponSetThing(s32 weaponsetindex)
 	return count;
 }
 
-s32 func0f188f9c(s32 arg0)
-{
+s32 func0f188f9c(s32 arg0) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(g_MpWeaponSets); i++) {
 		// @bug? Shouldn't the disabled check be == WEAPON_DISABLED?
-		if ((challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0])
-					&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1])
-					&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2])
-					&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3]))
-				|| g_MpWeaponSets[i].unk0c != WEAPON_DISABLED) {
+    if ((challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2]) &&
+         challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3])) ||
+        g_MpWeaponSets[i].unk0c != WEAPON_DISABLED) {
 			if (arg0 == 0) {
 				break;
 			}
@@ -1648,18 +1700,16 @@ s32 func0f188f9c(s32 arg0)
 	return i + arg0;
 }
 
-s32 func0f189058(bool full)
-{
-	return mpCountWeaponSetThing(full ? ARRAYCOUNT(g_MpWeaponSets) + 3 : ARRAYCOUNT(g_MpWeaponSets));
+s32 func0f189058(bool full) {
+  return mpCountWeaponSetThing(full ? ARRAYCOUNT(g_MpWeaponSets) + 3
+                                    : ARRAYCOUNT(g_MpWeaponSets));
 }
 
-s32 func0f189088(void)
-{
+s32 func0f189088(void) {
 	return mpCountWeaponSetThing(ARRAYCOUNT(g_MpWeaponSets) + 2);
 }
 
-char *mpGetWeaponSetName(s32 index)
-{
+char *mpGetWeaponSetName(s32 index) {
 	index = func0f188f9c(index);
 
 	if (index < 0 || index >= ARRAYCOUNT(g_MpWeaponSets) + 2) {
@@ -1677,18 +1727,17 @@ char *mpGetWeaponSetName(s32 index)
 	return langGet(g_MpWeaponSets[index].name);
 }
 
-void func0f18913c(void)
-{
+void func0f18913c(void) {
 	s32 i;
 	bool done = false;
 	u8 *ptr;
 	s32 j;
 
 	for (i = 0; !done && i < ARRAYCOUNT(g_MpWeaponSets); i++) {
-		if (challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3])) {
+    if (challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[0]) &&
+        challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[1]) &&
+        challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[2]) &&
+        challengeIsFeatureUnlocked(g_MpWeaponSets[i].requirefeatures[3])) {
 			ptr = &g_MpWeaponSets[i].slots[0];
 		} else if (g_MpWeaponSets[i].unk0c != WEAPON_DISABLED) {
 			ptr = &g_MpWeaponSets[i].unk0c;
@@ -1726,8 +1775,7 @@ void func0f18913c(void)
 }
 
 #ifndef PLATFORM_N64
-void mpSetRandomWeapons(u8 weapons[])
-{
+void mpSetRandomWeapons(u8 weapons[]) {
 	s32 lockcount = 0;
 	s32 index = 0;
 	s32 i;
@@ -1744,7 +1792,8 @@ void mpSetRandomWeapons(u8 weapons[])
 	}
 
 	if (index == 0) {
-		weapons[0] = 0; // optionindex (shifted by unlocked weapons, but usually 0 is "Nothing")
+    weapons[0] = 0; // optionindex (shifted by unlocked weapons, but usually 0
+                    // is "Nothing")
 		g_MpWeaponRandomFilterNum = 1;
 	} else {
 		g_MpWeaponRandomFilterNum = index;
@@ -1752,8 +1801,7 @@ void mpSetRandomWeapons(u8 weapons[])
 }
 #endif
 
-void mpApplyWeaponSet(void)
-{
+void mpApplyWeaponSet(void) {
 	s32 i;
 	u8 *ptr;
 #ifndef PLATFORM_N64
@@ -1761,10 +1809,14 @@ void mpApplyWeaponSet(void)
 #endif
 
 	if (g_MpWeaponSetNum >= 0 && g_MpWeaponSetNum < ARRAYCOUNT(g_MpWeaponSets)) {
-		if (challengeIsFeatureUnlocked(g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[0])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[1])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[2])
-				&& challengeIsFeatureUnlocked(g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[3])) {
+    if (challengeIsFeatureUnlocked(
+            g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[0]) &&
+        challengeIsFeatureUnlocked(
+            g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[1]) &&
+        challengeIsFeatureUnlocked(
+            g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[2]) &&
+        challengeIsFeatureUnlocked(
+            g_MpWeaponSets[g_MpWeaponSetNum].requirefeatures[3])) {
 			ptr = &g_MpWeaponSets[g_MpWeaponSetNum].slots[0];
 		} else if (g_MpWeaponSets[g_MpWeaponSetNum].unk0c != WEAPON_DISABLED) {
 			ptr = &g_MpWeaponSets[g_MpWeaponSetNum].unk0c;
@@ -1779,7 +1831,8 @@ void mpApplyWeaponSet(void)
 				s32 mpweaponnum = MPWEAPON_NONE;
 				s32 weaponnum = ptr[i];
 
-				if (weaponnum == WEAPON_MPSHIELD && !challengeIsFeatureUnlocked(MPFEATURE_WEAPON_SHIELD)) {
+        if (weaponnum == WEAPON_MPSHIELD &&
+            !challengeIsFeatureUnlocked(MPFEATURE_WEAPON_SHIELD)) {
 					weaponnum = 0;
 				}
 
@@ -1805,7 +1858,8 @@ void mpApplyWeaponSet(void)
 #else
 		mpSetRandomWeapons(randomweapons);
 		for (i = 0; i < ARRAYCOUNT(g_MpSetup.weapons); i++) {
-			mpSetWeaponSlot(i, randomweapons[rngRandom() % g_MpWeaponRandomFilterNum]);
+      mpSetWeaponSlot(i,
+                      randomweapons[rngRandom() % g_MpWeaponRandomFilterNum]);
 		}
 #endif
 	} else if (g_MpWeaponSetNum == WEAPONSET_RANDOMFIVE) {
@@ -1818,7 +1872,8 @@ void mpApplyWeaponSet(void)
 #else
 		mpSetRandomWeapons(randomweapons);
 		for (i = 0; i < 5; i++) {
-			mpSetWeaponSlot(i, randomweapons[rngRandom() % g_MpWeaponRandomFilterNum]);
+      mpSetWeaponSlot(i,
+                      randomweapons[rngRandom() % g_MpWeaponRandomFilterNum]);
 		}
 #endif
 
@@ -1826,29 +1881,33 @@ void mpApplyWeaponSet(void)
 	}
 }
 
-void mpSetWeaponSet(s32 weaponsetnum)
-{
+void mpSetWeaponSet(s32 weaponsetnum) {
 	g_MpWeaponSetNum = func0f188f9c(weaponsetnum);
 	mpApplyWeaponSet();
 }
 
-void func0f1895e8(void)
-{
+void func0f1895e8(void) {
 	if (g_MpWeaponSetNum < ARRAYCOUNT(g_MpWeaponSets)) {
 		mpApplyWeaponSet();
 	}
 }
 
-s32 mpGetWeaponSet(void)
-{
-	return mpCountWeaponSetThing(g_MpWeaponSetNum);
-}
+s32 mpGetWeaponSet(void) { return mpCountWeaponSetThing(g_MpWeaponSetNum); }
 
-bool mpIsPaused(void)
-{
-	if (PLAYERCOUNT() == 1
-			&& g_Vars.mplayerisrunning
-			&& g_Menus[g_Vars.currentplayerstats->mpindex].curdialog) {
+/**
+ * Whether the player may pause an mp match at all.
+ *
+ * Pausing is off in fojo. This is the single seam a cheat will flip to turn it
+ * back on; keep every pause decision routed through here rather than testing
+ * player counts at the call site.
+ */
+bool mpIsPaused(void) {
+  // vanilla pauses a 1-player mp match whenever a dialog is open. off by
+  // default in fojo - menuhandlerMpPause already hid the Pause option at this
+  // player count, so the option was hidden and the game froze anyway - and
+  // restored verbatim when the cheat is on.
+  if (pauseIsAllowed() && PLAYERCOUNT() == 1 && g_Vars.mplayerisrunning &&
+      g_Menus[g_Vars.currentplayerstats->mpindex].curdialog) {
 		return true;
 	}
 
@@ -1859,10 +1918,7 @@ bool mpIsPaused(void)
 	return true;
 }
 
-void mpSetPaused(u8 mode)
-{
-	g_MpSetup.paused = mode;
-}
+void mpSetPaused(u8 mode) { g_MpSetup.paused = mode; }
 
 /**
  * Render "Paused" in the middle of the viewport if paused,
@@ -2015,8 +2071,7 @@ Gfx *mpRenderModalText(Gfx *gdl) {
 	return gdl;
 }
 
-s32 mpFindMaxInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3)
-{
+s32 mpFindMaxInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3) {
 	s32 bestvalue = val0;
 	s32 bestplayer = 0;
 
@@ -2046,8 +2101,7 @@ s32 mpFindMaxInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3)
 	return bestplayer;
 }
 
-s32 mpFindMinInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3)
-{
+s32 mpFindMinInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3) {
 	s32 bestvalue = val0;
 	s32 bestplayer = 0;
 
@@ -2077,8 +2131,7 @@ s32 mpFindMinInt(s32 numplayers, s32 val0, s32 val1, s32 val2, s32 val3)
 	return bestplayer;
 }
 
-s32 mpFindMaxFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3)
-{
+s32 mpFindMaxFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3) {
 	// @bug: bestvalue should be an f32. Any value saved into here will be
 	// rounded down which may cause the function to return an incorrect result.
 	s32 bestvalue;
@@ -2110,15 +2163,15 @@ s32 mpFindMaxFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3)
 	return bestplayer;
 }
 
-s32 mpFindMinFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3)
-{
+s32 mpFindMinFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3) {
 	// @bug: bestvalue should be an f32. Any value saved into here will be
 	// rounded down which may cause the function to return an incorrect result.
 	s32 bestvalue;
 	s32 bestplayer = 0;
 
 	if (numplayers >= 2) {
-		if (val0);
+    if (val0)
+      ;
 
 		if (val1 < val0 || (val1 == val0 && (rngRandom() % 2))) {
 			bestplayer = 1;
@@ -2146,21 +2199,140 @@ s32 mpFindMinFloat(s32 numplayers, f32 val0, f32 val1, f32 val2, f32 val3)
 }
 
 struct mpweaponset g_MpWeaponSets[12] = {
-	{ /*0x00*/ L_MPWEAPONS_055, { WEAPON_FALCON2,          WEAPON_MAGSEC4,     WEAPON_PHOENIX,     WEAPON_MAULER,         WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_PHOENIX,         MPFEATURE_WEAPON_MAULER,     0,                              0                       }, WEAPON_FALCON2,     WEAPON_MAGSEC4,     WEAPON_FALCON2,   WEAPON_DY357MAGNUM,    WEAPON_MPSHIELD, WEAPON_DISABLED }, // Pistols
-	{ /*0x01*/ L_MPWEAPONS_054, { WEAPON_FALCON2,          WEAPON_CMP150,      WEAPON_LAPTOPGUN,   WEAPON_AR34,           WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_LAPTOPGUN,       0,                           0,                              0                       }, WEAPON_FALCON2,     WEAPON_CMP150,      WEAPON_DRAGON,    WEAPON_AR34,           WEAPON_MPSHIELD, WEAPON_DISABLED }, // Automatics
-	{ /*0x02*/ L_MPWEAPONS_053, { WEAPON_MAGSEC4,          WEAPON_DY357MAGNUM, WEAPON_SHOTGUN,     WEAPON_RCP120,         WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_SHOTGUN,         MPFEATURE_WEAPON_RCP120,     0,                              0                       }, WEAPON_MAGSEC4,     WEAPON_DY357MAGNUM, WEAPON_DRAGON,    WEAPON_AR34,           WEAPON_MPSHIELD, WEAPON_DISABLED }, // Power
-	{ /*0x03*/ L_MPWEAPONS_052, { WEAPON_PHOENIX,          WEAPON_CYCLONE,     WEAPON_CALLISTO,    WEAPON_FARSIGHT,       WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_FARSIGHT,        MPFEATURE_WEAPON_CALLISTO,   0,                              0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // FarSight
-	{ /*0x04*/ L_MPWEAPONS_051, { WEAPON_FALCON2,          WEAPON_CMP150,      WEAPON_DRAGON,      WEAPON_TRANQUILIZER,   WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_TRANQUILIZER,    0,                           0,                              0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Tranquilizer
-	{ /*0x05*/ L_MPWEAPONS_050, { WEAPON_MAULER,           WEAPON_K7AVENGER,   WEAPON_REAPER,      WEAPON_SUPERDRAGON,    WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_SUPERDRAGON,     MPFEATURE_WEAPON_MAULER,     MPFEATURE_WEAPON_K7AVENGER,     MPFEATURE_WEAPON_REAPER }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Heavy
-	{ /*0x06*/ L_MPWEAPONS_049, { WEAPON_FALCON2_SILENCER, WEAPON_GRENADE,     WEAPON_CMP150,      WEAPON_DY357LX,        WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_FALCON2SILENCED, MPFEATURE_WEAPON_DY357LX,    0,                              0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Golden Magnum
-	{ /*0x07*/ L_MPWEAPONS_048, { WEAPON_DEVASTATOR,       WEAPON_DEVASTATOR,  WEAPON_SUPERDRAGON, WEAPON_SUPERDRAGON,    WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_SUPERDRAGON,     MPFEATURE_WEAPON_DEVASTATOR, 0,                              0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Explosive
-	{ /*0x08*/ L_MPWEAPONS_047, { WEAPON_MAGSEC4,          WEAPON_CMP150,      WEAPON_AR34,        WEAPON_DEVASTATOR,     WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_DEVASTATOR,      0,                           0,                              0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Grenade Launcher
-	{ /*0x09*/ L_MPWEAPONS_046, { WEAPON_MAULER,           WEAPON_CYCLONE,     WEAPON_DRAGON,      WEAPON_ROCKETLAUNCHER, WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_MAULER,          0,                           0,                              0                       }, WEAPON_FALCON2,     WEAPON_CYCLONE,     WEAPON_DRAGON,    WEAPON_ROCKETLAUNCHER, WEAPON_MPSHIELD, WEAPON_DISABLED }, // Rocket Launcher
-	{ /*0x0a*/ L_MPWEAPONS_045, { WEAPON_MAGSEC4,          WEAPON_LAPTOPGUN,   WEAPON_K7AVENGER,   WEAPON_PROXIMITYMINE,  WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_LAPTOPGUN,       MPFEATURE_WEAPON_K7AVENGER,  MPFEATURE_WEAPON_PROXIMITYMINE, 0                       }, WEAPON_DISABLED,    WEAPON_DISABLED,    WEAPON_DISABLED,  WEAPON_DISABLED,       WEAPON_DISABLED, WEAPON_DISABLED }, // Proximity Mine
+    {/*0x00*/ L_MPWEAPONS_055,
+     {WEAPON_FALCON2, WEAPON_MAGSEC4, WEAPON_PHOENIX, WEAPON_MAULER,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_PHOENIX, MPFEATURE_WEAPON_MAULER, 0, 0},
+     WEAPON_FALCON2,
+     WEAPON_MAGSEC4,
+     WEAPON_FALCON2,
+     WEAPON_DY357MAGNUM,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Pistols
+    {/*0x01*/ L_MPWEAPONS_054,
+     {WEAPON_FALCON2, WEAPON_CMP150, WEAPON_LAPTOPGUN, WEAPON_AR34,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_LAPTOPGUN, 0, 0, 0},
+     WEAPON_FALCON2,
+     WEAPON_CMP150,
+     WEAPON_DRAGON,
+     WEAPON_AR34,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Automatics
+    {/*0x02*/ L_MPWEAPONS_053,
+     {WEAPON_MAGSEC4, WEAPON_DY357MAGNUM, WEAPON_SHOTGUN, WEAPON_RCP120,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_SHOTGUN, MPFEATURE_WEAPON_RCP120, 0, 0},
+     WEAPON_MAGSEC4,
+     WEAPON_DY357MAGNUM,
+     WEAPON_DRAGON,
+     WEAPON_AR34,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Power
+    {/*0x03*/ L_MPWEAPONS_052,
+     {WEAPON_PHOENIX, WEAPON_CYCLONE, WEAPON_CALLISTO, WEAPON_FARSIGHT,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_FARSIGHT, MPFEATURE_WEAPON_CALLISTO, 0, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // FarSight
+    {/*0x04*/ L_MPWEAPONS_051,
+     {WEAPON_FALCON2, WEAPON_CMP150, WEAPON_DRAGON, WEAPON_TRANQUILIZER,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_TRANQUILIZER, 0, 0, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Tranquilizer
+    {/*0x05*/ L_MPWEAPONS_050,
+     {WEAPON_MAULER, WEAPON_K7AVENGER, WEAPON_REAPER, WEAPON_SUPERDRAGON,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_SUPERDRAGON, MPFEATURE_WEAPON_MAULER,
+      MPFEATURE_WEAPON_K7AVENGER, MPFEATURE_WEAPON_REAPER},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Heavy
+    {/*0x06*/ L_MPWEAPONS_049,
+     {WEAPON_FALCON2_SILENCER, WEAPON_GRENADE, WEAPON_CMP150, WEAPON_DY357LX,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_FALCON2SILENCED, MPFEATURE_WEAPON_DY357LX, 0, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Golden Magnum
+    {/*0x07*/ L_MPWEAPONS_048,
+     {WEAPON_DEVASTATOR, WEAPON_DEVASTATOR, WEAPON_SUPERDRAGON,
+      WEAPON_SUPERDRAGON, WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_SUPERDRAGON, MPFEATURE_WEAPON_DEVASTATOR, 0, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Explosive
+    {/*0x08*/ L_MPWEAPONS_047,
+     {WEAPON_MAGSEC4, WEAPON_CMP150, WEAPON_AR34, WEAPON_DEVASTATOR,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_DEVASTATOR, 0, 0, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Grenade Launcher
+    {/*0x09*/ L_MPWEAPONS_046,
+     {WEAPON_MAULER, WEAPON_CYCLONE, WEAPON_DRAGON, WEAPON_ROCKETLAUNCHER,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_MAULER, 0, 0, 0},
+     WEAPON_FALCON2,
+     WEAPON_CYCLONE,
+     WEAPON_DRAGON,
+     WEAPON_ROCKETLAUNCHER,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Rocket Launcher
+    {/*0x0a*/ L_MPWEAPONS_045,
+     {WEAPON_MAGSEC4, WEAPON_LAPTOPGUN, WEAPON_K7AVENGER, WEAPON_PROXIMITYMINE,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_LAPTOPGUN, MPFEATURE_WEAPON_K7AVENGER,
+      MPFEATURE_WEAPON_PROXIMITYMINE, 0},
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED,
+     WEAPON_DISABLED}, // Proximity Mine
 #if (VERSION == VERSION_JPN_FINAL) && defined(PLATFORM_N64)
-	{ /*0x0b*/ L_MPWEAPONS_044, { WEAPON_TIMEDMINE,        WEAPON_CROSSBOW,    WEAPON_TIMEDMINE,   WEAPON_CROSSBOW,       WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_CROSSBOW,        0,                           0,                              0                       }, WEAPON_TIMEDMINE,   WEAPON_TIMEDMINE,   WEAPON_TIMEDMINE, WEAPON_TIMEDMINE,      WEAPON_MPSHIELD, WEAPON_DISABLED }, // Close Combat
+    {/*0x0b*/ L_MPWEAPONS_044,
+     {WEAPON_TIMEDMINE, WEAPON_CROSSBOW, WEAPON_TIMEDMINE, WEAPON_CROSSBOW,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_CROSSBOW, 0, 0, 0},
+     WEAPON_TIMEDMINE,
+     WEAPON_TIMEDMINE,
+     WEAPON_TIMEDMINE,
+     WEAPON_TIMEDMINE,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Close Combat
 #else
-	{ /*0x0b*/ L_MPWEAPONS_044, { WEAPON_COMBATKNIFE,      WEAPON_COMBATKNIFE, WEAPON_TIMEDMINE,   WEAPON_CROSSBOW,       WEAPON_MPSHIELD, WEAPON_DISABLED }, { MPFEATURE_WEAPON_CROSSBOW,        0,                           0,                              0                       }, WEAPON_COMBATKNIFE, WEAPON_COMBATKNIFE, WEAPON_TIMEDMINE, WEAPON_TIMEDMINE,      WEAPON_MPSHIELD, WEAPON_DISABLED }, // Close Combat
+    {/*0x0b*/ L_MPWEAPONS_044,
+     {WEAPON_COMBATKNIFE, WEAPON_COMBATKNIFE, WEAPON_TIMEDMINE, WEAPON_CROSSBOW,
+      WEAPON_MPSHIELD, WEAPON_DISABLED},
+     {MPFEATURE_WEAPON_CROSSBOW, 0, 0, 0},
+     WEAPON_COMBATKNIFE,
+     WEAPON_COMBATKNIFE,
+     WEAPON_TIMEDMINE,
+     WEAPON_TIMEDMINE,
+     WEAPON_MPSHIELD,
+     WEAPON_DISABLED}, // Close Combat
 #endif
 };
 
@@ -2186,8 +2358,7 @@ u16 g_AwardNames[] = {
 	L_MPMENU_016, // "Quad Kill"
 };
 
-void mpCalculatePlayerTitle(struct mpplayerconfig *mpplayer)
-{
+void mpCalculatePlayerTitle(struct mpplayerconfig *mpplayer) {
 #if VERSION >= VERSION_NTSC_1_0
 	const u32 tiers[] = { 2, 4, 8, 16, 28, 60, 100, 150, 210, 300 };
 #else
@@ -2316,11 +2487,8 @@ const char var7f1b8b48[] = "Player %d TitleCalc ============\n";
 
 struct mphead g_MpBeauHeads[] = {
 	// head, require feature
-	{ HEAD_BEAU2, 0 },
-	{ HEAD_BEAU3, 0 },
-	{ HEAD_BEAU4, 0 },
-	{ HEAD_BEAU5, 0 },
-	{ HEAD_BEAU6, 0 },
+    {HEAD_BEAU2, 0}, {HEAD_BEAU3, 0}, {HEAD_BEAU4, 0},
+    {HEAD_BEAU5, 0}, {HEAD_BEAU6, 0},
 };
 
 struct mphead g_MpHeadsOriginal[] = {
@@ -2413,58 +2581,19 @@ s32 g_NumMpHeads = ARRAYCOUNT(g_MpHeadsOriginal);
 const s32 g_NumMpHeads_Original = ARRAYCOUNT(g_MpHeadsOriginal);
 
 u32 g_BotHeads[] = {
-	MPHEAD_JON,
-	MPHEAD_BEAU1,
-	MPHEAD_ROSS,
-	MPHEAD_MARK2,
-	MPHEAD_CHRIST,
-	MPHEAD_RUSS,
-	MPHEAD_DARLING,
-	MPHEAD_BRIAN,
-	MPHEAD_JAMIE,
-	MPHEAD_DUNCAN2,
-	MPHEAD_KEITH,
-	MPHEAD_STEVEM,
-	MPHEAD_GRANT,
-	MPHEAD_PENNY,
-	MPHEAD_DAVEC,
-	MPHEAD_JONES,
-	MPHEAD_GRAHAM,
-	MPHEAD_ROBERT,
-	MPHEAD_NEIL2,
-	MPHEAD_SHAUN,
-	MPHEAD_ROBIN,
-	MPHEAD_COOK,
-	MPHEAD_PRYCE,
-	MPHEAD_SILKE,
-	MPHEAD_SMITH,
-	MPHEAD_GARETH,
-	MPHEAD_MURCHIE,
-	MPHEAD_WONG,
-	MPHEAD_CARTER,
-	MPHEAD_TINTIN,
-	MPHEAD_MUNTON,
-	MPHEAD_STAMPER,
-	MPHEAD_PHELPS,
-	MPHEAD_ALEX,
-	MPHEAD_JULIANNE,
-	MPHEAD_LAURA,
-	MPHEAD_EDMCG,
-	MPHEAD_ANKA,
-	MPHEAD_LESLIE_S,
-	MPHEAD_MATT_C,
-	MPHEAD_PEER_S,
-	MPHEAD_EILEEN_T,
-	MPHEAD_ANDY_R,
-	MPHEAD_BEN_R,
-	MPHEAD_STEVE_K,
-	MPHEAD_SANCHEZ,
-	MPHEAD_TIM,
-	MPHEAD_KEN,
-	MPHEAD_EILEEN_H,
-	MPHEAD_SCOTT_H,
-	MPHEAD_JOEL,
-	MPHEAD_GRIFFEY,
+    MPHEAD_JON,      MPHEAD_BEAU1,    MPHEAD_ROSS,     MPHEAD_MARK2,
+    MPHEAD_CHRIST,   MPHEAD_RUSS,     MPHEAD_DARLING,  MPHEAD_BRIAN,
+    MPHEAD_JAMIE,    MPHEAD_DUNCAN2,  MPHEAD_KEITH,    MPHEAD_STEVEM,
+    MPHEAD_GRANT,    MPHEAD_PENNY,    MPHEAD_DAVEC,    MPHEAD_JONES,
+    MPHEAD_GRAHAM,   MPHEAD_ROBERT,   MPHEAD_NEIL2,    MPHEAD_SHAUN,
+    MPHEAD_ROBIN,    MPHEAD_COOK,     MPHEAD_PRYCE,    MPHEAD_SILKE,
+    MPHEAD_SMITH,    MPHEAD_GARETH,   MPHEAD_MURCHIE,  MPHEAD_WONG,
+    MPHEAD_CARTER,   MPHEAD_TINTIN,   MPHEAD_MUNTON,   MPHEAD_STAMPER,
+    MPHEAD_PHELPS,   MPHEAD_ALEX,     MPHEAD_JULIANNE, MPHEAD_LAURA,
+    MPHEAD_EDMCG,    MPHEAD_ANKA,     MPHEAD_LESLIE_S, MPHEAD_MATT_C,
+    MPHEAD_PEER_S,   MPHEAD_EILEEN_T, MPHEAD_ANDY_R,   MPHEAD_BEN_R,
+    MPHEAD_STEVE_K,  MPHEAD_SANCHEZ,  MPHEAD_TIM,      MPHEAD_KEN,
+    MPHEAD_EILEEN_H, MPHEAD_SCOTT_H,  MPHEAD_JOEL,     MPHEAD_GRIFFEY,
 #if VERSION != VERSION_JPN_FINAL
 	MPHEAD_MOTO,
 #endif
@@ -2475,9 +2604,12 @@ struct botprofile g_BotProfiles[] = {
 	{ BOTTYPE_GENERAL, BOTDIFF_MEAT,    L_MISC_088, MPBODY_DD_GUARD,      0                         },
 	{ BOTTYPE_GENERAL, BOTDIFF_EASY,    L_MISC_089, MPBODY_DD_SECGUARD,   0                         },
 	{ BOTTYPE_GENERAL, BOTDIFF_NORMAL,  L_MISC_090, MPBODY_DD_SHOCK_INF,  0                         },
-	{ BOTTYPE_GENERAL, BOTDIFF_HARD,    L_MISC_091, MPBODY_DDSHOCK,       MPFEATURE_BOTDIFF_HARD    },
-	{ BOTTYPE_GENERAL, BOTDIFF_PERFECT, L_MISC_092, MPBODY_STRIPES,       MPFEATURE_BOTDIFF_PERFECT },
-	{ BOTTYPE_GENERAL, BOTDIFF_DARK,    L_MISC_093, MPBODY_MOORE,         MPFEATURE_BOTDIFF_DARK    },
+    {BOTTYPE_GENERAL, BOTDIFF_HARD, L_MISC_091, MPBODY_DDSHOCK,
+     MPFEATURE_BOTDIFF_HARD},
+    {BOTTYPE_GENERAL, BOTDIFF_PERFECT, L_MISC_092, MPBODY_STRIPES,
+     MPFEATURE_BOTDIFF_PERFECT},
+    {BOTTYPE_GENERAL, BOTDIFF_DARK, L_MISC_093, MPBODY_MOORE,
+     MPFEATURE_BOTDIFF_DARK},
 	{ BOTTYPE_PEACE,   BOTDIFF_NORMAL,  L_MISC_094, MPBODY_DD_LABTECH,    0                         },
 	{ BOTTYPE_SHIELD,  BOTDIFF_NORMAL,  L_MISC_095, MPBODY_G5_SWAT_GUARD, 0                         },
 	{ BOTTYPE_ROCKET,  BOTDIFF_NORMAL,  L_MISC_096, MPBODY_G5_GUARD,      0                         },
@@ -2587,62 +2719,23 @@ s32 g_NumMpBodies = ARRAYCOUNT(g_MpBodiesOriginal);
 const s32 g_NumMpBodies_Original = ARRAYCOUNT(g_MpBodiesOriginal);
 
 u32 g_MpMaleHeads[] = {
-	HEAD_JON,
-	HEAD_BEAU1,
-	HEAD_ROSS,
-	HEAD_MARK2,
-	HEAD_CHRIST,
-	HEAD_RUSS,
-	HEAD_DARLING,
-	HEAD_BRIAN,
-	HEAD_JAMIE,
-	HEAD_DUNCAN2,
-	HEAD_KEITH,
-	HEAD_STEVEM,
-	HEAD_GRANT,
-	HEAD_PENNY,
-	HEAD_DAVEC,
-	HEAD_JONES,
-	HEAD_GRAHAM,
-	HEAD_NEIL2,
-	HEAD_SHAUN,
-	HEAD_ROBIN,
-	HEAD_COOK,
-	HEAD_PRYCE,
-	HEAD_SILKE,
-	HEAD_SMITH,
-	HEAD_GARETH,
-	HEAD_MURCHIE,
-	HEAD_WONG,
-	HEAD_CARTER,
-	HEAD_TINTIN,
-	HEAD_MUNTON,
-	HEAD_STAMPER,
-	HEAD_PHELPS,
-	HEAD_EDMCG,
-	HEAD_MATT_C,
-	HEAD_PEER_S,
-	HEAD_ANDY_R,
-	HEAD_BEN_R,
-	HEAD_STEVE_K,
-	HEAD_SANCHEZ,
-	HEAD_TIM,
-	HEAD_KEN,
-	HEAD_SCOTT_H,
-	HEAD_JOEL,
+    HEAD_JON,     HEAD_BEAU1,   HEAD_ROSS,    HEAD_MARK2,   HEAD_CHRIST,
+    HEAD_RUSS,    HEAD_DARLING, HEAD_BRIAN,   HEAD_JAMIE,   HEAD_DUNCAN2,
+    HEAD_KEITH,   HEAD_STEVEM,  HEAD_GRANT,   HEAD_PENNY,   HEAD_DAVEC,
+    HEAD_JONES,   HEAD_GRAHAM,  HEAD_NEIL2,   HEAD_SHAUN,   HEAD_ROBIN,
+    HEAD_COOK,    HEAD_PRYCE,   HEAD_SILKE,   HEAD_SMITH,   HEAD_GARETH,
+    HEAD_MURCHIE, HEAD_WONG,    HEAD_CARTER,  HEAD_TINTIN,  HEAD_MUNTON,
+    HEAD_STAMPER, HEAD_PHELPS,  HEAD_EDMCG,   HEAD_MATT_C,  HEAD_PEER_S,
+    HEAD_ANDY_R,  HEAD_BEN_R,   HEAD_STEVE_K, HEAD_SANCHEZ, HEAD_TIM,
+    HEAD_KEN,     HEAD_SCOTT_H, HEAD_JOEL,
 #if VERSION != VERSION_JPN_FINAL
 	HEAD_MOTO,
 #endif
 };
 
 u32 g_MpFemaleHeads[] = {
-	HEAD_ALEX,
-	HEAD_JULIANNE,
-	HEAD_LAURA,
-	HEAD_ANKA,
-	HEAD_LESLIE_S,
-	HEAD_EILEEN_T,
-	HEAD_EILEEN_H,
+    HEAD_ALEX,     HEAD_JULIANNE, HEAD_LAURA,    HEAD_ANKA,
+    HEAD_LESLIE_S, HEAD_EILEEN_T, HEAD_EILEEN_H,
 };
 
 /**
@@ -2695,8 +2788,7 @@ void teamCalculateAwards(void) {
 /**
  * Calculate player awards, medals, and update character statistics.
  */
-void mpCalculateAwards(void)
-{
+void mpCalculateAwards(void) {
 	s32 playercount;
 	s32 i;
 	s32 j;
@@ -2731,7 +2823,9 @@ void mpCalculateAwards(void)
 
 	numchrs = mpGetPlayerRankings(playerrankings);
 #if VERSION >= VERSION_NTSC_1_0
-	numteams = (g_MpSetup.options & MPOPTION_TEAMSENABLED) ? mpGetTeamRankings(teamrankings) : 0;
+  numteams = (g_MpSetup.options & MPOPTION_TEAMSENABLED)
+                 ? mpGetTeamRankings(teamrankings)
+                 : 0;
 #endif
 
 	prevplayernum = g_Vars.currentplayernum;
@@ -2755,7 +2849,8 @@ void mpCalculateAwards(void)
 		g_Vars.currentplayer->award2 = NULL;
 
 		metrics[i].numshots = mpstatsGetPlayerShotCountByRegion(SHOTREGION_TOTAL);
-		metrics[i].numheadshots = mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD);
+    metrics[i].numheadshots =
+        mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD);
 		metrics[i].numkills = 0;
 		metrics[i].numdeaths = 0;
 		metrics[i].numsuicides = 0;
@@ -2782,22 +2877,25 @@ void mpCalculateAwards(void)
 #endif
 		}
 
-		metrics[i].ksratio = metrics[i].numkills * 100.0f / (metrics[i].numshots + 1.0f);
-		metrics[i].kdratio = metrics[i].numkills * 100.0f / (metrics[i].numdeaths + 1.0f);
+    metrics[i].ksratio =
+        metrics[i].numkills * 100.0f / (metrics[i].numshots + 1.0f);
+    metrics[i].kdratio =
+        metrics[i].numkills * 100.0f / (metrics[i].numdeaths + 1.0f);
 		metrics[i].backshotcount = g_Vars.playerstats[i].backshotcount;
 		metrics[i].drawplayercount = g_Vars.playerstats[i].drawplayercount;
-		metrics[i].avgkmperhour = g_Vars.playerstats[i].distance / 100000.0f / ((duration60 + 1) / (3600.0f * 60.0f));
+    metrics[i].avgkmperhour = g_Vars.playerstats[i].distance / 100000.0f /
+                              ((duration60 + 1) / (3600.0f * 60.0f));
 		metrics[i].armourcount = g_Vars.playerstats[i].armourcount;
 		metrics[i].awards = 0;
 		metrics[i].longestlife = g_Vars.playerstats[i].longestlife;
 		metrics[i].shortestlife = g_Vars.playerstats[i].shortestlife;
 
-		sum = mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD)
-			+ mpstatsGetPlayerShotCountByRegion(SHOTREGION_BODY)
-			+ mpstatsGetPlayerShotCountByRegion(SHOTREGION_LIMB)
-			+ mpstatsGetPlayerShotCountByRegion(SHOTREGION_GUN)
-			+ mpstatsGetPlayerShotCountByRegion(SHOTREGION_HAT)
-			+ mpstatsGetPlayerShotCountByRegion(SHOTREGION_OBJECT);
+    sum = mpstatsGetPlayerShotCountByRegion(SHOTREGION_HEAD) +
+          mpstatsGetPlayerShotCountByRegion(SHOTREGION_BODY) +
+          mpstatsGetPlayerShotCountByRegion(SHOTREGION_LIMB) +
+          mpstatsGetPlayerShotCountByRegion(SHOTREGION_GUN) +
+          mpstatsGetPlayerShotCountByRegion(SHOTREGION_HAT) +
+          mpstatsGetPlayerShotCountByRegion(SHOTREGION_OBJECT);
 
 		if (metrics[i].numshots > 0) {
 			metrics[i].accuracyfrac = sum / (f32)metrics[i].numshots;
@@ -2823,20 +2921,26 @@ void mpCalculateAwards(void)
 				if (mpplayer->gamesplayed < 2) {
 					mpplayer->accuracy = metrics[i].accuracyfrac * 1000.0f;
 				} else {
-					mpplayer->accuracy = ((metrics[i].accuracyfrac * 0.3f) + (mpplayer->accuracy / 1000.0f * 0.7f)) * 1000.0f;
+          mpplayer->accuracy = ((metrics[i].accuracyfrac * 0.3f) +
+                                (mpplayer->accuracy / 1000.0f * 0.7f)) *
+                               1000.0f;
 				}
 			}
 #else
-			mpplayer->accuracy = ((metrics[i].accuracyfrac * 0.3f) + (mpplayer->accuracy / 1000.0f * 0.7f)) * 1000.0f;
+      mpplayer->accuracy = ((metrics[i].accuracyfrac * 0.3f) +
+                            (mpplayer->accuracy / 1000.0f * 0.7f)) *
+                           1000.0f;
 #endif
 
-			mpplayer->damagedealt += (u32)(g_Vars.playerstats[i].damtransmitted / 0.1f);
+      mpplayer->damagedealt +=
+          (u32)(g_Vars.playerstats[i].damtransmitted / 0.1f);
 			mpplayer->painreceived += (u32)(g_Vars.playerstats[i].damreceived / 0.1f);
 			mpplayer->headshots += metrics[i].numheadshots;
 			mpplayer->ammoused += metrics[i].numshots;
 
 #if VERSION >= VERSION_NTSC_1_0
-			if ((numchrs >= 2 && (g_MpSetup.options & MPOPTION_TEAMSENABLED) == 0) || numteams >= 2)
+      if ((numchrs >= 2 && (g_MpSetup.options & MPOPTION_TEAMSENABLED) == 0) ||
+          numteams >= 2)
 #else
 			if (numchrs >= 2)
 #endif
@@ -2851,9 +2955,10 @@ void mpCalculateAwards(void)
 						{
 							struct mpchrconfig *othermpchr = MPCHR(j);
 
-							if (othermpchr->rankablescore == mpplayer->base.rankablescore
-									&& othermpchr != &mpplayer->base
-									&& !((g_MpSetup.options & MPOPTION_TEAMSENABLED) && othermpchr->team == mpplayer->base.team)) {
+              if (othermpchr->rankablescore == mpplayer->base.rankablescore &&
+                  othermpchr != &mpplayer->base &&
+                  !((g_MpSetup.options & MPOPTION_TEAMSENABLED) &&
+                    othermpchr->team == mpplayer->base.team)) {
 								lost = true;
 							}
 						}
@@ -2865,8 +2970,10 @@ void mpCalculateAwards(void)
 				}
 
 #if VERSION >= VERSION_NTSC_1_0
-				if (((g_MpSetup.options & MPOPTION_TEAMSENABLED) == 0 && numchrs == mpplayer->base.placement + 1)
-						|| ((g_MpSetup.options & MPOPTION_TEAMSENABLED) && numteams == mpplayer->base.placement + 1))
+        if (((g_MpSetup.options & MPOPTION_TEAMSENABLED) == 0 &&
+             numchrs == mpplayer->base.placement + 1) ||
+            ((g_MpSetup.options & MPOPTION_TEAMSENABLED) &&
+             numteams == mpplayer->base.placement + 1))
 #else
 				if (mpplayer->base.placement == numchrs - 1)
 #endif
@@ -2880,9 +2987,10 @@ void mpCalculateAwards(void)
 						{
 							struct mpchrconfig *othermpchr = MPCHR(j);
 
-							if (othermpchr->rankablescore == mpplayer->base.rankablescore
-									&& &mpplayer->base != othermpchr
-									&& !((g_MpSetup.options & MPOPTION_TEAMSENABLED) && othermpchr->team == mpplayer->base.team)) {
+              if (othermpchr->rankablescore == mpplayer->base.rankablescore &&
+                  &mpplayer->base != othermpchr &&
+                  !((g_MpSetup.options & MPOPTION_TEAMSENABLED) &&
+                    othermpchr->team == mpplayer->base.team)) {
 								won = true;
 							}
 						}
@@ -2904,82 +3012,105 @@ void mpCalculateAwards(void)
 	setCurrentPlayerNum(prevplayernum);
 
 	// Choose which players are eligible for which awards
-	i = mpFindMaxInt(playercount, metrics[0].numsuicides, metrics[1].numsuicides, metrics[2].numsuicides, metrics[3].numsuicides);
+  i = mpFindMaxInt(playercount, metrics[0].numsuicides, metrics[1].numsuicides,
+                   metrics[2].numsuicides, metrics[3].numsuicides);
 
 	if (metrics[i].numsuicides > 0) {
 		metrics[i].awards |= AWARD_MOSTSUICIDAL;
 	}
 
-	i = mpFindMinInt(playercount, metrics[0].numshots, metrics[1].numshots, metrics[2].numshots, metrics[3].numshots);
+  i = mpFindMinInt(playercount, metrics[0].numshots, metrics[1].numshots,
+                   metrics[2].numshots, metrics[3].numshots);
 
 	if (metrics[i].numshots < 100) {
 		metrics[i].awards |= AWARD_WHONEEDSAMMO;
 	}
 
-	i = mpFindMinFloat(playercount, metrics[0].armourcount, metrics[1].armourcount, metrics[2].armourcount, metrics[3].armourcount);
+  i = mpFindMinFloat(playercount, metrics[0].armourcount,
+                     metrics[1].armourcount, metrics[2].armourcount,
+                     metrics[3].armourcount);
 
 	if (metrics[i].armourcount <= 2.0f) {
 		metrics[i].awards |= AWARD_LEASTSHIELDED;
 	}
 
-	i = mpFindMaxFloat(playercount, metrics[0].armourcount, metrics[1].armourcount, metrics[2].armourcount, metrics[3].armourcount);
+  i = mpFindMaxFloat(playercount, metrics[0].armourcount,
+                     metrics[1].armourcount, metrics[2].armourcount,
+                     metrics[3].armourcount);
 
 	if (metrics[i].armourcount > 6.0f) {
 		metrics[i].awards |= AWARD_BESTPROTECTED;
 	}
 
-	i = mpFindMaxInt(playercount, metrics[0].numheadshots, metrics[1].numheadshots, metrics[2].numheadshots, metrics[3].numheadshots);
+  i = mpFindMaxInt(playercount, metrics[0].numheadshots,
+                   metrics[1].numheadshots, metrics[2].numheadshots,
+                   metrics[3].numheadshots);
 
 	if (metrics[i].numheadshots > 0) {
 		metrics[i].awards |= AWARD_MARKSMANSHIP;
 	}
 
-	i = mpFindMaxFloat(playercount, metrics[0].ksratio, metrics[1].ksratio, metrics[2].ksratio, metrics[3].ksratio);
+  i = mpFindMaxFloat(playercount, metrics[0].ksratio, metrics[1].ksratio,
+                     metrics[2].ksratio, metrics[3].ksratio);
 
 	if (metrics[i].ksratio > 0.0f) {
 		metrics[i].awards |= AWARD_MOSTPROFESSIONAL;
 	}
 
-	i = mpFindMaxFloat(playercount, metrics[0].kdratio, metrics[1].kdratio, metrics[2].kdratio, metrics[3].kdratio);
+  i = mpFindMaxFloat(playercount, metrics[0].kdratio, metrics[1].kdratio,
+                     metrics[2].kdratio, metrics[3].kdratio);
 
 	if (metrics[i].kdratio > 0.0f) {
 		metrics[i].awards |= AWARD_MOSTDEADLY;
 	}
 
-	i = mpFindMinFloat(playercount, metrics[0].kdratio, metrics[1].kdratio, metrics[2].kdratio, metrics[3].kdratio);
+  i = mpFindMinFloat(playercount, metrics[0].kdratio, metrics[1].kdratio,
+                     metrics[2].kdratio, metrics[3].kdratio);
 
 	if (PLAYERCOUNT() >= 2) {
 		metrics[i].awards |= AWARD_MOSTHARMLESS;
 	}
 
-	i = mpFindMinInt(playercount, metrics[0].drawplayercount, metrics[1].drawplayercount, metrics[2].drawplayercount, metrics[3].drawplayercount);
+  i = mpFindMinInt(playercount, metrics[0].drawplayercount,
+                   metrics[1].drawplayercount, metrics[2].drawplayercount,
+                   metrics[3].drawplayercount);
 
 	if (PLAYERCOUNT() >= 2) {
 		metrics[i].awards |= AWARD_MOSTCOWARDLY;
 	}
 
-	i = mpFindMaxFloat(playercount, metrics[0].avgkmperhour, metrics[1].avgkmperhour, metrics[2].avgkmperhour, metrics[3].avgkmperhour);
+  i = mpFindMaxFloat(playercount, metrics[0].avgkmperhour,
+                     metrics[1].avgkmperhour, metrics[2].avgkmperhour,
+                     metrics[3].avgkmperhour);
 
 	if (metrics[i].avgkmperhour > 10.0f) {
 		metrics[i].awards |= AWARD_MOSTFRANTIC;
 	}
 
-	i = mpFindMinInt(playercount, metrics[0].backshotcount, metrics[1].backshotcount, metrics[2].backshotcount, metrics[3].backshotcount);
+  i = mpFindMinInt(playercount, metrics[0].backshotcount,
+                   metrics[1].backshotcount, metrics[2].backshotcount,
+                   metrics[3].backshotcount);
 	metrics[i].awards |= AWARD_MOSTHONORABLE;
 
-	i = mpFindMaxInt(playercount, metrics[0].backshotcount, metrics[1].backshotcount, metrics[2].backshotcount, metrics[3].backshotcount);
+  i = mpFindMaxInt(playercount, metrics[0].backshotcount,
+                   metrics[1].backshotcount, metrics[2].backshotcount,
+                   metrics[3].backshotcount);
 
-	if (metrics[i].backshotcount > 0 && (metrics[i].awards & AWARD_MOSTHONORABLE) == 0) {
+  if (metrics[i].backshotcount > 0 &&
+      (metrics[i].awards & AWARD_MOSTHONORABLE) == 0) {
 		metrics[i].awards |= AWARD_MOSTDISHONORABLE;
 	}
 
-	i = mpFindMaxInt(playercount, metrics[0].longestlife, metrics[1].longestlife, metrics[2].longestlife, metrics[3].longestlife);
+  i = mpFindMaxInt(playercount, metrics[0].longestlife, metrics[1].longestlife,
+                   metrics[2].longestlife, metrics[3].longestlife);
 
 	if (metrics[i].longestlife > 0) {
 		metrics[i].awards |= AWARD_LONGESTLIFE;
 	}
 
-	i = mpFindMinInt(playercount, metrics[0].shortestlife, metrics[1].shortestlife, metrics[2].shortestlife, metrics[3].shortestlife);
+  i = mpFindMinInt(playercount, metrics[0].shortestlife,
+                   metrics[1].shortestlife, metrics[2].shortestlife,
+                   metrics[3].shortestlife);
 
 	if (metrics[i].shortestlife > 0 && metrics[i].numdeaths > 0) {
 		metrics[i].awards |= AWARD_SHORTESTLIFE;
@@ -2998,7 +3129,8 @@ void mpCalculateAwards(void)
 	// These loops would have printed each player's awards
 	for (i = 0; i < playercount; i++) {
 		for (j = 0; j < 17; j++) {
-			if (metrics[i].awards & (1 << j));
+      if (metrics[i].awards & (1 << j))
+        ;
 		}
 	}
 
@@ -3013,15 +3145,10 @@ void mpCalculateAwards(void)
 
 		if (playercount == 1) {
 			// In a single player game, only allow the following awards
-			metrics[i].awards &= 0
-				| AWARD_MARKSMANSHIP
-				| AWARD_MOSTPROFESSIONAL
-				| AWARD_MOSTDEADLY
-				| AWARD_MOSTFRANTIC
-				| AWARD_MOSTHONORABLE
-				| AWARD_DOUBLEKILL
-				| AWARD_TRIPLEKILL
-				| AWARD_QUADKILL;
+      metrics[i].awards &= 0 | AWARD_MARKSMANSHIP | AWARD_MOSTPROFESSIONAL |
+                           AWARD_MOSTDEADLY | AWARD_MOSTFRANTIC |
+                           AWARD_MOSTHONORABLE | AWARD_DOUBLEKILL |
+                           AWARD_TRIPLEKILL | AWARD_QUADKILL;
 		}
 
 		while (numdone == 0) {
@@ -3103,13 +3230,15 @@ void mpCalculateAwards(void)
 
 		if (!g_CheatsActiveBank0 && !g_CheatsActiveBank1) {
 			if (mostkillsplayer < 4 && mostkillsplayer >= 0) {
-				struct mpplayerconfig *mpplayer = (struct mpplayerconfig *)MPCHR(mostkillsplayer);
+        struct mpplayerconfig *mpplayer =
+            (struct mpplayerconfig *)MPCHR(mostkillsplayer);
 				mpplayer->medals |= MEDAL_KILLMASTER;
 				mpplayer->killmastermedals++;
 			}
 
 			if (leastdeathsplayer < 4 && leastdeathsplayer >= 0) {
-				struct mpplayerconfig *mpplayer = (struct mpplayerconfig *)MPCHR(leastdeathsplayer);
+        struct mpplayerconfig *mpplayer =
+            (struct mpplayerconfig *)MPCHR(leastdeathsplayer);
 				mpplayer->medals |= MEDAL_SURVIVOR;
 				mpplayer->survivormedals++;
 			}
@@ -3140,13 +3269,15 @@ void mpCalculateAwards(void)
 		}
 
 		if (mostheadshotplayer >= 0) {
-			struct mpplayerconfig *mpplayer = (struct mpplayerconfig *)mpGetChrConfigBySlotNum(mostheadshotplayer);
+      struct mpplayerconfig *mpplayer =
+          (struct mpplayerconfig *)mpGetChrConfigBySlotNum(mostheadshotplayer);
 			mpplayer->medals |= MEDAL_HEADSHOT;
 			mpplayer->headshotmedals++;
 		}
 
 		if (mostaccurateplayer >= 0) {
-			struct mpplayerconfig *mpplayer = (struct mpplayerconfig *)mpGetChrConfigBySlotNum(mostaccurateplayer);
+      struct mpplayerconfig *mpplayer =
+          (struct mpplayerconfig *)mpGetChrConfigBySlotNum(mostaccurateplayer);
 			mpplayer->medals |= MEDAL_ACCURACY;
 			mpplayer->accuracymedals++;
 		}
@@ -3154,7 +3285,8 @@ void mpCalculateAwards(void)
 
 	// Recalculate title for all players
 	for (i = 0; i < playercount; i++) {
-		struct mpplayerconfig *mpchr = (struct mpplayerconfig *)mpGetChrConfigBySlotNum(i);
+    struct mpplayerconfig *mpchr =
+        (struct mpplayerconfig *)mpGetChrConfigBySlotNum(i);
 		mpCalculatePlayerTitle(mpchr);
 	}
 }
@@ -3204,25 +3336,15 @@ s32 mpGetNumHeads2(void) { return g_NumMpHeads; }
 
 s32 mpGetNumHeads(void) { return g_NumMpHeads; }
 
-s32 mpGetHeadId(u8 headnum)
-{
-	return g_MpHeads[headnum].headnum;
-}
+s32 mpGetHeadId(u8 headnum) { return g_MpHeads[headnum].headnum; }
 
-s32 mpGetHeadRequiredFeature(u8 headnum)
-{
+s32 mpGetHeadRequiredFeature(u8 headnum) {
 	return g_MpHeads[headnum].requirefeature;
 }
 
-s32 mpGetBeauHeadId(u8 headnum)
-{
-	return g_MpBeauHeads[headnum].headnum;
-}
+s32 mpGetBeauHeadId(u8 headnum) { return g_MpBeauHeads[headnum].headnum; }
 
-s32 mpGetNumBeauHeads(void)
-{
-	return ARRAYCOUNT(g_MpBeauHeads);
-}
+s32 mpGetNumBeauHeads(void) { return ARRAYCOUNT(g_MpBeauHeads); }
 
 u32 mpGetNumBodies(void) { return g_NumMpBodies; }
 
@@ -3348,8 +3470,7 @@ void mpFindUnusedHeadAndBody(u8 *mpheadnum, u8 *mpbodynum) {
 	*mpbodynum = trympbodynum;
 }
 
-s32 mpChooseRandomLockPlayer(void)
-{
+s32 mpChooseRandomLockPlayer(void) {
 	s32 start = rngRandom() % 4;
 	s32 i;
 
@@ -3362,8 +3483,7 @@ s32 mpChooseRandomLockPlayer(void)
 	return i;
 }
 
-bool mpSetLock(s32 locktype, s32 playernum)
-{
+bool mpSetLock(s32 locktype, s32 playernum) {
 	g_BossFile.locktype = locktype;
 
 	if (g_BossFile.locktype == MPLOCKTYPE_RANDOM) {
@@ -3375,18 +3495,11 @@ bool mpSetLock(s32 locktype, s32 playernum)
 	return true;
 }
 
-s32 mpGetLockType(void)
-{
-	return g_BossFile.locktype;
-}
+s32 mpGetLockType(void) { return g_BossFile.locktype; }
 
-u32 mpGetLockPlayerNum(void)
-{
-	return g_MpLockInfo.lockedplayernum;
-}
+u32 mpGetLockPlayerNum(void) { return g_MpLockInfo.lockedplayernum; }
 
-bool mpIsPlayerLockedOut(s32 playernum)
-{
+bool mpIsPlayerLockedOut(s32 playernum) {
 	if (g_BossFile.locktype == MPLOCKTYPE_NONE) {
 		return false;
 	}
@@ -3398,19 +3511,20 @@ bool mpIsPlayerLockedOut(s32 playernum)
 	return true;
 }
 
-void mpCalculateLockIfLastWinnerOrLoser(void)
-{
-	if (g_BossFile.locktype == MPLOCKTYPE_LASTWINNER && g_MpLockInfo.lastwinner >= 0) {
+void mpCalculateLockIfLastWinnerOrLoser(void) {
+  if (g_BossFile.locktype == MPLOCKTYPE_LASTWINNER &&
+      g_MpLockInfo.lastwinner >= 0) {
 		g_MpLockInfo.lockedplayernum = g_MpLockInfo.lastwinner;
 	}
 
-	if (g_BossFile.locktype == MPLOCKTYPE_LASTLOSER && g_MpLockInfo.lastloser >= 0) {
+  if (g_BossFile.locktype == MPLOCKTYPE_LASTLOSER &&
+      g_MpLockInfo.lastloser >= 0) {
 		g_MpLockInfo.lockedplayernum = g_MpLockInfo.lastloser;
 	}
 
-	if (g_MpLockInfo.lockedplayernum >= 0
-			&& g_BossFile.locktype != MPLOCKTYPE_CHALLENGE
-			&& (g_MpSetup.chrslots & (1 << g_MpLockInfo.lockedplayernum)) == 0) {
+  if (g_MpLockInfo.lockedplayernum >= 0 &&
+      g_BossFile.locktype != MPLOCKTYPE_CHALLENGE &&
+      (g_MpSetup.chrslots & (1 << g_MpLockInfo.lockedplayernum)) == 0) {
 		g_MpLockInfo.lastwinner = g_MpLockInfo.lastloser = -1;
 		g_MpLockInfo.lockedplayernum = mpChooseRandomLockPlayer();
 	}
@@ -3425,50 +3539,122 @@ struct mptrack g_MpTracks[] = {
 	/*0x04*/ { MUSIC_MAIAN_TEARS,     200, L_MISC_128, -1 }, // "Maian Tears"
 	/*0x05*/ { MUSIC_ALIEN_CONFLICT,  197, L_MISC_129, -1 }, // "Alien Conflict"
 	/*0x06*/ { MUSIC_CI,              120, L_MISC_130, -1 }, // "Carrington Institute"
-	/*0x07*/ { MUSIC_DEFECTION,       120, L_MISC_131, SOLOSTAGEINDEX_DEFECTION }, // "dD Central"
-	/*0x08*/ { MUSIC_DEFECTION_X,     120, L_MISC_132, SOLOSTAGEINDEX_DEFECTION }, // "dD Central X"
-	/*0x09*/ { MUSIC_INVESTIGATION,   120, L_MISC_133, SOLOSTAGEINDEX_INVESTIGATION }, // "dD Research"
-	/*0x0a*/ { MUSIC_INVESTIGATION_X, 120, L_MISC_134, SOLOSTAGEINDEX_INVESTIGATION }, // "dD Research X"
-	/*0x0b*/ { MUSIC_EXTRACTION,      120, L_MISC_135, SOLOSTAGEINDEX_EXTRACTION }, // "dD Extraction"
-	/*0x0c*/ { MUSIC_EXTRACTION_X,    120, L_MISC_136, SOLOSTAGEINDEX_EXTRACTION }, // "dD Extraction X"
-	/*0x0d*/ { MUSIC_VILLA,           120, L_MISC_137, SOLOSTAGEINDEX_VILLA }, // "Carrington Villa"
-	/*0x0e*/ { MUSIC_VILLA_X,         120, L_MISC_138, SOLOSTAGEINDEX_VILLA }, // "Carrington Villa X"
-	/*0x0f*/ { MUSIC_CHICAGO,         120, L_MISC_139, SOLOSTAGEINDEX_CHICAGO }, // "Chicago"
-	/*0x10*/ { MUSIC_CHICAGO_X,       120, L_MISC_140, SOLOSTAGEINDEX_CHICAGO }, // "Chicago X"
-	/*0x11*/ { MUSIC_G5,              120, L_MISC_141, SOLOSTAGEINDEX_G5BUILDING }, // "G5 Building"
-	/*0x12*/ { MUSIC_G5_X,            120, L_MISC_142, SOLOSTAGEINDEX_G5BUILDING }, // "G5 Building X"
-	/*0x13*/ { MUSIC_INFILTRATION,    120, L_MISC_143, SOLOSTAGEINDEX_INFILTRATION }, // "A51 Infiltration"
-	/*0x14*/ { MUSIC_INFILTRATION_X,  120, L_MISC_144, SOLOSTAGEINDEX_INFILTRATION }, // "A51 Infiltration X"
-	/*0x15*/ { MUSIC_RESCUE,          120, L_MISC_145, SOLOSTAGEINDEX_RESCUE }, // "A51 Rescue"
-	/*0x16*/ { MUSIC_RESCUE_X,        120, L_MISC_146, SOLOSTAGEINDEX_RESCUE }, // "A51 Rescue X"
-	/*0x17*/ { MUSIC_ESCAPE,          120, L_MISC_147, SOLOSTAGEINDEX_ESCAPE }, // "A51 Escape"
-	/*0x18*/ { MUSIC_ESCAPE_X,        120, L_MISC_148, SOLOSTAGEINDEX_ESCAPE }, // "A51 Escape X"
-	/*0x19*/ { MUSIC_AIRBASE,         120, L_MISC_149, SOLOSTAGEINDEX_AIRBASE }, // "Air Base"
-	/*0x1a*/ { MUSIC_AIRBASE_X,       120, L_MISC_150, SOLOSTAGEINDEX_AIRBASE }, // "Air Base X"
-	/*0x1b*/ { MUSIC_AIRFORCEONE,     120, L_MISC_151, SOLOSTAGEINDEX_AIRFORCEONE }, // "Air Force One"
-	/*0x1c*/ { MUSIC_AIRFORCEONE_X,   120, L_MISC_152, SOLOSTAGEINDEX_AIRFORCEONE }, // "Air Force One X"
-	/*0x1d*/ { MUSIC_CRASHSITE,       120, L_MISC_153, SOLOSTAGEINDEX_CRASHSITE }, // "Crash Site"
-	/*0x1e*/ { MUSIC_CRASHSITE_X,     120, L_MISC_154, SOLOSTAGEINDEX_CRASHSITE }, // "Crash Site X"
-	/*0x1f*/ { MUSIC_PELAGIC,         120, L_MISC_155, SOLOSTAGEINDEX_PELAGIC }, // "Pelagic II"
-	/*0x20*/ { MUSIC_PELAGIC_X,       120, L_MISC_156, SOLOSTAGEINDEX_PELAGIC }, // "Pelagic II X"
-	/*0x21*/ { MUSIC_DEEPSEA,         120, L_MISC_157, SOLOSTAGEINDEX_DEEPSEA }, // "Deep Sea"
-	/*0x22*/ { MUSIC_DEEPSEA_X,       120, L_MISC_158, SOLOSTAGEINDEX_DEEPSEA }, // "Deep Sea X"
-	/*0x23*/ { MUSIC_DEFENSE,         120, L_MISC_159, SOLOSTAGEINDEX_DEFENSE }, // "Institute Defense"
-	/*0x24*/ { MUSIC_DEFENSE_X,       120, L_MISC_160, SOLOSTAGEINDEX_DEFENSE }, // "Institute Defense X"
-	/*0x25*/ { MUSIC_ATTACKSHIP,      120, L_MISC_161, SOLOSTAGEINDEX_ATTACKSHIP }, // "Attack Ship"
-	/*0x26*/ { MUSIC_ATTACKSHIP_X,    120, L_MISC_162, SOLOSTAGEINDEX_ATTACKSHIP }, // "Attack Ship X"
-	/*0x27*/ { MUSIC_SKEDARRUINS,     120, L_MISC_163, SOLOSTAGEINDEX_SKEDARRUINS }, // "Skedar Ruins"
-	/*0x28*/ { MUSIC_SKEDARRUINS_X,   120, L_MISC_164, SOLOSTAGEINDEX_SKEDARRUINS }, // "Skedar Ruins X"
-	/*0x29*/ { MUSIC_CREDITS,         120, L_MISC_165, SOLOSTAGEINDEX_SKEDARRUINS }, // "End Credits"
+                                              /*0x07*/
+    {MUSIC_DEFECTION, 120, L_MISC_131,
+     SOLOSTAGEINDEX_DEFECTION}, // "dD Central"
+                                /*0x08*/
+    {MUSIC_DEFECTION_X, 120, L_MISC_132,
+     SOLOSTAGEINDEX_DEFECTION}, // "dD Central X"
+                                /*0x09*/
+    {MUSIC_INVESTIGATION, 120, L_MISC_133,
+     SOLOSTAGEINDEX_INVESTIGATION}, // "dD Research"
+                                    /*0x0a*/
+    {MUSIC_INVESTIGATION_X, 120, L_MISC_134,
+     SOLOSTAGEINDEX_INVESTIGATION}, // "dD Research X"
+                                    /*0x0b*/
+    {MUSIC_EXTRACTION, 120, L_MISC_135,
+     SOLOSTAGEINDEX_EXTRACTION}, // "dD Extraction"
+                                 /*0x0c*/
+    {MUSIC_EXTRACTION_X, 120, L_MISC_136,
+     SOLOSTAGEINDEX_EXTRACTION},                            // "dD Extraction X"
+                                                            /*0x0d*/
+    {MUSIC_VILLA, 120, L_MISC_137, SOLOSTAGEINDEX_VILLA},   // "Carrington
+                                                            // Villa"
+                                                            /*0x0e*/
+    {MUSIC_VILLA_X, 120, L_MISC_138, SOLOSTAGEINDEX_VILLA}, // "Carrington
+                                                            // Villa X"
+    /*0x0f*/
+    {MUSIC_CHICAGO, 120, L_MISC_139, SOLOSTAGEINDEX_CHICAGO},   // "Chicago"
+                                                                /*0x10*/
+    {MUSIC_CHICAGO_X, 120, L_MISC_140, SOLOSTAGEINDEX_CHICAGO}, // "Chicago
+                                                                // X"
+    /*0x11*/
+    {MUSIC_G5, 120, L_MISC_141, SOLOSTAGEINDEX_G5BUILDING},   // "G5 Building"
+                                                              /*0x12*/
+    {MUSIC_G5_X, 120, L_MISC_142, SOLOSTAGEINDEX_G5BUILDING}, // "G5
+                                                              // Building
+                                                              // X"
+    /*0x13*/
+    {MUSIC_INFILTRATION, 120, L_MISC_143,
+     SOLOSTAGEINDEX_INFILTRATION}, // "A51 Infiltration"
+                                   /*0x14*/
+    {MUSIC_INFILTRATION_X, 120, L_MISC_144,
+     SOLOSTAGEINDEX_INFILTRATION}, // "A51 Infiltration X"
+    /*0x15*/ {MUSIC_RESCUE, 120, L_MISC_145, SOLOSTAGEINDEX_RESCUE}, // "A51
+                                                                     // Rescue"
+    /*0x16*/ {MUSIC_RESCUE_X, 120, L_MISC_146, SOLOSTAGEINDEX_RESCUE}, // "A51
+                                                                       // Rescue
+                                                                       // X"
+    /*0x17*/ {MUSIC_ESCAPE, 120, L_MISC_147, SOLOSTAGEINDEX_ESCAPE},   // "A51
+                                                                     // Escape"
+    /*0x18*/ {MUSIC_ESCAPE_X, 120, L_MISC_148, SOLOSTAGEINDEX_ESCAPE}, // "A51
+                                                                       // Escape
+                                                                       // X"
+    /*0x19*/ {MUSIC_AIRBASE, 120, L_MISC_149, SOLOSTAGEINDEX_AIRBASE}, // "Air
+                                                                       // Base"
+    /*0x1a*/ {MUSIC_AIRBASE_X, 120, L_MISC_150, SOLOSTAGEINDEX_AIRBASE}, // "Air
+                                                                         // Base
+                                                                         // X"
+    /*0x1b*/
+    {MUSIC_AIRFORCEONE, 120, L_MISC_151,
+     SOLOSTAGEINDEX_AIRFORCEONE}, // "Air Force One"
+                                  /*0x1c*/
+    {MUSIC_AIRFORCEONE_X, 120, L_MISC_152,
+     SOLOSTAGEINDEX_AIRFORCEONE}, // "Air Force One X"
+                                  /*0x1d*/
+    {MUSIC_CRASHSITE, 120, L_MISC_153,
+     SOLOSTAGEINDEX_CRASHSITE}, // "Crash Site"
+                                /*0x1e*/
+    {MUSIC_CRASHSITE_X, 120, L_MISC_154,
+     SOLOSTAGEINDEX_CRASHSITE},                               // "Crash Site X"
+                                                              /*0x1f*/
+    {MUSIC_PELAGIC, 120, L_MISC_155, SOLOSTAGEINDEX_PELAGIC}, // "Pelagic
+                                                              // II"
+                                                              /*0x20*/
+    {MUSIC_PELAGIC_X, 120, L_MISC_156, SOLOSTAGEINDEX_PELAGIC}, // "Pelagic
+                                                                // II
+                                                                // X"
+    /*0x21*/ {MUSIC_DEEPSEA, 120, L_MISC_157, SOLOSTAGEINDEX_DEEPSEA}, // "Deep
+                                                                       // Sea"
+                                                                       /*0x22*/
+    {MUSIC_DEEPSEA_X, 120, L_MISC_158, SOLOSTAGEINDEX_DEEPSEA},        // "Deep
+                                                                       // Sea
+                                                                       // X"
+    /*0x23*/
+    {MUSIC_DEFENSE, 120, L_MISC_159,
+     SOLOSTAGEINDEX_DEFENSE}, // "Institute Defense"
+                              /*0x24*/
+    {MUSIC_DEFENSE_X, 120, L_MISC_160, SOLOSTAGEINDEX_DEFENSE}, // "Institute
+                                                                // Defense
+                                                                // X"
+    /*0x25*/
+    {MUSIC_ATTACKSHIP, 120, L_MISC_161,
+     SOLOSTAGEINDEX_ATTACKSHIP}, // "Attack Ship"
+                                 /*0x26*/
+    {MUSIC_ATTACKSHIP_X, 120, L_MISC_162,
+     SOLOSTAGEINDEX_ATTACKSHIP}, // "Attack Ship X"
+                                 /*0x27*/
+    {MUSIC_SKEDARRUINS, 120, L_MISC_163,
+     SOLOSTAGEINDEX_SKEDARRUINS}, // "Skedar Ruins"
+                                  /*0x28*/
+    {MUSIC_SKEDARRUINS_X, 120, L_MISC_164,
+     SOLOSTAGEINDEX_SKEDARRUINS}, // "Skedar Ruins X"
+                                  /*0x29*/
+    {MUSIC_CREDITS, 120, L_MISC_165,
+     SOLOSTAGEINDEX_SKEDARRUINS}, // "End Credits"
 #if VERSION < VERSION_PAL_BETA
-	/*0x2a*/ { MUSIC_SKEDARRUINS_KING,120, L_MISC_261, SOLOSTAGEINDEX_SKEDARRUINS }, // "Skedar Warrior" (Skedar Leader)
+    /*0x2a*/
+    {MUSIC_SKEDARRUINS_KING, 120, L_MISC_261,
+     SOLOSTAGEINDEX_SKEDARRUINS}, // "Skedar Warrior" (Skedar Leader)
 #else
-	/*0x2a*/ { MUSIC_SKEDARRUINS_KING,120, L_MISC_041, SOLOSTAGEINDEX_SKEDARRUINS }, // "E R R O R" (can't find a good approximation for Skedar Leader)
+    /*0x2a*/
+    {MUSIC_SKEDARRUINS_KING, 120, L_MISC_041,
+     SOLOSTAGEINDEX_SKEDARRUINS}, // "E R R O R" (can't find a good
+                                  // approximation for Skedar Leader)
 #endif
 };
 
-bool mpIsTrackUnlocked(s32 tracknum)
-{
+bool mpIsTrackUnlocked(s32 tracknum) {
 	s16 stageindex = g_MpTracks[tracknum].unlockstage;
 	bool unlocked = false;
 	u32 i;
@@ -3487,8 +3673,7 @@ bool mpIsTrackUnlocked(s32 tracknum)
 	return unlocked;
 }
 
-s32 mpGetTrackSlotIndex(s32 tracknum)
-{
+s32 mpGetTrackSlotIndex(s32 tracknum) {
 	s32 i;
 	s32 slotindex = 0;
 
@@ -3501,8 +3686,7 @@ s32 mpGetTrackSlotIndex(s32 tracknum)
 	return slotindex;
 }
 
-s32 mpGetTrackNumAtSlotIndex(s32 slotindex)
-{
+s32 mpGetTrackNumAtSlotIndex(s32 slotindex) {
 	s32 i;
 	s32 numunlocked = 0;
 
@@ -3519,37 +3703,29 @@ s32 mpGetTrackNumAtSlotIndex(s32 slotindex)
 	return i;
 }
 
-s32 mpGetNumUnlockedTracks(void)
-{
+s32 mpGetNumUnlockedTracks(void) {
 	return mpGetTrackSlotIndex(ARRAYCOUNT(g_MpTracks));
 }
 
-s32 mpGetTrackMusicNum(s32 slotindex)
-{
+s32 mpGetTrackMusicNum(s32 slotindex) {
 	s32 tracknum = mpGetTrackNumAtSlotIndex(slotindex);
 
 	return g_MpTracks[tracknum].musicnum;
 }
 
-char *mpGetTrackName(s32 slotindex)
-{
+char *mpGetTrackName(s32 slotindex) {
 	s32 tracknum = mpGetTrackNumAtSlotIndex(slotindex);
 
 	return langGet(g_MpTracks[tracknum].name);
 }
 
-void mpSetUsingMultipleTunes(bool enable)
-{
+void mpSetUsingMultipleTunes(bool enable) {
 	g_BossFile.usingmultipletunes = enable;
 }
 
-bool mpGetUsingMultipleTunes(void)
-{
-	return g_BossFile.usingmultipletunes;
-}
+bool mpGetUsingMultipleTunes(void) { return g_BossFile.usingmultipletunes; }
 
-bool mpIsMultiTrackSlotEnabled(s32 slot)
-{
+bool mpIsMultiTrackSlotEnabled(s32 slot) {
 	s32 tracknum = mpGetTrackNumAtSlotIndex(slot);
 	u8 index = tracknum >> 3;
 	u8 value = 1 << (tracknum & 7);
@@ -3561,8 +3737,7 @@ bool mpIsMultiTrackSlotEnabled(s32 slot)
 	return true;
 }
 
-void mpSetMultiTrackSlotEnabled(s32 slot, bool enable)
-{
+void mpSetMultiTrackSlotEnabled(s32 slot, bool enable) {
 	s32 tracknum = mpGetTrackNumAtSlotIndex(slot);
 	u8 value = 1 << (tracknum & 7);
 	u8 index = tracknum >> 3;
@@ -3574,8 +3749,7 @@ void mpSetMultiTrackSlotEnabled(s32 slot, bool enable)
 	}
 }
 
-void mpSetTrackSlotEnabled(s32 slot)
-{
+void mpSetTrackSlotEnabled(s32 slot) {
 	if (mpGetUsingMultipleTunes()) {
 		mpSetMultiTrackSlotEnabled(slot, 1 - mpIsMultiTrackSlotEnabled(slot));
 	} else {
@@ -3583,8 +3757,7 @@ void mpSetTrackSlotEnabled(s32 slot)
 	}
 }
 
-void mpEnableAllMultiTracks(void)
-{
+void mpEnableAllMultiTracks(void) {
 	s32 i;
 
 	for (i = 0; i != ARRAYCOUNT(g_BossFile.multipletracknums); i++) {
@@ -3592,8 +3765,7 @@ void mpEnableAllMultiTracks(void)
 	}
 }
 
-void mpDisableAllMultiTracks(void)
-{
+void mpDisableAllMultiTracks(void) {
 	s32 i;
 
 	for (i = 0; i != ARRAYCOUNT(g_BossFile.multipletracknums); i++) {
@@ -3601,8 +3773,7 @@ void mpDisableAllMultiTracks(void)
 	}
 }
 
-void mpRandomiseMultiTracks(void)
-{
+void mpRandomiseMultiTracks(void) {
 	s32 i;
 
 	for (i = 0; i != ARRAYCOUNT(g_BossFile.multipletracknums); i++) {
@@ -3610,13 +3781,9 @@ void mpRandomiseMultiTracks(void)
 	}
 }
 
-void mpSetTrackToRandom(void)
-{
-	g_BossFile.tracknum = -1;
-}
+void mpSetTrackToRandom(void) { g_BossFile.tracknum = -1; }
 
-s32 mpGetCurrentTrackSlotNum(void)
-{
+s32 mpGetCurrentTrackSlotNum(void) {
 	if (g_BossFile.tracknum < 0) {
 		return g_BossFile.tracknum;
 	}
@@ -3624,8 +3791,7 @@ s32 mpGetCurrentTrackSlotNum(void)
 	return mpGetTrackSlotIndex(g_BossFile.tracknum);
 }
 
-s32 mpChooseTrack(void)
-{
+s32 mpChooseTrack(void) {
 	s32 i;
 	s32 tracknum;
 
@@ -3700,8 +3866,7 @@ s32 mpChooseTrack(void)
 	return g_MpTracks[tracknum].musicnum;
 }
 
-struct mpchrconfig *mpGetChrConfigBySlotNum(s32 slot)
-{
+struct mpchrconfig *mpGetChrConfigBySlotNum(s32 slot) {
 	s32 count = 0;
 	struct mpchrconfig *result = NULL;
 	s32 i;
@@ -3721,8 +3886,7 @@ struct mpchrconfig *mpGetChrConfigBySlotNum(s32 slot)
 }
 
 #if VERSION >= VERSION_NTSC_1_0
-s32 mpGetChrIndexBySlotNum(s32 slot)
-{
+s32 mpGetChrIndexBySlotNum(s32 slot) {
 	s32 count = 0;
 	s32 result = 0;
 	s32 i;
@@ -3742,8 +3906,7 @@ s32 mpGetChrIndexBySlotNum(s32 slot)
 }
 #endif
 
-s32 mpGetNumChrs(void)
-{
+s32 mpGetNumChrs(void) {
 	s32 count = 0;
 	s32 i;
 
@@ -3756,8 +3919,7 @@ s32 mpGetNumChrs(void)
 	return count;
 }
 
-u8 mpFindUnusedTeamNum(void)
-{
+u8 mpFindUnusedTeamNum(void) {
 	u8 teamnum = 0;
 	bool available = false;
 	s32 i;
@@ -3787,8 +3949,7 @@ u8 mpFindUnusedTeamNum(void)
 	return teamnum;
 }
 
-void mpCreateBotFromProfile(s32 botnum, u8 profilenum)
-{
+void mpCreateBotFromProfile(s32 botnum, u8 profilenum) {
 	s32 headnum = 0;
 	u8 team = mpFindUnusedTeamNum();
 	bool available = false;
@@ -3798,7 +3959,8 @@ void mpCreateBotFromProfile(s32 botnum, u8 profilenum)
 	g_BotConfigsArray[botnum].difficulty = g_BotProfiles[profilenum].difficulty;
 
 	for (i = 0; i < MAX_PLAYERS; i++) {
-		g_MpSimulantDifficultiesPerNumPlayers[botnum][i] = g_BotConfigsArray[botnum].difficulty;
+    g_MpSimulantDifficultiesPerNumPlayers[botnum][i] =
+        g_BotConfigsArray[botnum].difficulty;
 	}
 
 	g_MpSetup.chrslots |= 1 << (botnum + 4);
@@ -3824,14 +3986,14 @@ void mpCreateBotFromProfile(s32 botnum, u8 profilenum)
 	g_BotConfigsArray[botnum].base.mpbodynum = g_BotProfiles[profilenum].body;
 }
 
-void mpSetBotDifficulty(s32 botnum, s32 difficulty)
-{
+void mpSetBotDifficulty(s32 botnum, s32 difficulty) {
 	s32 i;
 
 	g_BotConfigsArray[botnum].difficulty = difficulty;
 
 	for (i = 0; i < MAX_PLAYERS; i++) {
-		g_MpSimulantDifficultiesPerNumPlayers[botnum][i] = g_BotConfigsArray[botnum].difficulty;
+    g_MpSimulantDifficultiesPerNumPlayers[botnum][i] =
+        g_BotConfigsArray[botnum].difficulty;
 	}
 }
 
@@ -3840,8 +4002,7 @@ void mpSetBotDifficulty(s32 botnum, s32 difficulty)
  *
  * This is used for the quick team feature.
  */
-s32 mpGetSlotForNewBot(void)
-{
+s32 mpGetSlotForNewBot(void) {
 	s32 i = 0;
 
 	while (i < MAX_BOTS - 1 && g_MpSetup.chrslots & (1 << (i + 4))) {
@@ -3851,8 +4012,7 @@ s32 mpGetSlotForNewBot(void)
 	return i;
 }
 
-void mpRemoveSimulant(s32 index)
-{
+void mpRemoveSimulant(s32 index) {
 	g_MpSetup.chrslots &= ~(1 << (index + 4));
 	g_BotConfigsArray[index].base.name[0] = '\0';
 	func0f1881d4(index);
@@ -3860,22 +4020,22 @@ void mpRemoveSimulant(s32 index)
 }
 
 #ifndef PLATFORM_N64
-void mpCopySimulant(s32 index)
-{
+void mpCopySimulant(s32 index) {
 	s32 dest = mpGetSlotForNewBot();
 
 	g_MpSetup.chrslots |= 1 << (dest + 4);
 	g_BotConfigsArray[dest].base.name[0] = g_BotConfigsArray[index].base.name[0];
-	g_BotConfigsArray[dest].base.mpheadnum = g_BotConfigsArray[index].base.mpheadnum;
-	g_BotConfigsArray[dest].base.mpbodynum = g_BotConfigsArray[index].base.mpbodynum;
+  g_BotConfigsArray[dest].base.mpheadnum =
+      g_BotConfigsArray[index].base.mpheadnum;
+  g_BotConfigsArray[dest].base.mpbodynum =
+      g_BotConfigsArray[index].base.mpbodynum;
 	g_BotConfigsArray[dest].type = g_BotConfigsArray[index].type;
 	g_BotConfigsArray[dest].difficulty = g_BotConfigsArray[index].difficulty;
 	mpGenerateBotNames();
 }
 #endif
 
-bool mpHasSimulants(void)
-{
+bool mpHasSimulants(void) {
 	if ((g_MpSetup.chrslots & 0xfff0) != 0) {
 		return true;
 	}
@@ -3883,8 +4043,7 @@ bool mpHasSimulants(void)
 	return false;
 }
 
-bool mpHasUnusedBotSlots(void)
-{
+bool mpHasUnusedBotSlots(void) {
 	s32 numvacant = challengeIsFeatureUnlocked(MPFEATURE_8BOTS) ? MAX_BOTS : 4;
 	s32 i;
 
@@ -3901,8 +4060,7 @@ bool mpHasUnusedBotSlots(void)
 	return false;
 }
 
-bool mpIsSimSlotEnabled(s32 slot)
-{
+bool mpIsSimSlotEnabled(s32 slot) {
 	s32 numfree = MAX_BOTS;
 	s32 i;
 
@@ -3923,8 +4081,7 @@ bool mpIsSimSlotEnabled(s32 slot)
 	return true;
 }
 
-s32 mpFindBotProfile(s32 type, s32 difficulty)
-{
+s32 mpFindBotProfile(s32 type, s32 difficulty) {
 	s32 i;
 
 	if (type == BOTTYPE_GENERAL) {
@@ -3948,8 +4105,7 @@ s32 mpFindBotProfile(s32 type, s32 difficulty)
 	return i;
 }
 
-void mpGenerateBotNames(void)
-{
+void mpGenerateBotNames(void) {
 	s32 counts[ARRAYCOUNT(g_BotProfiles)];
 	s32 profilenum;
 	s32 i;
@@ -3962,7 +4118,8 @@ void mpGenerateBotNames(void)
 	// Count the number of bots using each profile (MeatSim, TurtleSim etc)
 	for (i = 4; i < MAX_MPCHRS; i++) {
 		if (g_MpSetup.chrslots & (1 << i)) {
-			profilenum = mpFindBotProfile(g_BotConfigsArray[i - 4].type, g_BotConfigsArray[i - 4].difficulty);
+      profilenum = mpFindBotProfile(g_BotConfigsArray[i - 4].type,
+                                    g_BotConfigsArray[i - 4].difficulty);
 
 			if (profilenum >= 0 && profilenum < ARRAYCOUNT(g_BotProfiles)) {
 				counts[profilenum]++;
@@ -3983,13 +4140,15 @@ void mpGenerateBotNames(void)
 
 	for (i = 4; i < MAX_MPCHRS; i++) {
 		if (g_MpSetup.chrslots & (1 << i)) {
-			profilenum = mpFindBotProfile(g_BotConfigsArray[i - 4].type, g_BotConfigsArray[i - 4].difficulty);
+      profilenum = mpFindBotProfile(g_BotConfigsArray[i - 4].type,
+                                    g_BotConfigsArray[i - 4].difficulty);
 
 			if (profilenum >= 0 && profilenum < ARRAYCOUNT(g_BotProfiles)) {
 				if (counts[profilenum] >= 0) {
 					// Multiple bots using this profile - append the number
 					counts[profilenum]++;
-					sprintf(name, "%s:%d\n", langGet(g_BotProfiles[profilenum].name), counts[profilenum]);
+          sprintf(name, "%s:%d\n", langGet(g_BotProfiles[profilenum].name),
+                  counts[profilenum]);
 					strcpy(g_BotConfigsArray[i - 4].base.name, name);
 				} else {
 					// One bots using this profile - just use the profile name
@@ -4002,15 +4161,15 @@ void mpGenerateBotNames(void)
 }
 
 #if VERSION >= VERSION_NTSC_1_0
-const char var7f1b8b80[] = "Adding GBCHead to load to slot %d: guid is %x-%x, player is %d\n";
+const char var7f1b8b80[] =
+    "Adding GBCHead to load to slot %d: guid is %x-%x, player is %d\n";
 const char var7f1b8bc0[] = "PakId for player %d: %d\n";
 const char var7f1b8bdc[] = "Save Player Result: %d   New GUID: %x\n";
 const char var7f1b8c04[] = "PakId for player %d: %d\n";
 const char var7f1b8c20[] = "Load Player - Result: %d\n";
 #endif
 
-s32 mpPlayerGetIndex(struct chrdata *chr)
-{
+s32 mpPlayerGetIndex(struct chrdata *chr) {
 	s32 i;
 
 	for (i = 0; i < g_MpNumChrs; i++) {
@@ -4022,8 +4181,7 @@ s32 mpPlayerGetIndex(struct chrdata *chr)
 	return -1;
 }
 
-struct chrdata *mpGetChrFromPlayerIndex(s32 index)
-{
+struct chrdata *mpGetChrFromPlayerIndex(s32 index) {
 	if (index >= 0 && index < g_MpNumChrs) {
 		return g_MpAllChrPtrs[index];
 	}
@@ -4031,8 +4189,7 @@ struct chrdata *mpGetChrFromPlayerIndex(s32 index)
 	return NULL;
 }
 
-s32 func0f18d074(s32 index)
-{
+s32 func0f18d074(s32 index) {
 	s32 i;
 
 	for (i = 0; i < MAX_PLAYERS; i++) {
@@ -4050,8 +4207,7 @@ s32 func0f18d074(s32 index)
 	return -1;
 }
 
-s32 func0f18d0e8(s32 arg0)
-{
+s32 func0f18d0e8(s32 arg0) {
 	s32 i;
 
 	if (arg0 < 4) {
@@ -4071,8 +4227,7 @@ s32 func0f18d0e8(s32 arg0)
 	return -1;
 }
 
-void mpplayerfileLoadGunFuncs(struct savebuffer *buffer, s32 playernum)
-{
+void mpplayerfileLoadGunFuncs(struct savebuffer *buffer, s32 playernum) {
 	s32 bitsremaining = 35;
 	s32 i = 0;
 
@@ -4083,15 +4238,15 @@ void mpplayerfileLoadGunFuncs(struct savebuffer *buffer, s32 playernum)
 			numbits = 8;
 		}
 
-		g_PlayerConfigsArray[playernum].gunfuncs[i] = savebufferReadBits(buffer, numbits);
+    g_PlayerConfigsArray[playernum].gunfuncs[i] =
+        savebufferReadBits(buffer, numbits);
 
 		bitsremaining -= 8;
 		i++;
 	}
 }
 
-void mpplayerfileSaveGunFuncs(struct savebuffer *buffer, s32 playernum)
-{
+void mpplayerfileSaveGunFuncs(struct savebuffer *buffer, s32 playernum) {
 	s32 bitsremaining = 35;
 	s32 i = 0;
 
@@ -4340,8 +4495,7 @@ void mpplayerfileSaveWad(s32 playernum, struct savebuffer *buffer) {
 	mpplayerfileSaveGunFuncs(buffer, playernum);
 }
 
-void mpplayerfileGetOverview(char *arg0, char *name, u32 *playtime)
-{
+void mpplayerfileGetOverview(char *arg0, char *name, u32 *playtime) {
 	struct savebuffer buffer;
 
 	savebufferWriteData(&buffer, arg0, 15);
@@ -4722,17 +4876,14 @@ struct mppreset g_MpPresets[] = {
 	{ L_MPWEAPONS_038, MPCONFIG_SLOWMO     }, // "Slow Motion"
 };
 
-s32 mpGetNumPresets(void)
-{
-	return ARRAYCOUNT(g_MpPresets);
-}
+s32 mpGetNumPresets(void) { return ARRAYCOUNT(g_MpPresets); }
 
-bool mpIsPresetUnlocked(s32 presetnum)
-{
+bool mpIsPresetUnlocked(s32 presetnum) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(g_MpPresets[presetnum].requirefeatures); i++) {
-		if (!challengeIsFeatureUnlocked(g_MpPresets[presetnum].requirefeatures[i]) &&
+    if (!challengeIsFeatureUnlocked(
+            g_MpPresets[presetnum].requirefeatures[i]) &&
 				g_MpPresets[presetnum].requirefeatures[i] != MPFEATURE_WEAPON_SHIELD) {
 			return false;
 		}
@@ -4741,8 +4892,7 @@ bool mpIsPresetUnlocked(s32 presetnum)
 	return true;
 }
 
-s32 mpGetNumUnlockedPresets(void)
-{
+s32 mpGetNumUnlockedPresets(void) {
 	s32 numunlocked = 0;
 	s32 i;
 
@@ -4755,8 +4905,7 @@ s32 mpGetNumUnlockedPresets(void)
 	return numunlocked;
 }
 
-char *mpGetPresetNameBySlot(s32 slot)
-{
+char *mpGetPresetNameBySlot(s32 slot) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(g_MpPresets); i++) {
@@ -4794,11 +4943,11 @@ const char var7f1b8c9c[] = "SaveMultiGameFile : PakId=0x%x, FileId=0x%x\n";
 const char var7f1b8ccc[] = "SaveGame Result: %d   New GUID: %x\n";
 const char var7f1b8cf0[] = "LoadMultiGameFile : PakId=0x%x, FileId=0x%x\n";
 const char var7f1b8d20[] = "LoadGame Result: %d\n";
-const char var7f1b8d38[] = "GBCHead: Call to create head for slot %d (gbcheadobjs[slotno]=%x)\n";
+const char var7f1b8d38[] =
+    "GBCHead: Call to create head for slot %d (gbcheadobjs[slotno]=%x)\n";
 #endif // >= VERSION_NTSC_1_0
 
-void mpApplyConfig(struct mpconfigfull *config)
-{
+void mpApplyConfig(struct mpconfigfull *config) {
 	s32 i;
 	s32 j;
 	u16 chrslots;
@@ -4821,10 +4970,12 @@ void mpApplyConfig(struct mpconfigfull *config)
 		g_BotConfigsArray[i].type = config->config.simulants[i].type;
 
 		for (j = 0; j < MAX_PLAYERS; j++) {
-			g_MpSimulantDifficultiesPerNumPlayers[i][j] = config->config.simulants[i].difficulties[j];
+      g_MpSimulantDifficultiesPerNumPlayers[i][j] =
+          config->config.simulants[i].difficulties[j];
 		}
 
-		g_BotConfigsArray[i].difficulty = g_MpSimulantDifficultiesPerNumPlayers[i][0];
+    g_BotConfigsArray[i].difficulty =
+        g_MpSimulantDifficultiesPerNumPlayers[i][0];
 
 #if VERSION >= VERSION_NTSC_1_0
 		if (IS4MB()) {
@@ -4854,8 +5005,7 @@ void mpApplyConfig(struct mpconfigfull *config)
 	challengeRemoveForceUnlocks();
 }
 
-void mp0f18dec4(s32 slot)
-{
+void mp0f18dec4(s32 slot) {
 	struct mpconfigfull *config;
 	u8 buffer[0x1ca];
 	s32 confignum = 0;
@@ -4887,8 +5037,7 @@ void mp0f18dec4(s32 slot)
 #endif
 }
 
-static u64 packWeaponSetRandomFilters()
-{
+static u64 packWeaponSetRandomFilters() {
 	u64 packed = 0;
 	for (int i = 0; i < NUM_MPWEAPONS; ++i) {
 		packed |= g_MpWeaponSetRandomFilters[i] != 0 ? (1LL << i) : 0;
@@ -4897,8 +5046,7 @@ static u64 packWeaponSetRandomFilters()
 	return packed;
 }
 
-static void unpackWeaponSetRandomFilters(u64 packed)
-{
+static void unpackWeaponSetRandomFilters(u64 packed) {
 	for (int i = 0; i < NUM_MPWEAPONS; ++i) {
 		g_MpWeaponSetRandomFilters[i] = (packed & (1LL << i)) != 0;
 	}
@@ -5097,8 +5245,7 @@ void mpsetupfileGetOverview(char *arg0, char *filename, u16 *numsims,
 	*scenarionum = savebufferReadBits(&buffer, 3);
 }
 
-void func0f18e558(void)
-{
+void func0f18e558(void) {
 	s32 i;
 
 	for (i = 0; i < ARRAYCOUNT(var800acc28); i++) {
@@ -5106,7 +5253,866 @@ void func0f18e558(void)
 	}
 }
 
-struct modeldef *func0f18e57c(s32 index, s32 *headnum)
-{
+struct modeldef *func0f18e57c(s32 index, s32 *headnum) {
 	return var800acc28[index];
+}
+
+/*
+ * Profile operations for the fojOS profile manager (port/include/mpprofiles.h).
+ *
+ * mpplayerfileLoadWad / SaveWad only work through a seat's
+ * g_PlayerConfigsArray entry, and LoadWad also rewrites that seat's challenge
+ * state, so an unseated profile cannot be borrowed into a seat to be edited.
+ * These edit the file itself instead, which works because the start of the
+ * wad is fixed-width: the name is always 10 bytes (savebufferWriteString pads
+ * it), then 28 bits of play time, then the 7-bit head and body.
+ *
+ * Head and body also live in the profile's pd.ini section as name hashes,
+ * which outrank the 7-bit fields on load (mpProfileApplySlotHashes), so both
+ * are written. A vanilla head has no reservation name and hashes to 0, which
+ * leaves the 7-bit field in charge - that is why the file is written at all.
+ */
+
+#define MPPLAYERFILE_HEAD_BIT (MPPROFILE_NAME_MAX * 8 + 28)
+#define MPPLAYERFILE_BODY_BIT (MPPLAYERFILE_HEAD_BIT + 7)
+
+static u32 mpProfileReadBits(const u8 *data, s32 bit, s32 numbits) {
+  u32 value = 0;
+  s32 i;
+
+  for (i = 0; i < numbits; i++, bit++) {
+    value = (value << 1) | ((data[bit / 8] >> (7 - bit % 8)) & 1);
+  }
+
+  return value;
+}
+
+static void mpProfileWriteBits(u8 *data, s32 bit, s32 numbits, u32 value) {
+  s32 i;
+
+  for (i = numbits - 1; i >= 0; i--, bit++) {
+    const u8 mask = 1 << (7 - bit % 8);
+
+    if (value & (1u << i)) {
+      data[bit / 8] |= mask;
+    } else {
+      data[bit / 8] &= ~mask;
+    }
+  }
+}
+
+s32 mpProfileSeatOf(const struct fileguid *guid) {
+  struct fileguid g = *guid;
+
+  return mpPlayerGetIndexFromFileGuid(&g);
+}
+
+// The profile's g_ExtendedProfiles entry. A profile that has never been
+// loaded on this install has none; `create` makes one and registers its
+// pd.ini keys so they are written on the next save.
+static s32 mpProfileExtIndex(const struct fileguid *guid, bool create) {
+  struct fileguid g = *guid;
+  s32 index = getExtendedProfileIndexFromFileGuid(&g);
+
+  if (index < 0 && create) {
+    index = iniBindProfileProperties(&g, 1, -1);
+  }
+
+  return index;
+}
+
+// Back to defaults, keeping the entry and its registered keys. Used when a
+// file goes away or a new one arrives: fileids are reused, and a new profile
+// must not inherit a deleted one's head or operative from pd.ini.
+static void mpProfileExtReset(s32 index) {
+  struct fileguid guid;
+
+  if (index < 0 || index >= CONFIG_MAX_PROFILES) {
+    return;
+  }
+
+  guid = g_ExtendedProfiles[index].fileguid;
+  g_ExtendedProfiles[index] = (struct extplayerprofile)PLAYER_EXT_PROFILE_DEFAULT;
+  g_ExtendedProfiles[index].fileguid = guid;
+}
+
+/*
+ * A new wad with defaults - the fields mpPlayerSetDefaults gives a seat - and
+ * every counter at zero. Field for field the layout of mpplayerfileSaveWad
+ * above, which has to change in step with it.
+ */
+static void mpplayerfileWriteBlankWad(struct savebuffer *buffer, char *name) {
+  static const u8 statbits[] = {
+      20, // kills
+      20, // deaths
+      19, // gamesplayed
+      19, // gameswon
+      19, // gameslost
+      25, // distance
+      10, // accuracy
+      26, // damagedealt
+      26, // painreceived
+      20, // headshots
+      30, // ammoused
+      18, // accuracymedals
+      18, // headshotmedals
+      18, // killmastermedals
+      16, // survivormedals
+  };
+  struct fileguid noguid;
+  const s32 bodynum = MPBODY_DARK_COMBAT;
+  s32 i;
+
+  noguid.fileid = 0;
+  noguid.deviceserial = 0;
+
+  savebufferWriteString(buffer, name);
+  savebufferOr(buffer, 0, 28); // time
+  savebufferOr(buffer, mpGetMpheadnumByMpbodynum(bodynum), 7);
+  savebufferOr(buffer, bodynum, 7);
+  savebufferWriteGuid(buffer, &noguid);
+  savebufferOr(buffer, MPDISPLAYOPTION_RADAR | MPDISPLAYOPTION_HIGHLIGHTTEAMS, 8);
+
+  for (i = 0; i < ARRAYCOUNT(statbits); i++) {
+    savebufferOr(buffer, 0, statbits[i]);
+  }
+
+  savebufferOr(buffer, CONTROLMODE_11, 2);
+  savebufferOr(buffer,
+#ifdef PLATFORM_N64
+               OPTION_LOOKAHEAD
+#else
+               OPTION_FORWARDPITCH
+#endif
+                   | OPTION_SIGHTONSCREEN | OPTION_AUTOAIM |
+                   OPTION_AMMOONSCREEN | OPTION_SHOWGUNFUNCTION |
+                   OPTION_HEADROLL | OPTION_0100 | OPTION_ALWAYSSHOWTARGET |
+                   OPTION_SHOWZOOMRANGE,
+               12);
+
+  for (i = 0; i < ARRAYCOUNT(g_MpChallenges) * MAX_PLAYERS; i++) {
+    savebufferOr(buffer, 0, 1);
+  }
+
+  savebufferOr(buffer, 0, 35); // gunfuncs
+}
+
+s32 mpProfileCreateBlank(const char *name, struct fileguid *out) {
+  // A page from the controller pak pool, which makes room when it has none.
+  // The game pak takes no player saves.
+  const s8 device = pakFindDeviceForNewFile(PAKFILETYPE_MPPLAYER);
+  struct savebuffer buffer;
+  u32 fileids[1024];
+  s32 blankid = 0;
+  s32 numblank = 0;
+  s32 newfileid = 0;
+  char wadname[MPPROFILE_NAME_MAX + 1];
+  s32 i;
+
+  if (device < 0) {
+    return -2;
+  }
+
+  if (pakGetFileIdsByType(device, PAKFILETYPE_MPPLAYER, fileids) != 0) {
+    return -1;
+  }
+
+  // A never-written slot reads back as 10 (as filelist.c counts free
+  // spaces). One of them always has to stay free: _pakSaveAtGuid writes
+  // into a vacant file of the same type and then vacates the old one.
+  for (i = 0; fileids[i] != 0; i++) {
+    savebufferClear(&buffer);
+
+    if (pakReadBodyAtGuid(device, fileids[i], buffer.bytes, 0) == 10) {
+      if (blankid == 0) {
+        blankid = fileids[i];
+      }
+      numblank++;
+    }
+  }
+
+  if (numblank < 2) {
+    return -2;
+  }
+
+  snprintf(wadname, sizeof(wadname), "%s", name);
+  savebufferClear(&buffer);
+  mpplayerfileWriteBlankWad(&buffer, wadname);
+
+  if (pakSaveAtGuid(device, blankid, PAKFILETYPE_MPPLAYER, buffer.bytes, &newfileid, NULL) != 0) {
+    return -1;
+  }
+
+  out->fileid = newfileid ? newfileid : blankid;
+  out->deviceserial = pakGetSerial(device);
+
+  mpProfileExtReset(mpProfileExtIndex(out, true));
+  saveQueueMarkConfig();
+
+  return 0;
+}
+
+s32 mpProfileRename(const struct fileguid *guid, const char *name) {
+  struct savebuffer buffer;
+  char wadname[MPPROFILE_NAME_MAX + 1];
+  const s32 seat = mpProfileSeatOf(guid);
+  s32 device;
+  s32 newfileid = 0;
+
+  snprintf(wadname, sizeof(wadname), "%s", name);
+
+  if (seat >= 0) {
+    // the live name carries the trailing newline LoadWad gives it
+    snprintf(g_PlayerConfigsArray[seat].base.name,
+             sizeof(g_PlayerConfigsArray[seat].base.name), "%s\n", wadname);
+    mpProfileMarkDirty(seat);
+    return 0;
+  }
+
+  device = pakFindBySerial(guid->deviceserial);
+
+  if (device < 0) {
+    return -1;
+  }
+
+  savebufferClear(&buffer);
+
+  if (pakReadBodyAtGuid(device, guid->fileid, buffer.bytes, 0) != 0) {
+    return -1;
+  }
+
+  func0f0d5690(buffer.bytes, wadname);
+
+  // same fileid, so the pd.ini section key does not move
+  return pakSaveAtGuid(device, guid->fileid, PAKFILETYPE_MPPLAYER, buffer.bytes, &newfileid, NULL) == 0 ? 0 : -1;
+}
+
+s32 mpProfileDelete(const struct fileguid *guid) {
+  s32 device;
+
+  if (mpProfileSeatOf(guid) >= 0) {
+    return -1;
+  }
+
+  device = pakFindBySerial(guid->deviceserial);
+
+  if (device < 0 || pakDeleteFile(device, guid->fileid) != 0) {
+    return -2;
+  }
+
+  mpProfileExtReset(mpProfileExtIndex(guid, false));
+  saveQueueMarkConfig();
+
+  return 0;
+}
+
+/*
+ * Moving a profile to another pak.
+ *
+ * Copy, verify, flush; then remove the original, flush again. A journal
+ * names the move from before the first flush to after the second, so a crash
+ * anywhere in between is finished at the next boot (mpProfileMoveTick)
+ * rather than leaving two copies, or none: the copy is only trusted if it
+ * reads back with the original's hash, and the original is only removed if
+ * it still has it. Catherine's rule (c-pak-pages, 2026-10-08): move-only,
+ * never both copies, never neither.
+ *
+ * The profile's pd.ini sections ([MpPlayer.<serial>-<fileid>] and the ones
+ * below it) are renamed in place to the new guid, so its head and body
+ * hashes, operative, Game options and binds go with it.
+ */
+#define MPPROFILE_MOVE_JOURNAL "$S/profilemove.txt"
+
+/*
+ * The device a profile's pak is on. The game pak first: it is never
+ * PAKTYPE_MEMORY, so pakFindMountedBySerial (mempakIsReady) does not see
+ * it, and pakFindBySerial would go looking for a page with its serial.
+ */
+static s8 mpProfileDevice(s32 serial) {
+  if (serial == pakGetSerial(SAVEDEVICE_GAMEPAK) && g_Paks[SAVEDEVICE_GAMEPAK].state == PAKSTATE_READY) {
+    return SAVEDEVICE_GAMEPAK;
+  }
+
+  return pakFindBySerial(serial);
+}
+
+static u32 mpProfileBodyHash(const u8 *bytes, s32 len) {
+  u32 hash = 2166136261u;
+  s32 i;
+
+  for (i = 0; i < len; i++) {
+    hash = (hash ^ bytes[i]) * 16777619u;
+  }
+
+  return hash;
+}
+
+static bool mpProfileMoveJournal(const struct fileguid *src, const struct fileguid *dst, u32 hash) {
+  FILE *f = fsFileOpenWriteAtomic(MPPROFILE_MOVE_JOURNAL);
+
+  if (!f) {
+    return false;
+  }
+
+  if (src) {
+    fprintf(f, "move %x %x %x %x %08x\n", src->deviceserial, src->fileid, dst->deviceserial, dst->fileid, hash);
+  } else {
+    fprintf(f, "idle\n");
+  }
+
+  return fsFileCommitAtomic(f, MPPROFILE_MOVE_JOURNAL) != 0;
+}
+
+// the profile's body, read into a cleared buffer so its hash is stable
+static s32 mpProfileReadBody(const struct fileguid *guid, struct savebuffer *buffer, u32 *hash) {
+  const s8 device = mpProfileDevice(guid->deviceserial);
+
+  if (device < 0) {
+    return -1;
+  }
+
+  savebufferClear(buffer);
+
+  if (pakReadBodyAtGuid(device, guid->fileid, buffer->bytes, 0) != 0) {
+    return -1;
+  }
+
+  *hash = mpProfileBodyHash(buffer->bytes, sizeof(buffer->bytes));
+
+  return 0;
+}
+
+// the second half: the original goes, the pd.ini sections follow the copy
+static void mpProfileMoveFinish(const struct fileguid *src, const struct fileguid *dst, u32 hash) {
+  struct savebuffer buffer;
+  char oldsec[32];
+  char newsec[32];
+  u32 srchash;
+  s32 index;
+  s8 device;
+
+  if (mpProfileReadBody(src, &buffer, &srchash) == 0 && srchash == hash) {
+    device = mpProfileDevice(src->deviceserial);
+
+    if (device < 0 || !pakDeleteFile(device, src->fileid)) {
+      sysLogPrintf(LOG_WARNING, "profile move: could not remove %x-%x; it stays as a second copy",
+                   src->deviceserial, src->fileid);
+    }
+  }
+
+  // an entry left over from an earlier profile with the new guid would win
+  // lookups over the moved one
+  index = getExtendedProfileIndexFromFileGuid(dst);
+
+  if (index >= 0) {
+    g_ExtendedProfiles[index].fileguid.fileid = 0;
+    g_ExtendedProfiles[index].fileguid.deviceserial = 0;
+  }
+
+  snprintf(oldsec, sizeof(oldsec), "MpPlayer.%x-%x", src->deviceserial, src->fileid);
+  snprintf(newsec, sizeof(newsec), "MpPlayer.%x-%x", dst->deviceserial, dst->fileid);
+  configRenameSection(oldsec, newsec);
+
+  index = getExtendedProfileIndexFromFileGuid(src);
+
+  if (index >= 0) {
+    g_ExtendedProfiles[index].fileguid = *dst;
+  }
+
+  saveQueueMarkConfig();
+  saveQueueFlush();
+}
+
+s32 mpProfileMove(const struct fileguid *guid, s32 dstserial, struct fileguid *out) {
+  struct savebuffer buffer;
+  struct savebuffer check;
+  struct fileguid dst;
+  u32 fileids[1024];
+  u32 hash;
+  u32 checkhash;
+  s32 blankid = 0;
+  s32 numblank = 0;
+  s32 newfileid = 0;
+  s32 readonly = 0;
+  char label[64];
+  s8 device;
+  s32 i;
+
+  if (!guid || !guid->fileid || guid->deviceserial == 0xFFFF
+      || (dstserial <= 0 && dstserial != MPPROFILE_PAK_NEW) || dstserial == guid->deviceserial) {
+    return MPPROFILE_MOVE_BADARGS;
+  }
+
+  if (mpProfileSeatOf(guid) >= 0) {
+    return MPPROFILE_MOVE_SEATED;
+  }
+
+  if (saveQueueIsDirty()) {
+    return MPPROFILE_MOVE_UNSAVED;
+  }
+
+  // a read-only pak can neither take the copy nor give the original up
+  if ((mpkPageInfoBySerial(guid->deviceserial, label, sizeof(label), &readonly) && readonly)
+      || (mpkPageInfoBySerial(dstserial, label, sizeof(label), &readonly) && readonly)) {
+    return MPPROFILE_MOVE_READONLY;
+  }
+
+  if (mpProfileReadBody(guid, &buffer, &hash) != 0) {
+    return MPPROFILE_MOVE_PAKERROR;
+  }
+
+  // the adder slot: an empty page, brought up now that the body is in hand
+  if (dstserial == MPPROFILE_PAK_NEW) {
+    dstserial = pakAddPage();
+
+    if (dstserial <= 0) {
+      return MPPROFILE_MOVE_NOPAGE;
+    }
+  }
+
+  // mounting the destination may take the source's channel; the body is in
+  // hand, and the source is found again by serial when it is removed
+  device = mpProfileDevice(dstserial);
+
+  if (device < 0 || pakGetFileIdsByType(device, PAKFILETYPE_MPPLAYER, fileids) != 0) {
+    return MPPROFILE_MOVE_PAKERROR;
+  }
+
+  // as in mpProfileCreateBlank: a never-written slot reads back as 10, and
+  // one has to stay free for _pakSaveAtGuid
+  for (i = 0; fileids[i] != 0; i++) {
+    savebufferClear(&check);
+
+    if (pakReadBodyAtGuid(device, fileids[i], check.bytes, 0) == 10) {
+      if (blankid == 0) {
+        blankid = fileids[i];
+      }
+      numblank++;
+    }
+  }
+
+  if (numblank < 2) {
+    return MPPROFILE_MOVE_FULL;
+  }
+
+  if (pakSaveAtGuid(device, blankid, PAKFILETYPE_MPPLAYER, buffer.bytes, &newfileid, NULL) != 0) {
+    return MPPROFILE_MOVE_PAKERROR;
+  }
+
+  dst.fileid = newfileid ? newfileid : blankid;
+  dst.deviceserial = dstserial;
+
+  if (mpProfileReadBody(&dst, &check, &checkhash) != 0 || checkhash != hash) {
+    sysLogPrintf(LOG_ERROR, "profile move: the copy at %x-%x did not read back; original kept",
+                 dst.deviceserial, dst.fileid);
+    device = mpProfileDevice(dstserial);
+    if (device >= 0) {
+      pakDeleteFile(device, dst.fileid);
+    }
+    saveQueueFlush();
+    return MPPROFILE_MOVE_PAKERROR;
+  }
+
+  if (!mpProfileMoveJournal(guid, &dst, hash)) {
+    // without the journal a crash could leave two copies; do not go on
+    device = mpProfileDevice(dstserial);
+    if (device >= 0) {
+      pakDeleteFile(device, dst.fileid);
+    }
+    saveQueueFlush();
+    return MPPROFILE_MOVE_PAKERROR;
+  }
+
+  // the copy is on disk before the original is touched
+  saveQueueFlush();
+
+  mpProfileMoveFinish(guid, &dst, hash);
+  mpProfileMoveJournal(NULL, NULL, 0);
+
+  sysLogPrintf(LOG_NOTE, "profile move: %x-%x is now %x-%x", guid->deviceserial, guid->fileid,
+               dst.deviceserial, dst.fileid);
+
+  if (out) {
+    *out = dst;
+  }
+
+  return MPPROFILE_MOVE_OK;
+}
+
+/*
+ * A move the last session did not finish. Called every frame from the save
+ * queue; reads the journal once, and once the game pak is up (the pages
+ * mount on demand) either finishes the move or drops it.
+ */
+void mpProfileMoveTick(void) {
+  static s32 state = 0; // 0 unread, 1 waiting for the paks, 2 nothing to do
+  static struct fileguid src;
+  static struct fileguid dst;
+  static u32 hash;
+  struct savebuffer buffer;
+  u32 dsthash;
+
+  if (state == 2) {
+    return;
+  }
+
+  if (state == 0) {
+    FILE *f = fsFileOpenRead(MPPROFILE_MOVE_JOURNAL);
+    u32 a, b, c, d;
+
+    state = 2;
+
+    if (f) {
+      if (fscanf(f, "move %x %x %x %x %x", &a, &b, &c, &d, &hash) == 5) {
+        src.deviceserial = a;
+        src.fileid = b;
+        dst.deviceserial = c;
+        dst.fileid = d;
+        state = 1;
+      }
+      fclose(f);
+    }
+
+    if (state == 2) {
+      return;
+    }
+  }
+
+  if (g_Paks[SAVEDEVICE_GAMEPAK].state != PAKSTATE_READY || saveQueueIsDirty()) {
+    return;
+  }
+
+  state = 2;
+
+  if (mpProfileReadBody(&dst, &buffer, &dsthash) == 0 && dsthash == hash) {
+    sysLogPrintf(LOG_NOTE, "profile move: finishing %x-%x -> %x-%x from the last session",
+                 src.deviceserial, src.fileid, dst.deviceserial, dst.fileid);
+    mpProfileMoveFinish(&src, &dst, hash);
+  } else {
+    // the copy never made it to disk; the original was never touched
+    sysLogPrintf(LOG_NOTE, "profile move: %x-%x -> %x-%x did not get as far as the copy; original kept",
+                 src.deviceserial, src.fileid, dst.deviceserial, dst.fileid);
+  }
+
+  mpProfileMoveJournal(NULL, NULL, 0);
+}
+
+s32 mpProfileGetHeadBody(const struct fileguid *guid, s32 *head, s32 *body) {
+  struct savebuffer buffer;
+  const s32 seat = mpProfileSeatOf(guid);
+  s32 device;
+  s32 index;
+  s32 slot;
+
+  if (seat >= 0) {
+    *head = g_PlayerConfigsArray[seat].base.mpheadnum;
+    *body = g_PlayerConfigsArray[seat].base.mpbodynum;
+    return 0;
+  }
+
+  device = pakFindBySerial(guid->deviceserial);
+  savebufferClear(&buffer);
+
+  if (device < 0 || pakReadBodyAtGuid(device, guid->fileid, buffer.bytes, 0) != 0) {
+    return -1;
+  }
+
+  *head = mpProfileReadBits(buffer.bytes, MPPLAYERFILE_HEAD_BIT, 7);
+  *body = mpProfileReadBits(buffer.bytes, MPPLAYERFILE_BODY_BIT, 7);
+
+  // the same precedence a load applies
+  index = mpProfileExtIndex(guid, false);
+
+  if (index >= 0) {
+    slot = modHeadSlotForHash((u32)g_ExtendedProfiles[index].headnamehash_prop.s32);
+    if (slot >= 0) {
+      *head = slot;
+    }
+
+    slot = modBodySlotForHash((u32)g_ExtendedProfiles[index].bodynamehash_prop.s32);
+    if (slot >= 0) {
+      *body = slot;
+    }
+  }
+
+  return 0;
+}
+
+s32 mpProfileSetHeadBody(const struct fileguid *guid, s32 head, s32 body) {
+  struct savebuffer buffer;
+  const s32 seat = mpProfileSeatOf(guid);
+  s32 device;
+  s32 index;
+  s32 newfileid = 0;
+
+  if (head < 0 || head >= mpGetNumHeads() || body < 0 || body >= (s32)mpGetNumBodies()) {
+    return -1;
+  }
+
+  if (seat >= 0) {
+    // what character select does; the flush stores the hashes
+    g_PlayerConfigsArray[seat].base.mpheadnum = head;
+    g_PlayerConfigsArray[seat].base.mpbodynum = body;
+    mpProfileMarkDirty(seat);
+    return 0;
+  }
+
+  device = pakFindBySerial(guid->deviceserial);
+  savebufferClear(&buffer);
+
+  if (device < 0 || pakReadBodyAtGuid(device, guid->fileid, buffer.bytes, 0) != 0) {
+    return -1;
+  }
+
+  // the 7-bit fields truncate exactly as mpplayerfileSaveWad does
+  mpProfileWriteBits(buffer.bytes, MPPLAYERFILE_HEAD_BIT, 7, head & 0x7f);
+  mpProfileWriteBits(buffer.bytes, MPPLAYERFILE_BODY_BIT, 7, body & 0x7f);
+
+  if (pakSaveAtGuid(device, guid->fileid, PAKFILETYPE_MPPLAYER, buffer.bytes, &newfileid, NULL) != 0) {
+    return -1;
+  }
+
+  index = mpProfileExtIndex(guid, true);
+
+  if (index >= 0) {
+    g_ExtendedProfiles[index].headnamehash_prop.s32 = (s32)modSlotNameHash(modHeadSlotName(head));
+    g_ExtendedProfiles[index].bodynamehash_prop.s32 = (s32)modSlotNameHash(modBodySlotName(body));
+  }
+
+  saveQueueMarkConfig();
+
+  return 0;
+}
+
+/*
+ * Friends of Joanna: the operative a profile plays as. Stored the way the
+ * FoJo carousel (mainmenu.c) stores it - the seat's teamagentindex plus the
+ * TeamAgentIndex property in the profile's pd.ini section.
+ */
+s32 mpProfileGetOperative(const struct fileguid *guid) {
+  const s32 seat = mpProfileSeatOf(guid);
+  s32 index;
+
+  if (seat >= 0) {
+    return g_PlayerConfigsArray[seat].teamagentindex;
+  }
+
+  index = mpProfileExtIndex(guid, false);
+
+  return index >= 0 ? mpProfileOperative(index) : -1;
+}
+
+s32 mpProfileSetOperative(const struct fileguid *guid, s32 operative) {
+  const s32 seat = mpProfileSeatOf(guid);
+  s32 index;
+
+  if (seat >= 0) {
+    g_PlayerConfigsArray[seat].teamagentindex = operative;
+
+    if (g_PlayerConfigsArray[seat].configindex >= 0) {
+      mpProfileStoreOperative(g_PlayerConfigsArray[seat].configindex, operative);
+    }
+
+    mpProfileMarkDirty(seat);
+    return 0;
+  }
+
+  index = mpProfileExtIndex(guid, true);
+
+  if (index < 0) {
+    return -1;
+  }
+
+  mpProfileStoreOperative(index, operative);
+  saveQueueMarkConfig();
+
+  return 0;
+}
+
+/*
+ * Seating a profile, and taking it back out.
+ *
+ * The save queue's dirty bit is per SEAT (g_MpProfileDirty), not per
+ * profile. A swap that left the bit to the next flush would commit whoever
+ * is sitting there by then - the incoming profile - and the outgoing one's
+ * unflushed edits would go nowhere. So the outgoing profile is written here,
+ * on the spot, and the bit cleared. "Written" means into the pak image in
+ * RAM (the EEPROM shadow or the controller pak page); the disk write is
+ * still the queue's, at the next idle frame, like every other save.
+ *
+ * Seats only change between missions: the end of a match or mission saves
+ * whichever profile is seated, so a swap under a live player would hand
+ * their stats to someone else. Mid-mission joins and drops are hot join's
+ * (hotjoin.c), which seats a free slot and rolls a leaver's stats up.
+ */
+
+extern s32 g_MainChangeToStageNum;
+void updatePlayerNames();
+void hotjoinInvalidateProfiles(void);
+
+s32 mpProfileSeatsLocked(void) {
+  if (g_Vars.mplayerisrunning || g_MainChangeToStageNum >= 0) {
+    return 1;
+  }
+
+  return g_Vars.stagenum != STAGE_CITRAINING && g_Vars.stagenum != STAGE_TITLE &&
+         g_Vars.stagenum != STAGE_4MBMENU;
+}
+
+static bool mpProfileSeatHasFile(s32 seat) {
+  const struct fileguid *guid = &g_PlayerConfigsArray[seat].fileguid;
+
+  return (guid->fileid || guid->deviceserial) && guid->deviceserial != 0xFFFF;
+}
+
+// The seat's profile, written to its pak image as it stands. Leaves the
+// profile seated. -1 if its pak cannot be found or the write failed.
+static s32 mpProfileCommitSeat(s32 seat) {
+  const struct fileguid *guid = &g_PlayerConfigsArray[seat].fileguid;
+  s32 device;
+
+  // the pd.ini half: head and body by name, for any profile with a section
+  mpProfileFlushSlotHashes(seat);
+
+  if (!mpProfileSeatHasFile(seat)) {
+    g_MpProfileDirty[seat] = 0;
+    return 0;
+  }
+
+  // The page is pinned while the profile is seated, so this finds it
+  // mounted; if something moved it, pakFindBySerial mounts it again.
+  device = pakFindBySerial(guid->deviceserial);
+
+  if (device < 0) {
+    sysLogPrintf(LOG_ERROR, "seat %d: pak %x for %x not found, not saved", seat + 1,
+                 guid->deviceserial, guid->fileid);
+    return -1;
+  }
+
+  if (mpplayerfileSave(seat, device, guid->fileid, guid->deviceserial) != 0) {
+    sysLogPrintf(LOG_ERROR, "seat %d: save of %x-%x failed (pak error %d)", seat + 1,
+                 guid->deviceserial, guid->fileid, g_FilemgrLastPakError);
+    return -1;
+  }
+
+  g_MpProfileDirty[seat] = 0;
+  return 0;
+}
+
+// Load a profile into an empty seat, the same sequence the DefaultProfile
+// loader and hot join run, with the target seat on both sides of the ini
+// registration.
+static s32 mpProfileLoadIntoSeat(const struct fileguid *guid, s32 seat) {
+  const s32 device = pakFindBySerial(guid->deviceserial);
+
+  if (device < 0) {
+    return -1;
+  }
+
+  if (mpplayerfileLoad(seat, device, guid->fileid, guid->deviceserial) != 0) {
+    // mpplayerfileLoad only binds the guid on success, but the wad may be
+    // half read; put the seat back to a clean default
+    mpPlayerSetDefaults(seat, true);
+    return -1;
+  }
+
+  iniProcessPendingProfiles();
+  iniRegisterPlayerSave(&g_PlayerConfigsArray[seat].fileguid, 1, seat);
+
+  // a fresh load is what is on the pak already
+  g_MpProfileDirty[seat] = 0;
+  return 0;
+}
+
+s32 mpProfileUnseat(s32 seat) {
+  if (seat < 0 || seat >= MAX_PLAYERS) {
+    return MPPROFILE_SEAT_BADARGS;
+  }
+
+  if (mpProfileSeatsLocked()) {
+    return MPPROFILE_SEAT_LOCKED;
+  }
+
+  if (!mpProfileSeatHasFile(seat)) {
+    return MPPROFILE_SEAT_OK;
+  }
+
+  // nothing is released until it is safely written
+  if (mpProfileCommitSeat(seat) != 0) {
+    return MPPROFILE_SEAT_PAKERROR;
+  }
+
+  // back to the seat's stand-in: detaches the profile's pd.ini keys, which
+  // keep their values for the config write the mark below asks for
+  mpPlayerSetDefaults(seat, true);
+  g_MpProfileDirty[seat] = 0;
+  updatePlayerNames();
+  hotjoinInvalidateProfiles();
+  saveQueueMarkConfig();
+
+  return MPPROFILE_SEAT_OK;
+}
+
+s32 mpProfileSeat(const struct fileguid *guid, s32 seat) {
+  struct fileguid prev;
+  bool hadprev;
+  s32 other;
+  s32 ret;
+
+  if (seat < 0 || seat >= MAX_PLAYERS || !guid || (!guid->fileid && !guid->deviceserial) ||
+      guid->deviceserial == 0xFFFF) {
+    return MPPROFILE_SEAT_BADARGS;
+  }
+
+  if (mpProfileSeatsLocked()) {
+    return MPPROFILE_SEAT_LOCKED;
+  }
+
+  other = mpProfileSeatOf(guid);
+
+  if (other == seat) {
+    return MPPROFILE_SEAT_OK;
+  }
+
+  // Two seats on one file would each save over the other. Moving it is a
+  // separate call (unseat there, seat here), not something to do silently.
+  if (other >= 0) {
+    return MPPROFILE_SEAT_ELSEWHERE;
+  }
+
+  prev = g_PlayerConfigsArray[seat].fileguid;
+  hadprev = mpProfileSeatHasFile(seat);
+
+  // Out before in: the outgoing profile's page stays pinned while it is
+  // seated, and with four seats on four pages nothing else could mount.
+  ret = mpProfileUnseat(seat);
+
+  if (ret != MPPROFILE_SEAT_OK) {
+    return ret;
+  }
+
+  if (mpProfileLoadIntoSeat(guid, seat) != 0) {
+    sysLogPrintf(LOG_ERROR, "seat %d: load of %x-%x failed", seat + 1, guid->deviceserial,
+                 guid->fileid);
+
+    // Leave the seat as it was. The outgoing profile was just written, so
+    // this reads back exactly what it had.
+    if (hadprev && mpProfileLoadIntoSeat(&prev, seat) != 0) {
+      sysLogPrintf(LOG_ERROR, "seat %d: could not put %x-%x back either", seat + 1,
+                   prev.deviceserial, prev.fileid);
+    }
+
+    updatePlayerNames();
+    hotjoinInvalidateProfiles();
+    saveQueueMarkConfig();
+    return MPPROFILE_SEAT_PAKERROR;
+  }
+
+  updatePlayerNames();
+  hotjoinInvalidateProfiles();
+  saveQueueMarkConfig();
+
+  sysLogPrintf(LOG_NOTE, "seat %d: %x-%x seated", seat + 1, guid->deviceserial, guid->fileid);
+
+  return MPPROFILE_SEAT_OK;
 }

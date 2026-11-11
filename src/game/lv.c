@@ -393,6 +393,11 @@ void lvReset(s32 stagenum)
 
 	g_Vars.restartlevel = false;
 	g_Vars.aibuddiesspawned = false;
+
+#ifndef PLATFORM_N64
+	g_JointScaleChr = NULL;
+#endif
+
 	g_Vars.totalkills = 0;
 	g_Vars.antiheadnum = -1;
 	g_Vars.antibodynum = -1;
@@ -1352,10 +1357,27 @@ Gfx *lvRender(Gfx *gdl)
 				player = g_Vars.currentplayer;
 				chr = player->prop->chr;
 
+				// fojo: vanilla also required !training, which hid the blur inside
+				// the three CI exercises. that is backwards -- chraction.c:4327
+				// refuses damage to the player at CITRAINING while training is
+				// false, so an exercise is the only place at the institute where
+				// you can be drugged at all, and it was the only place the effect
+				// was hidden. the institute is in scope, so show it there too.
 				if (chr->blurdrugamount > 0
-						&& !g_Vars.currentplayer->invincible
-						&& !g_Vars.currentplayer->training) {
-					bluramount = (chr->blurdrugamount * 130) / TICKS(5000) + 100;
+						&& !g_Vars.currentplayer->invincible) {
+					// fojo: the 100 is a constant slab -- vanilla switches it on the
+					// frame the counter leaves zero and drops all of it the frame the
+					// counter reaches zero, so 39% of the effect appears and vanishes
+					// with no transition. ramp it over the last stretch instead.
+					// identical to vanilla above the window, and blurdrugamount is
+					// untouched, so every gameplay threshold keeps its exact timing.
+					u32 floor = 100;
+
+					if (chr->blurdrugamount < TICKS(500)) {
+						floor = (100 * chr->blurdrugamount) / TICKS(500);
+					}
+
+					bluramount = (chr->blurdrugamount * 130) / TICKS(5000) + floor;
 
 					if (bluramount > 230) {
 						bluramount = 230;
@@ -1456,13 +1478,28 @@ Gfx *lvRender(Gfx *gdl)
 
 				gdl = viRenderViewportEdges(gdl);
 				gdl = skyRender(gdl);
+				PROF_BEGIN(PROF_Z_BGTICK);
 				bgTick();
+				PROF_END();
+				PROF_BEGIN(PROF_Z_LIGHTSTICK);
 				lightsTick();
+				PROF_END();
+				PROF_BEGIN(PROF_Z_PROPSTICK);
 				propsTickPlayer(islastplayer);
+				PROF_END();
+				PROF_BEGIN(PROF_Z_SCENARIOTICK);
 				scenarioTickChr(NULL);
+				PROF_END();
+				PROF_BEGIN(PROF_Z_PROPSSORT);
 				propsSort();
+				PROF_COUNT(PROF_Z_PROPSSORT, g_Vars.numonscreenprops);
+				PROF_END();
+				PROF_BEGIN(PROF_Z_AUTOAIM);
 				autoaimTick();
+				PROF_END();
+				PROF_BEGIN(PROF_Z_HANDSATTACK);
 				handsTickAttack();
+				PROF_END();
 
 #ifndef PLATFORM_N64
 				// glares calculated earlier on PC, before prop matrices turn into garbage
@@ -1470,6 +1507,7 @@ Gfx *lvRender(Gfx *gdl)
 #endif
 
 				// Calculate lookingatprop
+				PROF_BEGIN(PROF_Z_LOOKINGAT);
 				if (PLAYERCOUNT() == 1
 						|| g_Vars.currentcoopplayernum >= 0
 						|| g_Vars.currentantiplayernum >= 0
@@ -1568,7 +1606,10 @@ Gfx *lvRender(Gfx *gdl)
 					}
 				}
 
+				PROF_END();
+
 				// Handle opening doors and reloading
+				PROF_BEGIN(PROF_Z_INTERACT);
 				if (g_Vars.currentplayer->bondactivateorreload & JO_ACTION_ACTIVATE) {
 					if (!currentPlayerInteract(false)) {
 #ifndef PLATFORM_N64
@@ -1596,10 +1637,20 @@ Gfx *lvRender(Gfx *gdl)
 				}
 
 				propsTestForPickup();
+				PROF_END();
 
+				PROF_BEGIN(PROF_Z_BGRENDER);
 				gdl = bgRender(gdl);
+				PROF_END();
+#ifndef PLATFORM_N64
+				// editor: the collision tiles as geometry (tilesrender.c),
+				// z-tested against whatever bg there is
+				gdl = tilesRender(gdl);
+#endif
 				chr0f028498(var80075d68 == 15 || g_AnimHostEnabled);
+				PROF_BEGIN(PROF_Z_BEAMS);
 				gdl = propsRenderBeams(gdl);
+				PROF_END();
 				gdl = shardsRender(gdl);
 				gdl = sparksRender(gdl);
 				gdl = weatherRender(gdl);
@@ -1608,19 +1659,13 @@ Gfx *lvRender(Gfx *gdl)
 					gdl = nbombsRender(gdl);
 				}
 
-				if (var80075d60 == 2) {
+				PROF_BEGIN(PROF_Z_HUD);
 					gdl = playerRenderHud(gdl);
+				PROF_END();
 
 #ifdef DEBUG
 					gdl = lvRenderManPosIfEnabled(gdl);
 #endif
-				} else {
-					gdl = boltbeamsRender(gdl);
-
-					if (g_Vars.currentplayer->visionmode != VISIONMODE_XRAY) {
-						gdl = bgRenderArtifacts(gdl);
-					}
-				}
 
 				if (g_DebugScreenshotRgb <= 0) {
 					static struct sndstate *g_CutsceneStaticAudioHandle = NULL;
@@ -2363,6 +2408,13 @@ void lvTick(void)
 	s32 i;
 
 	lvCheckPauseStateChanged();
+
+#ifndef PLATFORM_N64
+	// the pose diary, once a second while a cutscene plays
+	if (g_Vars.tickmode == TICKMODE_CUTSCENE && g_Vars.lvframe60 % 60 == 0 && g_Vars.lvupdate60 > 0) {
+		playerProfPoses();
+	}
+#endif
 
 #if VERSION >= VERSION_NTSC_1_0
 	if (g_Vars.pakstocheck) {

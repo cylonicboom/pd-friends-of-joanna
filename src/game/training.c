@@ -2349,10 +2349,61 @@ void frIncrementNumShots(void)
 	g_FrData.numshotssincetopup++;
 }
 
-bool ciIsChrBioUnlocked(u32 bodynum)
+// Cached MpHeads slot indices for FoJo female heads. Filled in by
+// fojoInitChrBioCharacters() once modconfig.txt has registered them;
+// stays -1 if the active mod set doesn't include a given head, in which
+// case the corresponding g_ChrBioCharacters entry will fall through to
+// the default Joanna bio.
+static s32 g_FojoMpHeadMikado = -1;
+static s32 g_FojoMpHeadPoplin = -1;
+static s32 g_FojoMpHeadCalico = -1;
+static s32 g_FojoMpHeadWillow = -1;
+
+static struct biocharid g_ChrBioCharacters[] = {
+	{ BODY_DARK_COMBAT, MPHEAD_DARK_COMBAT }, // Joanna Dark
+	{ BODY_DARK_COMBAT, MPHEAD_VD },           // Velvet Dark
+	{ BODY_DARK_COMBAT, -1 },                  // Mikado Dark (resolved at runtime)
+	{ BODY_DARK_COMBAT, -1 },                  // Poplin Dark (resolved at runtime)
+	{ BODY_DARK_COMBAT, -1 },                  // Calico Dark (resolved at runtime)
+	{ BODY_DARK_COMBAT, -1 },                  // Willow Dark (resolved at runtime)
+	{ BODY_JONATHAN,    -1 },
+	{ BODY_CARRINGTON,  -1 },
+	{ BODY_CASSANDRA,   -1 },
+	{ BODY_TRENT,       -1 },
+	{ BODY_DRCAROLL,    -1 },
+	{ BODY_THEKING,     -1 },
+	{ BODY_MRBLONDE,    -1 },
+	{ BODY_PRESIDENT,   -1 },
+};
+
+void fojoInitChrBioCharacters(void)
 {
-	switch (bodynum) {
+	if (romsourceIsMounted("jpn")){
+		g_FojoMpHeadMikado = modLookupHeadByName("head_mikado");
+	} else {
+		g_FojoMpHeadMikado = -1;
+	}
+	g_ChrBioCharacters[2].mpheadnum = g_FojoMpHeadMikado;
+
+	g_FojoMpHeadPoplin = modLookupHeadByName("head_foslerfer");
+	g_FojoMpHeadCalico = modLookupHeadByName("head_catherine");
+	g_FojoMpHeadWillow = modLookupHeadByName("head_willow");
+
+	g_ChrBioCharacters[3].mpheadnum = g_FojoMpHeadPoplin;
+	g_ChrBioCharacters[4].mpheadnum = g_FojoMpHeadCalico;
+	g_ChrBioCharacters[5].mpheadnum = g_FojoMpHeadWillow;
+}
+
+static bool ciIsBioCharUnlocked(struct biocharid *ch)
+{
+	switch (ch->bodynum) {
 	case BODY_DARK_COMBAT:
+		// Joanna has a built-in bio. Any other head on her body is listed
+		// only if a mounted mod gives it one, so a roster entry whose mod is
+		// not mounted drops out instead of showing Joanna's bio.
+		if (ch->mpheadnum == -1) return false;
+		if (ch->mpheadnum == MPHEAD_DARK_COMBAT) return true;
+		return modChrBioForMpHead(ch->mpheadnum) != NULL;
 	case BODY_CARRINGTON:
 		return true;
 	case BODY_CASSANDRA:
@@ -2374,41 +2425,58 @@ bool ciIsChrBioUnlocked(u32 bodynum)
 	return false;
 }
 
+bool ciIsChrBioUnlocked(u32 bodynum)
+{
+	struct biocharid ch = { bodynum, -1 };
+	return ciIsBioCharUnlocked(&ch);
+}
+
 u8 g_ChrBioSlot = 0;
 
-struct chrbio *ciGetChrBioByBodynum(u32 bodynum)
+struct chrbio *ciGetChrBio(struct biocharid *ch)
 {
 #ifdef AVOID_UB
 	static
 #endif
 	struct chrbio bios[] = {
-		// name, race, age, profile
+		// name, race, age, profile, flags
 #if VERSION >= VERSION_PAL_BETA
-		/*0*/ { L_DISH_125, L_DISH_126, L_DISH_127, L_DISH_128 }, // Joanna Dark
-		/*1*/ { L_DISH_129, L_DISH_130, L_DISH_131, L_DISH_132 }, // Jonathan
-		/*2*/ { L_DISH_133, L_DISH_134, L_DISH_135, L_DISH_136 }, // Daniel Carrington
-		/*3*/ { L_DISH_137, L_DISH_138, L_DISH_139, L_DISH_140 }, // Cassandra De Vries
-		/*4*/ { L_DISH_141, L_DISH_142, L_DISH_143, L_DISH_144 }, // Trent Easton
-		/*5*/ { L_DISH_145, L_DISH_146, L_DISH_147, L_DISH_148 }, // Dr. Caroll
-		/*6*/ { L_DISH_149, L_DISH_150, L_DISH_151, L_DISH_152 }, // Elvis
-		/*7*/ { L_DISH_153, L_DISH_154, L_DISH_155, L_DISH_156 }, // Mr. Blonde
-		/*8*/ { L_DISH_157, L_DISH_158, L_DISH_159, L_DISH_160 }, // Mr. Blonde (repeat)
-		/*9*/ { L_DISH_161, L_DISH_162, L_DISH_163, L_DISH_164 }, // The U.S. President
+		/*0*/ { L_DISH_125, L_DISH_126, L_DISH_127, L_DISH_128, 0 }, // Joanna Dark
+		/*1*/ { L_DISH_129, L_DISH_130, L_DISH_131, L_DISH_132, 0 }, // Jonathan
+		/*2*/ { L_DISH_133, L_DISH_134, L_DISH_135, L_DISH_136, 0 }, // Daniel Carrington
+		/*3*/ { L_DISH_137, L_DISH_138, L_DISH_139, L_DISH_140, 0 }, // Cassandra De Vries
+		/*4*/ { L_DISH_141, L_DISH_142, L_DISH_143, L_DISH_144, 0 }, // Trent Easton
+		/*5*/ { L_DISH_145, L_DISH_146, L_DISH_147, L_DISH_148, 0 }, // Dr. Caroll
+		/*6*/ { L_DISH_149, L_DISH_150, L_DISH_151, L_DISH_152, 0 }, // Elvis
+		/*7*/ { L_DISH_153, L_DISH_154, L_DISH_155, L_DISH_156, 0 }, // Mr. Blonde
+		/*8*/ { L_DISH_157, L_DISH_158, L_DISH_159, L_DISH_160, 0 }, // Mr. Blonde (repeat)
+		/*9*/ { L_DISH_161, L_DISH_162, L_DISH_163, L_DISH_164, 0 }, // The U.S. President
 #else
-		/*0*/ { L_MISC_219, L_MISC_220, L_MISC_221, L_MISC_222 }, // Joanna Dark
-		/*1*/ { L_MISC_223, L_MISC_224, L_MISC_225, L_MISC_226 }, // Jonathan
-		/*2*/ { L_MISC_227, L_MISC_228, L_MISC_229, L_MISC_230 }, // Daniel Carrington
-		/*3*/ { L_MISC_231, L_MISC_232, L_MISC_233, L_MISC_234 }, // Cassandra De Vries
-		/*4*/ { L_MISC_235, L_MISC_236, L_MISC_237, L_MISC_238 }, // Trent Easton
-		/*5*/ { L_MISC_239, L_MISC_240, L_MISC_241, L_MISC_242 }, // Dr. Caroll
-		/*6*/ { L_MISC_243, L_MISC_244, L_MISC_245, L_MISC_246 }, // Elvis
-		/*7*/ { L_MISC_247, L_MISC_248, L_MISC_249, L_MISC_250 }, // Mr. Blonde
-		/*8*/ { L_MISC_251, L_MISC_252, L_MISC_253, L_MISC_254 }, // Mr. Blonde (repeat)
-		/*9*/ { L_MISC_255, L_MISC_256, L_MISC_257, L_MISC_258 }, // The U.S. President
+		// >>> chrbios: generated from src/game/chrbios.md by tools/mkchrbios
+		/*0*/ { L_MISC_219, L_MISC_220, L_MISC_221, L_MISC_222, 0 }, // Joanna Dark
+		/*1*/ { L_MISC_223, L_MISC_224, L_MISC_225, L_MISC_226, 0 }, // Jonathan
+		/*2*/ { L_MISC_227, L_MISC_228, L_MISC_229, L_MISC_230, 0 }, // Daniel Carrington
+		/*3*/ { L_MISC_231, L_MISC_232, L_MISC_233, L_MISC_234, 0 }, // Cassandra De Vries
+		/*4*/ { L_MISC_235, L_MISC_236, L_MISC_237, L_MISC_238, 0 }, // Trent Easton
+		/*5*/ { L_MISC_239, L_MISC_240, L_MISC_241, L_MISC_242, 0 }, // Dr. Caroll
+		/*6*/ { L_MISC_243, L_MISC_244, L_MISC_245, L_MISC_246, 0 }, // Elvis
+		/*7*/ { L_MISC_247, L_MISC_248, L_MISC_249, L_MISC_250, 0 }, // Mr. Blonde
+		/*8*/ { L_MISC_251, L_MISC_252, L_MISC_253, L_MISC_254, 0 }, // Mr. Blonde (repeat)
+		/*9*/ { L_MISC_255, L_MISC_256, L_MISC_257, L_MISC_258, 0 }, // The U.S. President
+		// <<< chrbios
 #endif
 	};
 
-	switch (bodynum) {
+	// A bio a mounted mod gives this head (a ChrBio block, keyed by head
+	// name) wins over the built-in one, vanilla heads included.
+	if (ch->mpheadnum >= 0) {
+		struct chrbio *modbio = modChrBioForMpHead(ch->mpheadnum);
+		if (modbio) {
+			return modbio;
+		}
+	}
+
+	switch (ch->bodynum) {
 	case BODY_DARK_COMBAT:
 		return &bios[0];
 	case BODY_JONATHAN:
@@ -2435,19 +2503,41 @@ struct chrbio *ciGetChrBioByBodynum(u32 bodynum)
 	return NULL;
 }
 
+struct chrbio *ciGetChrBioByBodynum(u32 bodynum)
+{
+	struct biocharid ch = { bodynum, -1 };
+	return ciGetChrBio(&ch);
+}
+
+struct biocharid *ciGetChrBioBySlot(s32 slot)
+{
+	s32 index = -1;
+
+	for (s32 i = 0; i < ARRAYCOUNT(g_ChrBioCharacters); i++) {
+		if (ciIsBioCharUnlocked(&g_ChrBioCharacters[i])) {
+			index++;
+		}
+
+		if (index == slot) {
+			return &g_ChrBioCharacters[i];
+		}
+	}
+
+	return &g_ChrBioCharacters[0];
+}
+
 char *ciGetChrBioDescription(void)
 {
-	struct chrbio *bio = ciGetChrBioByBodynum(ciGetChrBioBodynumBySlot(g_ChrBioSlot));
-	return langGet(bio->description);
+	struct chrbio *bio = ciGetChrBio(ciGetChrBioBySlot(g_ChrBioSlot));
+	return chrBioText(bio->description, bio->flags);
 }
 
 s32 ciGetNumUnlockedChrBios(void)
 {
 	s32 count = 0;
-	s32 bodynum;
 
-	for (bodynum = 0; bodynum < ARRAYCOUNT(g_HeadsAndBodies) - 1; bodynum++) {
-		if (ciIsChrBioUnlocked(bodynum)) {
+	for (s32 i = 0; i < ARRAYCOUNT(g_ChrBioCharacters); i++) {
+		if (ciIsBioCharUnlocked(&g_ChrBioCharacters[i])) {
 			count++;
 		}
 	}
@@ -2457,20 +2547,7 @@ s32 ciGetNumUnlockedChrBios(void)
 
 s32 ciGetChrBioBodynumBySlot(s32 slot)
 {
-	s32 index = -1;
-	s32 bodynum;
-
-	for (bodynum = 0; bodynum < ARRAYCOUNT(g_HeadsAndBodies) - 1; bodynum++) {
-		if (ciIsChrBioUnlocked(bodynum)) {
-			index++;
-		}
-
-		if (index == slot) {
-			return bodynum;
-		}
-	}
-
-	return 0;
+	return ciGetChrBioBySlot(slot)->bodynum;
 }
 
 struct miscbio *ciGetMiscBio(s32 index)

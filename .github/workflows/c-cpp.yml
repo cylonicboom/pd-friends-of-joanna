@@ -1,10 +1,9 @@
 name: C/C++ CI
 
+# Builds run when you ask, not on every push: Actions > C/C++ CI > Run
+# workflow, pick the branch. A green run is what promote.yml turns into a
+# release.
 on:
-  push:
-    branches: [ "port" ]
-  pull_request:
-    branches: [ "port" ]
   workflow_dispatch:
 
 jobs:
@@ -23,29 +22,27 @@ jobs:
             git
             make
             mingw-w64-i686-toolchain
+            mingw-w64-i686-python
             mingw-w64-i686-SDL2
             mingw-w64-i686-zlib
             mingw-w64-i686-cmake
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Build pd.i686.exe
-        run: cmake -G"Unix Makefiles" -Bbuild . && cmake --build build -j
-      - name: Build pd.pal.i686.exe
-        run: cmake -G"Unix Makefiles" -Bbuild_pal -DROMID=pal-final . && cmake --build build_pal -j
-      - name: Build pd.jpn.i686.exe
-        run: cmake -G"Unix Makefiles" -Bbuild_jpn -DROMID=jpn-final . && cmake --build build_jpn -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.i686.exe bin/
-          cp build_pal/pd.pal.i686.exe bin/
-          cp build_jpn/pd.jpn.i686.exe bin/
           cp /mingw32/bin/{SDL2.dll,zlib1.dll,libgcc_s_dw2-1.dll,libwinpthread-1.dll} bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-i686-windows
+          name: foj-i686-windows
           path: bin/
           retention-days: 0
 
@@ -60,22 +57,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Build pd.i686
-        run: cmake -G"Unix Makefiles" -Bbuild -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 . && cmake --build build -j
-      - name: Build pd.pal.i686
-        run: cmake -G"Unix Makefiles" -Bbuild_pal -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DROMID=pal-final . && cmake --build build_pal -j
-      - name: Build pd.jpn.i686
-        run: cmake -G"Unix Makefiles" -Bbuild_jpn -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 -DROMID=jpn-final . && cmake --build build_jpn -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 . && cmake --build build -j
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.i686 bin/
-          cp build_pal/pd.pal.i686 bin/
-          cp build_jpn/pd.jpn.i686 bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-i686-linux
+          name: foj-i686-linux
           path: bin/
           retention-days: 0
 
@@ -101,25 +95,51 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Build pd.x86_64.exe
-        run: cmake -G"Unix Makefiles" -Bbuild . && cmake --build build -j
-      - name: Build pd.pal.x86_64.exe
-        run: cmake -G"Unix Makefiles" -Bbuild_pal -DROMID=pal-final . && cmake --build build_pal -j
-      - name: Build pd.jpn.x86_64.exe
-        run: cmake -G"Unix Makefiles" -Bbuild_jpn -DROMID=jpn-final . && cmake --build build_jpn -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.x86_64.exe bin/
-          cp build_pal/pd.pal.x86_64.exe bin/
-          cp build_jpn/pd.jpn.x86_64.exe bin/
           cp /mingw64/bin/{SDL2.dll,zlib1.dll,libwinpthread-1.dll,libgcc_s_seh-1.dll} bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-x86_64-windows
+          name: foj-x86_64-windows
           path: bin/
           retention-days: 0
+
+  # The tools that WRITE what the engine reads. Every other job here builds the
+  # engine, so until this one a filetable builder could stop agreeing with the
+  # reader and nothing would say so until a mod failed to load in someone's
+  # game - which is how the v4 bump was found, by a shipped binary refusing a
+  # table it had never heard of.
+  #
+  # It cannot check the mods that actually ship: those live in
+  # pd-fojo-basedir, a separate private repository, and this one has no mod
+  # data in it. So it checks what is hermetic - that the tools build, that the
+  # name rules still reject what they claim to, and that a table written here
+  # can be read back here - and the real roster is checked where the data is.
+  build-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install gcc make zlib1g-dev python3
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Build mkfiletable and slugmod
+        run: make -C tools/mkfiletable all
+      - name: Build modsetcheck
+        run: make -C tools/modsetcheck
+      - name: Check the filetable name rules
+        run: make -C tools/mkfiletable pdftrules_test && tools/mkfiletable/pdftrules_test
+      - name: Build a mod and read it back
+        run: sh tools/modsetcheck/selftest.sh
 
   build-x86_64-linux:
     runs-on: ubuntu-latest
@@ -132,22 +152,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Build pd.x86_64
-        run: cmake -G"Unix Makefiles" -Bbuild . && cmake --build build -j
-      - name: Build pd.pal.x86_64
-        run: cmake -G"Unix Makefiles" -Bbuild_pal -DROMID=pal-final . && cmake --build build_pal -j
-      - name: Build pd.jpn.x86_64
-        run: cmake -G"Unix Makefiles" -Bbuild_jpn -DROMID=jpn-final . && cmake --build build_jpn -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.x86_64 bin/
-          cp build_pal/pd.pal.x86_64 bin/
-          cp build_jpn/pd.jpn.x86_64 bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-x86_64-linux
+          name: foj-x86_64-linux
           path: bin/
           retention-days: 0
 
@@ -164,28 +181,21 @@ jobs:
         uses: actions/checkout@v4
       - name: Build pd.x86_64
         run: |
-          cmake -G"Unix Makefiles" -Bbuild -DCMAKE_OSX_ARCHITECTURES=x86_64 .
+          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=x86_64 .
           cmake --build build --target pd -j4 --clean-first
-      - name: Build pd.pal.x86_64
-        run: |
-          cmake -G"Unix Makefiles" -Bbuild_pal -DCMAKE_OSX_ARCHITECTURES=x86_64 -DROMID=pal-final .
-          cmake --build build_pal --target pd -j4 --clean-first
-      - name: Build pd.jpn.x86_64
-        run: |
-          cmake -G"Unix Makefiles" -Bbuild_jpn -DCMAKE_OSX_ARCHITECTURES=x86_64 -DROMID=jpn-final .
-          cmake --build build_jpn --target pd -j4 --clean-first
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.x86_64 bin/
-          cp build_pal/pd.pal.x86_64 bin/
-          cp build_jpn/pd.jpn.x86_64 bin/
           cp -vr /Library/Frameworks/SDL2.framework bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-x86_64-osx
+          name: foj-x86_64-osx
           path: bin/
           retention-days: 0
 
@@ -202,28 +212,21 @@ jobs:
         uses: actions/checkout@v4
       - name: Build pd.arm64
         run: |
-          cmake -G"Unix Makefiles" -Bbuild -DCMAKE_OSX_ARCHITECTURES=arm64 .
+          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=arm64 .
           cmake --build build --target pd -j4 --clean-first
-      - name: Build pd.pal.arm64
-        run: |
-          cmake -G"Unix Makefiles" -Bbuild_pal -DCMAKE_OSX_ARCHITECTURES=arm64 -DROMID=pal-final .
-          cmake --build build_pal --target pd -j4 --clean-first
-      - name: Build pd.jpn.arm64
-        run: |
-          cmake -G"Unix Makefiles" -Bbuild_jpn -DCMAKE_OSX_ARCHITECTURES=arm64 -DROMID=jpn-final .
-          cmake --build build_jpn --target pd -j4 --clean-first
       - name: Prepare artifact for packaging
         run: |
-          mkdir -p bin/data
+          mkdir -p bin
           cp build/pd.arm64 bin/
-          cp build_pal/pd.pal.arm64 bin/
-          cp build_jpn/pd.jpn.arm64 bin/
           cp -vr /Library/Frameworks/SDL2.framework bin/
-          touch bin/data/put_your_rom_here.txt
+          # the mod itself: basedir/data is the shipped data dir, and a checkout
+          # holds only its tracked files, so this is the sanitized set by construction
+          cp -R basedir/data bin/data
+          cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-arm64-osx
+          name: foj-arm64-osx
           path: bin/
           retention-days: 0
 
@@ -241,25 +244,15 @@ jobs:
         uses: actions/checkout@v4
       - name: Build pd.arm64.nro
         run: sudo docker run --name pd --rm -v `pwd`:`pwd` -w `pwd` devkitpro/devkita64:latest bash ./tools/buildscripts/nswitch_docker.sh build
-      - name: Build pd.pal.arm64.nro
-        run: sudo docker run --name pd --rm -v `pwd`:`pwd` -w `pwd` devkitpro/devkita64:latest bash ./tools/buildscripts/nswitch_docker.sh build_pal -DROMID=pal-final
-      - name: Build pd.jpn.arm64.nro
-        run: sudo docker run --name pd --rm -v `pwd`:`pwd` -w `pwd` devkitpro/devkita64:latest bash ./tools/buildscripts/nswitch_docker.sh build_jpn -DROMID=jpn-final
       - name: Prepare artifact for packaging
         run: |
           mkdir -p bin/perfectdark/data
-          mkdir -p bin/perfectdark_pal/data
-          mkdir -p bin/perfectdark_jpn/data
           cp build/pd.arm64.nro bin/perfectdark/
-          cp build_pal/pd.pal.arm64.nro bin/perfectdark_pal/
-          cp build_jpn/pd.jpn.arm64.nro bin/perfectdark_jpn/
-          touch bin/perfectdark/data/put_your_rom_here.txt
-          touch bin/perfectdark_pal/data/put_your_rom_here.txt
-          touch bin/perfectdark_jpn/data/put_your_rom_here.txt
+          for d in perfectdark; do rm -rf bin/$d/data && cp -R basedir/data bin/$d/data; done
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pd-arm64-nswitch
+          name: foj-arm64-nswitch
           path: bin/
           retention-days: 0
 
@@ -274,7 +267,7 @@ jobs:
     - uses: actions/checkout@v4
     - uses: actions/download-artifact@v4
       with:
-        name: pd-x86_64-linux
+        name: foj-x86_64-linux
         path: dist/linux/bin/
 
     - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
@@ -310,21 +303,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: ci-artifacts
+      # The version is the tag in tools/release.config.json, nothing else:
+      # bump it there and every bundle from then on carries it. The bundles are
+      # the same files a promoted release gets (tools/ci/bundle.sh), under the
+      # rolling ci-dev-build tag. To make a real release out of a run, see
+      # promote.yml - nothing has to be packaged offline.
       - name: Publish latest dev-build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir ci-release
-          pushd ci-artifacts
-          tar czf ../ci-release/pd-i686-linux.tar.gz pd-i686-linux
-          tar czf ../ci-release/pd-x86_64-linux.tar.gz pd-x86_64-linux
-          tar cJf ../ci-release/pd-x86_64-osx.tar.xz pd-x86_64-osx
-          tar cJf ../ci-release/pd-arm64-osx.tar.xz pd-arm64-osx
-          zip -r ../ci-release/pd-i686-windows.zip pd-i686-windows
-          zip -r ../ci-release/pd-x86_64-windows.zip pd-x86_64-windows
-          zip -r ../ci-release/pd-arm64-nswitch.zip pd-arm64-nswitch
-          mv io.github.fgsfdsfgs.perfect_dark.flatpak/io.github.fgsfdsfgs.perfect_dark.flatpak ../ci-release/
-          popd
-          git tag --force ci-dev-build port
+          tag=$(jq -r .tag tools/release.config.json)
+          sh tools/ci/bundle.sh "$tag" ci-artifacts ci-release
+          git tag --force ci-dev-build ${{ github.sha }}
           git push --force origin ci-dev-build
           gh release upload --clobber ci-dev-build ci-release/*

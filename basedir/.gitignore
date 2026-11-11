@@ -1,0 +1,19 @@
+#ignore everything but a modconfig
+!modconfig.txt
+!.gitignore
+!readme.md
+*.z64
+mpsetups.bin
+pd.ini
+fojo-imgui.ini
+.DS_STORE
+eeprom.bin
+CheadgreyZ
+CheadMikadoZ
+data/mods-*
+pd.arm64
+pd.x86_64
+pd.*.arm64
+pd.*.x86_64
+*.exe
+pd.log

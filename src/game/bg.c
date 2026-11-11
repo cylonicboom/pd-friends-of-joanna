@@ -936,6 +936,13 @@ Gfx *bgRenderRoomInXray(Gfx *gdl, s32 roomnum)
 	sp40[1] = sp54.f[1];
 	sp40[2] = sp54.f[2];
 
+#ifndef PLATFORM_N64
+	if (!g_BgRenderEnabled) {
+		g_Rooms[roomnum].loaded240 = 1;
+		return gdl;
+	}
+#endif
+
 	gdl = roomApplyMtx(gdl, roomnum);
 	gdl = bgRenderRoomXrayPass(gdl, roomnum, g_Rooms[roomnum].gfxdata->opablocks, true, sp40);
 	gdl = bgRenderRoomXrayPass(gdl, roomnum, g_Rooms[roomnum].gfxdata->xlublocks, true, sp40);
@@ -3489,6 +3496,13 @@ Gfx *bgRenderRoomOpaque(Gfx *gdl, s32 roomnum)
 		return gdl;
 	}
 
+#ifndef PLATFORM_N64
+	if (!g_BgRenderEnabled) {
+		g_Rooms[roomnum].loaded240 = 1;
+		return gdl;
+	}
+#endif
+
 	gdl = roomApplyMtx(gdl, roomnum);
 
 	gdl = lightsSetForRoom(gdl, roomnum);
@@ -3520,6 +3534,13 @@ Gfx *bgRenderRoomXlu(Gfx *gdl, s32 roomnum)
 
 		if (g_Rooms[roomnum].gfxdata);
 		if (g_Rooms[roomnum].gfxdata);
+
+#ifndef PLATFORM_N64
+		if (!g_BgRenderEnabled) {
+			g_Rooms[roomnum].loaded240 = 1;
+			return gdl;
+		}
+#endif
 
 		gdl = roomApplyMtx(gdl, roomnum);
 		gdl = bgRenderRoomPass(gdl, roomnum, g_Rooms[roomnum].gfxdata->xlublocks, true);

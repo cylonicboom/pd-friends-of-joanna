@@ -156,6 +156,12 @@ void menuTick(void)
 	s32 sp340 = true;
 	s32 anyopen = false;
 
+#ifndef PLATFORM_N64
+	// MENUWATCH (#364), temporary
+	extern void menuWatchTick(void);
+	menuWatchTick();
+#endif
+
 #if PAL
 	g_ScaleX = 1;
 #else
@@ -229,7 +235,7 @@ void menuTick(void)
 				mult = mult / 5.0f;
 			}
 
-			if (g_MenuData.nextbg == MENUBG_SUCCESS) {
+			if (g_MenuData.nextbg == MENUBG_SUCCESS || g_MenuData.nextbg == MENUBG_SUCCESS_SLOW) {
 				mult = mult / 3.0f;
 			}
 
@@ -265,6 +271,13 @@ void menuTick(void)
 				}
 
 				g_MenuData.unk010 = 0;
+			DEBUG_MENU("menuTick: BG TRANSITION - bg changing from %d to %d (nextbg=%d->255)\n",
+				g_MenuData.bg, g_MenuData.nextbg, g_MenuData.nextbg);
+			// leaving the slow stars resets them, so they come back fresh
+			if (g_MenuData.bg == MENUBG_SUCCESS_SLOW) {
+				menugfxResetBgSuccessSlow();
+			}
+
 				g_MenuData.bg = g_MenuData.nextbg;
 				g_MenuData.nextbg = 255;
 
@@ -739,7 +752,14 @@ void menuTick(void)
 		if (g_Vars.currentplayer->gunctrl.gunmemowner == GUNMEMOWNER_INVMENU && g_Vars.stagenum != STAGE_CITRAINING) {
 			g_MenuData.unk5d5_01 = true;
 
-			if (g_Menus[0].menumodel.allocstart) {
+			// Only a borrowed buffer is given back. A model holding its own
+			// allocation is not the reason the gun cannot have gunmem, and
+			// dropping its pointer here would have it allocate another one
+			// next frame - memp has no free, so that is a leak per tick as
+			// well as the flicker this was fixing.
+			if (g_Menus[0].menumodel.allocstart && !g_Menus[0].menumodel.ownsalloc) {
+				BRIEFDIAG("menuTick drops borrowed menu[0] model buffer %p (stagenum=0x%02x)",
+					(void *)g_Menus[0].menumodel.allocstart, g_Vars.stagenum);
 				bgunFreeGunMem();
 				g_Menus[0].menumodel.allocstart = NULL;
 			}

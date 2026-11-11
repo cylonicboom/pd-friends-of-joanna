@@ -24,7 +24,9 @@
 #include "mod.h"
 #include "game/stancetuning.h"
 #include "game/menugfx.h"
+#include "game/fojofriends.h"
 #include "lib/snd.h"
+#include "lib/sndcue.h"
 #include "system.h"
 #include "savedump.h"
 #include "utils.h"
@@ -151,6 +153,7 @@ static void cleanup(void)
 	saveQueueFlush();
 	nameTraceDumpSeats("cleanup after flush");
 	videoShutdown();
+	profShutdown();
 	crashShutdown();
 	// TODO: actually shut down all subsystems
 }
@@ -202,6 +205,14 @@ int main(int argc, const char **argv)
 
 	sysInit();
 	fsInit();
+	texTraceInit();
+	romdataInit();
+
+	// NOTE: dynamic mod staging loading disabled for now
+	if (0) {
+		// mpSetArenaMode(true); // Moved to pdmain.c after config load
+	}
+
 	configInit();
 	// before inputInit parses the binds it moves
 	seatProfileMigrateLegacy();
@@ -209,7 +220,20 @@ int main(int argc, const char **argv)
 	inputInit();
 	mpkInit();
 	audioInit();
-	romdataInit();
+	skinmatchInit();
+	if (extTexInit() > 0) {
+		extern bool gfx_external_textures_enabled;
+		gfx_external_textures_enabled = true;
+	}
+
+	// netplay (Kai be46717): after romdataInit (CLC_AUTH compares rom names)
+	// and before the first frame. Parses --host / --connect / --port and the
+	// rest of the net flags; a latch set here makes the main menu auto-host
+	// or auto-join once the save file is loaded.
+	netInit();
+	// zone profiler: --prof / --profdump <path> (port/src/prof.c)
+	profInit();
+	watchdogInit();
 
 	g_ValidGbcRomFound = romdataCheckGbcRom();
 
@@ -359,6 +383,7 @@ PD_CONSTRUCTOR static void gameConfigInit(void)
 	configRegisterInt("Game.MemorySize", &g_OsMemSizeMb, 4, 2048);
 	configRegisterInt("Game.CenterHUD", &g_HudCenter, 0, 2);
 	configRegisterInt("Game.MenuMouseControl", &g_MenuMouseControl, 0, 1);
+	configRegisterInt("Game.MenuMusicDivisor", &g_MusicMenuVolumeDivisor, 1, 64);
 	configRegisterFloat("Game.ScreenShakeIntensity", &g_ViShakeIntensityMult, 0.f, 10.f);
 	configRegisterInt("Game.TickRateDivisor", &g_TickRateDiv, 0, 10);
 	configRegisterInt("Game.ExtraSleep", &g_TickExtraSleep, 0, 1);
@@ -366,6 +391,112 @@ PD_CONSTRUCTOR static void gameConfigInit(void)
 	configRegisterString("Game.DefaultProfile", g_DefaultProfile, sizeof(g_DefaultProfile));
 	configRegisterString("Game.DefaultReality", g_DefaultReality, sizeof(g_DefaultReality));
 	configRegisterInt("Game.DisableMpDeathMusic", &g_MusicDisableMpDeath, 0, 1);
+	configRegisterInt("Game.MeleeCombos", &g_MeleeCombosEnabled, 0, 1);
+	configRegisterFloat("Game.SpectatorSpeed", &g_ModSpectateSpeed, 1.f, 200.f);
+	configRegisterInt("Game.LuaAiMode", &g_LuaAiConfig, LUA_AI_CONFIG_OFF, LUA_AI_CONFIG_AUTO);
+
+	// The audio pool sizes Rare picked for a 1999 cartridge. Every default is 0
+	// or the original number, so leaving these alone changes nothing. They are
+	// read once during sndInit, so a change needs a restart; the audio panel
+	// shows what the pools actually came up as.
+	//
+	// Raise HeapSize first and generously -- everything else here is allocated
+	// out of it and alHeapAlloc does not fail, it just hands back memory it does
+	// not have. AcmdListLen wants raising in step with the voice pools, not
+	// ahead of them. Nothing here touches the N64 build.
+	configRegisterInt("Audio.HeapSize", &g_SndHeapLenKb, 0, 65536);
+	configRegisterInt("Audio.SynMaxPVoices", &g_SndSynMaxPVoices, 1, 512);
+	configRegisterInt("Audio.SynMaxVVoices", &g_SndSynMaxVVoices, 1, 512);
+	configRegisterInt("Audio.SynMaxUpdates", &g_SndSynMaxUpdates, 1, 1024);
+	configRegisterInt("Audio.SeqpMaxVoices", &g_SndSeqpMaxVoices, 1, 512);
+	configRegisterInt("Audio.SeqpMaxEvents", &g_SndSeqpMaxEvents, 1, 1024);
+	configRegisterInt("Audio.SeqBufferSize", &g_SndSeqBufferKb, 0, 4096);
+	configRegisterInt("Audio.AcmdListLen", &g_SndAcmdListLen, 0, 65536);
+
+	// The cue scheduler. Off by default -- Cue.Enabled is the first thing
+	// sndcueOnSfx checks, and the reason it is affordable on sndStart, which
+	// the game hits for every footstep and casing.
+	//
+	// Quantise: 0 now, 1 next beat, 2 next bar. There is no loop-point mode; a
+	// compact sequence loops by rewinding its read pointer per track while the
+	// tick count keeps climbing, so a loop boundary is not observable from out
+	// here and is not shared between tracks anyway. Beat mode is the one that
+	// needs no meter and so cannot be wrong.
+	configRegisterInt("Cue.Enabled", &g_SndCueEnabled, 0, 1);
+	configRegisterInt("Cue.Quantise", &g_SndCueQuantise, 0, 2);
+	configRegisterInt("Cue.BeatsPerBar", &g_SndCueBeatsPerBar, 1, 32);
+	configRegisterInt("Cue.Slot", &g_SndCueSlot, 0, 2);
+	configRegisterInt("Cue.TriggerSfx", &g_SndCueTriggerSfx, -1, 65535);
+	configRegisterInt("Cue.MaskFull", &g_SndCueMaskFull, 0, 0xffff);
+	configRegisterInt("Cue.MaskDucked", &g_SndCueMaskDucked, 0, 0xffff);
+	configRegisterInt("Cue.HoldTicks", &g_SndCueHoldTicks, 0, 1000000);
+
+	// The stance knobs. Every one of these was a guess that only play could
+	// settle, so they are settable: here for where they start, and the Fojo
+	// Stance panel in the overlay for moving them while the game is running.
+	// stance-tuning.md says what each one does; constants.h holds the defaults
+	// these fall back to.
+	configRegisterInt("Stance.FojoMovement", &g_FojoMovement, 0, 1);
+	configRegisterFloat("Stance.AimSpeed", &g_AimStanceSpeed, 0.1f, 1.f);
+	configRegisterFloat("Stance.FlinchSpeed", &g_FlinchSpeed, 0.1f, 1.f);
+	configRegisterInt("Stance.FlinchTicks", &g_FlinchBusy, 0, 600);
+	configRegisterInt("Stance.FlinchTicksMax", &g_FlinchBusyMax, 0, 600);
+	configRegisterFloat("Stance.MeleeReach", &g_MeleeBodyReach, 0.f, 400.f);
+	configRegisterFloat("Stance.MeleeConeCos", &g_MeleeConeCos, -1.f, 1.f);
+	configRegisterFloat("Stance.CamDist", &g_ThirdPersonCamDist, 0.f, 1000.f);
+	configRegisterFloat("Stance.CamClearance", &g_ThirdPersonCamClearance, 0.f, 200.f);
+	configRegisterFloat("Stance.CamMinDist", &g_ThirdPersonCamMinDist, 0.f, 500.f);
+	configRegisterFloat("Stance.CamSide", &g_ThirdPersonCamSide, -150.f, 150.f);
+	configRegisterFloat("Stance.CamForward", &g_ThirdPersonCamForward, -150.f, 150.f);
+	configRegisterFloat("Stance.CamHeight", &g_ThirdPersonCamHeight, -150.f, 150.f);
+	configRegisterInt("Stance.CamTether", &g_ThirdPersonCamTether, TETHER_OFF, TETHER_MAX);
+	configRegisterFloat("Stance.BodyTurnSpeed", &g_TetherBodyTurnSpeed, 5.f, 90.f);
+	configRegisterFloat("Stance.FadeStart", &g_BodyFadeStart, 0.f, 1000.f);
+	configRegisterFloat("Stance.FadeFloor", &g_BodyFadeFloor, 0.f, 1.f);
+	configRegisterInt("Stance.LowerBodyMask", &g_AnimSplitLowerMask, 0, 0x7fff);
+	configRegisterFloat("Stance.ReloadSpeed", &g_ReloadSpeed, 0.01f, 1.f);
+	configRegisterInt("Stance.ReloadAnim", &g_ReloadAnimEnabled, 0, 1);
+	configRegisterFloat("Stance.ReloadAnimSpeed", &g_ReloadAnimSpeed, 0.1f, 4.f);
+	configRegisterFloat("Stance.RollImpulse", &g_RollImpulse, 0.f, 200.f);
+	// Hip sway and reticle wander: the shape of the curves, moved live from
+	// the Fojo Sway panel. How much of them each player gets is their HipSway
+	// and ReticleWander Game options. constants.h has the defaults.
+	configRegisterFloat("Sway.HipSide", &g_HipSwaySide, 0.f, 20.f);
+	configRegisterFloat("Sway.HipRoll", &g_HipSwayRoll, 0.f, 5.f);
+	configRegisterFloat("Sway.HipShape", &g_HipSwayShape, 0.f, 1.f);
+	configRegisterFloat("Sway.HipPhase", &g_HipSwayPhase, -180.f, 180.f);
+	configRegisterFloat("Sway.HipSpeedCurve", &g_HipSwaySpeedCurve, 0.25f, 4.f);
+	configRegisterFloat("Sway.WanderRest", &g_WanderRest, 0.f, 5.f);
+	configRegisterFloat("Sway.WanderMove", &g_WanderMove, 0.f, 10.f);
+	configRegisterFloat("Sway.WanderRate", &g_WanderRate, 0.05f, 3.f);
+	configRegisterFloat("Sway.WanderSpeedCurve", &g_WanderSpeedCurve, 0.25f, 4.f);
+	configRegisterFloat("Sway.WanderStride", &g_WanderStride, 0.f, 1.f);
+	configRegisterFloat("Sway.GunFollowNear", &g_GunFollowNear, 0.1f, 8.f);
+	configRegisterFloat("Sway.GunFollowFar", &g_GunFollowFar, 0.1f, 8.f);
+	configRegisterFloat("Sway.GunFollowGap", &g_GunFollowGap, 0.05f, 2.f);
+	configRegisterFloat("Sway.GunFollowCurve", &g_GunFollowCurve, 0.25f, 4.f);
+	configRegisterFloat("Sway.CodSlide", &g_CodSlide, 0.f, 1.f);
+	configRegisterFloat("Sway.CodLeanRoll", &g_CodLeanRoll, 0.f, 15.f);
+	// MENUBG_SUCCESS_SLOW. Colours are 0xrrggbbaa; they save as decimal, but
+	// reading takes hex too, so 0x333350a0 is fine to hand-edit.
+	configRegisterFloat("MenuBg.Speed", &g_MenuBgSlowStars.speed, 0.f, 20.f);
+	configRegisterUInt("MenuBg.HazeTop", &g_MenuBgSlowStars.hazetop, 0, 0);
+	configRegisterUInt("MenuBg.HazeBottom", &g_MenuBgSlowStars.hazebottom, 0, 0);
+	configRegisterInt("MenuBg.HazeTopInset", &g_MenuBgSlowStars.hazetopinset, -2000, 2000);
+	configRegisterInt("MenuBg.HazeBottomInset", &g_MenuBgSlowStars.hazebottominset, -2000, 2000);
+	configRegisterUInt("MenuBg.StarCore", &g_MenuBgSlowStars.starcore, 0, 0);
+	configRegisterUInt("MenuBg.StarGlowA", &g_MenuBgSlowStars.starglow1, 0, 0);
+	configRegisterUInt("MenuBg.StarGlowB", &g_MenuBgSlowStars.starglow2, 0, 0);
+	configRegisterInt("MenuBg.Blur", &g_MenuBgSlowStars.blur, 0, 230);
+
+	// friends of jo colour their players' huds and the slow stars' glows
+	fojoFriendsInit();
+	configRegisterInt("Blur.DoseEnabled", &g_BlurDoseEnabled, 0, 1);
+	configRegisterFloat("Blur.DoseFullSeconds", &g_BlurDoseFullSecs, 1.f, 600.f);
+	configRegisterFloat("Blur.DoseCurve", &g_BlurDoseK, 0.5f, 8.f);
+	configRegisterInt("Stance.BuildSpeed", &g_BuildSpeedEnabled, 0, 1);
+	configRegisterFloat("Stance.BuildSpeedRef", &g_BuildSpeedRef, 60.f, 300.f);
+	configRegisterFloat("Stance.BuildCrouchMix", &g_BuildCrouchMix, 0.f, 1.f);
 	configRegisterInt("Game.GEMuzzleFlashes", &g_BgunGeMuzzleFlashes, 0, 1);
 	configRegisterInt("Game.MaxExplosions", &g_MaxExplosions, 6, 96);
 	// Game.Player<n>.* are per save file now: seatprofile.c

@@ -692,6 +692,7 @@
 #define CHEAT_JOSHIELD               13
 #define CHEAT_SUPERSHIELD            14
 #define CHEAT_CLASSICSIGHT           15
+#define CHEAT_MOONJUMP               15 // reuses classic sight slot (descheduled)
 #define CHEAT_TEAMHEADSONLY          16
 #define CHEAT_PLAYASELVIS            17
 #define CHEAT_ENEMYROCKETS           18
@@ -719,12 +720,14 @@
 #define CHEAT_AR53                   40
 #define CHEAT_RCP45                  41
 #define CHEAT_DUALWIELDALLGUNS       42
+#define CHEAT_ALLOWPAUSING            43 // FOJ: pausing is off unless this is on
 
 #define CHEATFLAG_TIMED       0
 #define CHEATFLAG_ALWAYSON    1
 #define CHEATFLAG_TRANSFERPAK 2
 #define CHEATFLAG_COMPLETION  4
 #define CHEATFLAG_FIRINGRANGE 8
+#define CHEATFLAG_ALWAYSUNLOCKED  0x10 // FOJ: always unlocked regardless of save file
 
 #define CHECKSUM_PLACEHOLDER 0x99aabbcc
 
@@ -1881,6 +1884,7 @@
 #define MENUBG_SUCCESS    7 // solo mission success endscreen
 #define MENUBG_8          8
 #define MENUBG_CONEOPAQUE 9 // 4MB combat simulator
+#define MENUBG_SUCCESS_SLOW 10 // success stars and haze, tuned by g_MenuBgSlowStars
 
 #define MENUDIALOGFLAG_CLOSEONSELECT     0x0001
 #define MENUDIALOGFLAG_0002              0x0002
@@ -3159,7 +3163,20 @@
 #define MPHEAD_GRIFFEY      0x48
 #define MPHEAD_MOTO         0x49
 #define MPHEAD_WINNER       0x4a
+// #define MPHEAD_MIKADO       0x4b
+// #define MPHEAD_POPLIN       0x4c
+// #define MPHEAD_CALICO       0x4d
+
+// Female-only head mappings for Friends of Joanna carousel
+// These map to mpheadnum values from Combat Simulator
 #define HEAD_TM_JOANNA    MPHEAD_DARK_COMBAT  // 0x00 - Joanna Dark
+#define HEAD_TM_VELVET    MPHEAD_VD           // 0x0b - Velvet Dark
+// TODO: replace with resolveMpHead("head_name) once ready
+#define HEAD_TM_MIKADO    0x4b                // Japanese Jo (from PD+/JPN/AIO)
+#define HEAD_TM_POPLIN    0x4c                // PDZ Jo (Fosler)
+#define HEAD_TM_CALICO    0x4d                // TBD dD-originated Jo (Catherine)
+
+
 // the Team Missions roster is modconfig's (Operative blocks, mod.c): up to
 // MOD_OPERATIVES_MAX operatives, plus the player's own CS head in the last slot
 #define NUM_TM_HEADS (MOD_OPERATIVES_MAX + 1)
@@ -3693,6 +3710,7 @@
 #define OPTION_PAINTBALL        0x0800
 #define OPTION_ASKEDSAVEPLAYER  0x4000
 #define OPTION_SHOWMISSIONTIME  0x8000
+
 
 #define OUTFIT_DEFAULT      0x00
 #define OUTFIT_ELVIS        0x01
@@ -4727,6 +4745,9 @@
 #define TITLEMODE_RAREPRESENTS2    8
 #define TITLEMODE_9                9
 #define TITLEMODE_NOEXPANSION      10
+#define TITLEMODE_LEGAL2           11
+#define TITLEMODE_LEGALSTATIC      12
+#define TITLEMODE_PROFILESELECT    13
 
 #define TITLEAIMODE_RAREPRESENTS1 1
 #define TITLEAIMODE_RARELOGO      2

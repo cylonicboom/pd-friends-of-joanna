@@ -39,6 +39,10 @@
 #ifndef PLATFORM_N64
 #include "video.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include <stdio.h>
+#include <string.h>
+#endif
 #endif
 
 #ifdef PLATFORM_N64
@@ -52,6 +56,9 @@ u32 var8009cca4;
 Vtx *g_PdLogoVertices[NUM_FRAMEBUFFERS];
 Col *g_PdLogoColours[NUM_FRAMEBUFFERS];
 s32 g_PdLogoVtxColIndex;
+
+static s32 g_LegalStaticTime = 0;
+static s32 g_LegalStaticTicks = 0;
 
 #if VERSION == VERSION_JPN_FINAL
 f32 var8009d34cjf;
@@ -178,7 +185,51 @@ void titleInitLegal(void)
 #endif
 }
 
+void titleInitLegal2(void)
+{
+	musicQueueStopAllEvent();
+	var800624f4 = 1;
+	g_TitleTimer = 0;
+	g_TitleButtonPressed = false;
+	g_TitleFastForward = false;
+
+#if VERSION == VERSION_PAL_BETA
+	// Play a sound if player has successfully enabled the crash screen.
+	// This is done in mainInit by holding all four C buttons.
+	if (g_CrashEnabled) {
+		sndStart(var80095200, SFX_8113, 0, -1, -1, -1.0f, -1, -1);
+	}
+#endif
+}
+
+void titleInitLegalStatic(void)
+{
+	musicQueueStopAllEvent();
+	var800624f4 = 1;
+	g_TitleTimer = 0;
+	g_TitleButtonPressed = false;
+	g_TitleFastForward = false;
+
+#if VERSION == VERSION_PAL_BETA
+	// Play a sound if player has successfully enabled the crash screen.
+	// This is done in mainInit by holding all four C buttons.
+	if (g_CrashEnabled) {
+		sndStart(var80095200, SFX_8113, 0, -1, -1, -1.0f, -1, -1);
+	}
+#endif
+}
+
 void titleExitLegal(void)
+{
+	// empty
+}
+
+void titleExitLegal2(void)
+{
+	// empty
+}
+
+void titleExitLegalStatic(void)
 {
 	// empty
 }
@@ -192,7 +243,23 @@ void titleTickLegal(void)
 
 	g_TitleTimer += g_Vars.lvupdate60;
 
+	if (g_TitleTimer > TICKS(80)) {
+		// this goes to LEGALSTATIC, which goes to LEGAL2, which goes to CHECK_CONTROLLERS
+		titleSetNextMode(TITLEMODE_LEGAL2);
+	}
+}
+
+void titleTickLegal2(void)
+{
+	viSetFovY(60);
+	viSetAspect(TITLE_ASPECT);
+	viSetZRange(100, 10000);
+	viSetUseZBuf(false);
+
+	g_TitleTimer += g_Vars.lvupdate60;
+
 	if (g_TitleTimer > TICKS(180)) {
+		// ... goes to CHECK_CONTROLLERS
 		titleSetNextMode(TITLEMODE_CHECKCONTROLLERS);
 	}
 }
@@ -221,7 +288,7 @@ void titleTickCheckControllers(void)
 		if ((joyGetConnectedControllers() & 1) == 0) {
 			titleSetNextMode(TITLEMODE_NOCONTROLLER);
 		} else {
-			titleSetNextMode(TITLEMODE_RARELOGO);
+			titleSetNextMode(TITLEMODE_PROFILESELECT);
 		}
 	}
 }
@@ -318,8 +385,7 @@ struct legalelement g_LegalElements[] = {
 	{ -1,  296, 0, 1, LEGALELEMENTTYPE_WHITETEXTSM, L_OPTIONS_075 }, // "tm"
 	{ -1,  299, 0, 1, LEGALELEMENTTYPE_WHITETEXTLG, L_OPTIONS_074 }, // "NOT DETECTED"
 #else
-	{ 266, 296, 0, 1, LEGALELEMENTTYPE_WHITETEXTSM, L_OPTIONS_075 }, // "tm"
-	{ 286, 299, 0, 1, LEGALELEMENTTYPE_WHITETEXTLG, L_OPTIONS_074 }, // "NOT DETECTED"
+	{ 298, 299, 0, 1, LEGALELEMENTTYPE_WHITETEXTLG, L_OPTIONS_074 }, // "NOT DETECTED"
 #endif
 	{ 69,  320, 1, 1, LEGALELEMENTTYPE_LINE,        0             },
 	{ 69,  328, 0, 1, LEGALELEMENTTYPE_BLUETEXTMD,  L_OPTIONS_087 }, // "The Rarewere Logo and Perfect Dark are ..."
@@ -410,6 +476,242 @@ Gfx *titleRenderLegal(Gfx *gdl)
 				font2 = g_FontHandelGothicLg;
 				break;
 			}
+#if !defined(PLATFORM_N64) && defined(VERSION_HASH)
+				if (elem->textid == L_OPTIONS_076) {
+					elem->textptr = "N64 EXPANSION PAK tm";
+				}
+#endif
+
+			if (elem->type == LEGALELEMENTTYPE_LINE) {
+				gdl = text0f153780(gdl);
+#if VERSION == VERSION_JPN_FINAL
+				gdl = text0f153a34(gdl, elem->x, elem->y - 1, viGetWidth(), elem->y + 1, 0x7f7fff7f);
+#else
+				gdl = text0f153a34(gdl, elem->x, elem->y, viGetWidth(), elem->y + 2, 0x7f7fff7f);
+#endif
+				gdl = text0f153628(gdl);
+			} else if (elem->type == LEGALELEMENTTYPE_DOLBYLOGO) {
+				gdl = text0f153780(gdl);
+
+				gDPPipeSync(gdl++);
+				gDPSetTexturePersp(gdl++, G_TP_NONE);
+				gDPSetAlphaCompare(gdl++, G_AC_NONE);
+				gDPSetTextureLOD(gdl++, G_TL_TILE);
+				gDPSetTextureConvert(gdl++, G_TC_FILT);
+
+				texSelect(&gdl, &g_TexGeneralConfigs[47], 1, 0, 2, 1, 0);
+
+				gDPSetCycleType(gdl++, G_CYC_1CYCLE);
+				gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
+				gDPSetTextureFilter(gdl++, G_TF_POINT);
+
+				gSPTextureRectangle(gdl++,
+						elem->x << 2,
+						elem->y << 2,
+						(elem->x + 64) << 2,
+						(elem->y + 24) << 2,
+						G_TX_RENDERTILE, 0, 0x0300, 0x0400, -0x0400);
+
+				gdl = text0f153628(gdl);
+			} else if (elem->type == LEGALELEMENTTYPE_RARELOGO) {
+				gdl = text0f153780(gdl);
+
+				gDPPipeSync(gdl++);
+				gDPSetTexturePersp(gdl++, G_TP_NONE);
+				gDPSetAlphaCompare(gdl++, G_AC_NONE);
+				gDPSetTextureLOD(gdl++, G_TL_TILE);
+				gDPSetTextureConvert(gdl++, G_TC_FILT);
+
+				texSelect(&gdl, &g_TexGeneralConfigs[49], 1, 0, 2, 1, 0);
+
+				gDPSetCycleType(gdl++, G_CYC_1CYCLE);
+				gDPSetCombineMode(gdl++, G_CC_DECALRGBA, G_CC_DECALRGBA);
+				gDPSetTextureFilter(gdl++, G_TF_POINT);
+
+				gSPTextureRectangle(gdl++,
+						elem->x << 2,
+						elem->y << 2,
+						(elem->x + 32) << 2,
+						(elem->y + 42) << 2,
+						G_TX_RENDERTILE, 0, 0x0540, 0x0400, -0x0400);
+
+				gdl = text0f153628(gdl);
+			} else {
+#ifdef PLATFORM_N64
+#define ELEM_TEXT langGet(elem->textid)
+#else
+#define ELEM_TEXT (char *)(elem->textptr ? elem->textptr : langGet(elem->textid))
+#endif
+#if VERSION == VERSION_JPN_FINAL
+				u32 stack;
+				x = elem->x == -1 ? prevx : elem->x;
+				y = elem->y - 1;
+
+				if (elem->type == LEGALELEMENTTYPE_WHITETEXTLG || elem->type == LEGALELEMENTTYPE_WHITETEXTSM) {
+					y -= 3;
+
+					var8007fad0 = 2;
+					var80080108jf = 2;
+
+					if (elem->x == -1) {
+						x += 24;
+					}
+
+					gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, colour, viGetWidth(), viGetHeight(), 0, 0);
+
+					var8007fad0 = 1;
+					var80080108jf = 1;
+				} else {
+					gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, (colour & 0xffffff00) | ((colour & 0xff) * 2 / 3), viGetWidth(), viGetHeight(), 0, 0);
+
+					x = elem->x == -1 ? prevx : elem->x;
+					y = elem->y;
+					gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, colour, viGetWidth(), viGetHeight(), 0, 0);
+
+					prevx = x;
+				}
+#elif VERSION >= VERSION_PAL_FINAL
+				u32 stack;
+				// Render a darker copy of the text one pixel above
+				x = elem->x == -1 ? prevx : elem->x;
+				y = elem->y - 1;
+				gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, (colour & 0xffffff00) | ((colour & 0xff) * 2 / 3), viGetWidth(), viGetHeight(), 0, 0);
+
+				// Render the text properly
+				x = elem->x == -1 ? prevx : elem->x;
+				y = elem->y;
+				gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, colour, viGetWidth(), viGetHeight(), 0, 0);
+
+				prevx = x;
+#elif VERSION >= VERSION_PAL_BETA
+				x = elem->x == -1 ? prevx : elem->x;
+				y = elem->y;
+				gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, colour, viGetWidth(), viGetHeight(), 0, 0);
+				prevx = x;
+#else
+				x = elem->x;
+				y = elem->y;
+				gdl = textRenderProjected(gdl, &x, &y, ELEM_TEXT, font1, font2, colour, viGetWidth(), viGetHeight(), 0, 0);
+#endif
+			}
+		}
+
+#ifndef PLATFORM_N64
+		gSPClearExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT);
+#endif
+
+		gdl = text0f153780(gdl);
+	}
+
+	g_LegalStaticTicks++;
+	if (g_LegalStaticTicks > 40) {
+		s32 legalstatic = g_LegalStaticTime * 255 / TICKS(180);
+		g_LegalStaticTime++;
+
+		if (legalstatic > 255) {
+			legalstatic = 255;
+		}
+
+		gdl = bviewDrawStatic(gdl, 0x4fffffff, legalstatic);
+	}
+
+	return gdl;
+}
+
+static void titleUpdateTextPtrs(struct legalelement *elem) {
+#if !defined(PLATFORM_N64) && defined(VERSION_HASH)
+				if (elem->textid == L_OPTIONS_084) {
+					elem->textptr = VERSION_HASH " (" VERSION_TARGET ")";
+				} else if (elem->textid == L_OPTIONS_083) {
+					elem->textptr = VERSION_ROMID;
+				} else if (elem->textid == L_OPTIONS_082) {
+					elem->textptr = "Friends of Joanna (" VERSION_BRANCH ")";
+				} else if (elem->textid == L_OPTIONS_077) {
+					elem->textptr = "Perfect Dark Mod Identification";
+				} else if (elem->textid == L_OPTIONS_085) {
+					elem->textptr = "Catherine Reprobate";
+				} else if (elem->textid == L_OPTIONS_093) {
+					elem->textptr = "baeddel institute cultural outreach mission <<<";
+				} else if (elem->textid == L_OPTIONS_076) {
+					elem->textptr = "                         FRIENDS";
+				}
+#endif
+}
+
+Gfx *titleRenderLegal2(Gfx *gdl)
+{
+#if VERSION >= VERSION_PAL_BETA
+	s32 prevx = 0;
+#endif
+	struct legalelement *elem;
+	struct legalelement *end;
+	struct modelrenderdata renderdata = { NULL, true, 3 };
+	s32 x;
+	s32 y;
+	struct fontchar *font1;
+	struct font *font2;
+
+	if (g_LegalEnabled) {
+		gdl = titleClear(gdl);
+#if VERSION == VERSION_JPN_FINAL
+		gdl = func0f0d479c(gdl);
+#endif
+		gdl = text0f153628(gdl);
+
+#ifndef PLATFORM_N64
+		gSPSetExtraGeometryModeEXT(gdl++, G_ASPECT_CENTER_EXT);
+#endif
+
+		elem = g_LegalElements;
+		end = &g_LegalElements[ARRAYCOUNT(g_LegalElements)];
+
+		for (; elem < end; elem++) {
+			u32 colour = 0x7f7fffff;
+
+			switch (elem->type) {
+			case LEGALELEMENTTYPE_BLUETEXTSM:
+				font1 = g_CharsHandelGothicSm;
+				font2 = g_FontHandelGothicSm;
+				break;
+			case LEGALELEMENTTYPE_BLUETEXTMD:
+				font1 = g_CharsHandelGothicMd;
+				font2 = g_FontHandelGothicMd;
+				break;
+			case LEGALELEMENTTYPE_BLUETEXTLG:
+				font1 = g_CharsHandelGothicLg;
+				font2 = g_FontHandelGothicLg;
+				break;
+			case LEGALELEMENTTYPE_WHITETEXTLG:
+				font1 = g_CharsHandelGothicLg;
+				font2 = g_FontHandelGothicLg;
+				colour = 0xffffffff;
+
+				if (elem->textid == L_OPTIONS_074 || elem->textid == L_OPTIONS_073) {
+#if VERSION >= VERSION_PAL_BETA
+					prevx += 10;
+#endif
+
+					// TODO: get number of detected controllers
+					s32 ctrls[INPUT_MAX_CONNECTED_CONTROLLERS];
+					s32 numCtrls = inputGetConnectedControllers(ctrls);
+					if (numCtrls < 1) {
+						elem->textid = L_OPTIONS_074; // NOT DETECTED
+					} else {
+						elem->textid = L_OPTIONS_073; // DETECTED
+					}
+				}
+				break;
+			case LEGALELEMENTTYPE_WHITETEXTSM:
+				font1 = g_CharsHandelGothicSm;
+				font2 = g_FontHandelGothicSm;
+				colour = 0xffffffff;
+				break;
+			default:
+				font1 = g_CharsHandelGothicLg;
+				font2 = g_FontHandelGothicLg;
+				break;
+			}
+			titleUpdateTextPtrs(elem);
 
 			if (elem->type == LEGALELEMENTTYPE_LINE) {
 				gdl = text0f153780(gdl);
@@ -2256,6 +2558,9 @@ s32 getNumTeamPlayerRoleAssignments(void)
 
 void setNumPlayers(s32 numplayers)
 {
+	if (numplayers != g_NumPlayers) {
+		BRIEFDIAG("setNumPlayers %d -> %d (stagenum=0x%02x)", g_NumPlayers, numplayers, g_Vars.stagenum);
+	}
 	g_NumPlayers = numplayers;
 }
 
@@ -2429,7 +2734,237 @@ void titleExitNoExpansion(void)
 }
 #endif
 
+void titleExitProfileSelect(void) {
+	// NOTE: Do not call playermgrReset() here. titleTick() invokes the exit
+	// function as soon as a mode change is scheduled, but then keeps ticking
+	// the current (PROFILESELECT) mode for several more frames until the new
+	// mode actually applies. menuTick dereferences g_Vars.currentplayer, so
+	// nulling it now would crash on the very next tick. The next stage init
+	// (lv.c) will rebuild player state when leaving STAGE_TITLE.
+}
+
+extern struct menudialogdef g_TeamMissionPlayerProfilesHubMenu;
+extern struct menudialogdef g_TmTitleProfileSelectMenu;
+
+#ifndef PLATFORM_N64
 #include "mod.h"
+extern struct menudialogdef g_MpCharacterMenuDialog;
+extern s32 g_BootPreviewer;
+extern s32 g_BootPreviewerCycle;
+extern char g_BootPreviewerHead[64];
+extern char g_BootPreviewerBody[64];
+
+// Point the parked chooser at a head and body by name (--previewer-head,
+// --previewer-body: the HeadsAndBodies names, vanilla or mod), and under
+// --previewer-cycle N step the head every N ticks and say which one in the
+// log. Both exist so a boot can be aimed at one model and a sweep can be
+// read back from pd.log, with no one at the keyboard.
+static void titlePreviewerAim(void)
+{
+	struct mpplayerconfig *cfg = &g_PlayerConfigsArray[0];
+
+	if (g_BootPreviewerHead[0]) {
+		s32 mpheadnum = modLookupHeadByName(g_BootPreviewerHead);
+		if (mpheadnum >= 0) {
+			cfg->base.mpheadnum = mpheadnum;
+		}
+		sysLogPrintf(LOG_NOTE, "previewer: head '%s' -> mpheadnum %d", g_BootPreviewerHead, mpheadnum);
+		g_BootPreviewerHead[0] = '\0';
+	}
+	if (g_BootPreviewerBody[0]) {
+		s32 mpbodynum = modLookupBodyByName(g_BootPreviewerBody);
+		if (mpbodynum >= 0) {
+			cfg->base.mpbodynum = mpbodynum;
+		}
+		sysLogPrintf(LOG_NOTE, "previewer: body '%s' -> mpbodynum %d", g_BootPreviewerBody, mpbodynum);
+		g_BootPreviewerBody[0] = '\0';
+	}
+}
+
+static void titlePreviewerCycle(void)
+{
+	static s32 ticks = 0;
+	struct mpplayerconfig *cfg = &g_PlayerConfigsArray[0];
+
+	if (g_BootPreviewerCycle <= 0) {
+		return;
+	}
+	if (++ticks < g_BootPreviewerCycle) {
+		return;
+	}
+	ticks = 0;
+	cfg->base.mpheadnum = (cfg->base.mpheadnum + 1) % mpGetNumHeads();
+	{
+		s32 headIdx = g_MpHeads[cfg->base.mpheadnum].headnum;
+		const char *name = modGetNameForHeadBodyIndex(headIdx);
+		sysLogPrintf(LOG_NOTE, "previewer: cycle -> mpheadnum %d head %d '%s'",
+				cfg->base.mpheadnum, headIdx, name ? name : "?");
+	}
+}
+#endif
+
+// Where the title goes once a profile is seated. Normally on to the logo and
+// the dropship; under --previewer it parks on the head/body chooser instead,
+// which is the character previewer. The chooser is a combat-sim dialog, but
+// everything it needs - mpInit, a seated player 0, the Xs font - is already
+// in place by the time the picker runs, so it can be pushed here as a root.
+// Backing out of it lands at depth 0 again and re-pushes it: the flag means
+// "this boot is the previewer", and quitting is the way out.
+static void titleProfileSelectAdvance(void)
+{
+#ifndef PLATFORM_N64
+	if (g_BootPreviewer) {
+		// titleTryDefaultProfile answers "loaded" on every tick once it has
+		// loaded, and titleSetNextMode used to absorb that by making the
+		// tick return early. Parking has no mode change to hide behind, so
+		// push only when nothing is up; a root push every frame tears the
+		// chooser down as fast as it comes up.
+		if (g_Menus[g_MpPlayerNum].depth == 0) {
+			titlePreviewerAim();
+			menuPushRootDialog(&g_MpCharacterMenuDialog, MENUROOT_MPSETUP);
+		}
+		titlePreviewerCycle();
+		return;
+	}
+#endif
+	titleSetNextMode(TITLEMODE_RARELOGO);
+}
+
+static s32 titleTryDefaultProfile(void)
+{
+	if (!filemgrHasDefaultProfile(0)) {
+		return 0;
+	}
+
+	s32 result = filemgrTryLoadDefaultProfile(0);
+	if (result == 1) {
+		// Answered on every tick once loaded; under --previewer the tick
+		// keeps coming, so say it once.
+		static bool said = false;
+		if (!said) {
+			said = true;
+			sysLogPrintf(LOG_NOTE, "Default profile: skipping title profile select");
+		}
+		titleProfileSelectAdvance();
+		return 1;
+	}
+	if (result == 0) {
+		sysLogPrintf(LOG_NOTE, "Default profile: falling back to title profile select");
+	}
+
+	return result == 2;
+}
+
+void titleTickProfileSelect(void) {
+	// Skip menuTick once a mode change is pending; the exit fn (or simply
+	// transition state) means the player/menu state is no longer valid to tick.
+	if (titleIsChangingMode()) {
+		return;
+	}
+	if (titleTryDefaultProfile()) {
+#ifndef PLATFORM_N64
+		// Under --previewer the default profile parks a dialog here instead
+		// of leaving the mode, and a parked dialog still has to tick.
+		if (!g_BootPreviewer) {
+			return;
+		}
+#else
+		return;
+#endif
+	}
+	menuTick();
+#ifndef PLATFORM_N64
+	{
+		// DLGDIAG (#398) - temporary probe: once a second while more than
+		// the picker is open anywhere, and whenever the total changes
+		extern void menuDiagDumpDialogs(const char *why);
+		static s32 lasttotal = -1;
+		static s32 since = 0;
+		s32 total = 0;
+		s32 m;
+
+		for (m = 0; m < MAX_PLAYERS; m++) {
+			total += g_Menus[m].numdialogs;
+		}
+
+		since++;
+
+		if (total != lasttotal) {
+			menuDiagDumpDialogs("change");
+			lasttotal = total;
+			since = 0;
+		} else if (total >= 2 && since >= 60) {
+			menuDiagDumpDialogs("second");
+			since = 0;
+		}
+	}
+	{
+		// NAMEDIAG (#352) - temporary probe: Player 1's name bytes, on change
+		static char last[15];
+		static s32 seen = 0;
+		if (!seen || memcmp(last, g_PlayerConfigsArray[0].base.name, sizeof(last)) != 0) {
+			char hex[15 * 3 + 1];
+			s32 h;
+			for (h = 0; h < 15; h++) {
+				sprintf(&hex[h * 3], "%02x ", (u8)g_PlayerConfigsArray[0].base.name[h]);
+			}
+			printf("NAMEDIAG: name0 changed depth=%d numdialogs=%d blockend=%d rowend=%d bytes=%s\n",
+					g_Menus[g_MpPlayerNum].depth, g_Menus[g_MpPlayerNum].numdialogs,
+					g_Menus[g_MpPlayerNum].blockend, g_Menus[g_MpPlayerNum].rowend, hex);
+			fflush(stdout);
+			memcpy(last, g_PlayerConfigsArray[0].base.name, sizeof(last));
+			seen = 1;
+		}
+	}
+#endif
+	if (g_Menus[g_MpPlayerNum].depth == 0) {
+		// If the player backed out without loading or saving a profile,
+		// re-push the hub dialog instead of advancing the title sequence.
+		if (g_PlayerConfigsArray[0].fileguid.fileid == 0) {
+			menuPushRootDialog(&g_TmTitleProfileSelectMenu, MENUROOT_FILEMGR);
+			return;
+		}
+		titleProfileSelectAdvance();
+	}
+}
+
+void titleInitProfileSelect(void) {
+	extern u8 EXT_SEG _fonthandelgothicxsSegmentRomStart, EXT_SEG _fonthandelgothicxsSegmentRomEnd;
+
+	playermgrAllocatePlayers(1);
+	setCurrentPlayerNum(0);
+
+	// The picker is player one's, whatever the last thing to touch the menu
+	// index left it on (see PAKSTATE_MEM_PRE_PREPARE in pak.c).
+	g_MpPlayerNum = 0;
+	g_Menus[g_MpPlayerNum].fm.filetypeplusone = 0;
+
+	// textReset() for STAGE_TITLE only loads Sm/Md/Lg fonts; menus also need the Xs font.
+	if (g_FontHandelGothicXs == NULL) {
+		textLoadFont(REF_SEG _fonthandelgothicxsSegmentRomStart, REF_SEG _fonthandelgothicxsSegmentRomEnd,
+				&g_FontHandelGothicXs, &g_CharsHandelGothicXs, false);
+	}
+
+	filelistCreate(0, FILETYPE_GAME);
+	mpInit(false);
+
+	// Set MP player names to "Player 1" through 4 if blank
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (g_PlayerConfigsArray[i].base.name[0] == '\0') {
+			sprintf(g_PlayerConfigsArray[i].base.name, "%s %d\n", langGet(L_MISC_437), i + 1);
+		}
+	}
+	menuReset();
+	if (titleTryDefaultProfile()) {
+		return;
+	}
+	menuPushRootDialog(&g_TmTitleProfileSelectMenu, MENUROOT_FILEMGR);
+}
+
+Gfx *titleRenderProfileSelect(Gfx* gdl) {
+	return menuRender(gdl);
+}
+
 #if VERSION >= VERSION_JPN_FINAL
 void titleTickNoExpansion(void)
 {
@@ -2539,6 +3074,12 @@ void titleTick(void)
 		case TITLEMODE_LEGAL:
 			titleExitLegal();
 			break;
+		case TITLEMODE_LEGAL2:
+			titleExitLegal2();
+			break;
+		case TITLEMODE_LEGALSTATIC:
+			titleExitLegalStatic();
+			break;
 		case TITLEMODE_CHECKCONTROLLERS:
 			titleExitCheckControllers();
 			break;
@@ -2559,6 +3100,9 @@ void titleTick(void)
 			titleExitNoExpansion();
 			break;
 #endif
+		case TITLEMODE_PROFILESELECT:
+			titleExitProfileSelect();
+			break;
 		}
 
 		if (g_TitleMode != TITLEMODE_CHECKCONTROLLERS) {
@@ -2592,6 +3136,12 @@ void titleTick(void)
 		case TITLEMODE_LEGAL:
 			titleInitLegal();
 			break;
+		case TITLEMODE_LEGAL2:
+			titleInitLegal2();
+			break;
+		case TITLEMODE_LEGALSTATIC:
+			titleInitLegalStatic();
+			break;
 		case TITLEMODE_CHECKCONTROLLERS:
 			titleInitCheckControllers();
 			break;
@@ -2615,6 +3165,9 @@ void titleTick(void)
 			titleInitNoExpansion();
 			break;
 #endif
+		case TITLEMODE_PROFILESELECT:
+			titleInitProfileSelect();
+			break;
 		}
 
 		if (g_TitleMode != TITLEMODE_CHECKCONTROLLERS && g_TitleMode != TITLEMODE_SKIP) {
@@ -2626,6 +3179,9 @@ void titleTick(void)
 	switch (g_TitleMode) {
 	case TITLEMODE_LEGAL:
 		titleTickLegal();
+		break;
+	case TITLEMODE_LEGAL2:
+		titleTickLegal2();
 		break;
 	case TITLEMODE_CHECKCONTROLLERS:
 		titleTickCheckControllers();
@@ -2650,6 +3206,9 @@ void titleTick(void)
 	case TITLEMODE_SKIP:
 		viSetUseZBuf(false);
 		titleSetNextMode(TITLEMODE_RARELOGO);
+		break;
+	case TITLEMODE_PROFILESELECT:
+		titleTickProfileSelect();
 		break;
 	}
 }
@@ -2678,6 +3237,12 @@ void titleExit(void)
 	case TITLEMODE_LEGAL:
 		titleExitLegal();
 		break;
+	case TITLEMODE_LEGAL2:
+		titleExitLegal2();
+		break;
+	case TITLEMODE_LEGALSTATIC:
+		titleExitLegalStatic();
+		break;
 	case TITLEMODE_CHECKCONTROLLERS:
 		titleExitCheckControllers();
 		break;
@@ -2701,6 +3266,9 @@ void titleExit(void)
 	case TITLEMODE_RAREPRESENTS1:
 	case TITLEMODE_RAREPRESENTS2:
 		titleExitRarePresents();
+		break;
+	case TITLEMODE_PROFILESELECT:
+		titleExitProfileSelect();
 		break;
 	}
 
@@ -2802,6 +3370,9 @@ Gfx *titleRender(Gfx *gdl)
 		case TITLEMODE_LEGAL:
 			gdl = titleRenderLegal(gdl);
 			break;
+		case TITLEMODE_LEGAL2:
+			gdl = titleRenderLegal2(gdl);
+			break;
 		case TITLEMODE_CHECKCONTROLLERS:
 			gdl = titleRenderCheckControllers(gdl);
 			break;
@@ -2826,6 +3397,9 @@ Gfx *titleRender(Gfx *gdl)
 			gdl = titleRenderNoExpansion(gdl);
 			break;
 #endif
+		case TITLEMODE_PROFILESELECT:
+			gdl = titleRenderProfileSelect(gdl);
+			break;
 		}
 	}
 

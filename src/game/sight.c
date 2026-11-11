@@ -16,6 +16,7 @@
 #include "game/lv.h"
 #include "game/options.h"
 #include "game/propobj.h"
+#include "game/hudtint.h"
 #include "bss.h"
 #include "lib/vi.h"
 #include "lib/main.h"
@@ -29,12 +30,14 @@
 #include "platform.h"
 #include "config.h"
 #include "system.h"
+#include "editspawn.h" // g_EditSpawnSourceCrosshair: the "Perfect Dark Source Crosshairs" option
+#include "sourcexhair.h"
 #include "savequeue.h"
 #include "game/camera.h"
 #include "game/bondmove.h"
 #include "lib/mtx.h"
 
-#define SIGHT_COLOUR ((PLAYER_EXTCFG().crosshairhealth >= CROSSHAIR_HEALTH_ON_GREEN) ? sightGetCrosshairHealthColor(g_Vars.currentplayer->bondhealth, g_Vars.currentplayer->prop->chr->cshield * 0.125f) : PLAYER_EXTCFG().crosshaircolour)
+#define SIGHT_COLOUR ((PLAYER_EXTCFG().crosshairhealth >= CROSSHAIR_HEALTH_ON_GREEN) ? sightGetCrosshairHealthColor(g_Vars.currentplayer->bondhealth, g_Vars.currentplayer->prop->chr->cshield * 0.125f) : hudTintCrosshair(PLAYER_EXTCFG().crosshaircolour))
 #define SIGHT_SCALE PLAYER_EXTCFG().crosshairsize
 
 static u32 sightGetCrosshairHealthColor(float health, float shield)
@@ -497,13 +500,13 @@ Gfx *sightDrawTargetBox(Gfx *gdl, struct trackedprop *trackedprop, s32 textid, s
 				// textid 1 writes '0'
 				label[0] = textid + 0x2f;
 
-				gdl = textRender(gdl, &x, &y, label, g_CharsNumeric, g_FontNumeric, 0x00ff00a0, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+				gdl = textRender(gdl, &x, &y, label, g_CharsNumeric, g_FontNumeric, hudTint(0x00ff00a0), 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
 			} else {
 				char *text = langGet(textid);
 #if VERSION >= VERSION_JPN_FINAL
-				gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicXs, g_FontHandelGothicXs, 0x00ff00a0, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+				gdl = func0f1574d0jf(gdl, &x, &y, text, g_CharsHandelGothicXs, g_FontHandelGothicXs, hudTint(0x00ff00a0), 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
 #else
-				gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicXs, g_FontHandelGothicXs, 0x00ff00a0, 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
+				gdl = textRender(gdl, &x, &y, text, g_CharsHandelGothicXs, g_FontHandelGothicXs, hudTint(0x00ff00a0), 0x000000a0, viGetWidth(), viGetHeight(), 0, 0);
 #endif
 			}
 		}
@@ -840,11 +843,11 @@ Gfx *sightDrawDefault(Gfx *gdl, bool sighton, f32 crossx, f32 crossy)
 				// "Identify"
 #if VERSION == VERSION_JPN_FINAL
 				gdl = func0f1574d0jf(gdl, &textx, &texty, langGet(L_MISC_439),
-						g_CharsHandelGothicXs, g_FontHandelGothicXs, 0x00ff00a0, 0x000000a0,
+						g_CharsHandelGothicXs, g_FontHandelGothicXs, hudTint(0x00ff00a0), 0x000000a0,
 						viGetWidth(), viGetHeight(), 0, 0);
 #else
 				gdl = textRender(gdl, &textx, &texty, langGet(L_MISC_439),
-						g_CharsHandelGothicXs, g_FontHandelGothicXs, 0x00ff00a0, 0x000000a0,
+						g_CharsHandelGothicXs, g_FontHandelGothicXs, hudTint(0x00ff00a0), 0x000000a0,
 						viGetWidth(), viGetHeight(), 0, 0);
 #endif
 			}
@@ -972,6 +975,11 @@ Gfx *sightDrawClassic(Gfx *gdl, bool sighton, f32 crossx, f32 crossy)
 	const s32 halfw = (tconfig->width >> 1);
 #else
 	const s32 halfw = roundf((f32)(tconfig->width >> 1) * (SCREEN_ASPECT / videoGetAspect()));
+	u32 colour = SIGHT_COLOUR;
+	u8 cr = (colour >> 24) & 0xff;
+	u8 cg = (colour >> 16) & 0xff;
+	u8 cb = (colour >>  8) & 0xff;
+	u8 ca = (colour      ) & 0xff;
 #endif
 
 	if (!sighton) {
@@ -1006,8 +1014,17 @@ Gfx *sightDrawClassic(Gfx *gdl, bool sighton, f32 crossx, f32 crossy)
 
 	texSelect(&gdl, tconfig, 2, 0, 0, 1, NULL);
 
+#ifdef PLATFORM_N64
 	func0f0b278c(&gdl, spc4, spbc, tconfig->width, tconfig->height,
 			0, 0, 1, 0xff, 0xff, 0xff, 0x7f, tconfig->level > 0, 0);
+#else
+	// Use PRIMITIVE colour for RGB and TEXEL0*PRIMITIVE for alpha so the
+	// texture's baked-in colour is ignored and only its shape is used as a mask.
+	gDPSetPrimColor(gdl++, 0, 0, cr, cg, cb, ca);
+	gDPSetCombineMode(gdl++, G_CC_CUSTOM_02, G_CC_CUSTOM_02);
+	func0f0b2150(&gdl, spc4, spbc, tconfig->width, tconfig->height,
+			0, 0, 1, false, G_TX_RENDERTILE, false);
+#endif
 
 	gDPPipeSync(gdl++);
 	gDPSetColorDither(gdl++, G_CD_BAYER);
@@ -1561,8 +1578,8 @@ Gfx *sightDrawMaian(Gfx *gdl, bool sighton, f32 crossx, f32 crossy)
 	}
 #endif
 
-	colours[0].word = PD_BE32(0x00ff000f);
-	colours[1].word = PD_BE32(hasprop ? colour : 0x00ff0044);
+	colours[0].word = PD_BE32(hudTint(0x00ff000f));
+	colours[1].word = PD_BE32(hasprop ? colour : hudTint(0x00ff0044));
 
 	vertices[0].colour = 0;
 	vertices[1].colour = 0;
@@ -1784,8 +1801,22 @@ Gfx *sightDraw(Gfx *gdl, bool sighton, s32 sight)
 	}
 
 	if (sight != SIGHT_NONE && optionsGetSightOnScreen(g_Vars.currentplayerstats->mpindex)) {
-		if ((optionsGetAlwaysShowTarget(g_Vars.currentplayerstats->mpindex) && !sighton)
-				|| (sighton && sightHasTargetWhileAiming(sight))) {
+		bool showtarget = (optionsGetAlwaysShowTarget(g_Vars.currentplayerstats->mpindex) && !sighton)
+				|| (sighton && sightHasTargetWhileAiming(sight));
+
+#ifndef PLATFORM_N64
+		// [weightyaim] "Always" crosshair: draw it whatever Always Show Target
+		// and the sight flags (such as the short hide after taking damage) say
+		if (weightyAimForceCrosshair()) {
+			showtarget = true;
+		}
+#endif
+
+		if (showtarget) {
+#ifndef PLATFORM_N64
+			// Source crosshairs: the world pass already drew it on the surface
+			if (!sightSurfaceCrosshairWanted())
+#endif
 			gdl = sightDrawTarget(gdl, crossx, crossy);
 		}
 	}
@@ -1801,3 +1832,453 @@ Gfx *sightDraw(Gfx *gdl, bool sighton, s32 sight)
 
 	return gdl;
 }
+
+#ifndef PLATFORM_N64
+/**
+ * Perfect Dark Source crosshairs.
+ *
+ * Near things, the target cross is drawn where the aim line meets the world
+ * instead of on the screen: a "+" turned toward the plane of the surface,
+ * like the laser sight's dot (lasersightRenderDot, gunfx.c), so it grows as
+ * the surface comes closer and a wall seen at an angle squashes it.
+ *
+ * Far things get the flat cross, exactly as stock: past
+ * g_SourceXhair.normaldist sightDraw draws it and this draws nothing. Inside
+ * that distance sourceXhairWeight() eases from 0 to 1 across the blend band,
+ * and the weight scales both halves of the effect - growth and skew - so the
+ * handover is a slide, not a snap. The world cross is sized in screen pixels
+ * from the flat cross's own geometry (sightDrawTarget: arms from 1x to 3x
+ * SIGHT_SCALE, one pixel wide), so at weight 0 it is the flat cross.
+ *
+ * The point and the surface come from the aim trace lv.c runs every frame
+ * (propFindAimingAt -> bgun0f0a94d0): hand->dotpos and hand->dotrot, the
+ * normal of a bg hit or the shot direction for a prop. With no hit, or where
+ * that trace does not run (plain split-screen multiplayer), it is the flat
+ * cross.
+ *
+ * Tuned live in the Fojo Crosshair window; saved as [SourceCrosshairs].
+ */
+struct sourcexhairtuning g_SourceXhair;
+
+static const struct sourcexhairtuning g_SourceXhairDefaults = {
+	1500.0f, // normaldist
+	60.0f,   // neardist
+	0.6f,    // blend
+	0.6f,    // grow
+	0.75f,   // skew
+	1.0f,    // size
+	2.0f,    // alphamul
+	0.0f,    // pull
+	20.0f,   // closest
+	1,       // trace
+};
+
+static struct sourcexhairlive g_SourceXhairLive;
+
+void sourceXhairReset(void)
+{
+	g_SourceXhair = g_SourceXhairDefaults;
+	sourceXhairChanged();
+}
+
+static void sourceXhairClamp(void)
+{
+	struct sourcexhairtuning *t = &g_SourceXhair;
+
+	if (t->neardist < 1.0f) t->neardist = 1.0f;
+	if (t->normaldist < t->neardist + 1.0f) t->normaldist = t->neardist + 1.0f;
+	if (t->blend < 0.0f) t->blend = 0.0f;
+	if (t->blend > 1.0f) t->blend = 1.0f;
+	if (t->grow < 0.0f) t->grow = 0.0f;
+	if (t->grow > 1.0f) t->grow = 1.0f;
+	if (t->skew < 0.0f) t->skew = 0.0f;
+	if (t->skew > 1.0f) t->skew = 1.0f;
+	if (t->size < 0.1f) t->size = 0.1f;
+	if (t->alphamul < 0.0f) t->alphamul = 0.0f;
+	if (t->pull < 0.0f) t->pull = 0.0f;
+	if (t->pull > 1.0f) t->pull = 1.0f;
+	if (t->closest < 1.0f) t->closest = 1.0f;
+}
+
+void sourceXhairChanged(void)
+{
+	sourceXhairClamp();
+	saveQueueMarkConfig();
+}
+
+PD_CONSTRUCTOR static void sightSourceXhairConfigInit(void)
+{
+	g_SourceXhair = g_SourceXhairDefaults;
+
+	configRegisterFloat("SourceCrosshairs.NormalDist", &g_SourceXhair.normaldist, 2.f, 20000.f);
+	configRegisterFloat("SourceCrosshairs.NearDist", &g_SourceXhair.neardist, 1.f, 5000.f);
+	configRegisterFloat("SourceCrosshairs.Blend", &g_SourceXhair.blend, 0.f, 1.f);
+	configRegisterFloat("SourceCrosshairs.Grow", &g_SourceXhair.grow, 0.f, 1.f);
+	configRegisterFloat("SourceCrosshairs.Skew", &g_SourceXhair.skew, 0.f, 1.f);
+	configRegisterFloat("SourceCrosshairs.Size", &g_SourceXhair.size, 0.1f, 10.f);
+	configRegisterFloat("SourceCrosshairs.AlphaMul", &g_SourceXhair.alphamul, 0.f, 10.f);
+	configRegisterFloat("SourceCrosshairs.Pull", &g_SourceXhair.pull, 0.f, 1.f);
+	configRegisterFloat("SourceCrosshairs.Closest", &g_SourceXhair.closest, 1.f, 1000.f);
+	configRegisterInt("SourceCrosshairs.Trace", &g_SourceXhair.trace, 0, 1);
+}
+
+f32 sourceXhairWeight(f32 dist)
+{
+	const struct sourcexhairtuning *t = &g_SourceXhair;
+	f32 band = t->blend * (t->normaldist - t->neardist);
+	f32 x;
+
+	if (dist >= t->normaldist) {
+		return 0.0f;
+	}
+
+	if (band < 1.0f) {
+		return 1.0f; // blend 0: a hard switch at normaldist
+	}
+
+	x = (t->normaldist - dist) / band;
+
+	if (x >= 1.0f) {
+		return 1.0f;
+	}
+
+	return x * x * (3.0f - 2.0f * x); // smoothstep
+}
+
+f32 sourceXhairScreenScale(f32 dist)
+{
+	const struct sourcexhairtuning *t = &g_SourceXhair;
+	f32 d = dist < t->neardist ? t->neardist : dist;
+	f32 w = sourceXhairWeight(dist);
+
+	if (d >= t->normaldist) {
+		return t->size;
+	}
+
+	// full perspective from normaldist in would be normaldist / d; grow and
+	// the weight take a share of that, as an exponent so it stays smooth
+	return t->size * __builtin_powf(t->normaldist / d, t->grow * w);
+}
+
+f32 sourceXhairDrawDist(f32 dist)
+{
+	const struct sourcexhairtuning *t = &g_SourceXhair;
+
+	if (dist <= t->closest) {
+		return dist;
+	}
+
+	return dist - (dist - t->closest) * t->pull * sourceXhairWeight(dist);
+}
+
+const struct sourcexhairlive *sourceXhairLive(void)
+{
+	return &g_SourceXhairLive;
+}
+
+// why the surface cross is or is not drawn, logged when it changes
+static const char *g_SourceXhairWhy = "";
+
+static bool sightSourceXhairNo(const char *why)
+{
+	g_SourceXhairWhy = why;
+	return false;
+}
+
+/**
+ * Whether this frame's crosshair goes on the surface: the same conditions
+ * sightDraw uses to show the target cross, a hit to put it on, and that hit
+ * nearer than normaldist. Called from both passes so they agree.
+ */
+bool sightSurfaceCrosshairWanted(void)
+{
+	struct player *player = g_Vars.currentplayer;
+	struct hand *hand;
+	s32 mpindex;
+	s32 sight;
+	bool sighton;
+	f32 dx, dy, dz;
+
+	if (!g_EditSpawnSourceCrosshair) {
+		return sightSourceXhairNo("option off");
+	}
+
+	if (!player || !player->prop || !g_Vars.currentplayerstats) {
+		return sightSourceXhairNo("no player");
+	}
+
+	if (player->activemenumode != AMMODE_CLOSED || player->gunctrl.passivemode || player->bondhealth <= 0.0f) {
+		return sightSourceXhairNo("menu, passive or dead");
+	}
+
+	sight = currentPlayerGetSight();
+
+	if (PLAYERCOUNT() >= 2 && g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
+		sight = SIGHT_DEFAULT;
+	}
+
+	if (sight == SIGHT_NONE || sight == SIGHT_ZOOM) {
+		return sightSourceXhairNo("no sight, or a zoom sight");
+	}
+
+	if (weightyAimHideCrosshair()) {
+		return sightSourceXhairNo("weighty aim hides the crosshair");
+	}
+
+	mpindex = g_Vars.currentplayerstats->mpindex;
+
+	if (!optionsGetSightOnScreen(mpindex)) {
+		return sightSourceXhairNo("sight on screen is off");
+	}
+
+	sighton = player->gunsightoff == 0 && !player->mpmenuon;
+
+	if (!((optionsGetAlwaysShowTarget(mpindex) && !sighton)
+				|| (sighton && sightHasTargetWhileAiming(sight))
+				|| weightyAimForceCrosshair())) {
+		return sightSourceXhairNo("target cross not shown now");
+	}
+
+	// lv.c only traces the aim every frame under these conditions; otherwise
+	// the dot info is whatever the last shot left behind, and a cross put
+	// there would stick to it
+	if (!(PLAYERCOUNT() == 1
+				|| g_Vars.currentcoopplayernum >= 0
+				|| g_Vars.currentantiplayernum >= 0
+				|| (weaponHasFlag(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG_AIMTRACK) && bmoveIsInSightAimMode()))) {
+		return sightSourceXhairNo("no per-frame aim trace here (split-screen)");
+	}
+
+	hand = &player->hands[HAND_RIGHT];
+
+	if (!hand->hasdotinfo) {
+		return sightSourceXhairNo("aim trace hit nothing");
+	}
+
+	dx = hand->dotpos.x - player->cam_pos.x;
+	dy = hand->dotpos.y - player->cam_pos.y;
+	dz = hand->dotpos.z - player->cam_pos.z;
+	g_SourceXhairLive.dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	g_SourceXhairLive.weight = sourceXhairWeight(g_SourceXhairLive.dist);
+	g_SourceXhairLive.scale = sourceXhairScreenScale(g_SourceXhairLive.dist);
+	g_SourceXhairLive.drawdist = sourceXhairDrawDist(g_SourceXhairLive.dist);
+
+	if (g_SourceXhairLive.dist < 1.0f) {
+		return sightSourceXhairNo("hit is at the eye");
+	}
+
+	// vertices are s16 at 5x (see below), so 6000 is about as far as it can go
+	if (g_SourceXhairLive.dist > 6000.0f || g_SourceXhairLive.weight <= 0.001f) {
+		return sightSourceXhairNo("far: normal crosshair");
+	}
+
+	g_SourceXhairWhy = "on the surface";
+
+	return true;
+}
+
+static void sightSourceXhairTrace(bool drawn)
+{
+	static const char *lastwhy = NULL;
+	static s32 frames = 0;
+	struct sourcexhairlive *live = &g_SourceXhairLive;
+
+	live->drawn = drawn;
+	live->why = g_SourceXhairWhy;
+
+	if (!g_SourceXhair.trace) {
+		return;
+	}
+
+	if (g_SourceXhairWhy != lastwhy) {
+		sysLogPrintf(LOG_NOTE, "sourcexhair: %s", g_SourceXhairWhy);
+		lastwhy = g_SourceXhairWhy;
+	}
+
+	// while drawn, a sample about once a second at 60
+	if (drawn && ++frames >= 60) {
+		frames = 0;
+		sysLogPrintf(LOG_NOTE, "sourcexhair: dist %.0f weight %.2f scale %.2f", live->dist, live->weight, live->scale);
+	}
+}
+
+// the surface's own axes, the way lasersightRenderDot builds them: u level
+// along the plane, v down it. A floor or a ceiling has no level direction of
+// its own, so it takes the world's x and z.
+static void sightSourceXhairBasis(const f32 *n, f32 *u, f32 *v)
+{
+	f32 h = sqrtf(n[0] * n[0] + n[2] * n[2]);
+
+	if (h < 0.0001f) {
+		u[0] = 1.0f; u[1] = 0.0f; u[2] = 0.0f;
+		v[0] = 0.0f; v[1] = 0.0f; v[2] = 1.0f;
+		return;
+	}
+
+	u[0] = n[2] / h;        u[1] = 0.0f; u[2] = -n[0] / h;
+	v[0] = n[1] * n[0] / h; v[1] = -h;   v[2] = n[1] * n[2] / h;
+}
+
+Gfx *sightRenderSurfaceCrosshair(Gfx *gdl)
+{
+	struct player *player = g_Vars.currentplayer;
+	struct hand *hand;
+	struct coord pos;
+	f32 n[3];
+	f32 u[3];
+	f32 v[3];
+	f32 dist;
+	f32 w;
+	f32 pxworld;
+	f32 scale;
+	f32 tip;
+	f32 gap;
+	f32 thick;
+	f32 len;
+	u32 colour;
+	u32 alpha;
+	Mtxf mtxf;
+	Mtxf *mtx;
+	Vtx *vertices;
+	Col *colours;
+	s32 arm;
+
+	if (!sightSurfaceCrosshairWanted()) {
+		sightSourceXhairTrace(false);
+		return gdl;
+	}
+
+	hand = &player->hands[HAND_RIGHT];
+	dist = g_SourceXhairLive.dist;
+	w = g_SourceXhairLive.weight;
+
+	pos.x = hand->dotpos.x - player->cam_pos.x;
+	pos.y = hand->dotpos.y - player->cam_pos.y;
+	pos.z = hand->dotpos.z - player->cam_pos.z;
+
+	// The plane it lies in: from facing the eye (the flat cross) toward the
+	// surface's own, by skew and the weight. The surface normal from a bg
+	// hit can face either way; take the side the eye is on.
+	{
+		f32 e[3] = { -pos.x / dist, -pos.y / dist, -pos.z / dist };
+		f32 s[3] = { hand->dotrot.x, hand->dotrot.y, hand->dotrot.z };
+		f32 k = g_SourceXhair.skew * w;
+		f32 slen = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+
+		if (slen < 0.0001f) {
+			s[0] = e[0]; s[1] = e[1]; s[2] = e[2];
+		} else {
+			s[0] /= slen; s[1] /= slen; s[2] /= slen;
+
+			if (s[0] * e[0] + s[1] * e[1] + s[2] * e[2] < 0.0f) {
+				s[0] = -s[0]; s[1] = -s[1]; s[2] = -s[2];
+			}
+		}
+
+		n[0] = e[0] + (s[0] - e[0]) * k;
+		n[1] = e[1] + (s[1] - e[1]) * k;
+		n[2] = e[2] + (s[2] - e[2]) * k;
+		len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+		n[0] /= len; n[1] /= len; n[2] /= len;
+	}
+
+	sightSourceXhairBasis(n, u, v);
+
+	// Pull: slide it back along the line of sight toward the eye. It is
+	// sized below at the distance it is drawn at, so this changes where it
+	// sits, not how big it looks.
+	{
+		const f32 f = g_SourceXhairLive.drawdist / dist;
+
+		pos.x *= f;
+		pos.y *= f;
+		pos.z *= f;
+		dist = g_SourceXhairLive.drawdist;
+	}
+
+	// world units per screen pixel at this distance, in the flat cross's
+	// own pixels (viewport height, the same space sightDrawTarget draws in)
+	pxworld = 2.0f * dist * __builtin_tanf(viGetFovY() * (M_PI / 360.0f)) / viGetViewHeight();
+	scale = g_SourceXhairLive.scale * (SIGHT_SCALE > 0 ? SIGHT_SCALE : 1);
+	gap = 1.0f * scale * pxworld;
+	tip = 3.0f * scale * pxworld;
+	thick = 0.5f * pxworld * g_SourceXhairLive.scale;
+
+	sightSourceXhairTrace(true);
+
+	// a touch off the surface, toward the eye, so it neither fights the wall
+	// for depth nor hides under a bullet hole (already clear of it if pulled)
+	{
+		const f32 lift = (2.0f + tip * 0.1f) / dist;
+
+		pos.x -= pos.x * lift;
+		pos.y -= pos.y * lift;
+		pos.z -= pos.z * lift;
+	}
+
+	colour = SIGHT_COLOUR;
+	alpha = (u32)((colour & 0xff) * g_SourceXhair.alphamul);
+
+	if (alpha > 0xff) {
+		alpha = 0xff;
+	}
+
+	gDPSetCycleType(gdl++, G_CYC_1CYCLE);
+	gDPSetColorDither(gdl++, G_CD_DISABLE);
+	gDPSetRenderMode(gdl++, G_RM_AA_ZB_XLU_SURF, G_RM_AA_ZB_XLU_SURF2);
+	gDPSetAlphaCompare(gdl++, G_AC_NONE);
+	gDPSetCombineMode(gdl++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+	gDPSetPrimColor(gdl++, 0, 0, (colour >> 24) & 0xff, (colour >> 16) & 0xff, (colour >> 8) & 0xff, alpha);
+	gSPClearGeometryMode(gdl++, G_CULL_BOTH);
+
+	// the laser dot's matrix: the camera's rotation, no translation, a fifth
+	// scale, so a vertex is (world - eye) * 5 and keeps s16 precision
+	mtx4LoadIdentity(&mtxf);
+	mtx00015be0(camGetWorldToScreenMtxf(), &mtxf);
+	mtxf.m[3][0] = 0.0f;
+	mtxf.m[3][1] = 0.0f;
+	mtxf.m[3][2] = 0.0f;
+	mtx00015f88(0.2f, &mtxf);
+
+	mtx = gfxAllocateMatrix();
+	mtxF2L(&mtxf, mtx);
+	gSPMatrix(gdl++, osVirtualToPhysical(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+
+	colours = gfxAllocateColours(1);
+	colours[0].word = PD_BE32(colour | 0xff);
+	gSPColor(gdl++, osVirtualToPhysical(colours), 1);
+
+	// four arms, each a quad from the gap out to the tip
+	vertices = gfxAllocateVertices(16);
+
+	for (arm = 0; arm < 4; arm++) {
+		// along: the arm's direction; across: its width
+		const f32 *along = (arm & 1) ? v : u;
+		const f32 *across = (arm & 1) ? u : v;
+		const f32 sign = (arm & 2) ? -1.0f : 1.0f;
+		const f32 ends[2] = { gap * sign, tip * sign };
+		s32 k;
+
+		for (k = 0; k < 4; k++) {
+			Vtx *vtx = &vertices[arm * 4 + k];
+			const f32 a = ends[(k == 1 || k == 2) ? 1 : 0];
+			const f32 b = (k < 2) ? -thick : thick;
+
+			vtx->x = (pos.x + along[0] * a + across[0] * b) * 5.0f;
+			vtx->y = (pos.y + along[1] * a + across[1] * b) * 5.0f;
+			vtx->z = (pos.z + along[2] * a + across[2] * b) * 5.0f;
+			vtx->s = 0;
+			vtx->t = 0;
+			vtx->colour = 0;
+		}
+	}
+
+	gSPVertex(gdl++, osVirtualToPhysical(vertices), 16, 0);
+	gSPTri2(gdl++, 0, 1, 2, 2, 3, 0);
+	gSPTri2(gdl++, 4, 5, 6, 6, 7, 4);
+	gSPTri2(gdl++, 8, 9, 10, 10, 11, 8);
+	gSPTri2(gdl++, 12, 13, 14, 14, 15, 12);
+
+	return gdl;
+}
+#endif

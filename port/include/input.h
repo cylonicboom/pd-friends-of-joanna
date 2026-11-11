@@ -4,6 +4,10 @@
 #include <PR/ultratypes.h>
 #include <PR/os_cont.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define INPUT_MAX_CONTROLLERS MAXCONTROLLERS
 #define INPUT_MAX_CONNECTED_CONTROLLERS 8
 #define INPUT_MAX_CONTROLLER_BUTTONS 32
@@ -60,6 +64,10 @@ enum virtkey {
 	VK_JOY1_BEGIN = VK_JOY_BEGIN,
 	VK_JOY1_LSHOULDER = VK_JOY1_BEGIN + 9,
 	VK_JOY1_RSHOULDER = VK_JOY1_BEGIN + 10,
+	VK_JOY1_DPAD_UP = VK_JOY1_BEGIN + 11,
+	VK_JOY1_DPAD_DOWN = VK_JOY1_BEGIN + 12,
+	VK_JOY1_DPAD_LEFT = VK_JOY1_BEGIN + 13,
+	VK_JOY1_DPAD_RIGHT = VK_JOY1_BEGIN + 14,
 	VK_JOY1_LTRIG = VK_JOY1_BEGIN + 30,
 	VK_JOY1_RTRIG = VK_JOY1_BEGIN + 31,
 	VK_JOY2_BEGIN = VK_JOY1_BEGIN + INPUT_MAX_CONTROLLER_BUTTONS,
@@ -104,7 +112,7 @@ enum contkey {
 	CK_ACCEPT,
 	CK_CANCEL,
 	CK_0040,
-	CK_0080,
+	CK_DROPITEM, // was CK_0080
 	CK_0100,
 	CK_0200,
 	CK_0400,
@@ -220,6 +228,14 @@ void inputRumble(s32 idx, f32 strength, f32 time);
 f32 inputRumbleGetStrength(s32 cidx);
 void inputRumbleSetStrength(s32 cidx, f32 val);
 
+// Input.PlayerN.RumbleShake: how rumble reaches this player (see rumbleshake.h)
+#define RUMBLESHAKE_OFF     0 // the pad's motor only, as vanilla
+#define RUMBLESHAKE_INSTEAD 1 // a viewport shake, and the motor stays still
+#define RUMBLESHAKE_BOTH    2
+
+s32 inputRumbleGetShakeMode(s32 cidx);
+void inputRumbleSetShakeMode(s32 cidx, s32 mode);
+
 // locks the mouse cursor in the window and makes it invisible if argument is true
 void inputLockMouse(s32 lock);
 
@@ -265,6 +281,8 @@ void inputSetDefaultKeyBinds(s32 cidx, s32 n64mode);
 
 // clear or get the last pressed button
 void inputClearLastKey(void);
+void inputArmBindCapture(void);
+void inputDisarmBindCapture(void);
 s32 inputGetLastKey(void);
 
 // 1 if the most recent input came from a gamepad, 0 for keyboard/mouse
@@ -301,5 +319,9 @@ const char *inputGetClipboard(void);
 
 // returns keymod values
 u32 inputGetKeyModState(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

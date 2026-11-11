@@ -913,6 +913,10 @@ void chraiRunLoop(void)
 #endif
 			}
 		}
+
+#ifndef PLATFORM_N64
+	PROF_COUNT(PROF_Z_AI_EXEC, iterations);
+#endif
 	}
 
 // The original interpreter: prepare the entity, then run its list in C.

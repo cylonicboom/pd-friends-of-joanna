@@ -1,0 +1,80 @@
+# Promote a CI run to a release.
+#
+# Every push builds the full set of foj-<arch>-<os> artifacts, each already a
+# playable folder (binary + the mod's data/). This takes one such run and
+# makes a GitHub release out of it: the artifacts are downloaded, bundled by
+# tools/ci/bundle.sh exactly as the rolling ci-dev-build is, and uploaded to
+# the GitHub release whose tag you name when you press the button.
+#
+# It never creates a release. You make the release (tag, title, notes,
+# pre-release or not - all yours, in the GitHub UI, a draft is fine), then
+# press this to put the files on it. No local packaging step, no scripts to
+# run offline.
+#
+# Releases > Draft a new release > pick a tag. Then
+# Actions > Promote a run > Run workflow > paste the run id (the number in
+# the run's URL) and that tag.
+#
+# The run's commit carries its own version in tools/release.config.json; that
+# is what the binaries report. If the tag you give does not match it the run
+# still promotes, but says so, because the files will be named after the tag
+# while the game inside says the config's version.
+name: Promote a run
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "the C/C++ CI run to promote (the number in its URL)"
+        required: true
+      release:
+        description: "the release tag to put the files on (must already exist)"
+        required: true
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find the run's commit
+        id: run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.release }}"
+          sha=$(gh run view "${{ inputs.run_id }}" --json headSha -q .headSha)
+          status=$(gh run view "${{ inputs.run_id }}" --json conclusion -q .conclusion)
+          [ "$status" = "success" ] || { echo "run ${{ inputs.run_id }} concluded '$status', not success"; exit 1; }
+          built=$(git show "$sha:tools/release.config.json" 2>/dev/null | jq -r .tag)
+          if [ -n "$built" ] && [ "$built" != "null" ] && [ "$built" != "$tag" ]; then
+            echo "::warning::release tag is $tag but the run's tools/release.config.json says $built - the binaries will report $built"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "promoting run ${{ inputs.run_id }} ($sha) as $tag"
+
+      - name: Download the run's artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh run download "${{ inputs.run_id }}" -D ci-artifacts
+
+      - name: Bundle
+        run: sh tools/ci/bundle.sh "${{ steps.run.outputs.tag }}" ci-artifacts ci-release
+
+      - name: Put the files on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.run.outputs.tag }}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            echo "no release tagged $tag. make it first (Releases > Draft a new release, tag $tag), then run this again."
+            exit 1
+          fi
+          gh release upload --clobber "$tag" ci-release/*
+          echo "uploaded to release $tag:"; ls ci-release

@@ -801,10 +801,10 @@ char *filemgrMenuTextErrorTitle(struct menuitem *item)
 #if VERSION >= VERSION_NTSC_1_0
 char *filemgrMenuTextFileType(struct menuitem *item)
 {
-	u16 names[] = {
-		L_OPTIONS_103, // "Single Player Agent File"
+	uintptr_t names[] = {
+		(uintptr_t)"Reality File", // "Single Player Agent File"
 		L_OPTIONS_104, // "Combat Simulator Settings File"
-		L_OPTIONS_105, // "Combat Simulator Player File"
+		(uintptr_t)"Agent File", // "Combat Simulator Player File"
 		L_OPTIONS_106, // "PerfectHead Files"
 	};
 
@@ -815,15 +815,15 @@ char *filemgrMenuTextFileType(struct menuitem *item)
 	case FILEOP_WRITE_GAME:
 	case FILEOP_LOAD_GAME:
 	case FILEOP_READ_GAME:
-		return langGet(names[0]);
+		return (char*)names[0];
 	case FILEOP_SAVE_MPPLAYER:
 	case FILEOP_WRITE_MPPLAYER:
 	case FILEOP_LOAD_MPPLAYER:
 	case FILEOP_READ_MPPLAYER:
-		return langGet(names[2]);
+		return (char*)names[2];
 	}
 
-	return langGet(names[0]);
+	return (char*)names[0];
 }
 #endif
 
@@ -1035,7 +1035,13 @@ char *filemgrMenuTextInsertOriginalPak(struct menuitem *item)
 	char namebuffer[100];
 	s32 i;
 
+#ifndef PLATFORM_N64
+	// The Lua text gags (langChaosTransform) lengthen both strings past what
+	// these buffers were sized for
+	snprintf(namebuffer, sizeof(namebuffer), "%s", filemgrMenuTextFileType(item));
+#else
 	sprintf(namebuffer, filemgrMenuTextFileType(item));
+#endif
 
 	// Replace first line break in namebuffer with a terminator
 	i = 0;
@@ -1049,7 +1055,11 @@ char *filemgrMenuTextInsertOriginalPak(struct menuitem *item)
 	}
 
 	// "Please insert the Controller Pak containing your %s into any controller."
+#ifndef PLATFORM_N64
+	snprintf(fullbuffer, sizeof(fullbuffer), langGet(L_OPTIONS_363), namebuffer);
+#else
 	sprintf(fullbuffer, langGet(L_OPTIONS_363), namebuffer);
+#endif
 
 	textWrap(120, fullbuffer, g_StringPointer, g_CharsHandelGothicSm, g_FontHandelGothicSm);
 
@@ -3000,7 +3010,7 @@ MenuItemHandlerResult filemgrChooseAgentListMenuHandler(s32 operation, struct me
 
 		if (data->list.unk04 == g_FileLists[0]->numfiles) {
 			// "New Agent..."
-			gdl = textRenderProjected(gdl, &x, &y, langGet(L_OPTIONS_403),
+			gdl = textRenderProjected(gdl, &x, &y, (char*)"New Reality\n",
 					g_CharsHandelGothicMd, g_FontHandelGothicMd, renderdata->colour, viGetWidth(), viGetHeight(), 0, 0);
 		} else if (file) {
 			// Render file name
@@ -3140,6 +3150,10 @@ bool filemgrConsiderPushingFileSelectDialog(void)
 {
 	if (g_Menus[g_MpPlayerNum].openinhibit == 0) {
 		g_Menus[g_MpPlayerNum].playernum = 0;
+		// fojo: the player profile hub used to be pushed on top of this, so
+		// the typing scene opened on it. The title's profile picker does that
+		// job now, before the Institute loads, so by here the player already
+		// has a profile and the scene goes straight to the file select.
 		menuPushRootDialog(&g_FilemgrFileSelectMenuDialog, MENUROOT_FILEMGR);
 
 #if PAL
@@ -3636,16 +3650,16 @@ struct menuitem g_FilemgrOperationsMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		FILETYPE_GAME,
-		0,
-		L_OPTIONS_103, // "Single Player Agent File"
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Reality File", // "Single Player Agent File"
 		0,
 		filemgrOpenCopyFileMenuHandler,
 	},
 	{
 		MENUITEMTYPE_SELECTABLE,
 		FILETYPE_MPPLAYER,
-		0,
-		L_OPTIONS_105, // "Combat Simulator Player File"
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Agent File", // "Combat Simulator Player File"
 		0,
 		filemgrOpenCopyFileMenuHandler,
 	},
@@ -3668,16 +3682,16 @@ struct menuitem g_FilemgrOperationsMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		FILETYPE_GAME,
-		0,
-		L_OPTIONS_103, // "Single Player Agent File"
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Reality File", // "Single Player Agent File"
 		0,
 		filemgrOpenDeleteFileMenuHandler,
 	},
 	{
 		MENUITEMTYPE_SELECTABLE,
 		FILETYPE_MPPLAYER,
-		0,
-		L_OPTIONS_105, // "Combat Simulator Player File"
+		MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Agent File", // "Combat Simulator Player File"
 		0,
 		filemgrOpenDeleteFileMenuHandler,
 	},
