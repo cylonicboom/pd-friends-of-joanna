@@ -462,22 +462,19 @@ glabel bgunRumble
 );
 #endif
 
+/**
+ * Which unequipped reload animation this weapon uses, or -1 for none.
+ *
+ * This was four weapon numbers written into the code. It is a property of the
+ * weapon, so it lives on the weapon - which is the only way a mod that brings
+ * its own guns can say which of them reload out of sight.
+ */
 s32 bgunGetUnequippedReloadIndex(s32 weaponnum)
 {
-	if (weaponnum == WEAPON_CROSSBOW) {
-		return 0;
-	}
+	const struct weapon *weapon = bgunGetWeaponDefinition(weaponnum);
 
-	if (weaponnum == WEAPON_SHOTGUN) {
-		return 1;
-	}
-
-	if (weaponnum == WEAPON_DY357MAGNUM) {
-		return 2;
-	}
-
-	if (weaponnum == WEAPON_DY357LX) {
-		return 3;
+	if (weapon && (weapon->flags2 & WEAPONFLAG2_UNEQUIPPEDRELOAD)) {
+		return weapon->unequippedreloadindex;
 	}
 
 	return -1;
@@ -1276,7 +1273,7 @@ s32 bgunTickIncIdle(struct handweaponinfo *info, s32 handnum, struct hand *hand,
 
 			// Consider switching to another weapon
 			if (weaponHasFlag(info->weaponnum, WEAPONFLAG_THROWABLE)
-					&& (info->weaponnum != WEAPON_REMOTEMINE || handnum != HAND_LEFT)
+					&& (!weaponHasFlag2(info->weaponnum, WEAPONFLAG2_DETONATORHAND) || handnum != HAND_LEFT)
 					&& bgunSetState(handnum, HANDSTATE_AUTOSWITCH)) {
 				return lvupdate;
 			}
@@ -1287,8 +1284,8 @@ s32 bgunTickIncIdle(struct handweaponinfo *info, s32 handnum, struct hand *hand,
 			if (usesec == gunfunc) {
 				sp30 = bgun0f098ca0(1 - hand->gset.weaponfunc, info, hand);
 
-				if (bgun0f099188(hand, 1 - hand->gset.weaponfunc)
-						&& info->weaponnum != WEAPON_REAPER) {
+				if (bgunCanUseWeaponFunc(hand, 1 - hand->gset.weaponfunc)
+						&& !weaponHasFlag2(info->weaponnum, WEAPONFLAG2_MINIGUN)) {
 					if (info->gunctrl->wantammo) {
 						func = weaponGetFunction(&hand->gset, 1 - hand->gset.weaponfunc);
 
@@ -1449,7 +1446,7 @@ s32 bgunTickIncAutoSwitch(struct handweaponinfo *info, s32 handnum, struct hand 
 				hand->gset.weaponfunc = gunfunc;
 			}
 
-			if (info->weaponnum == WEAPON_REMOTEMINE
+			if (weaponHasFlag2(info->weaponnum, WEAPONFLAG2_DETONATORHAND)
 					&& gunfunc != hand->gset.weaponfunc
 					&& bgunSetState(handnum, HANDSTATE_CHANGEFUNC)) {
 				return lvupdate;
@@ -1578,7 +1575,7 @@ s32 bgunTickIncReload(struct handweaponinfo *info, s32 handnum, struct hand *han
 						hand->incrementalreloading = true;
 					}
 
-					if (info->weaponnum == WEAPON_GRENADE || info->weaponnum == WEAPON_NBOMB) {
+					if (weaponHasFlag2(info->weaponnum, WEAPONFLAG2_NOEJECT)) {
 						hand->ejectstate = EJECTSTATE_INACTIVE;
 					}
 				} else {
@@ -2010,7 +2007,7 @@ void bgun0f09a6f8(struct handweaponinfo *info, s32 handnum, struct hand *hand, s
 
 				hand->lastshootframe60 = g_Vars.lvframe60;
 
-				if (hand->gset.weaponnum == WEAPON_MAULER && handle) {
+				if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_CHARGEABLE) && handle) {
 					s32 matmot = hand->matmot1;
 					f32 tmp;
 					f32 frac = matmot / 3.0f;
@@ -2271,7 +2268,7 @@ bool bgunTickIncAttackingShoot(struct handweaponinfo *info, s32 handnum, struct 
 			sp68 = true;
 		}
 
-		if (hand->gset.weaponnum == WEAPON_SHOTGUN && hand->animmode == HANDANIMMODE_BUSY) {
+		if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_PUMPACTION) && hand->animmode == HANDANIMMODE_BUSY) {
 			sp68 = false;
 		}
 
@@ -2281,7 +2278,7 @@ bool bgunTickIncAttackingShoot(struct handweaponinfo *info, s32 handnum, struct 
 			hand->matmot2 = 0;
 		}
 
-		if (hand->gset.weaponnum == WEAPON_MAULER) {
+		if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_CHARGEABLE)) {
 			hand->matmot1 = 0;
 		}
 
@@ -2346,7 +2343,7 @@ bool bgunTickIncAttackingThrow(s32 handnum, struct hand *hand)
 			return true;
 		}
 
-		if (hand->gset.weaponnum == WEAPON_REMOTEMINE
+		if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_DETONATORHAND)
 				&& bgunIsUsingSecondaryFunction() == true
 				&& hand->triggerreleased
 				&& hand->triggeron) {
@@ -2411,7 +2408,7 @@ bool bgunTickIncAttackingMelee(s32 handnum, struct hand *hand)
 		return true;
 	}
 
-	if (hand->gset.weaponnum == WEAPON_REAPER) {
+	if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_MINIGUN)) {
 		if (hand->statecycles == 0) {
 			hand->matmot2 = 0.1f;
 			hand->burstbullets = 0;
@@ -2735,7 +2732,11 @@ s32 bgunTickIncAttack(struct handweaponinfo *info, s32 handnum, struct hand *han
 	}
 
 	if (finished) {
-		if (hand->gset.weaponnum == WEAPON_REAPER && hand->triggeron) {
+		// A minigun without a grinder (a mod's) has no secondary to hold
+		// the trigger into, and switching to one that is not there would
+		// leave the hand in a function that never fires
+		if (weaponHasFlag2(hand->gset.weaponnum, WEAPONFLAG2_MINIGUN) && hand->triggeron
+				&& weaponGetFunctionById(hand->gset.weaponnum, FUNC_SECONDARY)) {
 			hand->gset.weaponfunc = FUNC_SECONDARY;
 			finished = false;
 		}
@@ -2862,7 +2863,7 @@ s32 bgunTickIncChangeGun(struct handweaponinfo *info, s32 handnum, struct hand *
 		bool skipanim = false;
 
 		if (weaponHasFlag(info->weaponnum, WEAPONFLAG_THROWABLE)
-				&& !(info->weaponnum == WEAPON_REMOTEMINE && handnum == HAND_LEFT)
+				&& !(weaponHasFlag2(info->weaponnum, WEAPONFLAG2_DETONATORHAND) && handnum == HAND_LEFT)
 				&& bgun0f098ca0(0, info, hand) < 0) {
 			skipanim = true;
 		}
@@ -3005,7 +3006,7 @@ s32 bgunTickIncChangeGun(struct handweaponinfo *info, s32 handnum, struct hand *
 			bgun0f098f8c(info, hand);
 
 			if (weaponHasFlag(info->weaponnum, WEAPONFLAG_THROWABLE)
-					&& (info->weaponnum != WEAPON_REMOTEMINE || handnum != HAND_LEFT)
+					&& (!weaponHasFlag2(info->weaponnum, WEAPONFLAG2_DETONATORHAND) || handnum != HAND_LEFT)
 					&& bgun0f098ca0(0, info, hand) < 0
 					&& bgunSetState(handnum, HANDSTATE_AUTOSWITCH)) {
 				hand->stateminor = HANDSTATEMINOR_AUTOSWITCH_DELETE;
@@ -4412,6 +4413,16 @@ struct defaultobj *bgunCreateThrownProjectile2(struct chrdata *chr, struct gset 
 		return false;
 	}
 
+	// Only a throw function has a projectile to throw. The hand's throw
+	// state is entered by function type, but the gun-change state throws
+	// whatever a hand holds once gunctrl.throwing is set, and under Akimbo
+	// the other hand can hold anything; a mod's table with a different kind
+	// of function behind a stock number is the other way in. Either reads
+	// the model number out of a shoot function's fields.
+	if ((basefunc->type & 0xff) != INVENTORYFUNCTYPE_THROW) {
+		return NULL;
+	}
+
 	if (gset->weaponnum == WEAPON_COMBATKNIFE) {
 		guRotateF(mtx.m, 90.0f / (RANDOMFRAC() + 12.1f),
 				arg4->m[1][0], arg4->m[1][1], arg4->m[1][2]);
@@ -5098,7 +5109,7 @@ void bgunSwivel(f32 screenx, f32 screeny, f32 crossdamp, f32 aimdamp)
 		}
 	}
 
-	if (player->hands[HAND_LEFT].gset.weaponnum == WEAPON_REMOTEMINE) {
+	if (weaponHasFlag2(player->hands[HAND_LEFT].gset.weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 		x[HAND_LEFT] = g_Vars.currentplayer->speedtheta * 0.3f + g_Vars.currentplayer->gunextraaimx;
 		y[HAND_LEFT] = -g_Vars.currentplayer->speedverta * 0.1f + g_Vars.currentplayer->gunextraaimy;
 		ignore[HAND_LEFT] = true;
@@ -5524,7 +5535,7 @@ void bgunTickSwitch2(void)
 				righthand->inuse = true;
 			}
 
-			if (ctrl->weaponnum == WEAPON_REMOTEMINE) {
+			if (weaponHasFlag2(ctrl->weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 				ctrl->dualwielding = true;
 			}
 
@@ -5723,7 +5734,7 @@ void bgunCycleBack(void)
 		weaponnum1 = bgunGetSwitchToWeapon(HAND_RIGHT);
 		weaponnum2 = bgunGetSwitchToWeapon(HAND_LEFT);
 
-		if (weaponnum2 == WEAPON_REMOTEMINE) {
+		if (weaponHasFlag2(weaponnum2, WEAPONFLAG2_DETONATORHAND)) {
 			weaponnum2 = WEAPON_NONE;
 		}
 
@@ -6013,6 +6024,19 @@ s32 bgunIsFiring(s32 handnum)
 s32 bgunGetAttackType(s32 handnum)
 {
 	return g_Vars.currentplayer->hands[handnum].attacktype;
+}
+
+/**
+ * The weapon's definition, or NULL. g_Weapons is indexed by weapon number and
+ * the callers here are given one by a mod as readily as by the game.
+ */
+struct weapon *bgunGetWeaponDefinition(s32 weaponnum)
+{
+	if (weaponnum < 0 || weaponnum > WEAPON_SUICIDEPILL) {
+		return NULL;
+	}
+
+	return g_Weapons[weaponnum];
 }
 
 char *bgunGetName(s32 weaponnum)
@@ -6307,14 +6331,7 @@ void bgunHandlePlayerDead(void)
 #if VERSION >= VERSION_NTSC_1_0
 bool bgunIsMissionCritical(s32 weaponnum)
 {
-	if (weaponnum == WEAPON_TIMEDMINE
-			|| weaponnum == WEAPON_REMOTEMINE
-			|| weaponnum == WEAPON_ECMMINE
-			|| weaponnum == WEAPON_TRACERBUG) {
-		return true;
-	}
-
-	return false;
+	return weaponHasFlag2(weaponnum, WEAPONFLAG2_MISSIONCRITICAL);
 }
 #endif
 
@@ -6602,7 +6619,7 @@ void bgunStartDetonateAnimation(s32 playernum)
 	s32 prevplayernum = g_Vars.currentplayernum;
 	setCurrentPlayerNum(playernum);
 
-	if (g_Vars.currentplayer->hands[HAND_LEFT].gset.weaponnum == WEAPON_REMOTEMINE) {
+	if (weaponHasFlag2(g_Vars.currentplayer->hands[HAND_LEFT].gset.weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 		bgunStartAnimation(var80070200, 1, &g_Vars.currentplayer->hands[HAND_LEFT]);
 	}
 
@@ -6721,7 +6738,7 @@ void bgunUpdateGangsta(struct hand *hand, s32 handnum, struct coord *arg2, struc
 void bgunUpdateSmoke(struct hand *hand, s32 handnum, s32 weaponnum, struct weaponfunc *funcdef)
 {
 	if (hand->firing) {
-		if (weaponnum == WEAPON_DY357MAGNUM || weaponnum == WEAPON_DY357LX) {
+		if (weaponHasFlag2(weaponnum, WEAPONFLAG2_HEAVYSMOKE)) {
 			if ((funcdef->type & 0xff) == INVENTORYFUNCTYPE_SHOOT) {
 				hand->gunsmokepoint += 0.6f;
 			}
@@ -6790,14 +6807,19 @@ void bgunUpdateSmoke(struct hand *hand, s32 handnum, s32 weaponnum, struct weapo
 				hand->createsmoke = true;
 			}
 			break;
-		case WEAPON_REAPER:
-			hand->forcecreatesmoke = true;
-			// fall-through
 		case WEAPON_SHOTGUN:
 			if (hand->firing) {
 				hand->createsmoke = true;
 			}
 			break;
+		}
+
+		if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
+			hand->forcecreatesmoke = true;
+
+			if (hand->firing) {
+				hand->createsmoke = true;
+			}
 		}
 	}
 
@@ -6815,12 +6837,13 @@ void bgunUpdateSmoke(struct hand *hand, s32 handnum, s32 weaponnum, struct weapo
 		case WEAPON_DY357LX:
 			smoketype = SMOKETYPE_MUZZLE_PISTOL;
 			break;
-		case WEAPON_REAPER:
-			smoketype = SMOKETYPE_MUZZLE_REAPER;
-			break;
 		case WEAPON_SHOTGUN:
 			smoketype = SMOKETYPE_MUZZLE_SHOTGUN;
 			break;
+		}
+
+		if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
+			smoketype = SMOKETYPE_MUZZLE_REAPER;
 		}
 
 		smokerooms[0] = g_Vars.currentplayer->cam_room;
@@ -7381,7 +7404,7 @@ void bgun0f0a4e44(struct hand *hand, struct weapon *weapondef, struct modeldef *
 	mtx00015ea8(muzzlez, &spd8);
 	mtx4Copy(&spd8, mtx);
 
-	if (shotstotake == 0 && weaponnum != WEAPON_REAPER) {
+	if (shotstotake == 0 && !weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 		shotstotake++;
 	}
 
@@ -7404,7 +7427,7 @@ void bgun0f0a4e44(struct hand *hand, struct weapon *weapondef, struct modeldef *
 		struct modelnode *node = modelGetPart(modeldef, partnum);
 		struct coord sp60;
 
-		if (node && weaponnum != WEAPON_REAPER && weaponnum != WEAPON_SHOTGUN) {
+		if (node && !weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN) && weaponnum != WEAPON_SHOTGUN) {
 			struct modelrodata_position *rodata = &node->rodata->position;
 			s32 mtxindex = modelFindNodeMtxIndex(node, 0);
 
@@ -7446,11 +7469,11 @@ void bgunCreateFx(struct hand *hand, s32 handnum, struct weaponfunc *funcdef, s3
 	if (funcdef) {
 		ground = g_Vars.currentplayer->vv_ground;
 
-		if (modeldef && weaponnum != WEAPON_DY357MAGNUM && weaponnum != WEAPON_DY357LX) {
+		if (modeldef && !weaponHasFlag2(weaponnum, WEAPONFLAG2_NOCARTEJECT)) {
 			s32 partnum = MODELPART_GUN_CARTEJECTPOS;
 			struct modelnode *node;
 
-			if (weaponnum == WEAPON_REAPER) {
+			if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 				partnum = (hand->burstbullets & 1) == 1 ? MODELPART_REAPER_CARTEJECTPOS1 : MODELPART_REAPER_CARTEJECTPOS2;
 			}
 
@@ -7586,7 +7609,7 @@ void bgun0f0a5550(s32 handnum)
 
 	weapondef = weaponFindById(weaponnum);
 
-	if (handnum == HAND_LEFT && weaponnum == WEAPON_REMOTEMINE) {
+	if (handnum == HAND_LEFT && weaponHasFlag2(weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 		isdetonator = true;
 	}
 
@@ -7808,13 +7831,10 @@ void bgun0f0a5550(s32 handnum)
 		var8009d0dc = -1;
 		var8009d0f0[0] = var8009d0f0[1] = var8009d0f0[2] = -1;
 
-		switch (weaponnum) {
-		case WEAPON_LASER:
+		if (weaponnum == WEAPON_LASER) {
 			bgunUpdateLaser(hand);
-			break;
-		case WEAPON_REAPER:
+		} else if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 			bgunUpdateReaper(hand, modeldef);
-			break;
 		}
 
 		{
@@ -7839,10 +7859,11 @@ void bgun0f0a5550(s32 handnum)
 				a0 = false;
 			}
 
-			switch (weaponnum) {
-			case WEAPON_REAPER:
+			if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 				a0 = false;
-				break;
+			}
+
+			switch (weaponnum) {
 			case WEAPON_COMBATKNIFE:
 				if (player->hands[HAND_LEFT].loadedammo[0] == 0) {
 					a0 = false;
@@ -8009,7 +8030,7 @@ void bgun0f0a5550(s32 handnum)
 
 			node = modelGetPart(modeldef, MODELPART_GUN_MUZZLEPOS);
 
-			if (weaponnum == WEAPON_REAPER) {
+			if (weaponHasFlag2(weaponnum, WEAPONFLAG2_MINIGUN)) {
 				if (hand->flashon || hand->firing) {
 					node = modelGetPart(modeldef, MODELPART_REAPER_001E + (hand->burstbullets % 3));
 				} else {
@@ -11231,13 +11252,7 @@ void bgunPlayPropHitSound(struct gset *gset, struct prop *prop, s32 texturenum)
 		return;
 	}
 
-	if (gset->weaponnum == WEAPON_REMOTEMINE
-			|| gset->weaponnum == WEAPON_PROXIMITYMINE
-			|| gset->weaponnum == WEAPON_TIMEDMINE
-			|| gset->weaponnum == WEAPON_COMMSRIDER
-			|| gset->weaponnum == WEAPON_TRACERBUG
-			|| gset->weaponnum == WEAPON_TARGETAMPLIFIER
-			|| gset->weaponnum == WEAPON_ECMMINE) {
+	if (weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_LANDSONHIT)) {
 		psCreate(NULL, prop, SFX_80AA, -1, -1, 0, 0, PSTYPE_NONE, NULL, -1, NULL, -1, -1, -1, -1);
 		return;
 	}
@@ -11376,13 +11391,7 @@ void bgunPlayPropHitSound(struct gset *gset, struct prop *prop, s32 texturenum)
 		return;
 	}
 
-	if (gset->weaponnum == WEAPON_REMOTEMINE
-			|| gset->weaponnum == WEAPON_PROXIMITYMINE
-			|| gset->weaponnum == WEAPON_TIMEDMINE
-			|| gset->weaponnum == WEAPON_COMMSRIDER
-			|| gset->weaponnum == WEAPON_TRACERBUG
-			|| gset->weaponnum == WEAPON_TARGETAMPLIFIER
-			|| gset->weaponnum == WEAPON_ECMMINE) {
+	if (weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_LANDSONHIT)) {
 		psCreate(NULL, prop, SFX_80AA, -1, -1, 0, 0, PSTYPE_NONE, NULL, -1, NULL, -1, -1, -1, -1);
 		return;
 	}
@@ -11551,13 +11560,7 @@ void bgunPlayBgHitSound(struct gset *gset, struct coord *hitpos, s32 texturenum,
 			soundnum = SFX_HIT_METAL_8079;
 			sndStart(var80095200, soundnum, handle, -1, -1, -1, -1, -1);
 			overridden = true;
-		} else if (gset->weaponnum == WEAPON_REMOTEMINE
-				|| gset->weaponnum == WEAPON_PROXIMITYMINE
-				|| gset->weaponnum == WEAPON_TIMEDMINE
-				|| gset->weaponnum == WEAPON_COMMSRIDER
-				|| gset->weaponnum == WEAPON_TRACERBUG
-				|| gset->weaponnum == WEAPON_TARGETAMPLIFIER
-				|| gset->weaponnum == WEAPON_ECMMINE) {
+		} else if (weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_LANDSONHIT)) {
 			// Mine landing/activation sound
 			soundnum = SFX_80AA;
 			sndStart(var80095200, soundnum, handle, -1, -1, -1, -1, -1);
@@ -11645,13 +11648,7 @@ void bgunPlayBgHitSound(struct gset *gset, struct coord *hitpos, s32 texturenum,
 			soundnum = SFX_HIT_METAL_8079;
 			sndStart(var80095200, soundnum, handle, -1, -1, -1, -1, -1);
 			overridden = true;
-		} else if (gset->weaponnum == WEAPON_REMOTEMINE
-				|| gset->weaponnum == WEAPON_PROXIMITYMINE
-				|| gset->weaponnum == WEAPON_TIMEDMINE
-				|| gset->weaponnum == WEAPON_COMMSRIDER
-				|| gset->weaponnum == WEAPON_TRACERBUG
-				|| gset->weaponnum == WEAPON_TARGETAMPLIFIER
-				|| gset->weaponnum == WEAPON_ECMMINE) {
+		} else if (weaponHasFlag2(gset->weaponnum, WEAPONFLAG2_LANDSONHIT)) {
 			// Mine landing/activation sound
 			sndStart(var80095200, SFX_80AA, handle, -1, -1, -1, -1, -1);
 			overridden = true;
@@ -11978,7 +11975,7 @@ void bgunTickGameplay(bool triggeron)
 
 		if (player->hands[HAND_LEFT].inuse
 				&& player->hands[HAND_RIGHT].inuse
-				&& player->gunctrl.weaponnum != WEAPON_REMOTEMINE) {
+				&& !weaponHasFlag2(player->gunctrl.weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 			if (player->playertrigtime240 > TICKS(80)) {
 				gunsfiring[player->curguntofire] = 1;
 
@@ -12001,7 +11998,7 @@ void bgunTickGameplay(bool triggeron)
 				player->curguntofire = 1 - player->curguntofire;
 			}
 
-			if (player->gunctrl.weaponnum == WEAPON_REMOTEMINE) {
+			if (weaponHasFlag2(player->gunctrl.weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 				player->curguntofire = 0;
 			}
 
@@ -13055,7 +13052,7 @@ Gfx *bgunDrawHud(Gfx *gdl)
 	// Left hand - mag
 	if (lefthand->inuse
 			&& weapon->ammos[ammoindex] != NULL
-			&& lefthand->gset.weaponnum != WEAPON_REMOTEMINE) {
+			&& !weaponHasFlag2(lefthand->gset.weaponnum, WEAPONFLAG2_DETONATORHAND)) {
 		xpos = viGetViewLeft() / g_ScaleX + 24;
 
 		if (playercount == 2 && (optionsGetScreenSplit() == SCREENSPLIT_VERTICAL || IS4MB()) && playernum == 1) {
