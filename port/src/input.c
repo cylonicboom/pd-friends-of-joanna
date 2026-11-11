@@ -942,6 +942,9 @@ s32 inputInit(void)
 	// first key in them until something rebuilds them
 	inputSaveBinds();
 
+	// Explicitly stop text input to prevent key events being swallowed on certain Wayland systems
+	inputStopTextInput();
+
 	return connectedMask;
 }
 
