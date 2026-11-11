@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #include "lib/sched.h"
 #include "constants.h"
+#include "game/chaosstate.h"
 #include "game/bondmove.h"
 #include "game/cheats.h"
 #include "game/chraction.h"
@@ -1295,7 +1296,13 @@ void chrInit(struct prop *prop, u8 *ailist)
 	chr->coopplayernum = -1;
 	splatResetChr(chr);
 
-	splatResetChr(chr);
+#ifndef PLATFORM_N64
+	{
+		/* declared in game/luaai.h */
+		extern void luaEmitSpawn(s32 chrnum);
+		luaEmitSpawn((s32)chr->chrnum);
+	}
+#endif
 }
 
 struct prop *chr0f020b14(struct prop *prop, struct model *model,
@@ -1586,9 +1593,52 @@ f32 chrGetFlinchAmount(struct chrdata *chr)
  * - Body flinching when shot
  * - Chrs aiming up, down, left and right
  */
+#ifndef PLATFORM_N64
+/**
+ * Chaos "Yassify" (pd.yassify): non-uniform per-joint body shaping —
+ * cinched waist, broader shoulders, bigger head/cheekbones.
+ *
+ * Cosmetic ONLY. This runs in the render-time joint callback and touches no
+ * collision, hit box or AI state, so it can't desync anything.
+ *
+ * The multipliers are separate live-tunable globals rather than constants
+ * because scaling a joint matrix PROPAGATES TO THAT JOINT'S CHILDREN — cinching
+ * the waist also narrows everything above it, so the shoulder/neck values have
+ * to compensate, and the right numbers can only be found by looking at it.
+ *
+ * Post-multiply a non-uniform scale onto a joint matrix: XZ by one factor, Y by
+ * another. The engine only ships uniform scales (mtx00015f04 and friends).
+ *
+ * COLUMNS, not rows. mtx4TransformVec shows the row-vector convention — the
+ * output x/y/z come from columns 0/1/2 — so scaling columns applies the scale
+ * AFTER the joint transform, i.e. in world space. Scaling rows would scale
+ * along the joint's OWN axes, which for a rotated limb points somewhere
+ * unpredictable and would shear the model as it animates.
+ *
+ * World-space is safe here precisely because X and Z share one factor: that
+ * makes the scale invariant under the Y rotation a standing chr actually has.
+ *
+ * m[3][*] (translation) is deliberately untouched — the caller has zeroed it
+ * and restores it afterwards, so joint POSITIONS stay put and only the basis
+ * (and therefore the children hanging off it) is reshaped.
+ *
+ * (Kai be46717, chr.c.)
+ */
+static void chrChaosScaleXZY(Mtxf *mtx, f32 xz, f32 y)
+{
+	mtx->m[0][0] *= xz; mtx->m[1][0] *= xz; mtx->m[2][0] *= xz;
+	mtx->m[0][1] *= y;  mtx->m[1][1] *= y;  mtx->m[2][1] *= y;
+	mtx->m[0][2] *= xz; mtx->m[1][2] *= xz; mtx->m[2][2] *= xz;
+}
+#endif
+
 void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 {
 	f32 scale = 1.0f;
+#ifndef PLATFORM_N64
+	f32 yassxz = 1.0f;
+	f32 yassy = 1.0f;
+#endif
 	s32 lshoulderjoint;
 	s32 rshoulderjoint;
 	s32 waistjoint;
@@ -1812,7 +1862,11 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 				}
 			}
 
-			if (xrot != 0.0f || yrot != 0.0f || zrot != 0.0f || scale != 1.0f) {
+			if (xrot != 0.0f || yrot != 0.0f || zrot != 0.0f || scale != 1.0f
+#ifndef PLATFORM_N64
+					|| yassxz != 1.0f || yassy != 1.0f
+#endif
+					) {
 				struct coord sp70;
 				f32 aimangle;
 				Mtxf tmpmtx;
@@ -1869,6 +1923,15 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 				if (scale != 1.0f) {
 					mtx00015f04(scale, mtx);
 				}
+
+#ifndef PLATFORM_N64
+				// Chaos "Yassify" — applied here, inside the world-space round
+				// trip with the translation zeroed, so it reshapes the joint
+				// basis without moving the joint itself.
+				if (yassxz != 1.0f || yassy != 1.0f) {
+					chrChaosScaleXZY(mtx, yassxz, yassy);
+				}
+#endif
 
 				mtx->m[3][0] = sp70.x;
 				mtx->m[3][1] = sp70.y;
@@ -1928,6 +1991,40 @@ void chr0f0220ac(struct chrdata *chr)
 void chr0f0220ec(struct chrdata *chr, s32 lvupdate240, bool arg2)
 {
 	struct model *model = chr->model;
+
+#ifndef PLATFORM_N64
+	// Chaos "Freeze!" (pd.chr_freeze): pause every non-player chr's animation
+	// playback. Only the anim ADVANCE is skipped — the model still renders at
+	// its current frame and the rest of chrTick (render prep, matrices) runs,
+	// so this is a statue effect, not a despawn. Movement stops with it (chr
+	// locomotion is anim-root-motion driven); firing is suppressed separately
+	// in chrTickShoot.
+	if (g_ChaosChrFreeze && chr->prop && chr->prop->type != PROPTYPE_PLAYER) {
+		return;
+	}
+
+	// Chaos "Weeping Skedar": statue exactly one chr while it's being watched.
+	if (g_ChaosFreezeChrnum >= 0 && chr->chrnum == g_ChaosFreezeChrnum
+			&& chr->prop && chr->prop->type != PROPTYPE_PLAYER) {
+		return;
+	}
+
+	// Chaos chr speed: stretch/shrink this tick's anim time for non-player
+	// chrs. Rounded so slow factors still advance (0.4 * 4 -> 2).
+	if (g_ChaosChrSpeedMult > 0.0f && g_ChaosChrSpeedMult != 1.0f
+			&& chr->prop && chr->prop->type != PROPTYPE_PLAYER) {
+		lvupdate240 = (s32)(lvupdate240 * g_ChaosChrSpeedMult + 0.5f);
+	}
+
+	// Chaos "Bayblade!": spin the model yaw. 0.41888 rad per 60Hz frame =
+	// 4 revolutions/second; lvframe60 % 150 wraps at exactly 20*pi so the
+	// angle stays small (f32 sin/cos precision) without a visible seam.
+	if (g_ChaosBeyblade && chr->prop && chr->prop->type != PROPTYPE_PLAYER
+			&& chr->model != NULL) {
+		chrSetLookAngle(chr, (f32)(g_Vars.lvframe60 % 150) * 0.41888f
+				+ (f32)chr->chrnum * 0.7f);
+	}
+#endif
 
 	if (g_Vars.tickmode == TICKMODE_CUTSCENE) {
 		if (chr->prop->type == PROPTYPE_PLAYER) {
@@ -2068,6 +2165,14 @@ void chrUncloak(struct chrdata *chr, bool value)
 
 void chrUncloakTemporarily(struct chrdata *chr)
 {
+#ifndef PLATFORM_N64
+	// Chaos "Now you see me..." (pd.cloak_lock): while set, the player's cloak
+	// is unbreakable — firing doesn't drop it, and it neither drains nor
+	// requires cloak ammo (chrUpdateCloak gate below).
+	if (g_ChaosCloakLock && chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
+		return;
+	}
+#endif
 	chrUncloak(chr, true);
 	chr->cloakpause = TICKS(120);
 }
@@ -2155,6 +2260,13 @@ void chrUpdateCloak(struct chrdata *chr)
 		prevplayernum = g_Vars.currentplayernum;
 		setCurrentPlayerNum(playermgrGetPlayerNumByProp(chr->prop));
 
+#ifndef PLATFORM_N64
+		if (g_ChaosCloakLock && (g_Vars.currentplayer->devicesactive & DEVICE_CLOAKDEVICE)) {
+			// Chaos cloak lock: infinite cloak — skip the ammo drain and the
+			// out-of-ammo auto-off (a chaos device_on grants no cloak ammo,
+			// so the vanilla path would switch the device straight back off)
+		} else
+#endif
 		if (g_Vars.currentplayer->devicesactive & DEVICE_CLOAKDEVICE) {
 			// Cloak is active - but may or may not be in effect due to recent shooting
 			s32 qty = bgunGetReservedAmmoCount(AMMOTYPE_CLOAK);
@@ -2365,6 +2477,12 @@ s32 chrTick(struct prop *prop)
 	struct chrdata *chr = prop->chr;
 	struct model *model = chr->model;
 	bool needsupdate;
+#ifndef PLATFORM_N64
+	// Chaos "Backwards bullets": this chr's render prep was forced on by the
+	// effect rather than earned by being on screen. Exempts it from the vanilla
+	// per-frame update budget below.
+	bool chaosbackfireforced = false;
+#endif
 	bool hatvisible = true;
 	s32 lvupdate240 = g_Vars.lvupdate240;
 	struct prop *child;
@@ -2634,7 +2752,15 @@ s32 chrTick(struct prop *prop)
 	}
 
 #if VERSION >= VERSION_NTSC_1_0
+	// Chaos: a backfire-forced chr must not spend the per-frame render-prep
+	// budget below, or the effect eats it with everything behind the player
+	// and chrs beyond the cap silently lose their matrices. Forced chrs are
+	// exempt from the budget AND from the corpse-reap counters.
+#ifndef PLATFORM_N64
+	if (!g_Vars.normmplayerisrunning && needsupdate && !chaosbackfireforced) {
+#else
 	if (!g_Vars.normmplayerisrunning && needsupdate) {
+#endif
 		if (chr->actiontype == ACT_DEAD
 				|| (chr->actiontype == ACT_DRUGGEDKO && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
 			var8009cdac++;
@@ -3265,7 +3391,21 @@ void chrRenderAttachedObject(struct prop *prop, struct modelrenderdata *renderda
 		struct model *model = obj->model;
 		struct prop *child;
 
+#ifndef PLATFORM_N64
+		// pd.ipod_ad "iPod Ad": a chr's held weapon (and attached objects)
+		// render pure white - the chr body is inside the black scope from
+		// propRender, so paint white here, then restore black for the rest of
+		// the chr.
+		if (g_ChaosIpodAd) {
+			gDPFlatFillEXT(renderdata->gdl++, 255, 255, 255);
 		modelRender(renderdata, model);
+			gDPFlatFillEXT(renderdata->gdl++, 0, 0, 0);
+		} else {
+			modelRender(renderdata, model);
+		}
+#else
+		modelRender(renderdata, model);
+#endif
 
 		// Note: OBJH2FLAG_HASOPA << 1 is OBJH2FLAG_HASXLU
 		// so this is just checking if the appropriate flag is enabled
@@ -3288,6 +3428,30 @@ void chrRenderAttachedObject(struct prop *prop, struct modelrenderdata *renderda
 
 void chrGetBloodColour(s16 bodynum, u8 *colour1, u32 *colour2)
 {
+#ifndef PLATFORM_N64
+	// Chaos "blood colour" (pd.blood_colour): 0xRRGGBB00|1 when set. Every body
+	// bleeds this colour — sparks, hit splats and floor drips all derive their
+	// palette from this function.
+	if (g_ChaosBloodColour) {
+		// Stock palettes sit around 1/4 brightness (human red is 0x40),
+		// with a brighter variant and a translucent third entry.
+		u8 r = (g_ChaosBloodColour >> 24) & 0xff;
+		u8 g = (g_ChaosBloodColour >> 16) & 0xff;
+		u8 b = (g_ChaosBloodColour >> 8) & 0xff;
+
+		if (colour1) {
+			colour1[0] = r >> 2;
+			colour1[1] = g >> 2;
+			colour1[2] = b >> 2;
+		}
+		if (colour2) {
+			colour2[0] = ((u32)(r >> 2) << 24) | ((u32)(g >> 2) << 16) | ((u32)(b >> 2) << 8) | 0xff;
+			colour2[1] = ((u32)(r >> 1) << 24) | ((u32)(g >> 1) << 16) | ((u32)(b >> 1) << 8) | 0xff;
+			colour2[2] = ((u32)(r >> 1) << 24) | ((u32)(g >> 1) << 16) | ((u32)(b >> 1) << 8) | 0xa0;
+		}
+		return;
+	}
+#endif
 	switch (bodynum) {
 	case BODY_ELVIS1:
 	case BODY_THEKING:
@@ -3504,6 +3668,21 @@ Gfx *chrRender(struct prop *prop, Gfx *gdl, bool xlupass)
 			colour[3] = var8009caf0;
 		}
 
+#ifndef PLATFORM_N64
+		// pd.terminator "Terminator Vision": flat bright-red silhouettes for
+		// every chr. Deliberately the NIGHT-VISION style of highlight (set
+		// after objMergeColourFracs, so nothing washes it out). The colour is a
+		// HOT red, not pure red: the retro filter's Virtual Boy palette maps
+		// the frame to four red shades by luminance, and pure red would land
+		// mid-palette; lifting green/blue lands it on the top shade.
+		if (g_ChaosTerminator) {
+			colour[0] = 0xff;
+			colour[1] = 0x8c;
+			colour[2] = 0x8c;
+			colour[3] = 0xff;
+		}
+#endif
+
 		// Configure colours for xray if in use
 		if (g_Vars.currentplayer->visionmode == VISIONMODE_XRAY) {
 			colour[g_Vars.currentplayer->epcol_0] = xrayalphafrac * 255;
@@ -3702,6 +3881,14 @@ void chrEmitSparks(struct chrdata *chr, struct prop *prop, s32 hitpart, struct c
 #if VERSION < VERSION_JPN_FINAL
 	sparksCreate(chrprop->rooms[0], chrprop, coord, coord2, 0, SPARKTYPE_BLOOD);
 	sparksCreate(chrprop->rooms[0], chrprop, coord, coord2, 0, SPARKTYPE_FLESH);
+
+#ifndef PLATFORM_N64
+	// Chaos "Max blood" (pd.max_blood): triple the spray per hit.
+	if (g_ChaosMaxBlood) {
+		sparksCreate(chrprop->rooms[0], chrprop, coord, coord2, 0, SPARKTYPE_BLOOD);
+		sparksCreate(chrprop->rooms[0], chrprop, coord, coord2, 0, SPARKTYPE_BLOOD);
+	}
+#endif
 #endif
 }
 
@@ -4531,7 +4718,17 @@ void chrTestHit(struct prop *prop, struct shotdata *shotdata, bool isshooting, b
 	if ((chr->chrflags & CHRCFLAG_HIDDEN) == 0 && (prop->flags & PROPFLAG_ONTHISSCREENTHISTICK)) {
 		f32 radius = chrGetHitRadius(chr);
 
+#ifndef PLATFORM_N64
+		// Chaos "Backwards bullets": prop->z is depth along the camera's
+		// FORWARD axis, so a chr behind the player carries a negative one. Use
+		// the magnitude so this reads as a real distance and compares correctly
+		// against the (now also magnitude) shot distance — see the matching
+		// note at the bg-depth clamp in prop.c's shotCalculateHits.
+		if (g_ChaosBackfire ? (ABSF(prop->z) - radius < shotdata->distance)
+				: (prop->z - radius < shotdata->distance)) {
+#else
 		if (prop->z - radius < shotdata->distance) {
+#endif
 			struct model *model = chr->model;
 			s32 hitpart = 0;
 			struct modelnode *node = NULL;
@@ -4601,6 +4798,15 @@ void chrTestHit(struct prop *prop, struct shotdata *shotdata, bool isshooting, b
 				mtx = camGetWorldToScreenMtxf();
 				sp68 = spdc.x * mtx->m[0][2] + spdc.y * mtx->m[1][2] + spdc.z * mtx->m[2][2] + mtx->m[3][2];
 				sp68 = -sp68;
+
+#ifndef PLATFORM_N64
+				// Same sign problem as prop->z above: this is depth along the
+				// camera's forward axis, and it doubles as hitCreate's sort
+				// key, so a negative would also mis-order the hit list.
+				if (g_ChaosBackfire && sp68 < 0.0f) {
+					sp68 = -sp68;
+				}
+#endif
 
 				if (sp68 < shotdata->distance) {
 					hitCreate(shotdata, prop, sp68, hitpart, node, &sp88, sp84, sp80, model, true, chrGetShield(chr) > 0.0f, &spdc, &spd0);

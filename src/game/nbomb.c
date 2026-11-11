@@ -939,13 +939,35 @@ Gfx *gasRender(Gfx *gdl)
 		ROOM_LUE_0090,
 	};
 
-	if (g_Vars.stagenum == STAGE_ESCAPE) {
+	if (g_Vars.stagenum == STAGE_ESCAPE
+#ifndef PLATFORM_N64
+			// Chaos "Wolf Gas" (Kai fork): this whole overlay was locked to
+			// Escape, which is why the chaos gas could cough, hiss, damage and
+			// re-tint the fog without ever putting gas ON SCREEN. Un-gate it
+			// here (and at the two playerRenderHud call sites).
+			|| gasChaosIsActive()
+#endif
+			) {
 		f32 intensityfrac = 1.0f;
 
 		campos.x = g_Vars.currentplayer->cam_pos.x;
 		campos.y = g_Vars.currentplayer->cam_pos.y;
 		campos.z = g_Vars.currentplayer->cam_pos.z;
 
+#ifndef PLATFORM_N64
+		// Everything Escape uses to decide WHERE the gas is visible is specific
+		// to that one map — its 12 gas-room ids, a hardcoded world point, and
+		// doors 0x30-0x32. Run on another stage those ids would resolve to
+		// unrelated (or out-of-range) rooms and doors, so the chaos path skips
+		// the lot: the whole level is gassed, and the thickness comes from the
+		// release ramp instead. Keyed on the chaos flag rather than on "not
+		// Escape" so firing the effect ON Escape also gasses the whole map.
+		if (gasChaosIsActive()) {
+			show = true;
+			intensityfrac = gasChaosOverlayFrac();
+		} else
+#endif
+		{
 		for (i = 0; i < ARRAYCOUNT(gasrooms); i++) {
 			if (bgRoomContainsCoord(&campos, gasrooms[i])) {
 				show = true;
@@ -977,6 +999,7 @@ Gfx *gasRender(Gfx *gdl)
 				}
 
 				intensityfrac += 0.2f;
+				}
 			}
 		}
 

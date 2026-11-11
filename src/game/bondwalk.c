@@ -30,6 +30,7 @@
 #include "lib/collision.h"
 #include "data.h"
 #include "types.h"
+#include "game/chaosstate.h"
 #ifndef PLATFORM_N64
 extern f32 fabsf(f32);
 #endif
@@ -1426,6 +1427,16 @@ void bwalkApplyMoveData(struct movedata *data)
 
 		g_Vars.currentplayer->speedforwards *= 1.08f;
 		g_Vars.currentplayer->speedforwards *= g_Vars.currentplayer->speedboost;
+
+#ifndef PLATFORM_N64
+		// Lua "Gotta go fast" (pd.player_speed, from Kai): a straight
+		// multiplier on the real walk + strafe speed, after the vanilla
+		// multipliers. 1.0 = normal.
+		if (g_ChaosPlayerSpeed != 1.0f) {
+			g_Vars.currentplayer->speedforwards *= g_ChaosPlayerSpeed;
+			g_Vars.currentplayer->speedsideways *= g_ChaosPlayerSpeed;
+		}
+#endif
 
 		if ((data->canlookahead == false && data->digitalstepforward == false) ||
 				bmoveGetCrouchPos() != CROUCHPOS_STAND) {

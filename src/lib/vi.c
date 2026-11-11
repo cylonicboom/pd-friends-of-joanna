@@ -571,6 +571,63 @@ Gfx *vi0000aca4(Gfx *gdl, f32 znear, f32 zfar)
 	return gdl;
 }
 
+#ifndef PLATFORM_N64
+/**
+ * vi0000aca4() with the fov given rather than the view's: a projection for
+ * something drawn in the view but not at its zoom, as the gun is at the
+ * sights under COD Style Aiming.
+ */
+Gfx *viSetPerspectiveWithFov(Gfx *gdl, f32 fovy, f32 znear, f32 zfar)
+{
+	u16 scale;
+	Mtxf tmp;
+	Mtx *mtx = gfxAllocateMatrix();
+
+	guPerspectiveF(tmp.m, &scale, fovy, g_ViBackData->aspect, znear, zfar, 1);
+	guMtxF2L(tmp.m, mtx);
+
+	gSPMatrix(gdl++, OS_K0_TO_PHYSICAL(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+	gSPPerspNormalize(gdl++, scale);
+
+	return gdl;
+}
+
+/**
+ * viSetPerspectiveWithFov() MIRRORED vertically: clip Y is negated, so the
+ * image is reflected across the horizontal centre line. From Kai (be46717):
+ * chaos "Quad handed" draws the extra top guns with this so the viewmodel
+ * appears as a mirror reflection hanging from the top of the screen. A
+ * single-axis negate reverses triangle winding, so the caller must disable
+ * back-face culling (CULLMODE_NONE) for that pass.
+ */
+Gfx *viSetPerspectiveWithFovMirrorY(Gfx *gdl, f32 fovy, f32 znear, f32 zfar)
+{
+	u16 scale;
+	Mtxf tmp;
+	Mtx *mtx = gfxAllocateMatrix();
+
+	guPerspectiveF(tmp.m, &scale, fovy, g_ViBackData->aspect, znear, zfar, 1);
+	tmp.m[1][1] = -tmp.m[1][1]; // negate clip Y -> vertical mirror
+	guMtxF2L(tmp.m, mtx);
+
+	gSPMatrix(gdl++, OS_K0_TO_PHYSICAL(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
+	gSPPerspNormalize(gdl++, scale);
+
+	return gdl;
+}
+#endif
+
+#ifndef PLATFORM_N64
+/*
+ * port: per-player viewport shake (rumbleshake.c). Moves the viewport
+ * transform only - the scissor (bgScissorToViewport) keeps the player's real
+ * rectangle, so the image slides inside its own frame and never over a
+ * neighbouring viewport. Set by vi0000b1a8 around the call below and zero
+ * everywhere else, so menu and credits viewports never pick it up.
+ */
+static s32 g_ViViewportShakeY = 0;
+#endif
+
 Gfx *vi0000ad5c(Gfx *gdl, Vp *vp)
 {
 	vp[g_ViBackIndex].vp.vscale[0] = g_ViBackData->viewx * 2;

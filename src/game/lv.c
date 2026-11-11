@@ -12,6 +12,7 @@
 #include "game/bondview.h"
 #include "game/camdraw.h"
 #include "game/casing.h"
+#include "game/chaosstate.h"
 #include "game/cheats.h"
 #include "game/chr.h"
 #include "game/chraction.h"
@@ -40,6 +41,7 @@
 #include "game/hudmsg.h"
 #include "game/inv.h"
 #include "game/lang.h"
+#include "game/luaai.h"
 #include "game/lv.h"
 #include "game/menu.h"
 #include "game/mplayer/mplayer.h"
@@ -147,6 +149,50 @@ void setVar80084040(u32 value)
 	var80084040 = value;
 }
 
+#ifndef PLATFORM_N64
+// Lua SUPERHOT (pd.time_stop, from Kai): the movement/button rate, 0..1,
+// looped onto the player's actual input magnitude. The mouse-look trickle is
+// handled in lvTick (instant, never smoothed) and look stays 1:1 via
+// g_ChaosLookBank* (consumed in bondmove.c).
+// - Held buttons = full rate (firing/interacting/pausing tick normally).
+// - Move stick = proportional to deflection (walk slowly, time crawls).
+static f32 chaosTimeStopMoveRate(void)
+{
+	f32 rate = 0.0f;
+	s32 pad;
+
+	for (pad = 0; pad < 2; pad++) {
+		s32 sx = joyGetStickX(pad);
+		s32 sy = joyGetStickY(pad);
+		f32 mag;
+
+		if (joyGetButtons(pad, 0xffffffff) != 0) {
+			return 1.0f;
+		}
+
+		if (sx < 0) {
+			sx = -sx;
+		}
+		if (sy < 0) {
+			sy = -sy;
+		}
+		if (sy > sx) {
+			sx = sy;
+		}
+		// deadzone 12, full speed around 60 (the keyboard/stick walk range)
+		mag = (sx > 12) ? sx * (1.0f / 60.0f) : 0.0f;
+		if (mag > 1.0f) {
+			mag = 1.0f;
+		}
+		if (mag > rate) {
+			rate = mag;
+		}
+	}
+
+	return rate;
+}
+#endif
+
 void lvInit(void)
 {
 	g_Vars.lockscreen = 0;
@@ -243,6 +289,56 @@ void lvReset(s32 stagenum)
 {
 	lvFadeReset();
 
+#ifndef PLATFORM_N64
+	// Lua effect state (pd.*) must not carry into the next stage: the Lua
+	// state is torn down below without running any effect's stop().
+	chaosStateResetPerStage();
+
+	// World/audio effect state that lives outside chaosstate.c. The saved door
+	// and room lists point at the old stage's props and rooms, so they are
+	// forgotten, never restored.
+	{
+		extern void chraiLuaRoomHighlightReset(void);
+		extern void chraiLuaDoorsHoldReset(void);
+		extern void chraiLuaDoorsSpeedsReset(void);
+		extern void audioSetHold(s32 on);
+
+		audioSetHold(0); // a stage change mid-Fake-Crash must not strand the held audio
+		chraiLuaRoomHighlightReset();
+		chraiLuaDoorsHoldReset();
+		chraiLuaDoorsSpeedsReset();
+		if (g_ChaosMusicRate != 1.0f) {
+			sndChaosSetMusicRate(1.0f); // pd.music_rate (only if moved: it rewrites every player's uspt)
+		}
+		g_MusicSuppressed = 0;      // never carry a pd.stage_music silence latch across stages
+	}
+#endif
+#ifndef PLATFORM_N64
+	{
+		// pd.spawn_sentry's per-stage count and pd.possess_spawn's fly state
+		// (luaai_bridge_chrs.c, port/src/possess.c): their props die with the
+		// stage.
+		extern void chraiLuaResetSentries(void);
+		extern void luaPossessStageReset(void);
+		chraiLuaResetSentries();
+		luaPossessStageReset();
+	}
+#endif
+
+#ifndef PLATFORM_N64
+	// Lua input effects (pd.input_delay, pd.deadzone, pd.sens_boost) keep
+	// their state in input.c.
+	{
+		extern void inputSetChaosInputDelay(s32 frames);
+		extern void inputSetChaosDeadzone(s32 dz);
+		extern void inputSetChaosSensMult(f32 mult);
+
+		inputSetChaosInputDelay(0);
+		inputSetChaosDeadzone(0);
+		inputSetChaosSensMult(1.0f);
+	}
+#endif
+
 	var80084014 = false;
 	var80084010 = 0;
 
@@ -306,6 +402,15 @@ void lvReset(s32 stagenum)
 	modelmgrSetLvResetting(true);
 	surfaceReset();
 	texReset();
+#ifndef PLATFORM_N64
+	// pd.* fx: renderer, video and HUD effect state that lives outside
+	// chaosStateResetPerStage (fast3d globals, the fps cap, the tex_override
+	// image, hudvd). Must not carry into the next stage.
+	{
+		extern void luaFxResetPerStage(void);
+		luaFxResetPerStage();
+	}
+#endif
 	textReset();
 	hudmsgsReset();
 
@@ -373,6 +478,14 @@ void lvReset(s32 stagenum)
 	vtxstoreReset();
 	modelmgrReset();
 	psReset();
+#ifndef PLATFORM_N64
+	// Setup lists are about to be reloaded, and a new list can land at an old
+	// list's address. The Lua AI layer keys chunks, overrides and quarantine on
+	// list pointers, so drop them here; a same-stage restart would not change
+	// the stage number luaaiExecute also watches.
+	luaaiReset();
+	chraiResetModCommandLengthWarnings();
+#endif
 	setupLoadFiles(stagenum);
 	scenarioReset();
 	varsReset();
@@ -1312,7 +1425,14 @@ Gfx *lvRender(Gfx *gdl)
 					g_Vars.currentplayer->lookingatprop.prop = NULL;
 				}
 
-				if (gsetHasFunctionFlags(&g_Vars.currentplayer->hands[0].gset, FUNCFLAG_THREATDETECTOR)) {
+				// pd.terminator forces the threat detector on for ANY weapon;
+				// otherwise only a gun whose current function carries
+				// FUNCFLAG_THREATDETECTOR (the CMP150 secondary) tracks targets.
+				if (gsetHasFunctionFlags(&g_Vars.currentplayer->hands[0].gset, FUNCFLAG_THREATDETECTOR)
+#ifndef PLATFORM_N64
+						|| g_ChaosTerminator
+#endif
+						) {
 					lvFindThreats();
 				} else if (weaponHasFlag(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG_AIMTRACK)) {
 					s32 j;
@@ -1731,7 +1851,22 @@ Gfx *lvRender(Gfx *gdl)
 				}
 
 				gdl = skyRenderOverexposure(gdl);
+#ifndef PLATFORM_N64
+				// HUDVD: the active (weapon/gadget select) menu bounces too.
+				// pd.hud_off hides it with the rest of the HUD elements.
+				{
+					extern Gfx *hudvdEmit(Gfx *gdl, s32 slot);
+					extern Gfx *hudvdReset(Gfx *gdl);
+
+					if (!g_ChaosHudOff) {
+						gdl = hudvdEmit(gdl, 6);
 				gdl = amRender(gdl);
+						gdl = hudvdReset(gdl);
+					}
+				}
+#else
+				gdl = amRender(gdl);
+#endif
 				mtx00016748(1);
 
 				if (g_Vars.currentplayer->menuisactive) {

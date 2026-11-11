@@ -2,6 +2,7 @@
 #include "constants.h"
 #include "platform.h"
 #include "system.h"
+#include "game/chaosstate.h"
 #include "game/game_096700.h"
 #include "game/acosfasinf.h"
 #include "game/quaternion.h"
@@ -19,6 +20,28 @@
 #include "lib/model.h"
 #include "data.h"
 #include "types.h"
+
+#define DEBUG_MODELS(fmt, ...) \
+	do { if (g_DebugModels) sysLogPrintf(LOG_NOTE, fmt, ##__VA_ARGS__); } while (0)
+
+#ifndef PLATFORM_N64
+// PD_DEBUG_SPLIT=1. Every way the upper body split fails looks the same from
+// the outside - the legs stop, or nothing happens at all - so it says which.
+#define DEBUG_SPLIT(fmt, ...) \
+	do { if (g_DebugSplit) sysLogPrintf(LOG_NOTE, "split: " fmt, ##__VA_ARGS__); } while (0)
+
+// How many part numbers are still worth logging for the current split. Reset by
+// modelApplyAnimSplit(); counts down as the position path reports what it sees,
+// so one reload says which numbers the joints actually carry without printing
+// every node of every frame forever.
+static s32 g_SplitLogBudget = 0;
+
+// The model the split was actually written to. The draw logs report only this
+// one: without it the budget was spent on the first two models of the frame -
+// eleven parts each, neither of them the body - and the body never got a line.
+static struct model *g_SplitLogModel = NULL;
+
+#endif
 
 /**
  * -- Model Definitions --
@@ -574,6 +597,9 @@ void modelSetChrRotY(struct model *model, f32 angle)
 
 void modelSetScale(struct model *model, f32 scale)
 {
+	DEBUG_MODELS("modelSetScale: setting scale to %.4f (definition scale: %.4f, effective: %.4f)",
+		scale, model->definition ? model->definition->scale : 0.0f,
+		model->definition ? model->definition->scale * scale : scale);
 	model->scale = scale;
 }
 
@@ -825,6 +851,47 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 	if (scale != 1.0f) {
 		mtx00015f4c(scale, &sp158);
 	}
+
+#ifndef PLATFORM_N64
+	// Chaos chr sizing pivots at the model root (the animated pelvis, mid-body):
+	// a giant's feet sink into the floor, an ant/squashed clone floats. Re-anchor
+	// the vertical so the FEET stay on the GROUND. sp158 is the model->world
+	// matrix and rwdata->chrinfo.ground is the world floor Y (chrinfo.pos.y =
+	// ground + offset). Purely visual; the N64 build never sees this block.
+	// (Kai be46717.) unk01 == 1 marks a chr model (chr.c sets it, objs set 0),
+	// so the model->chr union is safe to read.
+	if (model->unk01 == 1 && model->chr != NULL) {
+		f32 groundy = rwdata->chrinfo.ground;
+
+		// (a) Chaos uniform sizing (pd.chr_scale): a true uniform resize done
+		// entirely HERE on the composed root->world matrix, so every bone/vertex
+		// scales by exactly `gm` no matter how the skeleton was built. X and Z
+		// scale about the chr's own vertical axis (m[3][0]/m[3][2] are the pivot,
+		// left unchanged); Y scales about the GROUND plane so the feet stay planted.
+		// groundmult is the chaos-only multiplier (base body scale is left to the
+		// engine), so base-scaled bodies are untouched.
+		f32 gm = model->chr->groundmult;
+		if (gm > 0.0f && gm != 1.0f) {
+			sp158.m[0][0] *= gm; sp158.m[1][0] *= gm; sp158.m[2][0] *= gm;
+			sp158.m[0][2] *= gm; sp158.m[1][2] *= gm; sp158.m[2][2] *= gm;
+			sp158.m[0][1] *= gm; sp158.m[1][1] *= gm; sp158.m[2][1] *= gm;
+			sp158.m[3][1] = gm * sp158.m[3][1] + groundy * (1.0f - gm);
+		}
+
+		// (b) Non-uniform vertical squash (pd.chr_yscale): scale the world-Y
+		// column about the ground, worldY' = ground + ys*(worldY - ground).
+		// Bounded so a stray value can't invert or balloon.
+		{
+			f32 ys = model->chr->yscale;
+			if (ys > 0.0f && ys != 1.0f && ys <= 4.0f) {
+				sp158.m[0][1] *= ys;
+				sp158.m[1][1] *= ys;
+				sp158.m[2][1] *= ys;
+				sp158.m[3][1] = ys * sp158.m[3][1] + groundy * (1.0f - ys);
+			}
+		}
+	}
+#endif
 
 	if (sp24c) {
 		mtx00015be4(sp24c, &sp158, mtx);
@@ -1555,6 +1622,27 @@ void modelSetMatrices(struct modelrenderdata *renderdata, struct model *model)
 	model->matrices = renderdata->unk10;
 
 	renderdata->unk10 += model->definition->nummatrices;
+
+#ifndef PLATFORM_N64
+	// pd.t_pose: the fast matrix builder (modelasm00018680) reads anim
+	// rotations directly, bypassing animGetRotTranslateScale where the T-pose
+	// zeroing lives. Force the reference path while it's active.
+	//
+	// The chr GROUND-anchored sizing in modelUpdateChrNodeMtx (pd.chr_yscale,
+	// and the pd.chr_scale foot-snap) lives on the C path only, so the asm
+	// builder skips it and the chr renders un-grounded (full height / sunken /
+	// floating). Force the C path for any chr with a non-1 yscale OR a non-1
+	// chaos groundmult. Gate on groundmult (the chaos delta), NOT model->scale
+	// — base-scaled bodies keep the fast asm path and their vanilla grounding.
+	// unk01 == 1 marks a chr model (chr.c sets it, objs set 0), so the
+	// model->chr union is safe to read. (Kai be46717.)
+	if (g_ChaosTPose
+			|| (model->unk01 == 1 && model->chr != NULL
+				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f))) {
+		modelUpdateMatrices(renderdata, model);
+		return;
+	}
+#endif
 
 #if VERSION >= VERSION_PAL_BETA
 	if (var8005efb0_2 || !modelasm00018680(renderdata, model)) {

@@ -741,6 +741,20 @@ void hudmsgCreate(char *text, s32 type)
 			-1, 0);
 }
 
+#ifndef PLATFORM_N64
+// Lua-facing wrapper (pd.hud_message; from the Perfect Dark Kai fork,
+// be46717) so a script can pop a HUD message the same way the engine does.
+// hudmsgCreate dereferences g_Vars.currentplayer, so no-op when there's no
+// live local player (title / menus / between missions).
+void hudmsgCreateLua(char *text, s32 type)
+{
+	if (text && g_Vars.currentplayer && g_Vars.currentplayer->prop
+			&& type >= 0 && type < ARRAYCOUNT(g_HudmsgTypes)) {
+		hudmsgCreate(text, type);
+	}
+}
+#endif
+
 void hudmsgCreateWithFlags(char *text, s32 type, u32 flags)
 {
 	hudmsgCreateFromArgs(text, type,
@@ -1293,6 +1307,13 @@ void hudmsgCreateFromArgs(char *text, s32 type, s32 conf00, s32 conf01, s32 conf
 			xmarginaextra = 0;
 			msg = &g_HudMessages[index];
 			wrapwidth = hudmsg0f0ddb1c(&xmarginaextra, conf16);
+#ifndef PLATFORM_N64
+			// Chaos text gags (Kai be46717): HUD text is COPIED into the slot
+			// here, so the langGet-side transform never reaches messages
+			// created from non-langGet strings (Lua text) or pre-formatted
+			// buffers. Transform at the choke instead (no-op when off).
+			text = langChaosTransform(text);
+#endif
 			textMeasure(&textheight, &textwidth, text, *conf04, *conf08, 0);
 
 #if VERSION >= VERSION_JPN_FINAL

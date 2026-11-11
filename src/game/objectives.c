@@ -1,5 +1,6 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "game/chaosstate.h"
 #include "game/chraction.h"
 #include "game/debug.h"
 #include "game/prop.h"
@@ -14,6 +15,7 @@
 #include "game/training.h"
 #include "game/lang.h"
 #include "game/propobj.h"
+#include "game/luaai.h"
 #include "bss.h"
 #include "lib/dma.h"
 #include "lib/memp.h"

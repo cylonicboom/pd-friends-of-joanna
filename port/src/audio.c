@@ -8,7 +8,18 @@
 #include "audio.h"
 #include "system.h"
 #include "fs.h"
+// decoder implementation lives in port/src/mixer.c
 #include "external/minimp3.h"
+
+// Game-side music volume (src/game/options.c). Forward-declared to avoid pulling
+// the game headers here. Range is 0..0x5000 (the NTSC music-slider max); used to
+// scale external sounds under the in-game music volume.
+extern u16 optionsGetMusicVolume(void);
+#define AUDIO_MUSICVOL_MAX 0x5000
+// Game pause state (src/game/lv.c). Declared s32 to match the game's 4-byte
+// `bool`. A pd.play_file music track (followMusic) holds its position and goes
+// silent while the game is paused, so it resumes cleanly from the menu.
+extern s32 lvIsPaused(void);
 
 static SDL_AudioDeviceID dev;
 static const s16 *nextBuf;
@@ -16,6 +27,699 @@ static u32 nextSize = 0;
 
 static s32 bufferSize = 512;
 static s32 queueLimit = 8192;
+
+/*
+ * Lua audio extras, from the Perfect Dark Kai fork (be46717), port/src/audio.c.
+ * Kai runs synthesis on an audio thread and guards this state with osIntLock;
+ * this build pushes from the main loop only (pdsched.c), so there is no lock.
+ * Kai's device layer is SDL3; this is the SDL2 equivalent.
+ *
+ * Everything is applied at the single push point in audioEndFrame (chain:
+ * reverse -> pitch -> radio -> reverb -> crush; mute wins over everything).
+ * With every effect off and no external voice playing, the push is the
+ * untouched mixer buffer, exactly as before.
+ *
+ * - audioMuted (pd.mute): the outgoing device buffer is replaced with silence
+ *   at the push point — a true master mute (SFX + music) with no interaction
+ *   with the persisted volume settings.
+ * - external voices (pd.play_file): external WAV/MP3s, pre-converted to the
+ *   device spec at load, additively mixed into the outgoing buffer until they
+ *   run out. A pool (extVoices[]) so several overlap.
+ */
+static s32 audioMuted = 0;
+// Chaos "Fake Crash" audio hold (audioSetHold). A hung game keeps handing the
+// device the LAST buffer it managed to build, so whatever was playing smears
+// into a held, stuttering drone. While hold is on, the first outgoing buffer is
+// snapshotted and that same fragment is re-pushed every frame in place of the
+// live mix. (Muting instead would read as the game having exited, not hung.)
+static s32 audioHoldOn = 0;
+static u8 *audioHoldBuf = NULL;
+static u32 audioHoldLen = 0;
+// External voices (pd.play_file). A new play takes a free slot; if all are busy
+// the oldest (slot 0) is recycled. audioStopExternal frees them all.
+#define EXT_VOICES 8
+struct extvoice {
+	u8 *data;         // device-spec s16 stereo PCM (SDL_malloc'd); NULL = free
+	u32 len;          // bytes
+	u32 pos;          // bytes consumed
+	s32 loop;         // rewind instead of freeing at end
+	s32 followMusic;  // pause with the game
+	u32 id;           // unique per play, never 0 while live
+};
+static struct extvoice extVoices[EXT_VOICES];
+// Voice ids exist so ONE voice can be stopped: audioStopExternal() frees the
+// whole pool, which means a caller with a LOOPING voice had no way to end it
+// without silencing every other external sound too. audioPlayExternal returns
+// the id and audioStopExternalVoice(id) frees just that one. Slot reuse can't
+// alias: recycling a slot assigns a fresh id, so an old id matches nothing.
+static u32 extNextVoiceId = 1;
+// Audio.ExtVolume: every external voice's gain is extVolume% OF the current
+// music-slider level — the music slider is the CEILING, this scales below it.
+// 100 = exactly the music volume.
+static s32 extVolume = 100;
+
+static s32 extAnyActive(void)
+{
+	s32 i;
+	for (i = 0; i < EXT_VOICES; i++) {
+		if (extVoices[i].data && extVoices[i].pos < extVoices[i].len) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static s16 *mixBuf = NULL;
+static u32 mixBufCap = 0;
+// - bitcrush (pd.audio_crush): sample-and-hold every crushStep'th stereo
+//   frame, masked to crushBits of depth — the classic low-sample-rate +
+//   low-bit-depth crunch. The hold value/phase persist across buffer pushes
+//   so the effective sample rate is continuous. step 1 / bits 16 = off.
+static s32 audioCrushStep = 1;
+static s32 audioCrushBits = 16;
+static s16 audioCrushL = 0;
+static s16 audioCrushR = 0;
+static u32 audioCrushPhase = 0;
+// - radio (pd.audio_radio): AM-radio voicing — a ~400..2800Hz bandpass (two
+//   one-pole filters per channel) plus overdrive into a hard clip. Filter
+//   state persists across pushes.
+static s32 audioRadioOn = 0;
+static f32 audioRadioLp[2];
+static f32 audioRadioHp[2];
+// - reverb (pd.audio_reverb): Freeverb-style network — 4 damped feedback
+//   combs + 2 series allpasses per channel, tunings halved for the 22020Hz
+//   device rate, right channel spread by +12 samples. wet 0 = off.
+#define REVERB_NCOMB 4
+#define REVERB_NAP 2
+#define REVERB_MAXCOMB 704
+#define REVERB_MAXAP 304
+static const u16 audioReverbCombLen[2][REVERB_NCOMB] = { { 558, 594, 638, 678 }, { 570, 606, 650, 690 } };
+static const u16 audioReverbApLen[2][REVERB_NAP] = { { 278, 112 }, { 290, 124 } };
+static f32 audioReverbWet = 0.0f;
+static f32 audioReverbComb[2][REVERB_NCOMB][REVERB_MAXCOMB];
+static u16 audioReverbCombIdx[2][REVERB_NCOMB];
+static f32 audioReverbCombFilt[2][REVERB_NCOMB];
+static f32 audioReverbAp[2][REVERB_NAP][REVERB_MAXAP];
+static u16 audioReverbApIdx[2][REVERB_NAP];
+// - reverse (pd.audio_reverse): granular time reversal — fill one chunk while
+//   playing the previous chunk backwards (double buffer, ~0.74s each), so
+//   everything comes out backwards in ~0.74s granules with that much latency.
+//   Until the first chunk completes the stream passes through untouched.
+#define REV_CHUNK 16384 // frames
+static s16 audioRevBuf[2][REV_CHUNK * 2];
+static s32 audioRevOn = 0;
+static u32 audioRevPos = 0;    // frame index into the fill chunk
+static s32 audioRevFill = 0;   // which of the two buffers is being filled
+static s32 audioRevValid = 0;  // a completed chunk exists to play back
+// - pitch (pd.audio_pitch): granular pitch shift at constant tempo — a ring
+//   of recent input read back at `rate` with linear interpolation; when the
+//   read head drifts too close to (or too far from) the write head it jumps
+//   by one grain with a short crossfade to hide the seam. rate 1 = off.
+#define PITCH_RING 8192 // frames, power of two
+#define PITCH_GRAIN 1764 // ~80ms
+#define PITCH_XFADE 64
+static f32 audioPitchRate = 1.0f;
+static s16 audioPitchRing[PITCH_RING * 2];
+static u32 audioPitchWrite = 0;  // absolute frame counter (write head)
+static f64 audioPitchRead = 0.0; // absolute frame position (read head)
+static f64 audioPitchOld = 0.0;  // pre-jump read position while crossfading
+static s32 audioPitchFade = 0;   // crossfade frames remaining
+
+void audioSetMuted(s32 on)
+{
+	audioMuted = on ? 1 : 0;
+}
+
+s32 audioGetMuted(void)
+{
+	return audioMuted;
+}
+
+// Freeze the output on whatever is playing right now (chaos Fake Crash). The
+// snapshot itself is taken at the push point on the next frame, not here, so it
+// captures the buffer AFTER the effect chain. Turning it off frees the
+// snapshot, so the next hold starts from live audio again.
+void audioSetHold(s32 on)
+{
+	if (on) {
+		audioHoldOn = 1;
+	} else {
+		audioHoldOn = 0;
+		if (audioHoldBuf) {
+			SDL_free(audioHoldBuf);
+			audioHoldBuf = NULL;
+		}
+		audioHoldLen = 0;
+	}
+}
+
+void audioSetExtVolume(s32 pct)
+{
+	extVolume = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+}
+
+s32 audioGetExtVolume(void)
+{
+	return extVolume;
+}
+
+void audioSetCrush(s32 step, s32 bits)
+{
+	audioCrushStep = step < 1 ? 1 : step > 64 ? 64 : step;
+	audioCrushBits = bits < 1 ? 1 : bits > 16 ? 16 : bits;
+	audioCrushPhase = 0;
+}
+
+void audioSetRadio(s32 on)
+{
+	if (on && !audioRadioOn) {
+		audioRadioLp[0] = audioRadioLp[1] = 0.0f;
+		audioRadioHp[0] = audioRadioHp[1] = 0.0f;
+	}
+	audioRadioOn = on ? 1 : 0;
+}
+
+void audioSetReverb(f32 wet)
+{
+	wet = wet < 0.0f ? 0.0f : wet > 1.0f ? 1.0f : wet;
+	if (wet > 0.0f && audioReverbWet <= 0.0f) {
+		// coming from off: flush stale tails
+		SDL_memset(audioReverbComb, 0, sizeof(audioReverbComb));
+		SDL_memset(audioReverbAp, 0, sizeof(audioReverbAp));
+		SDL_memset(audioReverbCombFilt, 0, sizeof(audioReverbCombFilt));
+	}
+	audioReverbWet = wet;
+}
+
+void audioSetReverse(s32 on)
+{
+	audioRevOn = on ? 1 : 0;
+	audioRevPos = 0;
+	audioRevFill = 0;
+	audioRevValid = 0;
+}
+
+void audioSetPitch(f32 rate)
+{
+	rate = rate < 0.25f ? 0.25f : rate > 4.0f ? 4.0f : rate;
+	if (rate != 1.0f && audioPitchRate == 1.0f) {
+		SDL_memset(audioPitchRing, 0, sizeof(audioPitchRing));
+		// start the read head one grain behind the write head, both offset
+		// into the (zeroed) ring so positions never go negative on a jump
+		audioPitchWrite = PITCH_RING;
+		audioPitchRead = (f64)(PITCH_RING - PITCH_GRAIN);
+		audioPitchFade = 0;
+	}
+	audioPitchRate = rate;
+}
+
+// --- chaos audio processing helpers (called from audioEndFrame's chain) ---
+
+// granular reversal: store each incoming frame in the fill chunk, output the
+// previous chunk backwards at the mirrored index
+static void audioProcessReverse(s16 *buf, u32 frames)
+{
+	u32 i;
+
+	for (i = 0; i < frames; i++) {
+		s16 *fill = &audioRevBuf[audioRevFill][audioRevPos * 2];
+		const s16 *play = &audioRevBuf[1 - audioRevFill][(REV_CHUNK - 1 - audioRevPos) * 2];
+
+		fill[0] = buf[i * 2 + 0];
+		fill[1] = buf[i * 2 + 1];
+
+		if (audioRevValid) {
+			buf[i * 2 + 0] = play[0];
+			buf[i * 2 + 1] = play[1];
+		}
+
+		if (++audioRevPos >= REV_CHUNK) {
+			audioRevPos = 0;
+			audioRevFill = 1 - audioRevFill;
+			audioRevValid = 1;
+		}
+	}
+}
+
+// read one interpolated frame from the pitch ring at absolute position pos
+static void audioPitchTap(f64 pos, f32 *l, f32 *r)
+{
+	const u32 i0 = (u32)pos & (PITCH_RING - 1);
+	const u32 i1 = (i0 + 1) & (PITCH_RING - 1);
+	const f32 fr = (f32)(pos - (f64)(u64)pos);
+
+	*l = (f32)audioPitchRing[i0 * 2 + 0] + ((f32)audioPitchRing[i1 * 2 + 0] - (f32)audioPitchRing[i0 * 2 + 0]) * fr;
+	*r = (f32)audioPitchRing[i0 * 2 + 1] + ((f32)audioPitchRing[i1 * 2 + 1] - (f32)audioPitchRing[i0 * 2 + 1]) * fr;
+}
+
+// granular pitch shift: constant tempo, grain-jump with crossfade on drift
+static void audioProcessPitch(s16 *buf, u32 frames)
+{
+	u32 i;
+
+	for (i = 0; i < frames; i++) {
+		u32 wr = audioPitchWrite & (PITCH_RING - 1);
+		f32 l, r, l2, r2;
+		f64 lag;
+
+		audioPitchRing[wr * 2 + 0] = buf[i * 2 + 0];
+		audioPitchRing[wr * 2 + 1] = buf[i * 2 + 1];
+		audioPitchWrite++;
+
+		// keep the read head inside [GRAIN/4, GRAIN*2] behind the write head;
+		// jump one grain (with a crossfade) when it drifts out
+		lag = (f64)audioPitchWrite - audioPitchRead;
+		if (lag < PITCH_GRAIN / 4) {
+			audioPitchOld = audioPitchRead;
+			audioPitchRead -= PITCH_GRAIN;
+			audioPitchFade = PITCH_XFADE;
+		} else if (lag > PITCH_GRAIN * 2) {
+			audioPitchOld = audioPitchRead;
+			audioPitchRead += PITCH_GRAIN;
+			audioPitchFade = PITCH_XFADE;
+		}
+
+		audioPitchTap(audioPitchRead, &l, &r);
+
+		if (audioPitchFade > 0) {
+			const f32 mix = (f32)audioPitchFade / PITCH_XFADE;
+			audioPitchTap(audioPitchOld, &l2, &r2);
+			l = l * (1.0f - mix) + l2 * mix;
+			r = r * (1.0f - mix) + r2 * mix;
+			audioPitchOld += audioPitchRate;
+			audioPitchFade--;
+		}
+
+		audioPitchRead += audioPitchRate;
+
+		buf[i * 2 + 0] = (s16)(l < -32768.0f ? -32768.0f : l > 32767.0f ? 32767.0f : l);
+		buf[i * 2 + 1] = (s16)(r < -32768.0f ? -32768.0f : r > 32767.0f ? 32767.0f : r);
+	}
+}
+
+// AM radio: ~400..2800Hz bandpass + overdrive clip
+static void audioProcessRadio(s16 *buf, u32 frames)
+{
+	u32 i;
+	s32 ch;
+
+	for (i = 0; i < frames; i++) {
+		for (ch = 0; ch < 2; ch++) {
+			const f32 x = (f32)buf[i * 2 + ch];
+			f32 y;
+
+			audioRadioLp[ch] += 0.55f * (x - audioRadioLp[ch]);            // ~2.8kHz lowpass
+			audioRadioHp[ch] += 0.11f * (audioRadioLp[ch] - audioRadioHp[ch]); // tracks <~430Hz
+			y = (audioRadioLp[ch] - audioRadioHp[ch]) * 2.4f;              // band + drive
+
+			buf[i * 2 + ch] = (s16)(y < -32768.0f ? -32768.0f : y > 32767.0f ? 32767.0f : y);
+		}
+	}
+}
+
+// Freeverb-lite: 4 damped combs + 2 series allpasses per channel
+static void audioProcessReverb(s16 *buf, u32 frames)
+{
+	const f32 wet = audioReverbWet;
+	const f32 feedback = 0.88f;
+	const f32 damp = 0.4f;
+	u32 i;
+	s32 ch, c;
+
+	for (i = 0; i < frames; i++) {
+		for (ch = 0; ch < 2; ch++) {
+			const f32 x = (f32)buf[i * 2 + ch];
+			const f32 in = x * 0.25f;
+			f32 acc = 0.0f;
+			f32 y;
+
+			for (c = 0; c < REVERB_NCOMB; c++) {
+				f32 *slot = &audioReverbComb[ch][c][audioReverbCombIdx[ch][c]];
+				const f32 out = *slot;
+
+				audioReverbCombFilt[ch][c] = out * (1.0f - damp) + audioReverbCombFilt[ch][c] * damp;
+				*slot = in + audioReverbCombFilt[ch][c] * feedback;
+				if (++audioReverbCombIdx[ch][c] >= audioReverbCombLen[ch][c]) {
+					audioReverbCombIdx[ch][c] = 0;
+				}
+				acc += out;
+			}
+
+			for (c = 0; c < REVERB_NAP; c++) {
+				f32 *slot = &audioReverbAp[ch][c][audioReverbApIdx[ch][c]];
+				const f32 bufout = *slot;
+
+				*slot = acc + bufout * 0.5f;
+				acc = bufout - acc;
+				if (++audioReverbApIdx[ch][c] >= audioReverbApLen[ch][c]) {
+					audioReverbApIdx[ch][c] = 0;
+				}
+			}
+
+			y = x * (1.0f - wet * 0.4f) + acc * wet * 1.5f;
+			buf[i * 2 + ch] = (s16)(y < -32768.0f ? -32768.0f : y > 32767.0f ? 32767.0f : y);
+		}
+	}
+}
+
+// Whole-file MP3 decode via the bundled minimp3 (the decoder mixer.c uses for
+// the game's own MP3 assets). Returns SDL_malloc'd s16 PCM + its source rate and
+// channel count. Capped so a runaway file can't eat unbounded memory (~64MB PCM;
+// external sounds are ring-tone sized).
+static s32 audioLoadMp3(const char *path, s16 **outdata, u32 *outlen, s32 *outhz, s32 *outchannels)
+{
+	size_t fsize = 0;
+	Uint8 *fdata = (Uint8 *)SDL_LoadFile(path, &fsize);
+	mp3dec_t dec;
+	mp3dec_frame_info_t info;
+	mp3d_sample_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+	s16 *buf = NULL;
+	size_t cap = 0, len = 0, pos = 0; // len in s16 samples
+	const size_t maxsamples = 32u * 1024u * 1024u;
+	s32 hz = 0, channels = 0;
+
+	if (!fdata || fsize == 0) {
+		SDL_free(fdata);
+		return 0;
+	}
+
+	mp3dec_init(&dec);
+
+	while (pos < fsize && len < maxsamples) {
+		const int samples = mp3dec_decode_frame(&dec, fdata + pos, (int)(fsize - pos), pcm, &info);
+
+		if (info.frame_bytes <= 0) {
+			break; // no more recognisable frames
+		}
+		pos += (size_t)info.frame_bytes;
+
+		if (samples > 0) {
+			const size_t add = (size_t)samples * (size_t)info.channels;
+
+			if (hz == 0) {
+				hz = info.hz;
+				channels = info.channels;
+			}
+
+			if (info.channels != channels) {
+				continue; // a mid-stream layout change would garble the buffer
+			}
+
+			if (len + add > cap) {
+				size_t newcap = cap ? cap * 2 : 65536;
+				s16 *newbuf;
+				while (newcap < len + add) {
+					newcap *= 2;
+				}
+				newbuf = (s16 *)SDL_realloc(buf, newcap * sizeof(s16));
+				if (!newbuf) {
+					break;
+				}
+				buf = newbuf;
+				cap = newcap;
+			}
+
+			SDL_memcpy(buf + len, pcm, add * sizeof(s16));
+			len += add;
+		}
+	}
+
+	SDL_free(fdata);
+
+	if (!buf || len == 0 || hz == 0 || channels < 1 || channels > 2) {
+		SDL_free(buf);
+		return 0;
+	}
+
+	*outdata = buf;
+	*outlen = (u32)(len * sizeof(s16));
+	*outhz = hz;
+	*outchannels = channels;
+	return 1;
+}
+
+// Convert any PCM buffer to the device spec (s16 stereo at the device rate).
+// Returns SDL_malloc'd data, or NULL.
+static u8 *audioConvertToDevice(SDL_AudioFormat fmt, u8 channels, s32 freq, const u8 *src, u32 srclen, u32 *outlen)
+{
+	SDL_AudioStream *cvt = SDL_NewAudioStream(fmt, channels, freq, AUDIO_S16SYS, 2, 22020);
+	u8 *out = NULL;
+	s32 avail;
+
+	if (!cvt) {
+		return NULL;
+	}
+
+	if (SDL_AudioStreamPut(cvt, src, (int)srclen) == 0 && SDL_AudioStreamFlush(cvt) == 0) {
+		avail = SDL_AudioStreamAvailable(cvt);
+		avail &= ~3; // whole stereo s16 frames
+
+		if (avail > 0) {
+			out = (u8 *)SDL_malloc((size_t)avail);
+
+			if (out) {
+				s32 got = SDL_AudioStreamGet(cvt, out, avail);
+
+				if (got <= 0) {
+					SDL_free(out);
+					out = NULL;
+				} else {
+					*outlen = (u32)(got & ~3);
+				}
+			}
+		}
+	}
+
+	SDL_FreeAudioStream(cvt);
+	return out;
+}
+
+// External sounds are ring-tone sized. SDL_LoadWAV and audioLoadMp3 read the
+// whole file before decoding, so the file itself is capped too.
+#define AUDIO_EXT_MAXFILESIZE (32 * 1024 * 1024)
+
+static s32 audioFileExists(const char *path)
+{
+	struct stat st;
+	return path && path[0] && stat(path, &st) == 0 && S_ISREG(st.st_mode)
+		&& st.st_size > 0 && (long long)st.st_size <= (long long)AUDIO_EXT_MAXFILESIZE;
+}
+
+// pd.play_file takes paths from scripts, so it only reaches the game's own
+// folders: a relative path, or one starting with `$B/`, `$S/` or `$M/`. No
+// absolute paths, no other `$` prefixes, no `.` or `..` components, no
+// backslashes or colons.
+static s32 audioExtPathIsSafe(const char *path)
+{
+	const char *p = path;
+	size_t len;
+
+	if (!path || !path[0]) {
+		return 0;
+	}
+
+	len = strlen(path);
+
+	if (len >= FS_MAXPATH || fsPathIsAbsolute(path)) {
+		return 0;
+	}
+
+	if (strchr(path, '\\') || strchr(path, ':')) {
+		return 0;
+	}
+
+	if (path[0] == '$') {
+		if ((path[1] != 'B' && path[1] != 'S' && path[1] != 'M') || path[2] != '/') {
+			return 0;
+		}
+		p = path + 3;
+	}
+
+	// every component must be a real name
+	while (*p) {
+		const char *slash = strchr(p, '/');
+		size_t n = slash ? (size_t)(slash - p) : strlen(p);
+
+		if (n == 0 || (n == 1 && p[0] == '.') || (n == 2 && p[0] == '.' && p[1] == '.')) {
+			return 0;
+		}
+
+		p += n;
+
+		if (*p == '/') {
+			p++;
+		}
+	}
+
+	return 1;
+}
+
+// Where pd.play_file looks for `path`. Kai opened it relative to the working
+// directory. Here it goes through fs.c's rules first: `$B/`, `$S/` and `$M/`
+// expand to the base, save and mod dirs; a bare relative path is looked up in
+// the mod dirs (for files/ and textures/ paths, as fs.c does) and then in the
+// base dir. If a bare relative path is not found there, the working directory
+// is tried last, because that is where this build loads scripts/init.lua from,
+// so a script's own `scripts/...` sound files resolve the same way the script
+// did. Only regular files up to AUDIO_EXT_MAXFILESIZE count; NULL when the path
+// is refused or nothing is found.
+static const char *audioResolveExtPath(const char *path)
+{
+	static char resolved[FS_MAXPATH + 1];
+	const char *full;
+
+	if (!audioExtPathIsSafe(path)) {
+		sysLogPrintf(LOG_WARNING, "audio: refusing external sound path '%s'", path ? path : "(null)");
+		return NULL;
+	}
+
+	full = fsFullPath(path);
+
+	if (full != path) {
+		// fsFullPath hands back its own static buffer; keep a copy.
+		snprintf(resolved, sizeof(resolved), "%s", full);
+		full = resolved;
+	}
+
+	if (audioFileExists(full)) {
+		return full;
+	}
+
+	if (path[0] != '$' && audioFileExists(path)) {
+		return path;
+	}
+
+	sysLogPrintf(LOG_WARNING, "audio: external sound '%s' not found", path);
+	return NULL;
+}
+
+s32 audioPlayExternal(const char *path, s32 loop, s32 followMusic)
+{
+	const char *fullpath;
+	u8 *conv = NULL;
+	u32 convlen = 0;
+
+	if (dev == 0 || !path || !path[0]) {
+		return 0;
+	}
+
+	fullpath = audioResolveExtPath(path);
+
+	if (!fullpath) {
+		return 0;
+	}
+
+	// Try WAV first, then MP3 — by content, not extension, so either format
+	// works whatever the file is called.
+	{
+		SDL_AudioSpec wavspec;
+		Uint8 *wavdata = NULL;
+		Uint32 wavlen = 0;
+
+		if (SDL_LoadWAV(fullpath, &wavspec, &wavdata, &wavlen)) {
+			conv = audioConvertToDevice(wavspec.format, wavspec.channels, wavspec.freq, wavdata, wavlen, &convlen);
+			SDL_FreeWAV(wavdata);
+		} else {
+			s16 *mp3data = NULL;
+			u32 mp3len = 0;
+			s32 hz = 0;
+			s32 channels = 0;
+
+			if (!audioLoadMp3(fullpath, &mp3data, &mp3len, &hz, &channels)) {
+				sysLogPrintf(LOG_WARNING, "audio: can't load '%s' as WAV or MP3", fullpath);
+				return 0;
+			}
+
+			conv = audioConvertToDevice(AUDIO_S16SYS, (u8)channels, hz, (const u8 *)mp3data, mp3len, &convlen);
+			SDL_free(mp3data);
+		}
+	}
+
+	if (!conv || convlen == 0) {
+		sysLogPrintf(LOG_WARNING, "audio: can't convert '%s': %s", fullpath, SDL_GetError());
+		SDL_free(conv);
+		return 0;
+	}
+
+	{
+		s32 slot = -1, i, id;
+		for (i = 0; i < EXT_VOICES; i++) {
+			if (extVoices[i].data == NULL) { slot = i; break; }
+		}
+		if (slot < 0) {
+			slot = 0; // all busy: recycle the oldest slot
+			SDL_free(extVoices[0].data);
+		}
+		extVoices[slot].data = conv;
+		extVoices[slot].len = convlen;
+		extVoices[slot].pos = 0;
+		extVoices[slot].loop = loop ? 1 : 0;
+		extVoices[slot].followMusic = followMusic ? 1 : 0;
+		extVoices[slot].id = extNextVoiceId++;
+		// Stay inside s32 (the return type) and never hand out 0, which every
+		// caller reads as failure.
+		if (extNextVoiceId >= 0x40000000u) {
+			extNextVoiceId = 1;
+		}
+		id = (s32)extVoices[slot].id;
+		return id;
+	}
+}
+
+// Stop EVERY external voice (pd.stop_file with no id).
+void audioStopExternal(void)
+{
+	s32 i;
+	for (i = 0; i < EXT_VOICES; i++) {
+		if (extVoices[i].data) {
+			SDL_free(extVoices[i].data);
+			extVoices[i].data = NULL;
+		}
+		extVoices[i].len = extVoices[i].pos = 0;
+		extVoices[i].loop = 0;
+		extVoices[i].followMusic = 0;
+		extVoices[i].id = 0;
+	}
+}
+
+// Stop ONE external voice by the id audioPlayExternal returned, leaving the rest
+// of the pool alone. A stale id — slot recycled, or a non-looping sound that
+// already ran out — matches nothing and is a no-op.
+void audioStopExternalVoice(s32 id)
+{
+	s32 i;
+
+	if (id <= 0) {
+		return;
+	}
+
+	for (i = 0; i < EXT_VOICES; i++) {
+		if (extVoices[i].data && extVoices[i].id == (u32)id) {
+			SDL_free(extVoices[i].data);
+			extVoices[i].data = NULL;
+			extVoices[i].len = extVoices[i].pos = 0;
+			extVoices[i].loop = 0;
+			extVoices[i].followMusic = 0;
+			extVoices[i].id = 0;
+			break;
+		}
+	}
+}
+
+// How many external voices are live (the smoke script reads this back).
+s32 audioExternalVoiceCount(void)
+{
+	s32 i;
+	s32 n = 0;
+
+	for (i = 0; i < EXT_VOICES; i++) {
+		if (extVoices[i].data) {
+			n++;
+		}
+	}
+
+	return n;
+}
 
 s32 audioInit(void)
 {
@@ -61,11 +765,163 @@ void audioSetNextBuffer(const s16 *buf, u32 len)
 	nextSize = len;
 }
 
+// Mix the external voices and run the Lua effect chain over a copy of the
+// outgoing buffer. Returns the buffer to push: the mixer's own when nothing is
+// active, so the untouched path is unchanged.
+static const void *audioApplyExtras(void)
+{
+	const s32 crushing = audioCrushStep > 1 || audioCrushBits < 16;
+	const s32 pitching = audioPitchRate != 1.0f;
+	const s32 fxactive = crushing || pitching || audioRadioOn || audioRevOn || audioReverbWet > 0.0f;
+	const void *out = nextBuf;
+	s32 vi;
+
+	if (audioMuted || fxactive || extAnyActive()) {
+		if (mixBufCap < nextSize) {
+			s16 *newbuf = (s16 *)SDL_realloc(mixBuf, nextSize);
+
+			if (newbuf) {
+				mixBuf = newbuf;
+				mixBufCap = nextSize;
+			}
+		}
+
+		if (mixBuf && mixBufCap >= nextSize) {
+			if (audioMuted) {
+				SDL_memset(mixBuf, 0, nextSize);
+			} else {
+				SDL_memcpy(mixBuf, nextBuf, nextSize);
+			}
+
+			// mix every active external voice (already device-spec s16
+			// stereo); mute mutes them all. A followMusic voice pauses with
+			// the game: while paused we skip its mix AND its position
+			// advance, so it holds and resumes from the menu.
+			if (!audioMuted) {
+				// 8.8 fixed-point gain: 256 = unity. Every voice scales by
+				// extVolume% of the current music slider (0..0x5000) — the
+				// music slider is the CEILING and Audio.ExtVolume scales under
+				// it, so external sounds never play louder than the player's
+				// music setting.
+				s32 mv = (s32)optionsGetMusicVolume();
+				s32 gain256 = (mv * 256) / AUDIO_MUSICVOL_MAX;
+
+				if (gain256 > 256) gain256 = 256;
+				if (gain256 < 0) gain256 = 0;
+				gain256 = (gain256 * extVolume) / 100;
+
+				for (vi = 0; vi < EXT_VOICES; vi++) {
+					struct extvoice *v = &extVoices[vi];
+					const s16 *ext;
+					u32 bytes, i, n;
+
+					if (!v->data || v->pos >= v->len) {
+						continue;
+					}
+					if (v->followMusic && lvIsPaused()) {
+						continue;
+					}
+
+					ext = (const s16 *)(v->data + v->pos);
+					bytes = v->len - v->pos;
+
+					if (bytes > nextSize) {
+						bytes = nextSize;
+					}
+					n = bytes / sizeof(s16);
+
+					for (i = 0; i < n; i++) {
+						s32 s = (s32)mixBuf[i] + (((s32)ext[i] * gain256) >> 8);
+						if (s > 32767) s = 32767;
+						if (s < -32768) s = -32768;
+						mixBuf[i] = (s16)s;
+					}
+
+					v->pos += bytes;
+				}
+			}
+
+			// effect chain (after the ext mix so external sounds are
+			// processed too): reverse -> pitch -> radio -> reverb -> crush.
+			if (!audioMuted && fxactive) {
+				const u32 frames = nextSize / (2 * sizeof(s16));
+
+				if (audioRevOn) {
+					audioProcessReverse(mixBuf, frames);
+				}
+				if (pitching) {
+					audioProcessPitch(mixBuf, frames);
+				}
+				if (audioRadioOn) {
+					audioProcessRadio(mixBuf, frames);
+				}
+				if (audioReverbWet > 0.0f) {
+					audioProcessReverb(mixBuf, frames);
+				}
+
+				// bitcrush: the mask sign-extends through the int
+				// promotion, so negative samples quantize the same as
+				// positive.
+				if (crushing) {
+					const s16 mask = (s16)(0xffffu << (16 - audioCrushBits));
+					u32 i;
+
+					for (i = 0; i < frames; i++) {
+						if (audioCrushPhase == 0) {
+							audioCrushL = mixBuf[i * 2 + 0] & mask;
+							audioCrushR = mixBuf[i * 2 + 1] & mask;
+						}
+						if (++audioCrushPhase >= (u32)audioCrushStep) {
+							audioCrushPhase = 0;
+						}
+						mixBuf[i * 2 + 0] = audioCrushL;
+						mixBuf[i * 2 + 1] = audioCrushR;
+					}
+				}
+			}
+
+			out = mixBuf;
+		}
+	}
+
+	for (vi = 0; vi < EXT_VOICES; vi++) {
+		struct extvoice *v = &extVoices[vi];
+		if (v->data && v->pos >= v->len) {
+			if (v->loop) {
+				v->pos = 0; // rewind, keep the buffer
+			} else {
+				SDL_free(v->data);
+				v->data = NULL;
+				v->len = v->pos = 0;
+				v->id = 0;
+			}
+		}
+	}
+
+	if (audioHoldOn && !audioHoldBuf && nextSize) {
+		// First frozen frame: keep a copy of what was about to play. Every
+		// frame after that re-pushes it verbatim — a held drone.
+		audioHoldBuf = (u8 *)SDL_malloc(nextSize);
+		if (audioHoldBuf) {
+			SDL_memcpy(audioHoldBuf, out, nextSize);
+			audioHoldLen = nextSize;
+		}
+	}
+
+	return out;
+}
+
 void audioEndFrame(void)
 {
 	if (nextBuf && nextSize) {
 		if (audioGetSamplesBuffered() < queueLimit) {
-			SDL_QueueAudio(dev, nextBuf, nextSize);
+			const void *out = audioApplyExtras();
+
+			if (audioHoldOn && audioHoldBuf) {
+				SDL_QueueAudio(dev, audioHoldBuf, audioHoldLen);
+			} else {
+				SDL_QueueAudio(dev, out, nextSize);
+			}
 		}
 		nextBuf = NULL;
 		nextSize = 0;
@@ -76,4 +932,5 @@ PD_CONSTRUCTOR static void audioConfigInit(void)
 {
 	configRegisterInt("Audio.BufferSize", &bufferSize, 0, 1 * 1024 * 1024);
 	configRegisterInt("Audio.QueueLimit", &queueLimit, 0, 1 * 1024 * 1024);
+	configRegisterInt("Audio.ExtVolume", &extVolume, 0, 100);
 }

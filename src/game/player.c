@@ -3,6 +3,7 @@
 #include "system.h"
 #include "game/bondeyespy.h"
 #include "game/bondmove.h"
+#include "game/chaosstate.h"
 #include "game/cheats.h"
 #include "game/chraction.h"
 #include "game/floor.h"
@@ -34,6 +35,7 @@
 #include "game/file.h"
 #include "game/filemgr.h"
 #include "game/inv.h"
+#include "game/modspectate.h"
 #include "game/playermgr.h"
 #include "game/explosions.h"
 #include "game/bondview.h"
@@ -4770,6 +4772,44 @@ Gfx *playerRenderShield(Gfx *gdl)
 	return gdl;
 }
 
+#ifndef PLATFORM_N64
+// pd.hudvd (from the Perfect Dark Kai fork, be46717): each HUD element bounces
+// DVD-style off the real screen edges in its own direction. All motion is
+// renderer-owned (it measures each element's on-screen bbox and bounces it -
+// see gfx_pc.cpp); the game just brackets each element with a slot index.
+// Aim and hit detection are untouched (only the drawn rects move).
+bool g_HudvdActive = false;
+
+void hudvdSetActive(bool on)
+{
+	extern void gfx_hudvd_reset(void);
+	extern void gfx_hudvd_set_active(s32 on);
+
+	g_HudvdActive = on;
+	if (on) {
+		gfx_hudvd_reset();
+	}
+	gfx_hudvd_set_active(on ? 1 : 0);
+}
+
+// pd.hud_off ("No HUD", g_ChaosHudOff) skips the same element sites the HUDVD
+// brackets wrap.
+Gfx *hudvdEmit(Gfx *gdl, s32 slot)
+{
+	if (g_HudvdActive) {
+		gDPHudOffsetEXT(gdl++, (s16)slot, 0);
+	}
+	return gdl;
+}
+
+Gfx *hudvdReset(Gfx *gdl)
+{
+	if (g_HudvdActive) {
+		gDPHudOffsetEXT(gdl++, (s16)-1, 0);
+	}
+	return gdl;
+}
+#endif
 Gfx *playerRenderHud(Gfx *gdl)
 {
 	if (g_Vars.currentplayer->cameramode == CAMERAMODE_THIRDPERSON) {
@@ -4781,7 +4821,11 @@ Gfx *playerRenderHud(Gfx *gdl)
 			gdl = playerDrawStoredFade(gdl);
 		}
 
-		if (g_Vars.stagenum == STAGE_ESCAPE) {
+		if (g_Vars.stagenum == STAGE_ESCAPE
+#ifndef PLATFORM_N64
+				|| gasChaosIsActive() // chaos "Wolf Gas" — see gasRender (nbomb.c)
+#endif
+				) {
 			gdl = gasRender(gdl);
 		}
 
@@ -4802,7 +4846,11 @@ Gfx *playerRenderHud(Gfx *gdl)
 			gdl = nbombRenderOverlay(gdl);
 		}
 
-		if (g_Vars.stagenum == STAGE_ESCAPE) {
+		if (g_Vars.stagenum == STAGE_ESCAPE
+#ifndef PLATFORM_N64
+				|| gasChaosIsActive() // chaos "Wolf Gas" — see gasRender (nbomb.c)
+#endif
+				) {
 			gdl = gasRender(gdl);
 		}
 
@@ -4837,8 +4885,17 @@ Gfx *playerRenderHud(Gfx *gdl)
 				&& g_InCutscene == 0
 				&& (!g_Vars.currentplayer->eyespy || (g_Vars.currentplayer->eyespy && !g_Vars.currentplayer->eyespy->active))
 				&& ((g_Vars.currentplayer->devicesactive & ~g_Vars.currentplayer->devicesinhibit) & DEVICE_IRSCANNER)) {
+#ifndef PLATFORM_N64
+			// pd.terminator "Terminator Vision" wants the infrared FILTER (red
+			// chrs, IR gun shading - all driven off USINGDEVICE(DEVICE_IRSCANNER)
+			// elsewhere) without the goggle hardware framing it. These two
+			// draws ARE the cutout: the lens mask and the binocular surround.
+			if (!g_ChaosTerminator)
+#endif
+			{
 			gdl = bviewDrawIrLens(gdl);
 			gdl = bviewDrawIrBinoculars(gdl);
+			}
 		}
 
 		if (g_Vars.currentplayer->eyesshutfrac > 0) {

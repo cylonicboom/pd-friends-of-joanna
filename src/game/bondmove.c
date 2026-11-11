@@ -1,11 +1,13 @@
 #include <ultra64.h>
 #include "constants.h"
+#include "game/chaosstate.h"
 #include "game/activemenu.h"
 #include "game/bondbike.h"
 #include "game/bondgrab.h"
 #include "game/bondmove.h"
 #include "game/bondwalk.h"
 #include "game/cheats.h"
+#include "game/modspectate.h"
 #include "game/chraction.h"
 #include "game/debug.h"
 #include "game/footstep.h"

@@ -299,6 +299,51 @@
 
 #define gDPSetGrayscaleColorEXT(pkt, r, g, b, lerp) DPRGBColor(pkt, G_SETINTENSITY_EXT, r, g, b, lerp)
 
+#define gDPChrWireframeEXT(pkt, state)                 \
+{                                                      \
+    Gfx* _g = (Gfx*)(pkt);                             \
+                                                       \
+    _g->words.w0 = _SHIFTL(G_CHRWIREFRAME_EXT, 24, 8); \
+    _g->words.w1 = state;                              \
+}
+
+// HUDVD: begin the bracket of slot x (y unused, 0); a slot of -1 ends it.
+#define gDPHudOffsetEXT(pkt, x, y)                                             \
+{                                                                             \
+    Gfx* _g = (Gfx*)(pkt);                                                     \
+                                                                             \
+    _g->words.w0 = _SHIFTL(G_HUDOFFSET_EXT, 24, 8) | _SHIFTL((s16)(x), 0, 16); \
+    _g->words.w1 = _SHIFTL((s16)(y), 0, 16);                                  \
+}
+
+// iPod Ad: set the flat fill colour for subsequent 3D geometry (w0 low bit =
+// 1), or reset to the wall default (bit 0). Colour is 0..255 per channel.
+#define gDPFlatFillEXT(pkt, r, g, b)                                    \
+{                                                                       \
+    Gfx* _g = (Gfx*)(pkt);                                              \
+                                                                        \
+    _g->words.w0 = _SHIFTL(G_FLATFILL_EXT, 24, 8) | 1;                  \
+    _g->words.w1 = (((u32)(r) & 0xff) << 16) | (((u32)(g) & 0xff) << 8) \
+            | ((u32)(b) & 0xff);                                        \
+}
+
+// Skin match bracket: headfile is the head model's untagged file number.
+#define gDPSkinMatchEXT(pkt, headfile, state)                                  \
+{                                                                              \
+    Gfx* _g = (Gfx*)(pkt);                                                     \
+                                                                               \
+    _g->words.w0 = _SHIFTL(G_SKINMATCH_EXT, 24, 8) | _SHIFTL((headfile), 0, 16); \
+    _g->words.w1 = (state);                                                    \
+}
+
+#define gDPFlatFillResetEXT(pkt)                       \
+{                                                      \
+    Gfx* _g = (Gfx*)(pkt);                             \
+                                                       \
+    _g->words.w0 = _SHIFTL(G_FLATFILL_EXT, 24, 8);     \
+    _g->words.w1 = 0;                                  \
+}
+
 // NOTE: these will function correctly only if you pass `gdl++` as `pkt`
 
 #define gDPFillRectangleWideEXT(pkt, ulx, uly, lrx, lry)                         \

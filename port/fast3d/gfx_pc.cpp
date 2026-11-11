@@ -3500,6 +3500,86 @@ extern "C" void gfx_start_frame(void) {
     gfx_update_aspect_mode();
 }
 
+extern "C" void gfx_texlabels_request(void) {
+    // two: the frame being built now may already have started without capture
+    gfx_texlabels_frames = 2;
+}
+
+extern "C" int gfx_texlabels_collect(struct GfxTexLabel* out, int max) {
+    if (!out || max <= 0) {
+        return 0;
+    }
+    // one entry per (type, id, texnum), keeping the centroid nearest the
+    // screen centre; distance weighted by the window aspect so "nearest" is
+    // in pixels rather than fractions
+    const float ar = gfx_current_window_dimensions.aspect_ratio > 0.0f ? gfx_current_window_dimensions.aspect_ratio : 1.0f;
+    auto dist2 = [ar](float x, float y) {
+        const float dx = (x - 0.5f) * ar, dy = y - 0.5f;
+        return dx * dx + dy * dy;
+    };
+    std::unordered_map<uint64_t, GfxTexLabel> agg;
+    for (const GfxTexLabelTri& t : gfx_texlabels_last) {
+        const uint64_t k = ((uint64_t)t.type << 48) | ((uint64_t)t.id << 32) | t.texnum;
+        auto it = agg.find(k);
+        if (it == agg.end()) {
+            agg.emplace(k, GfxTexLabel{ t.type, t.id, t.texnum, t.x, t.y, 1 });
+        } else {
+            GfxTexLabel& l = it->second;
+            l.tris++;
+            if (dist2(t.x, t.y) < dist2(l.x, l.y)) {
+                l.x = t.x;
+                l.y = t.y;
+            }
+        }
+    }
+    std::vector<GfxTexLabel> sorted;
+    sorted.reserve(agg.size());
+    for (auto& kv : agg) {
+        sorted.push_back(kv.second);
+    }
+    std::sort(sorted.begin(), sorted.end(), [&](const GfxTexLabel& a, const GfxTexLabel& b) {
+        return dist2(a.x, a.y) < dist2(b.x, b.y);
+    });
+    int n = (int)sorted.size() < max ? (int)sorted.size() : max;
+    for (int i = 0; i < n; i++) {
+        out[i] = sorted[i];
+    }
+    return n;
+}
+
+extern "C" uint32_t gfx_get_debug_texture_count(void) {
+    return (uint32_t)gfx_debug_textures.size();
+}
+
+extern "C" bool gfx_get_debug_texture(uint32_t index, struct GfxTextureDebugInfo *info) {
+    if (!info || index >= gfx_debug_textures.size()) {
+        return false;
+    }
+
+    *info = gfx_debug_textures[index];
+    return true;
+}
+
+extern "C" bool gfx_get_submitted_debug_texture(struct GfxTextureDebugInfo *info) {
+    if (!info || !gfx_submitted_debug_texture_valid) {
+        return false;
+    }
+
+    *info = gfx_submitted_debug_texture;
+    return true;
+}
+
+extern "C" void gfx_submit_debug_texture_gdl(Gfx *gdl) {
+    gfx_debug_texture_gdl = gdl;
+    gfx_submitted_debug_texture_valid = false;
+}
+
+extern "C" void gfx_forget_debug_texture_data(const void *data) {
+    if (data) {
+        gfx_texture_cache_delete((const uint8_t *)data);
+    }
+}
+
 uint32_t num_dls = 0;
 
 extern "C" void gfx_run(Gfx* commands) {

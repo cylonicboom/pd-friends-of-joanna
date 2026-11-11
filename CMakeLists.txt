@@ -97,34 +97,66 @@ else()
   message(FATAL_ERROR "Unknown ROM ID: ${ROMID}")
 endif()
 
-# git commit hash
-execute_process(
-  COMMAND git rev-parse --short HEAD
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  OUTPUT_VARIABLE VERSION_HASH
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-
-# git branch name
-execute_process(
-  COMMAND git rev-parse --abbrev-ref HEAD
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  OUTPUT_VARIABLE VERSION_BRANCH
-  OUTPUT_STRIP_TRAILING_WHITESPACE
-)
-
 set(VERSION_TARGET "${TARGET_PLATFORM}")
 set(VERSION_ARCH "${TARGET_ARCH}")
 set(VERSION_ROMID "${ROMID}")
 set(VERSION_BUILD "${CMAKE_BUILD_TYPE}")
 
+# The commit hash and branch resolved HERE are configure-time values and go stale
+# as soon as anything is committed after the build directory is made. They are
+# kept only for the Switch nacp, which is packed at configure time anyway.
+# THE HEADER THE BINARY REPORTS ITSELF FROM DOES NOT USE THEM - it is written on
+# every build by cmake/GitVersion.cmake, via the versioninfo target below.
+execute_process(
+  COMMAND git rev-parse --short HEAD
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  OUTPUT_VARIABLE VERSION_HASH
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET
+)
+
+execute_process(
+  COMMAND git rev-parse --abbrev-ref HEAD
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  OUTPUT_VARIABLE VERSION_BRANCH
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  ERROR_QUIET
+)
+
 if((VERSION_BRANCH STREQUAL "") OR (VERSION_BRANCH STREQUAL "HEAD"))
   set(VERSION_BRANCH "port-custom")
 endif()
 
-message(STATUS "Version: ${VERSION_ROMID}, hash ${VERSION_HASH}, branch ${VERSION_BRANCH}")
+message(STATUS "Version: ${VERSION_ROMID}, branch ${VERSION_BRANCH} (hash stamped per build)")
 
-configure_file("${CMAKE_SOURCE_DIR}/port/include/versioninfo.h.in" "${CMAKE_BINARY_DIR}/port/include/versioninfo.h" @ONLY)
+# Written before anything compiles, on every build, by the script above.
+add_custom_target(versioninfo ALL
+  COMMAND ${CMAKE_COMMAND}
+    -DSRC_DIR=${CMAKE_SOURCE_DIR}
+    -DTEMPLATE=${CMAKE_SOURCE_DIR}/port/include/versioninfo.h.in
+    -DOUT_FILE=${CMAKE_BINARY_DIR}/port/include/versioninfo.h
+    -DVERSION_TARGET=${VERSION_TARGET}
+    -DVERSION_ARCH=${VERSION_ARCH}
+    -DVERSION_ROMID=${VERSION_ROMID}
+    -DVERSION_BUILD=${VERSION_BUILD}
+    -P ${CMAKE_SOURCE_DIR}/cmake/GitVersion.cmake
+  COMMENT "Stamping build with the current commit"
+  VERBATIM
+)
+
+# And once now, so the first configure leaves a header on disk for anything that
+# reads it before the target has run.
+execute_process(
+  COMMAND ${CMAKE_COMMAND}
+    -DSRC_DIR=${CMAKE_SOURCE_DIR}
+    -DTEMPLATE=${CMAKE_SOURCE_DIR}/port/include/versioninfo.h.in
+    -DOUT_FILE=${CMAKE_BINARY_DIR}/port/include/versioninfo.h
+    -DVERSION_TARGET=${VERSION_TARGET}
+    -DVERSION_ARCH=${VERSION_ARCH}
+    -DVERSION_ROMID=${VERSION_ROMID}
+    -DVERSION_BUILD=${VERSION_BUILD}
+    -P ${CMAKE_SOURCE_DIR}/cmake/GitVersion.cmake
+)
 
 set(ASSET_DIR "src/assets/${ROMID}")
 set(GENERATED_DIR "src/generated/${ROMID}")
@@ -160,7 +192,10 @@ include_directories("${CMAKE_SOURCE_DIR}/src/include")
 include_directories("${CMAKE_BINARY_DIR}/src/generated/${ROMID}")
 include_directories("${CMAKE_SOURCE_DIR}/src/lib/ultra/audio")
 include_directories("${CMAKE_SOURCE_DIR}/port/include")
+include_directories("${CMAKE_SOURCE_DIR}/port/lua")
 include_directories("${CMAKE_BINARY_DIR}/port/include")
+include_directories("${CMAKE_SOURCE_DIR}/port/third_party/imgui")
+include_directories("${CMAKE_SOURCE_DIR}/port/third_party/imgui/backends")
 
 # Set Release optimization to -Og until I fix the -O2 issues
 if(NOT (CMAKE_BUILD_TYPE STREQUAL "Debug"))
@@ -266,7 +301,18 @@ list(APPEND LIBS "${EXTRA_LIBRARIES}")
 file(GLOB_RECURSE SRC_PORT CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/port/*.c")
 file(GLOB_RECURSE SRC_PORT_CXX CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/port/*.cpp")
 
-file(GLOB_RECURSE SRC_GAME "${CMAKE_SOURCE_DIR}/src/game/*.c")
+# The vendored Lua runtime is built as its own library (pd_lua, below) so its
+# sources are not compiled with the game's flags. SRC_PORT is GLOB_RECURSE, so
+# without this filter port/lua/*.c would land in the pd target.
+list(FILTER SRC_PORT EXCLUDE REGEX "/port/lua/")
+list(FILTER SRC_PORT_CXX EXCLUDE REGEX "/port/third_party/imgui/")
+list(APPEND SRC_PORT_CXX
+  port/third_party/imgui/imgui.cpp
+  port/third_party/imgui/imgui_draw.cpp
+  port/third_party/imgui/imgui_tables.cpp
+  port/third_party/imgui/imgui_widgets.cpp
+  port/third_party/imgui/backends/imgui_impl_sdl2.cpp
+)
 
 file(GLOB_RECURSE SRC_GAME CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c")
 
@@ -358,12 +404,180 @@ generate_asset_headers("textures.json" "${CMAKE_SOURCE_DIR}/tools/assetmgr/mktex
 
 add_custom_target(pd_headers ALL DEPENDS ${JSON_HEADERS})
 
+# Generated AI scripting artifacts: docs/aicommands.md (command reference) and
+# scripts/ai.lua (Lua helper library) come from the engine source
+# (src/include/commands.h + src/game/chrai.c) via tools/gen_aicommands.py so
+# they cannot drift. Regenerated at build time when those inputs change; with
+# no Python interpreter the committed copies are used. Wiring as in Kai.
+find_program(PYTHON3_EXECUTABLE NAMES python3 python)
+if(PYTHON3_EXECUTABLE)
+  set(AISCRIPT_GEN "${CMAKE_SOURCE_DIR}/tools/gen_aicommands.py")
+  set(AISCRIPT_OUTPUTS
+    "${CMAKE_SOURCE_DIR}/docs/aicommands.md"
+    "${CMAKE_SOURCE_DIR}/scripts/ai.lua")
+  add_custom_command(
+    OUTPUT ${AISCRIPT_OUTPUTS}
+    COMMAND "${PYTHON3_EXECUTABLE}" "${AISCRIPT_GEN}"
+    DEPENDS "${AISCRIPT_GEN}"
+            "${CMAKE_SOURCE_DIR}/src/include/commands.h"
+            "${CMAKE_SOURCE_DIR}/src/game/chrai.c"
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    COMMENT "Generating AI command reference + Lua helper library"
+    VERBATIM)
+  add_custom_target(pd_aiscripts ALL DEPENDS ${AISCRIPT_OUTPUTS})
+
+else()
+  message(STATUS "python not found: using committed docs/aicommands.md + scripts/ai.lua + port/src/imgui_ailistnames.h")
+endif()
+
+# Stage setups. A modified setup ships as a per-file xdelta of its inflated
+# bytes against the vanilla file (basedir/data/mods/mod_fojo-stages-*/patches/
+# U<name>Z.xdelta), never as the setup itself. tools/mksetups --patches
+# compiles src/setups/<name>.c for MIPS (clang + lld + llvm-objcopy, no MIPS
+# gcc, no N64 tree), diffs it against the vanilla file inflated out of the base
+# ROM with xdelta3, and upserts the manifest row; tools/mkfiletable then
+# rewrites filetable.dat, proving every patch applies as it goes. Same
+# arrangement as the generated headers above: rebuilt when a setup source or a
+# tool changes, written straight into the basedir so the committed copies are
+# the shipped ones, and a machine without the tools builds the game against
+# the committed copies and says so.
+#
+# Which setups are built is decided by which patches the mod ships: every
+# patches/U<name>Z.xdelta is one output, its source src/setups/<name>.c. A
+# setup that is not modified has no patch and is not built - it is already in
+# the ROM. Ship a new one by running `tools/mksetups --patches --mod-dir
+# basedir/data/mods/mod_fojo-stages-port4p <name>` (and again with
+# `-D FOJO_FANFIC` for mod_fojo-stages-fojo) once and reconfiguring; the glob is read
+# at configure. One mksetups run for the whole set, not one per file: it
+# regenerates src/generated/<romid> on every run and parallel runs would race.
+#
+# The ROMs come from this tree only - basedir/data or basedir/data/roms, the
+# same folders the game mounts from - never from PD_ROMFILE or wherever the
+# installed game keeps its copy; a build should not depend on anything
+# outside its own checkout. The base ROM is the ntsc one, and every ROM a
+# manifest names (the jpn one for Mikado's byName rows) has to be there too.
+# No base ROM, no target.
+# Two stage mods build from the same sources: mod_fojo-stages-port4p is the
+# default build, mod_fojo-stages-fojo adds -D FOJO_FANFIC. mksetups writes
+# build/<romid> in place, so the second run is chained after the first.
+set(FOJO_STAGE_MODS mod_fojo-stages-port4p mod_fojo-stages-fojo)
+set(FOJO_STAGE_DEFINES_mod_fojo-stages-port4p "")
+set(FOJO_STAGE_DEFINES_mod_fojo-stages-fojo -D FOJO_FANFIC)
+set(FOJO_MODS_DIR "${CMAKE_SOURCE_DIR}/basedir/data/mods")
+set(FOJO_ANY_SETUP_PATCHES "")
+foreach(mod ${FOJO_STAGE_MODS})
+  file(GLOB FOJO_SETUP_PATCHES_${mod} "${FOJO_MODS_DIR}/${mod}/patches/Usetup*Z.xdelta" "${FOJO_MODS_DIR}/${mod}/patches/Ump_setup*Z.xdelta")
+  list(APPEND FOJO_ANY_SETUP_PATCHES ${FOJO_SETUP_PATCHES_${mod}})
+endforeach()
+find_program(FOJO_CLANG NAMES clang HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+find_program(FOJO_LLD NAMES ld.lld HINTS /opt/homebrew/opt/lld/bin /usr/local/opt/lld/bin)
+find_program(FOJO_OBJCOPY NAMES llvm-objcopy HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+find_program(FOJO_XDELTA3 NAMES xdelta3)
+set(FOJO_ROM_DIR "${CMAKE_SOURCE_DIR}/basedir/data")
+set(FOJO_BASE_ROM "")
+foreach(c "${FOJO_ROM_DIR}/pd.ntsc-final.z64" "${FOJO_ROM_DIR}/roms/pd.ntsc-final.z64")
+  if(EXISTS "${c}")
+    set(FOJO_BASE_ROM "${c}")
+    break()
+  endif()
+endforeach()
+
+# mkfiletable as a host tool, built the way its Makefile builds it: the engine's
+# own rompatch decoder, parson for the json, zlib for the 1173 segments.
+find_package(ZLIB QUIET)
+if(ZLIB_FOUND)
+  add_executable(mkfiletable
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/mkfiletable.c"
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/pdft_write.c"
+    "${CMAKE_SOURCE_DIR}/port/src/rompatch.c"
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/vendor/parson/parson.c")
+  target_include_directories(mkfiletable PRIVATE
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/vendor/parson"
+    "${CMAKE_SOURCE_DIR}/port/include"
+    "${CMAKE_SOURCE_DIR}/include")
+  target_compile_definitions(mkfiletable PRIVATE _LANGUAGE_C)
+  target_compile_options(mkfiletable PRIVATE -std=c99 -Wall)
+  target_link_libraries(mkfiletable PRIVATE ZLIB::ZLIB)
+  set_target_properties(mkfiletable PROPERTIES EXCLUDE_FROM_ALL FALSE)
+  # Every C file in this project is compiled with -include versioninfo.h
+  # (the common CFLAGS above), and that header is written by the versioninfo
+  # target. pd says so with add_dependencies; a host tool compiled in the same
+  # build has to say so too, or a parallel fresh build (CI, -j) can compile
+  # it before the header exists.
+  add_dependencies(mkfiletable versioninfo)
+endif()
+
+if(PYTHON3_EXECUTABLE AND FOJO_CLANG AND FOJO_LLD AND FOJO_OBJCOPY AND FOJO_XDELTA3
+   AND FOJO_BASE_ROM AND FOJO_ANY_SETUP_PATCHES AND TARGET mkfiletable)
+  get_filename_component(FOJO_LLVM_BIN "${FOJO_CLANG}" DIRECTORY)
+  get_filename_component(FOJO_LLD_BIN "${FOJO_LLD}" DIRECTORY)
+  # mkfiletable tries <dir>/roms/<file> then <dir>/<file>, as the game does.
+  set(FOJO_ROM_DIRS --rom-dir "${FOJO_ROM_DIR}")
+  set(FOJO_SETUP_OUTPUTS "")
+  set(FOJO_PREV_STAGE_OUTPUT "")
+  foreach(mod ${FOJO_STAGE_MODS})
+    set(dir "${FOJO_MODS_DIR}/${mod}")
+    set(patches ${FOJO_SETUP_PATCHES_${mod}})
+    if(NOT patches)
+      continue()
+    endif()
+    set(names "")
+    set(sources "")
+    foreach(out ${patches})
+      get_filename_component(fn "${out}" NAME)
+      string(REGEX REPLACE "^U(.*)Z\\.xdelta$" "\\1" name "${fn}")
+      list(APPEND names "${name}")
+      list(APPEND sources "${CMAKE_SOURCE_DIR}/src/setups/${name}.c")
+    endforeach()
+    add_custom_command(
+      OUTPUT ${patches}
+      COMMAND "${CMAKE_COMMAND}" -E env "LLVM_BIN=${FOJO_LLVM_BIN}" "LLD_BIN=${FOJO_LLD_BIN}"
+              "${PYTHON3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/mksetups"
+              ${FOJO_STAGE_DEFINES_${mod}}
+              --patches --mod-dir "${dir}" --rom "${FOJO_BASE_ROM}" --xdelta3 "${FOJO_XDELTA3}"
+              ${names}
+      DEPENDS "${CMAKE_SOURCE_DIR}/tools/mksetups"
+              "${CMAKE_SOURCE_DIR}/ld/zero-lld.ld"
+              ${sources}
+              ${FOJO_PREV_STAGE_OUTPUT}
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      COMMENT "Building stage setup patches into basedir/data/mods/${mod}/patches"
+      VERBATIM)
+    add_custom_command(
+      OUTPUT "${dir}/filetable.dat"
+      COMMAND mkfiletable ${mod} --workspace "${dir}" --output "${dir}"
+              ${FOJO_ROM_DIRS} --rom-dir "${dir}" --allow-orphans
+      DEPENDS mkfiletable ${patches} "${dir}/${mod}_filetable.json"
+      WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+      COMMENT "Rebuilding ${mod}/filetable.dat"
+      VERBATIM)
+    list(APPEND FOJO_SETUP_OUTPUTS ${patches} "${dir}/filetable.dat")
+    set(FOJO_PREV_STAGE_OUTPUT "${dir}/filetable.dat")
+  endforeach()
+  add_custom_target(pd_setups ALL DEPENDS ${FOJO_SETUP_OUTPUTS})
+else()
+  message(STATUS "setups: not rebuilding - needs python, clang, ld.lld, llvm-objcopy, xdelta3, zlib and a base ROM (basedir/data/pd.ntsc-final.z64 or basedir/data/roms/); using the committed basedir/data/mods/mod_fojo-stages-*/patches + filetable.dat")
+endif()
+
 # Game target
 
 set(BIN_NAME "pd${BIN_REGION}.${TARGET_ARCH}")
 add_executable(pd ${SRC})
-add_dependencies(pd pd_headers)
-target_link_libraries(pd ${LIBS})
+add_dependencies(pd pd_headers versioninfo)
+if(TARGET pd_setups)
+  add_dependencies(pd pd_setups)
+endif()
+# Vendored Lua 5.4 (MIT, lua.org/PUC-Rio), carried for the KAI script layer.
+# Nothing calls it yet - this builds and links it so the intake that does can
+# land on its own. lua.c / luac.c / onelua.c are the standalone interpreter and
+# compiler mains and would each bring a second main().
+file(GLOB SRC_LUA "${CMAKE_SOURCE_DIR}/port/lua/*.c")
+list(FILTER SRC_LUA EXCLUDE REGEX "/(lua|luac|onelua)\\.c$")
+add_library(pd_lua STATIC ${SRC_LUA})
+add_dependencies(pd_lua versioninfo) # same -include versioninfo.h, same race
+target_include_directories(pd_lua PUBLIC "${CMAKE_SOURCE_DIR}/port/lua")
+
+target_link_libraries(pd ${LIBS} pd_lua)
 set_target_properties(pd PROPERTIES OUTPUT_NAME "${BIN_NAME}")
 if(WIN32)
   set_target_properties(pd PROPERTIES WIN32_EXECUTABLE TRUE)

@@ -2337,8 +2337,37 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			osWritebackDCacheAll();
 			osInvalDCache(alignedcompbuffer, DCACHE_SIZE);
 
-			thisoffset = g_Textures[g_TexNumToLoad].dataoffset;
-			nextoffset = g_Textures[g_TexNumToLoad + 1].dataoffset;
+#ifndef PLATFORM_N64
+			// Model swap (pd.model_swap, from Kai): while a swapped model's
+			// textures load, resolve this texture number against the overlay
+			// ROM's table + data (a private pool keeps it from aliasing the
+			// base game's cache). Falls back to the base texture if the overlay
+			// lacks this number.
+			bool texoverlay = g_ModelSwapTexActive && g_ModelSwapTexList != NULL
+					&& g_ModelSwapTexData != NULL
+					&& (s32)(g_TexNumToLoad + 1) < g_ModelSwapTexCount;
+			struct texture *textbl = texoverlay ? g_ModelSwapTexList : g_Textures;
+#else
+			struct texture *textbl = g_Textures;
+#endif
+
+			thisoffset = textbl[g_TexNumToLoad].dataoffset;
+			nextoffset = textbl[g_TexNumToLoad + 1].dataoffset;
+
+#ifndef PLATFORM_N64
+			// The overlay's offsets come from a user ROM (found by a heuristic
+			// search), so nothing guarantees they fit compbuffer (4 KB, the cap
+			// modTextureLoad gets too) or the overlay's data. Use the base
+			// texture for anything that doesn't.
+			if (texoverlay && (nextoffset < thisoffset
+					|| nextoffset - thisoffset > 4 * 1024
+					|| (u32)(thisoffset & 0xfffffff8) + (u32)((nextoffset - thisoffset + 0x1f) >> 4 << 4) > g_ModelSwapTexDataSize)) {
+				texoverlay = false;
+				textbl = g_Textures;
+				thisoffset = textbl[g_TexNumToLoad].dataoffset;
+				nextoffset = textbl[g_TexNumToLoad + 1].dataoffset;
+			}
+#endif
 
 			if (thisoffset == nextoffset) {
 				// The texture has no data
@@ -2346,6 +2375,14 @@ void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg)
 			}
 
 #ifndef PLATFORM_N64
+			// overlay path: read straight from the overlay's texturesdata (no
+			// loose-file replacement; that's keyed to base texture numbers)
+			if (texoverlay) {
+				dmaExec(alignedcompbuffer,
+						(romptr_t)(uintptr_t)g_ModelSwapTexData + (thisoffset & 0xfffffff8),
+						((uintptr_t) (nextoffset - thisoffset) + 0x1f) >> 4 << 4);
+				compptr = (u8 *) alignedcompbuffer + (thisoffset & 7);
+			} else
 			// try to load external replacement if present
 			if (modTextureLoad(g_TexNumToLoad, alignedcompbuffer, 4096) > 0) {
 				compptr = alignedcompbuffer;

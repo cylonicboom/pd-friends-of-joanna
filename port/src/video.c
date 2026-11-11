@@ -42,6 +42,11 @@ static s32 vidAllowHiDpi = false;
 static s32 vidVsync = 1;
 static s32 vidMSAA = 1;
 static s32 vidFramerateLimit = 0;
+// pd.fps_cap (from the Perfect Dark Kai fork, be46717): a hard render-rate
+// override that never touches vidFramerateLimit, so the user's
+// Video.FramerateLimit is not clobbered. 0 = off. The sim's variable tick
+// absorbs the low rate like the N64 did.
+static s32 vidFpsOverride = 0;
 
 static s32 vidDisplayFPS = 0;
 static f32 vidDisplayFPSInterval = 1.f;
@@ -259,6 +264,10 @@ s32 videoGetVsync(void)
 
 s32 videoGetFramerateLimit(void)
 {
+	if (vidFpsOverride > 0) {
+		// the backend holds the override; report the user's own limit
+		return vidFramerateLimit;
+	}
 	vidFramerateLimit = wmAPI->get_target_fps();
 	return vidFramerateLimit;
 }
@@ -499,7 +508,62 @@ void videoSetVsync(const s32 vsync)
 void videoSetFramerateLimit(const s32 limit)
 {
 	vidFramerateLimit = (vidVsync == 0 && limit == 0) ? VIDEO_MAX_FPS : limit;
+	if (vidFpsOverride > 0) {
+		// pd.fps_cap wins; the new limit applies when it is lifted
+		return;
+	}
 	wmAPI->set_target_fps(vidFramerateLimit);
+}
+
+// netplay (Kai be46717): the render-rate ceiling while a session is live.
+// g_NetTick advances per render frame, so interpolation / lag-comp need a sane
+// upper bound; 0 = no ceiling (the user's own limit applies).
+static s32 vidNetplayFramerateLimit = 120;
+
+s32 videoGetNetplayFramerateLimit(void)
+{
+	return vidNetplayFramerateLimit;
+}
+
+void videoSetNetplayFramerateLimit(const s32 limit)
+{
+	vidNetplayFramerateLimit = limit;
+}
+
+// Per-frame cap used by schedStartFrame: the tighter of the user's limit and
+// `limit` (0 = just the user's). pd.fps_cap still wins over both.
+void videoCapFramerate(s32 limit)
+{
+	if (!wmAPI) {
+		return;
+	}
+	if (vidFpsOverride > 0) {
+		wmAPI->set_target_fps(vidFpsOverride);
+		return;
+	}
+	if (vidFramerateLimit > 0 && (limit == 0 || vidFramerateLimit < limit)) {
+		limit = vidFramerateLimit;
+	}
+	wmAPI->set_target_fps(limit);
+}
+
+void videoSetFpsOverride(s32 fps)
+{
+	fps = (fps > 0) ? fps : 0;
+	if (fps == vidFpsOverride) {
+		// no change: leave the backend alone (lvReset clears this every stage)
+		return;
+	}
+	vidFpsOverride = fps;
+	if (!wmAPI) {
+		return;
+	}
+	if (vidFpsOverride > 0) {
+		wmAPI->set_target_fps(vidFpsOverride);
+	} else {
+		// restore the user's own pacing immediately
+		wmAPI->set_target_fps(vidFramerateLimit);
+	}
 }
 
 void videoSetDisplayFPS(const s32 displayfps)
@@ -542,6 +606,44 @@ void videoResetTextureCache(void)
 void videoFreeCachedTexture(const void *texptr)
 {
 	gfx_texture_cache_delete(texptr);
+}
+
+s32 videoGetTexLabelsMax(void)
+{
+	return gfx_texlabels_max;
+}
+
+void videoSetTexLabelsMax(s32 n)
+{
+	gfx_texlabels_max = n;
+}
+
+void videoRequestTexLabels(void)
+{
+	gfx_texlabels_request();
+}
+
+s32 videoCollectTexLabels(struct videotexlabel *out, s32 max)
+{
+	struct GfxTexLabel tmp[64];
+	s32 n, i;
+
+	if (max > 64) {
+		max = 64;
+	}
+
+	n = gfx_texlabels_collect(tmp, max);
+
+	for (i = 0; i < n; i++) {
+		out[i].type = tmp[i].type;
+		out[i].id = tmp[i].id;
+		out[i].texnum = tmp[i].texnum;
+		out[i].x = tmp[i].x;
+		out[i].y = tmp[i].y;
+		out[i].tris = tmp[i].tris;
+	}
+
+	return n;
 }
 
 void videoShutdown(void)

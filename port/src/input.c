@@ -99,6 +99,13 @@ static f32 mouseSensY = 2.5f;
 static s32 kbmPlayer = 0;
 
 static s32 lastKey = 0;
+
+// SDL_GetTicks() until which a bind capture is armed; see inputArmBindCapture
+static u32 bindCaptureUntil = 0;
+// Which physical device the player most recently used: 0 = keyboard/mouse,
+// 1 = gamepad. Updated in the event watcher; read by pd.input_source
+// (inputLastSourceWasPad). From Kai (be46717).
+static s32 lastSourceWasPad = 0;
 static char lastChar = 0;
 static s32 textInput = 0;
 
@@ -515,18 +522,25 @@ static int inputEventFilter(void *data, SDL_Event *event)
 			if (!lastKey && mouseWheel) {
 				lastKey = (mouseWheel < 0) + VK_MOUSE_WHEEL_UP;
 			}
+			lastSourceWasPad = 0;
 			break;
 
 		case SDL_MOUSEBUTTONDOWN:
 			if (!lastKey) {
 				lastKey = VK_MOUSE_BEGIN - 1 + event->button.button;
 			}
+			lastSourceWasPad = 0;
+			break;
+
+		case SDL_MOUSEMOTION:
+			lastSourceWasPad = 0;
 			break;
 
 		case SDL_KEYDOWN:
 			if (!lastKey) {
 				lastKey = VK_KEYBOARD_BEGIN + event->key.keysym.scancode;
 			}
+			lastSourceWasPad = 0;
 			break;
 
 		case SDL_CONTROLLERBUTTONDOWN:
@@ -538,6 +552,7 @@ static int inputEventFilter(void *data, SDL_Event *event)
 					lastKey += idx * INPUT_MAX_CONTROLLER_BUTTONS;
 				}
 			}
+			lastSourceWasPad = 1;
 			break;
 
 		case SDL_CONTROLLERAXISMOTION:
@@ -550,6 +565,11 @@ static int inputEventFilter(void *data, SDL_Event *event)
 						lastKey += idx * INPUT_MAX_CONTROLLER_BUTTONS;
 					}
 				}
+			}
+			// Only a real stick/trigger push flips the source (small idle jitter
+			// past a deadzone shouldn't claim the player picked up the pad).
+			if (event->caxis.value > 8000 || event->caxis.value < -8000) {
+				lastSourceWasPad = 1;
 			}
 			break;
 
@@ -1141,8 +1161,8 @@ static inline s32 inputAxisScale(s32 x, s32 deadzone, const f32 scale)
 			x -= deadzone;
 		}
 		x = x * 32768 / (32768 - deadzone);
-		// scale with sensitivity
-		x *= scale;
+		// scale with sensitivity (chaosSensMult: pd.sens_boost, normally 1)
+		x *= scale * chaosSensMult;
 		return (x > 32767) ? 32767 : ((x < -32768) ? -32768 : x);
 	}
 }
@@ -1187,6 +1207,7 @@ s32 inputReadController(s32 idx, OSContPad *npad)
 	}
 
 	if (!pads[idx]) {
+		inputChaosDelayApply(idx, npad);
 		return 0;
 	}
 
@@ -1228,6 +1249,7 @@ s32 inputReadController(s32 idx, OSContPad *npad)
 		}
 	}
 
+	inputChaosDelayApply(idx, npad);
 	return 0;
 }
 
@@ -1253,6 +1275,18 @@ static inline void inputUpdateMouse(void)
 	} else {
 		mouseDX = mx - mouseX;
 		mouseDY = my - mouseY;
+	}
+
+	// pd.input_delay: run the per-frame look deltas through the same delay as
+	// the pad ring. Buffered here (once per frame) because the downstream
+	// getter runs several times per frame. Only while mouseLocked (in-game
+	// look), so the menu cursor stays live.
+	if (chaosInputDelay > 0 && mouseLocked) {
+		chaosMouseRingX[chaosMouseHead % CHAOS_DELAY_RING] = mouseDX;
+		chaosMouseRingY[chaosMouseHead % CHAOS_DELAY_RING] = mouseDY;
+		mouseDX = chaosMouseRingX[(chaosMouseHead + CHAOS_DELAY_RING - (u32)chaosInputDelay) % CHAOS_DELAY_RING];
+		mouseDY = chaosMouseRingY[(chaosMouseHead + CHAOS_DELAY_RING - (u32)chaosInputDelay) % CHAOS_DELAY_RING];
+		chaosMouseHead++;
 	}
 
 	mouseX = mx;
@@ -1612,8 +1646,8 @@ void inputMouseGetScaledDelta(f32* dx, f32* dy)
 {
 	f32 mdx = 0.f, mdy = 0.f;
 	if (mouseLocked) {
-		mdx = mouseDX * (0.022f / 3.5f) * mouseSensX;
-		mdy = mouseDY * (0.022f / 3.5f) * mouseSensY;
+		mdx = chaosSensMult * mouseDX * (0.022f / 3.5f) * mouseSensX;
+		mdy = chaosSensMult * mouseDY * (0.022f / 3.5f) * mouseSensY;
 	}
 	if (dx) *dx = mdx;
 	if (dy) *dy = mdy;
@@ -1760,6 +1794,12 @@ void inputClearLastKey(void)
 s32 inputGetLastKey(void)
 {
 	return lastKey;
+}
+
+// 1 if the player's most recent input came from a gamepad (pd.input_source).
+s32 inputLastSourceWasPad(void)
+{
+	return lastSourceWasPad;
 }
 
 void inputStartTextInput(void)

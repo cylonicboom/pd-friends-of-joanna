@@ -8,6 +8,7 @@
 #include <PR/os_message.h>
 
 #include "lib/main.h"
+#include "game/modspectate.h"
 #include "bss.h"
 #include "data.h"
 
@@ -31,6 +32,7 @@
 #include "skinmatch.h"
 #include "mpk.h"
 #include "textrace.h"
+#include "game/luaai.h"
 #include "prof.h"
 
 u32 g_OsMemSize = 0;
@@ -196,6 +198,79 @@ int main(int argc, const char **argv)
 	sysLogPrintf(LOG_NOTE, "rom  file at %p - %p", g_RomFile, g_RomFile + g_RomFileSize);
 
 	g_SndDisabled = sysArgCheck("--no-sound");
+
+	if (getenv("PD_DEBUG_ENDSCREEN")) {
+		g_DebugEndscreen = true;
+		sysLogPrintf(LOG_NOTE, "Endscreen debugging enabled");
+	}
+
+	if (getenv("PD_DEBUG_MENU")) {
+		g_DebugMenu = true;
+		sysLogPrintf(LOG_NOTE, "Menu debugging enabled");
+	}
+
+	if (getenv("PD_DEBUG_MODELS")) {
+		g_DebugModels = true;
+		sysLogPrintf(LOG_NOTE, "Model/mod scaling debugging enabled");
+	}
+
+	if (getenv("PD_DEBUG_SPLIT")) {
+		g_DebugSplit = true;
+		sysLogPrintf(LOG_NOTE, "Upper body split debugging enabled");
+	}
+
+	// Spectator from the first frame. A button press cannot happen before the
+	// stage loads, and the headless runs that want this cannot press one at all.
+	g_ModSpectateStart = sysArgCheck("--spectate");
+	g_BootPreviewer = sysArgCheck("--previewer");
+	if (g_BootPreviewer) {
+		const char *head = sysArgGetString("--previewer-head");
+		const char *body = sysArgGetString("--previewer-body");
+		if (head) { strncpy(g_BootPreviewerHead, head, sizeof(g_BootPreviewerHead) - 1); }
+		if (body) { strncpy(g_BootPreviewerBody, body, sizeof(g_BootPreviewerBody) - 1); }
+		g_BootPreviewerCycle = sysArgGetInt("--previewer-cycle", 0);
+		sysLogPrintf(LOG_NOTE, "previewer: title parks on the character chooser");
+	}
+	{
+		// A probe for a mod body's first-person hands. Solo play dresses the
+		// player from the outfit table, so a mod body only ever shows up in a
+		// combat sim match; this wears it from the first stage boot instead.
+		const char *body = sysArgGetString("--boot-body");
+		if (body) {
+			strncpy(g_BootBodyName, body, sizeof(g_BootBodyName) - 1);
+			sysLogPrintf(LOG_NOTE, "boot-body: solo player wears '%s'", g_BootBodyName);
+		}
+	}
+
+	// The Lua AI path is on when there is a script for it and off otherwise,
+	// unless forced. The command line beats pd.ini, and --no-lua-ai beats
+	// --lua-ai. Decided once here; plan item 0.3 re-decides when the set of
+	// loaded mods changes.
+	{
+		const char *why;
+
+		if (sysArgCheck("--no-lua-ai")) {
+			g_LuaAiEnabled = 0;
+			why = "lua ai forced off: --no-lua-ai";
+		} else if (sysArgCheck("--lua-ai")) {
+			g_LuaAiEnabled = 1;
+			why = "lua ai forced on: --lua-ai";
+		} else if (g_LuaAiConfig == LUA_AI_CONFIG_OFF) {
+			g_LuaAiEnabled = 0;
+			why = "lua ai forced off: Game.LuaAiMode=0";
+		} else if (g_LuaAiConfig == LUA_AI_CONFIG_ON) {
+			g_LuaAiEnabled = 1;
+			why = "lua ai forced on: Game.LuaAiMode=1";
+		} else if (luaaiScriptDetected()) {
+			g_LuaAiEnabled = 1;
+			why = "lua ai on: script detected";
+		} else {
+			g_LuaAiEnabled = 0;
+			why = "lua ai off: no script";
+		}
+
+		sysLogPrintf(LOG_NOTE, "%s", why);
+	}
 
 	g_StageNum = sysArgGetInt("--boot-stage", STAGE_TITLE);
 

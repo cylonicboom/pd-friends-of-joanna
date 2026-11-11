@@ -12,6 +12,7 @@
 #include "types.h"
 #include "system.h" // sysLogPrintf/LOG_* for the ailist iteration cap
 #include "prof.h"
+#include "game/luaai.h" // struct luaaiselfinfo / luaaiplayerinfo for the bridge
 
 bool (*g_CommandPointers[])(void) = {
 	/*0x0000*/ aiGoToNext,
@@ -507,6 +508,15 @@ bool (*g_CommandPointers[])(void) = {
 #endif
 };
 
+#ifndef PLATFORM_N64
+// 0x0400 is the floor of the mod-local aicmd window. If a port-native addition
+// ever grows the vanilla table into that range, mod opcodes would land on real
+// handlers instead of being remapped, silently and at load time. Fail the build
+// instead.
+_Static_assert(ARRAYCOUNT(g_CommandPointers) <= MOD_AICMD_LOCAL_BASE,
+		"g_CommandPointers has grown into the mod-local aicmd window at 0x0400");
+#endif
+
 u16 g_CommandLengths[] = {
 	/*0x0000*/ 3,  /*0x0001*/ 3,  /*0x0002*/ 3,  /*0x0003*/ 2,
 	/*0x0004*/ 2,  /*0x0005*/ 5,  /*0x0006*/ 5,  /*0x0007*/ 4,
@@ -638,6 +648,15 @@ u16 g_CommandLengths[] = {
 #endif
 };
 
+#ifndef PLATFORM_N64
+// chraiGetCommandLength() only asks the mod registry once this table misses,
+// so it must stay below the mod-local window too.
+_Static_assert(ARRAYCOUNT(g_CommandLengths) <= MOD_AICMD_LOCAL_BASE,
+		"g_CommandLengths has grown into the mod-local aicmd window at 0x0400");
+#endif
+
+s32 g_AIOPresent = 0;
+
 s32 chraiGetListIdByList(u8 *ailist, bool *is_global)
 {
 	s32 i;
@@ -679,7 +698,37 @@ u32 chraiGoToLabel(u8 *ailist, u32 aioffset, u8 label)
 	} while (true);
 }
 
-void chraiExecute(void *entity, s32 proptype)
+#ifndef PLATFORM_N64
+/**
+ * Report an opcode the dispatch table cannot service.
+ *
+ * Rate limited to one line per second, because a chr whose list is stuck on a
+ * bad opcode reaches this every frame.
+ */
+static void chraiWarnNoHandler(s32 type)
+{
+	static s32 s_NextWarn60 = 0;
+
+	if (g_Vars.lvframe60 >= s_NextWarn60) {
+		bool isglobal = false;
+
+		s_NextWarn60 = g_Vars.lvframe60 + 60;
+		sysLogPrintf(LOG_WARNING,
+				"chrai: opcode 0x%04x has no handler - yielding; chr %d list %d offset 0x%x",
+				type,
+				g_Vars.chrdata ? g_Vars.chrdata->chrnum : -1,
+				chraiGetListIdByList(g_Vars.ailist, &isglobal),
+				g_Vars.aioffset);
+	}
+}
+#endif
+
+// Resolve the entity, load its ailist into g_Vars and apply the shot /
+// dodge / darkroom list switches. Afterwards g_Vars.ailist and
+// g_Vars.aioffset describe the list to run (ailist may be NULL). This is the
+// first half of what chraiExecute always did, split out unchanged so the Lua
+// layer (luaai.c) can prepare a chr and then drive the list itself.
+void chraiPrepare(void *entity, s32 proptype)
 {
 	g_Vars.chrdata = NULL;
 	g_Vars.truck = NULL;
@@ -734,6 +783,9 @@ void chraiExecute(void *entity, s32 proptype)
 				g_Vars.chrdata->chrflags &= ~CHRCFLAG_TRIGGERSHOTLIST;
 				g_Vars.ailist = ailistFindById(g_Vars.chrdata->aishotlist);
 				g_Vars.aioffset = 0;
+#ifndef PLATFORM_N64
+				luaEmitAlert((s32)g_Vars.chrdata->chrnum, -1);
+#endif
 			}
 		} else if (g_Vars.chrdata && (g_Vars.chrdata->chrflags & CHRCFLAG_CONSIDER_DODGE)) {
 			g_Vars.chrdata->chrflags &= ~CHRCFLAG_CONSIDER_DODGE;
@@ -755,6 +807,9 @@ void chraiExecute(void *entity, s32 proptype)
 				g_Vars.ailist = ailistFindById(g_Vars.chrdata->aishootingatmelist);
 				g_Vars.aioffset = 0;
 				g_Vars.chrdata->dodgerating = 0;
+#ifndef PLATFORM_N64
+				luaEmitAlert((s32)g_Vars.chrdata->chrnum, -1);
+#endif
 			} else {
 				// Increase dodge rating
 				g_Vars.chrdata->dodgerating *= 2;
@@ -784,24 +839,139 @@ void chraiExecute(void *entity, s32 proptype)
 		} else {
 			// empty
 		}
+	}
+}
 
+// Run the bytecode dispatch loop from the state chraiPrepare left in g_Vars.
+// The second half of what chraiExecute always did, split out unchanged; it is
+// also luaai.c's fallback when Lua is unavailable or a chunk fails.
+void chraiRunLoop(void)
+{
 		// Iterate and execute the ailist
+#ifndef PLATFORM_N64
+	// A list that never yields would spin here forever - a bad jump, a
+	// corrupt list, or an opcode outside g_CommandPointers falling into
+	// the advance-by-one branch below. Decompiled loops hang, they don't
+	// crash. 100k is far past any legitimate list; hitting the cap yields
+	// rather than aborting the game.
+	s32 iterations = 0;
+#endif
+
 		while (g_Vars.ailist) {
 			u8 *cmd = g_Vars.aioffset + g_Vars.ailist;
 			s32 type = (cmd[0] << 8) + cmd[1];
 
+#ifndef PLATFORM_N64
+		if (++iterations >= 100000) {
+			static s32 s_NextWarn60 = 0;
+
+			if (g_Vars.lvframe60 >= s_NextWarn60) {
+				bool isglobal = false;
+
+				s_NextWarn60 = g_Vars.lvframe60 + 60;
+				sysLogPrintf(LOG_WARNING,
+						"chrai: runaway ailist (100000 iterations without yield) - yielding; chr %d list %d offset 0x%x",
+						g_Vars.chrdata ? g_Vars.chrdata->chrnum : -1,
+						chraiGetListIdByList(g_Vars.ailist, &isglobal),
+						g_Vars.aioffset);
+			}
+
+			break;
+		}
+#endif
+
 			if (type >= 0 && type < ARRAYCOUNT(g_CommandPointers)) {
+#ifndef PLATFORM_N64
+			// 40 in-range slots are NULL - opcodes the table reserves but
+			// does not implement. Calling one is a jump through a null
+			// pointer, so treat it exactly like an out-of-range opcode.
+			if (!g_CommandPointers[type]) {
+				chraiWarnNoHandler(type);
+				break;
+			}
+#endif
+
+			// TODO: Consider adding a check for the chrnummach mode here.
+			// Ensure that commands are used to reset it to the default state if necessary.
 				if (g_CommandPointers[type]()) {
 					break;
 				}
 			} else {
+#ifndef PLATFORM_N64
+			// An opcode the table cannot service cannot be stepped over
+			// either: g_CommandLengths has no meaningful entry for a
+			// command that does not exist, so advancing by it lands in the
+			// middle of the next one and every byte after it is garbage.
+			// Yield the list instead of walking off into it.
+			chraiWarnNoHandler(type);
+			break;
+#else
 				// This is attempting to handle situations where the command
 				// type is invalid by passing over them and continuing
 				// execution. This would very likely result in a crash though.
 				g_Vars.aioffset += chraiGetCommandLength(g_Vars.ailist, g_Vars.aioffset);
+#endif
 			}
 		}
 	}
+
+// The original interpreter: prepare the entity, then run its list in C.
+void chraiExecuteBytecode(void *entity, s32 proptype)
+{
+	chraiPrepare(entity, proptype);
+	chraiRunLoop();
+}
+
+#ifndef PLATFORM_N64
+static s32 s_LuaSteps = 0;
+#endif
+
+#ifndef PLATFORM_N64
+// Editor pause (port only). While set, no chr or object advances its
+// ailist: this is the one function every list runs through - chrs from
+// chraction.c, objects from propobj.c, and the Lua path just below - so a
+// guard here is the whole mechanism. Everything else keeps ticking:
+// players, physics, doors, projectiles. A chr already in an action keeps
+// performing it (a guard walking to a pad still arrives); it just gets no
+// new orders until this clears. Set from the debugger, never from a level.
+s32 g_ChrAiPaused = 0;
+
+void chraiSetPaused(s32 paused)
+{
+	g_ChrAiPaused = paused ? 1 : 0;
+}
+
+s32 chraiIsPaused(void)
+{
+	return g_ChrAiPaused;
+}
+#endif
+
+void chraiExecute(void *entity, s32 proptype)
+{
+#ifndef PLATFORM_N64
+	if (g_ChrAiPaused) {
+		return;
+	}
+
+	PROF_BEGIN(PROF_Z_AI_EXEC);
+
+	// g_LuaAiEnabled is set once at startup: on when a Lua script is
+	// present, unless Game.LuaAiMode or --lua-ai / --no-lua-ai force it (see
+	// port/src/main.c). With it off this is exactly chraiExecuteBytecode.
+	if (g_LuaAiEnabled) {
+		s_LuaSteps = 0;
+		luaaiExecute(entity, proptype);
+		PROF_COUNT(PROF_Z_AI_EXEC, s_LuaSteps);
+		PROF_END();
+		return;
+	}
+#endif
+
+	chraiExecuteBytecode(entity, proptype);
+#ifndef PLATFORM_N64
+	PROF_END();
+#endif
 }
 
 u32 chraiGetCommandLength(u8 *ailist, u32 aioffset)
@@ -811,8 +981,15 @@ u32 chraiGetCommandLength(u8 *ailist, u32 aioffset)
 
 	if (type == CMD_PRINT) {
 		u32 prop = aioffset + 2;
+		// CMD_PRINT carries a NUL-terminated string. Cap the terminator scan so a
+		// truncated or corrupt list (one whose final CMD_PRINT has no NUL before
+		// the end of the buffer) cannot read past it. Real print strings are far
+		// shorter than this bound. A tighter bound is not available here:
+		// chraiGetAilistLength() calls back into this function, so using it would
+		// recurse. Taken from the Perfect Dark Kai fork.
+		const u32 limit = prop + 256;
 
-		while (ailist[prop] != 0) {
+		while (prop < limit && ailist[prop] != 0) {
 			++prop;
 		}
 
@@ -823,7 +1000,12 @@ u32 chraiGetCommandLength(u8 *ailist, u32 aioffset)
 		return g_CommandLengths[type];
 	}
 
+#ifndef PLATFORM_N64
+	// Mod opcodes; unknown ones still step 1 byte, but are logged.
+	return chraiGetModCommandLength(type);
+#else
 	return 1;
+#endif
 }
 
 // used by ext_setup
@@ -834,10 +1016,446 @@ u32 chraiGetAilistLength(u8* list)
 	u8* cmd = list;
 
 	while (true) {
-		u8 type = cmd[1];
+		// Read the full 16-bit opcode, not just the low byte. Comparing cmd[1]
+		// alone to AICMD_END (0x0004) falsely terminates the walk on any opcode
+		// whose low byte is 0x04 -- 0x0104 remove_object_at_proppreset today,
+		// and any mod-window opcode ending in 04 in future. The caller memcpy()s
+		// listsize bytes, so a short length silently truncates the list.
+		s32 type = (cmd[0] << 8) + cmd[1];
 		cmd += chraiGetCommandLength(cmd, 0);
 		if (type == AICMD_END) break;
 	}
 
 	return (u32)(cmd - list);
+}
+
+// ---------------------------------------------------------------------------
+// The Lua bridge: read-only accessors over the ailist interpreter's state,
+// plus one synthetic-command entry point. Ported from Kai's chrai.c.
+// KAI phase 0 intake, second slice.
+//
+// `luaai.c` is the only caller, and only while g_LuaAiEnabled is set:
+// chraiExecute hands the entity to luaaiExecute, which drives the list
+// one command at a time through chraiLuaStep.
+// ---------------------------------------------------------------------------
+
+// Per-list length cache. Transpiler-emitted ctx:exec offsets are always in
+// range, but a hand-written Lua override can pass an arbitrary integer; if we
+// indexed ailist[off] with it we'd read the opcode (and the handler's
+// operands) out of bounds. The length is computed once per list (the pointer
+// is constant for the duration of a list's dispatch) so the hot path stays
+// O(1). (Kai's netplay code review, CR-8.)
+static u8 *s_LuaLenList = NULL;
+static u32 s_LuaListLen = 0;
+#ifndef PLATFORM_N64
+// Setup lists are reloaded at stage load and a new list can land at an old
+// list's address. luaaiReset, called from the stage load, drops the cache;
+// keying it on the stage too is a backstop. A stale short length would make
+// every step report out of range.
+static s32 s_LuaLenStage = -1;
+#endif
+
+void chraiLuaInvalidateListLength(void)
+{
+	s_LuaLenList = NULL;
+	s_LuaListLen = 0;
+#ifndef PLATFORM_N64
+	s_LuaLenStage = -1;
+#endif
+}
+
+// Length of g_Vars.ailist, 0 for none.
+static u32 chraiLuaListLength(void)
+{
+#ifndef PLATFORM_N64
+	if (g_Vars.ailist != s_LuaLenList || g_Vars.stagenum != s_LuaLenStage) {
+		s_LuaLenStage = g_Vars.stagenum;
+#else
+	if (g_Vars.ailist != s_LuaLenList) {
+#endif
+		s_LuaLenList = g_Vars.ailist;
+		s_LuaListLen = chraiGetAilistLength(g_Vars.ailist);
+	}
+
+	return s_LuaListLen;
+}
+
+s32 chraiLuaStep(u32 off)
+{
+	u32 listlen;
+	u8 *cmd;
+	s32 type;
+
+#ifndef PLATFORM_N64
+	// The same 100k runaway cap chraiRunLoop has. A transpiled chunk is a
+	// `while true` over ctx:exec, so a list that never yields spins in Lua
+	// instead of in C. chraiExecute zeroes the count per entity.
+	if (++s_LuaSteps >= 100000) {
+		static s32 s_NextWarn60 = 0;
+
+		if (g_Vars.lvframe60 >= s_NextWarn60) {
+			bool isglobal = false;
+
+			s_NextWarn60 = g_Vars.lvframe60 + 60;
+			sysLogPrintf(LOG_WARNING,
+					"chrai: runaway ailist via lua (100000 steps without yield) - yielding; chr %d list %d offset 0x%x",
+					g_Vars.chrdata ? g_Vars.chrdata->chrnum : -1,
+					chraiGetListIdByList(g_Vars.ailist, &isglobal),
+					g_Vars.aioffset);
+		}
+
+		return 1;
+	}
+#endif
+
+	listlen = chraiLuaListLength();
+
+	// Two opcode bytes must fit. Written so it cannot wrap: off + 1 overflows
+	// for off = 0xffffffff and would pass.
+	if (!g_Vars.ailist || off >= listlen || listlen - off < 2) {
+#ifndef PLATFORM_N64
+		// Out of range. Only a hand-written override can pass such an
+		// offset. A 0 here would tell the chunk to continue from an
+		// unchanged pc and spin, so yield instead.
+		return g_Vars.ailist ? 1 : 0;
+#else
+		return 0;
+#endif
+	}
+
+	g_Vars.aioffset = off;
+	cmd = g_Vars.aioffset + g_Vars.ailist;
+	type = (cmd[0] << 8) + cmd[1];
+
+	if (type >= 0 && type < ARRAYCOUNT(g_CommandPointers)) {
+#ifndef PLATFORM_N64
+		// Same as chraiRunLoop: a NULL slot is not callable, so yield.
+		if (!g_CommandPointers[type]) {
+			chraiWarnNoHandler(type);
+			return 1;
+		}
+#endif
+		return g_CommandPointers[type]() ? 1 : 0;
+	}
+
+#ifndef PLATFORM_N64
+	// Same as chraiRunLoop: an opcode past the table cannot be stepped over.
+	chraiWarnNoHandler(type);
+	return 1;
+#else
+	g_Vars.aioffset += chraiGetCommandLength(g_Vars.ailist, g_Vars.aioffset);
+	return 0;
+#endif
+}
+
+s32 chraiLuaGetOpcode(u32 off)
+{
+	u32 listlen = chraiLuaListLength();
+
+	if (!g_Vars.ailist || off >= listlen || listlen - off < 2) {
+		return -1;
+	}
+
+	return (g_Vars.ailist[off] << 8) + g_Vars.ailist[off + 1];
+}
+
+u32 chraiLuaGetOffset(void)
+{
+	return g_Vars.aioffset;
+}
+
+void *chraiLuaGetList(void)
+{
+	return g_Vars.ailist;
+}
+
+s32 chraiLuaGetListId(void *list)
+{
+	bool is_global;
+
+	if (list == NULL) {
+		return -1;
+	}
+
+	return chraiGetListIdByList((u8 *)list, &is_global);
+}
+
+s32 chraiLuaGetStageNum(void)
+{
+	return g_Vars.stagenum;
+}
+
+s32 chraiLuaOverridesAllowed(void)
+{
+	// KAI gates this on `g_NetMode != NETMODE_CLIENT`, because AI there is
+	// server-authoritative and a net client applying a Lua override would
+	// diverge from the host. This tree has no netplay - `g_NetMode` and
+	// `NETMODE_*` do not exist in it - so there is no client to refuse, and
+	// the guard comes back with netplay if it ever arrives.
+	return 1;
+}
+
+s32 chraiLuaGetChrNum(void)
+{
+	return g_Vars.chrdata ? (s32)g_Vars.chrdata->chrnum : -1;
+}
+
+s32 chraiLuaGetAlertness(void)
+{
+	return g_Vars.chrdata ? (s32)g_Vars.chrdata->alertness : 0;
+}
+
+// Fill a luaaiselfinfo snapshot from any chr (NULL -> valid=0). Shared by
+// ctx:self() (current chr) and pd.chr_info()/chr_pos()/etc (chr by chrnum).
+static void chraiLuaFillChrInfo(struct chrdata *chr, struct luaaiselfinfo *out)
+{
+	out->chrnum = -1;
+	out->valid = 0;
+	out->x = out->y = out->z = 0.0f;
+	out->room = -1;
+	out->health = out->maxhealth = out->shield = 0.0f;
+	out->alertness = 0;
+	out->targetchrnum = -1;
+	out->targetplayernum = -1;
+
+	if (chr == NULL) {
+		return;
+	}
+
+	out->valid = 1;
+	out->chrnum = (s32)chr->chrnum;
+	out->maxhealth = chr->maxdamage;
+	out->health = chr->maxdamage - chr->damage;
+	if (out->health < 0.0f) {
+		out->health = 0.0f;
+	}
+	out->shield = chrGetShield(chr);
+	out->alertness = (s32)chr->alertness;
+
+	if (chr->prop) {
+		out->x = chr->prop->pos.x;
+		out->y = chr->prop->pos.y;
+		out->z = chr->prop->pos.z;
+		out->room = (s32)chr->prop->rooms[0];
+	}
+
+	// Resolve the chr's current target. target == -1 means "the player indexed
+	// by p1p2" (see chrGetTargetProp). target >= 0 is a prop index that may be a
+	// player or another chr. Any other negative value (e.g. -2) means no target
+	// -- do NOT call chrGetTargetProp then, as it would index g_Vars.props with
+	// a negative offset.
+	if (chr->target == -1) {
+		out->targetplayernum = (s32)chr->p1p2;
+	} else if (chr->target >= 0) {
+		struct prop *tprop = g_Vars.props + chr->target;
+		if (tprop) {
+			if (tprop->type == PROPTYPE_PLAYER) {
+				s32 i;
+				for (i = 0; i < PLAYERCOUNT(); i++) {
+					if (g_Vars.players[i] && g_Vars.players[i]->prop == tprop) {
+						out->targetplayernum = i;
+						break;
+					}
+				}
+			} else if (tprop->chr) {
+				out->targetchrnum = (s32)tprop->chr->chrnum;
+			}
+		}
+	}
+}
+
+s32 chraiLuaGetSelf(struct luaaiselfinfo *out)
+{
+	if (out == NULL) {
+		return 0;
+	}
+	chraiLuaFillChrInfo(g_Vars.chrdata, out);
+	return out->valid;
+}
+
+s32 chraiLuaGetChrInfo(s32 chrnum, struct luaaiselfinfo *out)
+{
+	if (out == NULL) {
+		return 0;
+	}
+	chraiLuaFillChrInfo(chrnum < 0 ? NULL : chrFindByLiteralId(chrnum), out);
+	return out->valid;
+}
+
+s32 chraiLuaGetPlayerInfo(s32 playernum, struct luaaiplayerinfo *out)
+{
+	struct player *pl;
+	struct prop *prop;
+
+	if (out == NULL) {
+		return 0;
+	}
+
+	out->valid = 0;
+	out->x = out->y = out->z = 0.0f;
+	out->room = -1;
+
+	if (playernum < 0 || playernum >= MAX_PLAYERS) {
+		return 0;
+	}
+
+	pl = g_Vars.players[playernum];
+	if (pl == NULL || pl->prop == NULL) {
+		return 0;
+	}
+
+	prop = pl->prop;
+	out->valid = 1;
+	out->x = prop->pos.x;
+	out->y = prop->pos.y;
+	out->z = prop->pos.z;
+	out->room = (s32)prop->rooms[0];
+	return 1;
+}
+
+s32 chraiLuaGetPlayerCount(void)
+{
+	return (s32)PLAYERCOUNT();
+}
+
+#ifndef PLATFORM_N64
+// The list position the current entity resumes from next frame. aiYield
+// writes it; the entity types disagree on the offset's width.
+struct chrailuasaved {
+	u8 *ailist;
+	u32 aioffset;
+};
+
+static void chraiLuaGetSaved(struct chrailuasaved *out)
+{
+	out->ailist = NULL;
+	out->aioffset = 0;
+
+	if (g_Vars.chrdata) {
+		out->ailist = g_Vars.chrdata->ailist;
+		out->aioffset = g_Vars.chrdata->aioffset;
+	} else if (g_Vars.truck) {
+		out->ailist = g_Vars.truck->ailist;
+		out->aioffset = g_Vars.truck->aioffset;
+	} else if (g_Vars.heli) {
+		out->ailist = g_Vars.heli->ailist;
+		out->aioffset = g_Vars.heli->aioffset;
+	} else if (g_Vars.hovercar) {
+		out->ailist = g_Vars.hovercar->ailist;
+		out->aioffset = g_Vars.hovercar->aioffset;
+	}
+}
+
+static void chraiLuaSetSaved(const struct chrailuasaved *in)
+{
+	if (g_Vars.chrdata) {
+		g_Vars.chrdata->ailist = in->ailist;
+		g_Vars.chrdata->aioffset = in->aioffset;
+	} else if (g_Vars.truck) {
+		g_Vars.truck->ailist = in->ailist;
+		g_Vars.truck->aioffset = in->aioffset;
+	} else if (g_Vars.heli) {
+		g_Vars.heli->ailist = in->ailist;
+		g_Vars.heli->aioffset = in->aioffset;
+	} else if (g_Vars.hovercar) {
+		g_Vars.hovercar->ailist = in->ailist;
+		g_Vars.hovercar->aioffset = in->aioffset;
+	}
+}
+
+static bool chraiLuaInBuf(const u8 *p, const u8 *buf, u32 len)
+{
+	return (uintptr_t)p >= (uintptr_t)buf && (uintptr_t)p < (uintptr_t)buf + len;
+}
+#endif
+
+// Run one command built from Lua values. Returns the handler's break flag.
+// On return g_Vars.ailist is either the list the script was running, with its
+// offset untouched, or the list the handler switched to (possibly NULL), with
+// the offset the handler set. The caller tells the two apart by comparing
+// g_Vars.ailist, as it does for chraiLuaStep.
+s32 chraiLuaRunSynthetic(u32 opcode, const u8 *operands, u32 n)
+{
+	// Zero-initialised so a handler that reads more operand bytes than the Lua
+	// caller supplied sees zeros rather than stack garbage.
+	u8 buf[64] = {0};
+	u8 *savelist = g_Vars.ailist;
+	u32 saveoff = g_Vars.aioffset;
+	s32 type = (s32)(opcode & 0xffff);
+	s32 ret = 0;
+	u32 i;
+#ifndef PLATFORM_N64
+	struct chrailuasaved saved;
+	struct chrailuasaved now;
+#endif
+
+	if (n > 60) {
+		n = 60;
+	}
+
+#ifndef PLATFORM_N64
+	// Same as chraiRunLoop and chraiLuaStep: an opcode with no handler, NULL
+	// slot or past the table, is reported and yields. Checked before buf is
+	// swapped in so the warning names the list the script is running.
+	if (type >= ARRAYCOUNT(g_CommandPointers) || !g_CommandPointers[type]) {
+		chraiWarnNoHandler(type);
+		return 1;
+	}
+#endif
+
+	buf[0] = (opcode >> 8) & 0xff;
+	buf[1] = opcode & 0xff;
+	for (i = 0; i < n; i++) {
+		buf[2 + i] = operands[i];
+	}
+
+	g_Vars.ailist = buf;
+	g_Vars.aioffset = 0;
+
+	// Terminate the single-command buffer with CMD_END. Branch-on-success
+	// handlers (aiFaceEntity/aiTryModifyAttack) call chraiGoToLabel, which scans
+	// forward for a CMD_LABEL/CMD_END. Without a terminator the zeroed tail reads
+	// as command type 0 (never a stop), so the scan walks off buf[] into stack
+	// garbage and faults. The jump target it computes is discarded anyway (we
+	// restore aioffset below), so a stop-at-buffer terminator is all we need.
+	{
+		u32 len = chraiGetCommandLength(buf, 0);
+		if (len + 1 < sizeof(buf)) {
+			buf[len] = (CMD_END >> 8) & 0xff;
+			buf[len + 1] = CMD_END & 0xff;
+		}
+	}
+
+#ifndef PLATFORM_N64
+	chraiLuaGetSaved(&saved);
+#endif
+
+	if (type >= 0 && type < ARRAYCOUNT(g_CommandPointers)) {
+		ret = g_CommandPointers[type]() ? 1 : 0;
+	}
+
+#ifndef PLATFORM_N64
+	// A handler that saves the resume position (aiYield) has just saved buf,
+	// which is gone once this returns, and the entity would run stack garbage
+	// next frame. A synthetic command is not a place in the entity's list, so
+	// put back what was saved before. Checked for every opcode rather than by
+	// a list of saving verbs, which mod verbs would outgrow.
+	chraiLuaGetSaved(&now);
+
+	if (chraiLuaInBuf(now.ailist, buf, sizeof(buf))) {
+		chraiLuaSetSaved(&saved);
+	}
+
+	// A handler that switched lists (set_ailist on self, return) left a real
+	// list, or NULL, in g_Vars. Keep it: that is what the same command does
+	// through chraiLuaStep, and ctx:run then reports 2 like ctx:exec. Only a
+	// g_Vars.ailist still inside buf is the script's own list to restore.
+	if (!chraiLuaInBuf(g_Vars.ailist, buf, sizeof(buf))) {
+		return ret;
+	}
+#endif
+
+	g_Vars.ailist = savelist;
+	g_Vars.aioffset = saveoff;
+	return ret;
 }
