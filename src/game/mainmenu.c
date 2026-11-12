@@ -2209,7 +2209,7 @@ struct menuitem g_TeamOperativeModelMenuItems[] = {
 
 struct menudialogdef g_TeamMissionsOperativeModelMenuDialog = {
     MENUDIALOGTYPE_DEFAULT,
-    (uintptr_t)"Team Operative",
+    (uintptr_t)"Friend of Joanna",
     g_TeamOperativeModelMenuItems,
     menudialogTeamCoopAntiOptions,
     MENUDIALOGFLAG_0002 | MENUDIALOGFLAG_LITERAL_TEXT,
