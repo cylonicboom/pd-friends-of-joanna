@@ -4791,10 +4791,16 @@ void modSwitch(s32 modnum, s32 stagenum) {
 	modStageDumpOwnership("switch");
 
 	// Use cached config data instead of re-parsing (fast, atomic, no overwrites)
-	if (g_ModConfigsCached && g_ModNum >= 0 && g_ModNum < 64) {
+	if (g_ModConfigsCached && g_ModNum >= 0 && g_ModNum < (s32)g_NumModDirs) {
 		sysLogPrintf(LOG_NOTE, "modSwitch: Loading cached config for mod %d", g_ModNum);
 		memcpy(g_ModelStates, g_ModelStates_PerMod[g_ModNum], sizeof(g_ModelStates));
 		memcpy(g_PropExplosionTypes, g_ExplosionTypes_PerMod[g_ModNum], NUM_MODELS);
+	} else if (g_ModConfigsCached) {
+		// No mod mounted at this index, so its cache row was never filled
+		// (all zeros: every model's file id becomes 0). Run vanilla instead.
+		sysLogPrintf(LOG_NOTE, "modSwitch: no mod %d mounted, using vanilla model states", g_ModNum);
+		memcpy(g_ModelStates, g_ModelStatesOriginal, sizeof(g_ModelStates));
+		memcpy(g_PropExplosionTypes, g_PropExplosionTypesOriginal, NUM_MODELS);
 		DEBUG_MODELS("modSwitch: Applied cached config (model 0x0020 scale: 0x%04x)", g_ModelStates[0x0020].scale);
 	} else {
 		// Fallback: parse config on-the-fly (only during boot before cache is ready)
