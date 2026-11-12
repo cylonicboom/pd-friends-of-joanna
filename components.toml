@@ -44,17 +44,10 @@ source = "kai"
 after  = ["port4p"]
 
 [[component]]
-name   = "movement"
-branch = "comp/movement"
-source = "dabs"
-
-[[component]]
-name   = "weightyaim"
-branch = "comp/weightyaim"
-source = "kabosune"
-
-[[component]]
 name   = "fojo"
+# also carries dab's movement (source dabs) and kabosune's weighty aim
+# (source kabosune). they are not going upstream, so they ride in fojo
+# rather than as layers of their own.
 # the top layer cut from the stack; old `fojo` keeps its history for archaeology.
 # point this at `fojo` once comp/fojo has been renamed over it.
 branch = "comp/fojo"
