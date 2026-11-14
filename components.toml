@@ -43,7 +43,6 @@ name   = "fojo"
 # also carries dab's movement (source dabs) and kabosune's weighty aim
 # (source kabosune). they are not going upstream, so they ride in fojo
 # rather than as layers of their own.
-# the top layer cut from the stack; old `fojo` keeps its history for archaeology.
-# point this at `fojo` once comp/fojo has been renamed over it.
-branch = "comp/fojo"
+# the top layer. old fojo's history is kept under the tag fojo-pre-stack.
+branch = "fojo"
 after  = ["*"]
