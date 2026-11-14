@@ -765,6 +765,40 @@ void playermgrAllocatePlayer(s32 index)
 	g_Vars.players[index]->armourscale = 1;
 
 	g_Vars.players[index]->haschrbody = false;
+#ifndef PLATFORM_N64
+	// netplay (Kai be46717): fresh seat, no client bound yet. A host-side seat
+	// starts with the force bits set so the first move to a remote pawn is a
+	// hard snap to the host's spawn.
+	g_Vars.players[index]->client = NULL;
+	g_Vars.players[index]->ucmd = (g_NetMode == NETMODE_SERVER) ? UCMD_FL_FORCEMASK : 0;
+	g_Vars.players[index]->isremote = false;
+	g_Vars.players[index]->is_spectator = 0;
+	g_Vars.players[index]->spectator_panel = 0;
+	g_Vars.players[index]->isdormant = 0;
+	g_Vars.players[index]->fbw_pitch = 0;
+	g_Vars.players[index]->fbw_yaw = 0;
+	g_Vars.players[index]->fbw_rsticky = 0;
+	g_Vars.players[index]->fbw_pendingframe = 0;
+	g_Vars.players[index]->fbw_spawnsyncid = 0;
+	g_Vars.players[index]->fbw_spawnframe = 0;
+	g_Vars.players[index]->respawnallowtick = 0;
+	g_Vars.players[index]->respawnprotect60 = 0;
+	g_Vars.players[index]->thirdperson = false;
+	g_Vars.players[index]->bodyfadefrac = 0;
+	g_Vars.players[index]->flinchtime60 = 0;
+	g_Vars.players[index]->flinchbusy60 = 0;
+	g_Vars.players[index]->thirdpersondist = 0;
+	g_Vars.players[index]->thirdpersoncampos.x = 0;
+	g_Vars.players[index]->thirdpersoncampos.y = 0;
+	g_Vars.players[index]->thirdpersoncampos.z = 0;
+	g_Vars.players[index]->thirdpersontetherpos.x = 0;
+	g_Vars.players[index]->thirdpersontetherpos.y = 0;
+	g_Vars.players[index]->thirdpersontetherpos.z = 0;
+	g_Vars.players[index]->thirdpersontethered = false;
+	g_Vars.players[index]->thirdpersonbodytheta = 0;
+	g_Vars.players[index]->thirdpersonbodyset = false;
+	g_Vars.players[index]->thirdpersonfirehold = 0;
+#endif
 	g_Vars.players[index]->pausemode = PAUSEMODE_UNPAUSED;
 	g_Vars.players[index]->pausetime60 = 0;
 	g_Vars.players[index]->activatetimelast = 0;
