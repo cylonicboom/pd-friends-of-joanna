@@ -14,16 +14,11 @@ name   = "ext-ini"
 branch = "comp/ext-ini"
 
 [[component]]
-name   = "weaponflags"
-branch = "comp/weaponflags"
-after  = ["ext-ini"]
-source = "dabs"
-# dab's weapon flags2 table; its own layer for now (revisit later)
-
-[[component]]
 name   = "modloader"
 branch = "comp/modloader"
-after  = ["weaponflags"]
+after  = ["ext-ini"]
+# also carries dab's weapon flags2 table (source dabs): per-weapon behaviour
+# flags in place of hardcoded weapon numbers, groundwork for mod weapons.
 
 [[component]]
 name   = "port4p"
