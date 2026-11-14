@@ -1112,6 +1112,14 @@ void chrInit(struct prop *prop, u8 *ailist)
 
 	chr->shotbondsum = 0;
 	chr->damage = 0;
+#ifndef PLATFORM_N64
+	// Default the chaos vertical squash to 1.0 (no override) so a recycled
+	// chrslot never renders with a previous chr's pd.chr_yscale still applied.
+	chr->yscale = 1.0f;
+
+	// Same for the chaos uniform-scale groundmult (giants/ants foot-snap).
+	chr->groundmult = 1.0f;
+#endif
 	chr->sumground = 0;
 	chr->manground = 0;
 	chr->ground = 0;
