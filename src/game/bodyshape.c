@@ -1606,6 +1606,43 @@ static f32 bodyShapeStatureUnits(const struct bodyshapemap *map, f32 total[MAX_J
 }
 
 /**
+ * How tall a rig stands, in model units: the sole, up one leg to the root,
+ * and from the root up the spine to the top of the head, each bone's rest
+ * length times its length scale (1 each with no `total`). This is the body
+ * as it is drawn, which the body row's height is only a claim about.
+ */
+static f32 bodyShapeRigUnits(const struct bodyshapemap *map, f32 total[MAX_JOINT_OVERRIDES][3])
+{
+	f32 units = 0.0f;
+
+	for (s32 i = 0; i < map->num; i++) {
+		const struct bodyshapejoint *j = &map->joints[i];
+		s32 at = i;
+
+		if (!(j->group == BODYGROUP_HEAD || (j->group == BODYGROUP_FEET && j->side != BODYSIDE_RIGHT))) {
+			continue;
+		}
+
+		units += fabsf(j->tip) * (total ? total[j->mtx][j->lenaxis] : 1.0f);
+
+		for (s32 guard = 0; guard < MAX_JOINT_OVERRIDES; guard++) {
+			const struct bodyshapejoint *ch = &map->joints[at];
+			const struct bodyshapejoint *p;
+
+			if (ch->parent < 0 || ch->parent >= MAX_JOINT_OVERRIDES || map->bymtx[ch->parent] < 0) {
+				break;
+			}
+
+			p = &map->joints[map->bymtx[ch->parent]];
+			units += fabsf(ch->reach) * (total ? total[p->mtx][p->lenaxis] : 1.0f);
+			at = map->bymtx[ch->parent];
+		}
+	}
+
+	return units;
+}
+
+/**
  * How long a set of scales makes a leg against the stock one: hip to ankle,
  * the thigh's and the shin's rest-pose lengths each times its length scale.
  * A step covers ground in proportion to the leg that takes it, so this is
@@ -1855,10 +1892,31 @@ static bool bodyShapePrepare(struct model *model, s32 bodynum, s32 headnum, cons
 	s_Cur.frame = g_Vars.lvframenum;
 	s_Cur.map = map;
 	s_Cur.lift = NULL;
-	s_Cur.fit = bodynum >= 0 && bodynum < g_NumHeadsAndBodies
-		? bodyShapeFit((f32)g_HeadsAndBodies[bodynum].height,
-				bodyShapeStatureUnits(map, s_Cur.total) * model->scale, bodynum, headnum)
-		: 1.0f;
+	s_Cur.fit = 1.0f;
+
+	if (bodynum >= 0 && bodynum < g_NumHeadsAndBodies) {
+		const f32 target = bodyShapeHeightTarget(bodynum, headnum);
+
+		if (target > 0.0f) {
+			// Held to a height: by what her rig stands, not by what her
+			// body's row says she does. Rows are a claim about where the
+			// eyes are; two bodies with the same row are drawn inches
+			// apart, and a chr is spawned a few percent off her row's
+			// scale on top of that. A menu's model has a scale of its own
+			// making, so that one is read at the row's.
+			const f32 scale = s_Cur.manual || model->chr == NULL
+				? g_HeadsAndBodies[bodynum].scale * 0.10000001f
+				: model->scale;
+			const f32 rig = bodyShapeRigUnits(map, s_Cur.total) * scale;
+
+			if (rig > 0.0f) {
+				s_Cur.fit = target / rig;
+			}
+		} else {
+			s_Cur.fit = bodyShapeFit((f32)g_HeadsAndBodies[bodynum].height,
+					bodyShapeStatureUnits(map, s_Cur.total) * model->scale, bodynum, headnum);
+		}
+	}
 	memset(s_Cur.moved, 0, sizeof(s_Cur.moved));
 
 	return true;
@@ -2190,6 +2248,44 @@ s32 bodyShapeChrGroups(struct chrdata *chr, f32 out[BODYGROUP_COUNT][3], f32 len
 }
 
 /**
+ * How tall a chr stands by her rig, in world units: as shipped, and in her
+ * shape before any fit. Returns false if she has no rig to read.
+ */
+s32 bodyShapeChrRig(struct chrdata *chr, f32 *stock, f32 *shaped)
+{
+	static f32 total[MAX_JOINT_OVERRIDES][3];
+	const struct bodyshaperesolved *shape = NULL;
+	const struct bodyshapemap *map;
+	const f32 (*over)[3] = NULL;
+
+	if (chr == NULL || chr->model == NULL || chr->model->definition == NULL) {
+		return false;
+	}
+
+	map = chr == s_MapChr && s_Latched.def == chr->model->definition
+		? &s_Latched
+		: bodyShapeMapFor(chr->model->definition);
+
+	if (map == NULL) {
+		return false;
+	}
+
+	if (s_NumRules > 0) {
+		shape = bodyShapeResolved(chr->bodynum, chr->headnum);
+	}
+
+	if (chr == g_JointScaleChr) {
+		over = (const f32 (*)[3])g_JointScaleOverride;
+	}
+
+	bodyShapeTotals(map, shape, over, total);
+	*stock = bodyShapeRigUnits(map, NULL) * chr->model->scale;
+	*shaped = bodyShapeRigUnits(map, total) * chr->model->scale;
+
+	return true;
+}
+
+/**
  * The fit in force on a chr: 1, or what her shape or her rule's height
  * asks for.
  */
@@ -2197,6 +2293,14 @@ f32 bodyShapeChrFit(struct chrdata *chr)
 {
 	if (chr == NULL || chr->bodynum < 0 || chr->bodynum >= g_NumHeadsAndBodies) {
 		return 1.0f;
+	}
+
+	if (bodyShapeHeightTarget(chr->bodynum, chr->headnum) > 0.0f) {
+		f32 stock, shaped;
+
+		if (bodyShapeChrRig(chr, &stock, &shaped) && shaped > 0.0f) {
+			return bodyShapeHeightTarget(chr->bodynum, chr->headnum) / shaped;
+		}
 	}
 
 	return bodyShapeFit((f32)g_HeadsAndBodies[chr->bodynum].height, bodyShapeChrStature(chr),

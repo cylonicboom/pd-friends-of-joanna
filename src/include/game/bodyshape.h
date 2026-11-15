@@ -56,7 +56,9 @@
  * shaped body, player or not, and for the menu's preview.
  *
  * A rule can also hold her to a height (height <cm>): the same uniform scale,
- * up or down, to stand her crown there, so a ratio that lengthens one part
+ * up or down, to stand her crown there - measured off her rig and her model's
+ * own scale, since a body's row and the body it draws disagree by inches and
+ * a spawned chr is a few percent off her row besides - so a ratio that lengthens one part
  * makes the rest of her smaller and she stays in proportion. And it can state
  * ratios between sets of parts (struct bodyshaperatio), resolved per body
  * off its own rig.
@@ -205,6 +207,7 @@ f32 bodyShapeChrStature(struct chrdata *chr);
 f32 bodyShapeChrLift(struct chrdata *chr);
 f32 bodyShapeFit(f32 eye, f32 stature, s32 bodynum, s32 headnum);
 f32 bodyShapeChrFit(struct chrdata *chr);
+s32 bodyShapeChrRig(struct chrdata *chr, f32 *stock, f32 *shaped);
 f32 bodyShapeChrStride(struct chrdata *chr);
 s32 bodyShapePlayerStale(s32 playernum);
 void bodyShapeSnapshot(struct model *model);

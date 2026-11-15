@@ -282,7 +282,11 @@ static const struct netconpage s_conPages[] = {
 		"`stature <+units> lift <+units> fit <f> stride <f>`: what her shape adds\n"
 		"to her standing height, how far her root is raised to keep her feet down,\n"
 		"the uniform scale holding her to a height or under the cap, and her step\n"
-		"against the stock body's. `anim <n> speed <f> animscale <f>` follows, and\n"
+		"against the stock body's.\n"
+		"`rig <n> shaped <n> drawn <n>; row eye <n> crown <n>; model scale <f>`:\n"
+		"how tall she stands by her rig as shipped, in her shape, and as drawn\n"
+		"after the fit, beside what her body's row says. The two disagree by\n"
+		"inches on some bodies. `anim <n> speed <f> animscale <f>` follows, and\n"
 		"for a player `eye <n> crown <n>`. `height held at <n>` if a rule holds her.\n"
 		"Then `group len width depth long` and a line per group: its scales with\n"
 		"her ratios resolved on her own rig, and its length as drawn.\n"
@@ -322,7 +326,9 @@ static const struct netconpage s_conPages[] = {
 	{ "body for height", "hold her crown at a height",
 		"body for <body|any> [as <operative>] height <cm>|free",
 		"Her whole body is scaled, up or down, to stand her crown at <cm> in\n"
-		"engine centimetres, so her proportions are kept. Heights run 60 to the\n"
+		"engine centimetres, so her proportions are kept. What is scaled is the\n"
+		"height her rig stands (body shape's `rig` line), not her body's row, so\n"
+		"two bodies held at one height are drawn the same height. Heights run 60 to the\n"
 		"cap every player's crown is held to; one outside is brought in:\n"
 		"`held at <n>` or `held at <n> (asked <m>; heights run 60 to the cap, <c>)`.\n"
 		"free lets her stand as tall as her shape makes her: `height free`.\n"

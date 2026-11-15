@@ -213,6 +213,20 @@ static void netConBodyShape(void)
 	netConPrintf("stature %+.1f lift %+.1f fit %.3f stride %.3f", bodyShapeChrStature(chr), bodyShapeChrLift(chr),
 			bodyShapeChrFit(chr), bodyShapeChrStride(chr));
 
+	{
+		f32 stock, shaped;
+
+		if (bodyShapeChrRig(chr, &stock, &shaped)) {
+			const s32 row = chr->bodynum >= 0 && chr->bodynum < g_NumHeadsAndBodies
+				? g_HeadsAndBodies[chr->bodynum].height : 0;
+			const s32 head = chr->headnum >= 0 && chr->headnum < g_NumHeadsAndBodies
+				? g_HeadsAndBodies[chr->headnum].height : 13;
+
+			netConPrintf("rig %.1f shaped %.1f drawn %.1f; row eye %d crown %d; model scale %.4f", stock, shaped,
+					shaped * bodyShapeChrFit(chr), row, row + head, chr->model->scale);
+		}
+	}
+
 	if (chr->model && chr->model->anim) {
 		netConPrintf("anim %d speed %.3f animscale %.3f", (s32)chr->model->anim->animnum,
 				modelGetAnimSpeed(chr->model), chr->model->anim->animscale);

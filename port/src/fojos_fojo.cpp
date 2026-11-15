@@ -24,6 +24,7 @@ extern "C" s32 bodyShapeChrWrite(struct chrdata *chr, char *buf, s32 len);
 extern "C" void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[][3]);
 extern "C" f32 bodyShapeChrStature(struct chrdata *chr);
 extern "C" f32 bodyShapeFit(f32 eye, f32 stature, s32 bodynum, s32 headnum);
+extern "C" f32 bodyShapeChrFit(struct chrdata *chr);
 extern "C" const char *bodyShapeName(s32 headBodyIndex);
 
 static bool g_ImGuiOverlayShowProportions = false;
@@ -936,8 +937,9 @@ static void imguiOverlayDrawProportionsPanel(void)
 						scrown, scrownus, (s32)(seye + 0.5f), seyeus);
 
 				if (fit != 1.0f) {
+					// the eyes follow her row; the body is fitted by her rig
 					ImGui::TextDisabled("legs and spine %+.1f, then drawn at %.3f to stand there.",
-							stature, fit);
+							stature, bodyShapeChrFit(chr));
 				} else {
 					ImGui::TextDisabled("legs and spine %+.1f on the row's %d.",
 							stature, (s32)(g_ImGuiPropHeight + 0.5f) + headadd);
