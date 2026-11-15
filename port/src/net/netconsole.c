@@ -309,6 +309,7 @@ static void netConHelp(void)
 	netConPrintf("state [from n] | squad | list rooms|pads|chrs|weapons [from n] | teleport <anchor>");
 	netConPrintf("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | view third|first");
 	netConPrintf("body shape | for <body|any> [as <operative>] set <group> <len> <width> <depth> | clear | dump | body bake body|operative|outfit | body dump");
+	netConPrintf("body for <body|any> [as <operative>] ratio <parts>.<len|width|depth>:<parts>.<axis> <value> | ratio clear | height <cm>|free | heightirl <5'8\"|173cm>|free | body ruler [engine cm per real cm]");
 	netConPrintf("order <chr> goto <anchor> | wait | release | order release all   (anchor: pad|chr|room <n>, pos <x> <y> <z>)");
 }
 

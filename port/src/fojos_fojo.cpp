@@ -23,7 +23,7 @@ extern "C" s32 bodyShapeBake(s32 target);
 extern "C" s32 bodyShapeChrWrite(struct chrdata *chr, char *buf, s32 len);
 extern "C" void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[][3]);
 extern "C" f32 bodyShapeChrStature(struct chrdata *chr);
-extern "C" f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum);
+extern "C" f32 bodyShapeFit(f32 eye, f32 stature, s32 bodynum, s32 headnum);
 extern "C" const char *bodyShapeName(s32 headBodyIndex);
 
 static bool g_ImGuiOverlayShowProportions = false;
@@ -45,7 +45,9 @@ static bool g_ImGuiPropLinkScale = true;
 // centimetre -- so a height can be read in the units it was designed in and
 // typed in the units the engine wants. 1.0 means the chart is already engine
 // scale. It persists, because it is a property of a project rather than a view.
-static f32 g_ImGuiPropLoreScale = 1.0f;
+// It lives with the body shapes (bodyshape.c), which read real heights off it.
+extern "C" f32 g_BodyShapeRuler;
+#define g_ImGuiPropLoreScale g_BodyShapeRuler
 static bool g_ImGuiPropTypeValues = false;
 static s16 g_ImGuiPropPartJoint[kFojoMaxHitPart];
 static bool g_ImGuiPropMirror = true;
@@ -911,7 +913,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 		// than it, and the fit brings her back under the cap.
 		{
 			f32 stature = bodyShapeChrStature(chr);
-			f32 fit = bodyShapeFit(g_ImGuiPropHeight, stature, propheadnum);
+			f32 fit = bodyShapeFit(g_ImGuiPropHeight, stature, (s32)chr->bodynum, propheadnum);
 
 			if (stature != 0.0f || fit != 1.0f) {
 				f32 seye = (g_ImGuiPropHeight + stature) * fit;
@@ -933,8 +935,8 @@ static void imguiOverlayDrawProportionsPanel(void)
 						scrown, scrownus, (s32)(seye + 0.5f), seyeus);
 
 				if (fit != 1.0f) {
-					ImGui::TextDisabled("legs and spine %+.1f, then drawn at %.3f to stay under %d.",
-							stature, fit, cap);
+					ImGui::TextDisabled("legs and spine %+.1f, then drawn at %.3f to stand there.",
+							stature, fit);
 				} else {
 					ImGui::TextDisabled("legs and spine %+.1f on the row's %d.",
 							stature, (s32)(g_ImGuiPropHeight + 0.5f) + headadd);

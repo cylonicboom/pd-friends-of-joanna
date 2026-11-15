@@ -2,6 +2,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include "constants.h"
 #include "game/chr.h"
@@ -62,9 +63,15 @@ struct bodyshaperesolved {
 	u32 gen;
 	bool any;
 	f32 g[BODYGROUP_COUNT][3];
+	struct bodyshaperatio ratios[BODYSHAPE_RULE_RATIOS * 2]; // the body's, then hers
+	s32 numratios;
+	f32 height; // hers if she has one, else the body's; 0 = free
+	f32 heightirl;
 };
 
 #define BODYSHAPE_RESOLVE_CACHE 24
+
+f32 g_BodyShapeRuler = 1.0f;
 
 static struct bodyshaperesolved s_Resolved[BODYSHAPE_RESOLVE_CACHE];
 static s32 s_NextResolved = 0;
@@ -751,6 +758,10 @@ static struct bodyshaperule *bodyShapeRuleForEdit(const char *operative, const c
 	if (from >= 0) {
 		memcpy(rule.g, s_Rules[from].g, sizeof(rule.g));
 		rule.setmask = s_Rules[from].setmask;
+		memcpy(rule.ratios, s_Rules[from].ratios, sizeof(rule.ratios));
+		rule.numratios = s_Rules[from].numratios;
+		rule.height = s_Rules[from].height;
+		rule.heightirl = s_Rules[from].heightirl;
 	}
 
 	strncpy(rule.operative, operative, BODYSHAPE_NAME_LEN - 1);
@@ -785,6 +796,228 @@ s32 bodyShapeRuleEdit(const char *operative, const char *body, s32 group, f32 le
 	rule->g[group][1] = width;
 	rule->g[group][2] = depth;
 	rule->setmask |= 1u << group;
+	bodyShapeRulesChanged();
+
+	return true;
+}
+
+static s32 bodyShapeAxisByName(const char *name)
+{
+	if (strcmp(name, "len") == 0 || strcmp(name, "length") == 0) {
+		return 0;
+	}
+
+	if (strcmp(name, "width") == 0) {
+		return 1;
+	}
+
+	return strcmp(name, "depth") == 0 ? 2 : -1;
+}
+
+/**
+ * A group by the name a person would type: the group's own, its singular,
+ * or lowerarm(s) for the forearms.
+ */
+static s32 bodyShapeGroupByLooseName(const char *name)
+{
+	char tmp[32];
+	s32 g = bodyShapeGroupByName(name);
+
+	if (g >= 0) {
+		return g;
+	}
+
+	if (strcmp(name, "lowerarm") == 0 || strcmp(name, "lowerarms") == 0 || strcmp(name, "forearm") == 0) {
+		return BODYGROUP_FOREARMS;
+	}
+
+	if (strcmp(name, "foot") == 0) {
+		return BODYGROUP_FEET;
+	}
+
+	snprintf(tmp, sizeof(tmp), "%ss", name);
+
+	return bodyShapeGroupByName(tmp);
+}
+
+static bool bodyShapeRatioSide(const char *text, s32 len, u32 *mask, s32 *axis)
+{
+	char side[96];
+	char *dot;
+	char *p;
+
+	if (len <= 0 || len >= (s32)sizeof(side)) {
+		return false;
+	}
+
+	memcpy(side, text, len);
+	side[len] = '\0';
+	dot = strrchr(side, '.');
+
+	if (dot == NULL) {
+		return false;
+	}
+
+	*dot = '\0';
+	*axis = bodyShapeAxisByName(dot + 1);
+	*mask = 0;
+
+	if (*axis < 0) {
+		return false;
+	}
+
+	for (p = side; p && *p; ) {
+		char *plus = strchr(p, '+');
+		s32 g;
+
+		if (plus) {
+			*plus = '\0';
+		}
+
+		g = bodyShapeGroupByLooseName(p);
+
+		if (g < 0) {
+			return false;
+		}
+
+		*mask |= 1u << g;
+		p = plus ? plus + 1 : NULL;
+	}
+
+	return *mask != 0;
+}
+
+/**
+ * Read "thighs.len:torso.len" or "thighs+shins.len:torso.len". Lengths go
+ * with lengths; width and depth go with each other. The value is not part
+ * of it. Returns whether it read.
+ */
+s32 bodyShapeRatioParse(const char *text, struct bodyshaperatio *out)
+{
+	const char *colon = text ? strchr(text, ':') : NULL;
+
+	if (colon == NULL
+			|| !bodyShapeRatioSide(text, (s32)(colon - text), &out->a, &out->aaxis)
+			|| !bodyShapeRatioSide(colon + 1, (s32)strlen(colon + 1), &out->b, &out->baxis)) {
+		return false;
+	}
+
+	return (out->aaxis == 0) == (out->baxis == 0);
+}
+
+s32 bodyShapeRatioWrite(const struct bodyshaperatio *ratio, char *buf, s32 len)
+{
+	static const char *axes[3] = { "len", "width", "depth" };
+	s32 off = 0;
+
+	if (len <= 0) {
+		return 0;
+	}
+
+	buf[0] = '\0';
+
+	for (s32 side = 0; side < 2; side++) {
+		u32 mask = side ? ratio->b : ratio->a;
+		bool first = true;
+
+		for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
+			if ((mask & (1u << g)) && off < len - 1) {
+				off += snprintf(buf + off, len - off, "%s%s", first ? "" : "+", s_GroupNames[g]);
+				first = false;
+			}
+		}
+
+		if (off < len - 1) {
+			off += snprintf(buf + off, len - off, ".%s%s", axes[side ? ratio->baxis : ratio->aaxis], side ? "" : ":");
+		}
+	}
+
+	return off < len ? off : len - 1;
+}
+
+/**
+ * State a ratio in the console's rule for a pair. One between the same two
+ * sides replaces the value it had. Returns false if there is no room.
+ */
+s32 bodyShapeRuleRatio(const char *operative, const char *body, const struct bodyshaperatio *ratio)
+{
+	struct bodyshaperule *rule = bodyShapeRuleForEdit(operative, body);
+	s32 i;
+
+	if (rule == NULL) {
+		return false;
+	}
+
+	for (i = 0; i < rule->numratios; i++) {
+		const struct bodyshaperatio *r = &rule->ratios[i];
+
+		if (r->a == ratio->a && r->aaxis == ratio->aaxis && r->b == ratio->b && r->baxis == ratio->baxis) {
+			break;
+		}
+	}
+
+	if (i >= BODYSHAPE_RULE_RATIOS) {
+		return false;
+	}
+
+	rule->ratios[i] = *ratio;
+
+	if (i == rule->numratios) {
+		rule->numratios++;
+	}
+
+	bodyShapeRulesChanged();
+
+	return true;
+}
+
+s32 bodyShapeRuleRatioClear(const char *operative, const char *body)
+{
+	struct bodyshaperule *rule = bodyShapeRuleForEdit(operative, body);
+	s32 n;
+
+	if (rule == NULL) {
+		return 0;
+	}
+
+	n = rule->numratios;
+	rule->numratios = 0;
+	bodyShapeRulesChanged();
+
+	return n;
+}
+
+/**
+ * Hold a pair to a crown height, or let it go with 0.
+ */
+s32 bodyShapeRuleHeight(const char *operative, const char *body, f32 height)
+{
+	struct bodyshaperule *rule = bodyShapeRuleForEdit(operative, body);
+
+	if (rule == NULL) {
+		return false;
+	}
+
+	rule->height = height > 0.0f ? height : 0.0f;
+	rule->heightirl = 0.0f;
+	bodyShapeRulesChanged();
+
+	return true;
+}
+
+/**
+ * The same, stated as a real height in centimetres and read off the ruler.
+ */
+s32 bodyShapeRuleHeightIrl(const char *operative, const char *body, f32 cm)
+{
+	struct bodyshaperule *rule = bodyShapeRuleForEdit(operative, body);
+
+	if (rule == NULL) {
+		return false;
+	}
+
+	rule->height = 0.0f;
+	rule->heightirl = cm > 0.0f ? cm : 0.0f;
 	bodyShapeRulesChanged();
 
 	return true;
@@ -877,6 +1110,19 @@ s32 bodyShapeRuleWrite(const struct bodyshaperule *rule, char *buf, s32 len)
 		}
 	}
 
+	for (s32 i = 0; i < rule->numratios; i++) {
+		char spec[96];
+
+		bodyShapeRatioWrite(&rule->ratios[i], spec, sizeof(spec));
+		BODYSHAPE_EMIT("\tratio     %s %.3f\n", spec, rule->ratios[i].value);
+	}
+
+	if (rule->heightirl > 0.0f) {
+		BODYSHAPE_EMIT("\theightirl %.1fcm\n", rule->heightirl);
+	} else if (rule->height > 0.0f) {
+		BODYSHAPE_EMIT("\theight    %.0f\n", rule->height);
+	}
+
 	BODYSHAPE_EMIT("}\n");
 
 #undef BODYSHAPE_EMIT
@@ -940,6 +1186,34 @@ static const struct bodyshaperesolved *bodyShapeResolved(s32 bodynum, s32 headnu
 	}
 
 	hers = outfit ? outfit : general;
+
+	r->numratios = 0;
+	r->height = 0.0f;
+	r->heightirl = 0.0f;
+
+	if (bodyrule) {
+		for (s32 i = 0; i < bodyrule->numratios; i++) {
+			r->ratios[r->numratios++] = bodyrule->ratios[i];
+		}
+
+		r->height = bodyrule->height;
+		r->heightirl = bodyrule->heightirl;
+	}
+
+	if (hers) {
+		for (s32 i = 0; i < hers->numratios; i++) {
+			r->ratios[r->numratios++] = hers->ratios[i];
+		}
+
+		if (hers->height > 0.0f || hers->heightirl > 0.0f) {
+			r->height = hers->height;
+			r->heightirl = hers->heightirl;
+		}
+	}
+
+	if (r->numratios > 0 || r->height > 0.0f || r->heightirl > 0.0f) {
+		r->any = true;
+	}
 
 	for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
 		for (s32 a = 0; a < 3; a++) {
@@ -1151,10 +1425,112 @@ s32 bodyShapeModelActive(struct model *model)
  * Lay a resolved shape onto each joint's own axes, times the editor's
  * override if there is one. Returns whether anything came out other than 1.
  */
+/**
+ * How long a group is on this rig, in model units: for each of its joints
+ * (one side), the furthest any child sits along its bone, or its own tip if
+ * it has no children.
+ */
+static f32 bodyShapeGroupLen(const struct bodyshapemap *map, s32 group)
+{
+	f32 len = 0.0f;
+
+	for (s32 i = 0; i < map->num; i++) {
+		const struct bodyshapejoint *j = &map->joints[i];
+		f32 best = 0.0f;
+
+		if (j->group != group || j->side == BODYSIDE_RIGHT) {
+			continue;
+		}
+
+		for (s32 k = 0; k < map->num; k++) {
+			const struct bodyshapejoint *ch = &map->joints[k];
+
+			if (ch->parent == j->mtx && fabsf(ch->reach) > best) {
+				best = fabsf(ch->reach);
+			}
+		}
+
+		if (best == 0.0f) {
+			best = fabsf(j->tip);
+		}
+
+		len += best;
+	}
+
+	return len;
+}
+
+/**
+ * Resolve a shape's ratios on this rig, in order, into its group scales.
+ * Each moves its left side: lengths so the real lengths stand in the ratio,
+ * widths and depths so the scales do.
+ */
+static void bodyShapeApplyRatios(const struct bodyshapemap *map, const struct bodyshaperesolved *shape,
+		f32 g[BODYGROUP_COUNT][3])
+{
+	f32 lens[BODYGROUP_COUNT];
+
+	memcpy(g, shape->g, sizeof(f32) * BODYGROUP_COUNT * 3);
+
+	if (shape->numratios <= 0) {
+		return;
+	}
+
+	for (s32 i = 0; i < BODYGROUP_COUNT; i++) {
+		lens[i] = bodyShapeGroupLen(map, i);
+	}
+
+	for (s32 i = 0; i < shape->numratios; i++) {
+		const struct bodyshaperatio *r = &shape->ratios[i];
+		f32 a = 0.0f;
+		f32 b = 0.0f;
+		s32 na = 0;
+		s32 nb = 0;
+		f32 k;
+
+		for (s32 n = 0; n < BODYGROUP_COUNT; n++) {
+			if (r->a & (1u << n)) {
+				a += r->aaxis == 0 ? lens[n] * g[n][0] : g[n][r->aaxis];
+				na++;
+			}
+
+			if (r->b & (1u << n)) {
+				b += r->baxis == 0 ? lens[n] * g[n][0] : g[n][r->baxis];
+				nb++;
+			}
+		}
+
+		if (r->aaxis != 0 && na > 0 && nb > 0) {
+			a /= (f32)na;
+			b /= (f32)nb;
+		}
+
+		// a part this rig does not have, or has no length for
+		if (a <= 0.0f || b <= 0.0f) {
+			continue;
+		}
+
+		k = r->value * b / a;
+
+		for (s32 n = 0; n < BODYGROUP_COUNT; n++) {
+			if (r->a & (1u << n)) {
+				f32 v = g[n][r->aaxis] * k;
+
+				g[n][r->aaxis] = v < 0.05f ? 0.05f : (v > 4.0f ? 4.0f : v);
+			}
+		}
+	}
+}
+
 static bool bodyShapeTotals(const struct bodyshapemap *map, const struct bodyshaperesolved *shape,
 		const f32 (*over)[3], f32 total[MAX_JOINT_OVERRIDES][3])
 {
-	bool any = false;
+	f32 g[BODYGROUP_COUNT][3];
+	bool any = shape && (shape->height > 0.0f || shape->heightirl > 0.0f);
+
+	if (shape) {
+		bodyShapeApplyRatios(map, shape, g);
+	}
 
 	for (s32 m = 0; m < MAX_JOINT_OVERRIDES; m++) {
 		f32 *t = total[m];
@@ -1165,9 +1541,9 @@ static bool bodyShapeTotals(const struct bodyshapemap *map, const struct bodysha
 			const struct bodyshapejoint *j = &map->joints[map->bymtx[m]];
 
 			if (j->group >= 0) {
-				t[j->lenaxis] = shape->g[j->group][0];
-				t[j->lenaxis ^ 1] = shape->g[j->group][1];
-				t[2] = shape->g[j->group][2];
+				t[j->lenaxis] = g[j->group][0];
+				t[j->lenaxis ^ 1] = g[j->group][1];
+				t[2] = g[j->group][2];
 			}
 		}
 
@@ -1272,18 +1648,97 @@ static f32 bodyShapeLegRatio(const struct bodyshapemap *map, f32 total[MAX_JOINT
  * `eye` is the body's eye height before the shape, `stature` what the shape
  * adds, both in world units.
  */
-f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum)
+f32 bodyShapeHeightCap(void)
+{
+	return (f32)(g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height);
+}
+
+/**
+ * The crown a (body, head) pair is held to by its rules, or 0.
+ */
+f32 bodyShapeHeightTarget(s32 bodynum, s32 headnum)
+{
+	const struct bodyshaperesolved *r;
+	f32 h;
+
+	if (s_NumRules <= 0) {
+		return 0.0f;
+	}
+
+	r = bodyShapeResolved(bodynum, headnum);
+	h = r->heightirl > 0.0f ? r->heightirl * (g_BodyShapeRuler > 0.0001f ? g_BodyShapeRuler : 1.0f) : r->height;
+
+	if (h <= 0.0f) {
+		return 0.0f;
+	}
+
+	// a height tops out at the cap, however it was asked for
+	if (h > bodyShapeHeightCap()) {
+		h = bodyShapeHeightCap();
+	}
+
+	return h < 60.0f ? 60.0f : h;
+}
+
+/**
+ * A real height as a person writes one, in centimetres: 5'8", 5'8, 5ft8,
+ * 173, 173cm, 1.73m. 0 if it does not read as one.
+ */
+f32 bodyShapeIrlParse(const char *text)
+{
+	char *end;
+	f32 a;
+
+	if (text == NULL) {
+		return 0.0f;
+	}
+
+	a = strtof(text, &end);
+
+	if (end == text || a <= 0.0f) {
+		return 0.0f;
+	}
+
+	if (*end == '\'' || strncmp(end, "ft", 2) == 0) {
+		f32 in = strtof(end + (*end == '\'' ? 1 : 2), NULL);
+
+		return (a * 12.0f + (in > 0.0f ? in : 0.0f)) * 2.54f;
+	}
+
+	if (*end == 'm' || a < 3.0f) {
+		return a * 100.0f;
+	}
+
+	return a;
+}
+
+f32 bodyShapeFit(f32 eye, f32 stature, s32 bodynum, s32 headnum)
 {
 	f32 headadd = headnum >= 0 && headnum < g_NumHeadsAndBodies ? (f32)g_HeadsAndBodies[headnum].height : 13.0f;
-	f32 cap = (f32)(g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height);
+	f32 cap = bodyShapeHeightCap();
+	f32 target = bodyShapeHeightTarget(bodynum, headnum);
 	f32 stock = eye + headadd;
-	f32 wanted = stock + stature;
+	f32 wanted = eye + stature;
 
 	if (stock > cap) {
 		cap = stock;
 	}
 
-	return stature > 0.0f && wanted > cap ? cap / wanted : 1.0f;
+	if (wanted <= 0.0f) {
+		return 1.0f;
+	}
+
+	// The engine stands the head's own height on top of the eyes unscaled,
+	// so it is the eyes that are brought to (crown - head).
+	if (target > 0.0f) {
+		if (target > cap) {
+			target = cap;
+		}
+
+		return target > headadd ? (target - headadd) / wanted : 1.0f;
+	}
+
+	return stature > 0.0f && wanted + headadd > cap ? (cap - headadd) / wanted : 1.0f;
 }
 
 static struct bodyshapelift *bodyShapeLiftFor(struct model *model)
@@ -1358,7 +1813,7 @@ static bool bodyShapePrepare(struct model *model, s32 bodynum, s32 headnum, cons
 	s_Cur.lift = NULL;
 	s_Cur.fit = bodynum >= 0 && bodynum < g_NumHeadsAndBodies
 		? bodyShapeFit((f32)g_HeadsAndBodies[bodynum].height,
-				bodyShapeStatureUnits(map, s_Cur.total) * model->scale, headnum)
+				bodyShapeStatureUnits(map, s_Cur.total) * model->scale, bodynum, headnum)
 		: 1.0f;
 	memset(s_Cur.moved, 0, sizeof(s_Cur.moved));
 
@@ -1661,8 +2116,38 @@ f32 bodyShapeChrStature(struct chrdata *chr)
 }
 
 /**
- * The fit in force on a chr: 1, or less if her shape would stand her over
- * the height cap.
+ * A chr's group scales with her ratios resolved on her own rig, and how long
+ * each group is on it at rest, in world units. Returns false if she has no
+ * rig to read.
+ */
+s32 bodyShapeChrGroups(struct chrdata *chr, f32 out[BODYGROUP_COUNT][3], f32 lens[BODYGROUP_COUNT])
+{
+	const struct bodyshapemap *map;
+
+	if (chr == NULL || chr->model == NULL || chr->model->definition == NULL) {
+		return false;
+	}
+
+	map = chr == s_MapChr && s_Latched.def == chr->model->definition
+		? &s_Latched
+		: bodyShapeMapFor(chr->model->definition);
+
+	if (map == NULL) {
+		return false;
+	}
+
+	bodyShapeApplyRatios(map, bodyShapeResolved(chr->bodynum, chr->headnum), out);
+
+	for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
+		lens[g] = bodyShapeGroupLen(map, g) * chr->model->scale;
+	}
+
+	return true;
+}
+
+/**
+ * The fit in force on a chr: 1, or what her shape or her rule's height
+ * asks for.
  */
 f32 bodyShapeChrFit(struct chrdata *chr)
 {
@@ -1670,7 +2155,8 @@ f32 bodyShapeChrFit(struct chrdata *chr)
 		return 1.0f;
 	}
 
-	return bodyShapeFit((f32)g_HeadsAndBodies[chr->bodynum].height, bodyShapeChrStature(chr), chr->headnum);
+	return bodyShapeFit((f32)g_HeadsAndBodies[chr->bodynum].height, bodyShapeChrStature(chr),
+			chr->bodynum, chr->headnum);
 }
 
 /**
@@ -1713,6 +2199,14 @@ f32 bodyShapeChrStride(struct chrdata *chr)
  */
 s32 bodyShapePlayerStale(s32 playernum)
 {
+	static f32 ruler = 1.0f;
+
+	// the panel drags the ruler directly; a height read off it has moved
+	if (ruler != g_BodyShapeRuler) {
+		ruler = g_BodyShapeRuler;
+		bodyShapeTouch();
+	}
+
 	if (playernum < 0 || playernum >= MAX_PLAYERS || s_PlayerGen[playernum] == s_RuleGen) {
 		return false;
 	}

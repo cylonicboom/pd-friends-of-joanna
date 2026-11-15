@@ -55,6 +55,12 @@
  * the proportions are kept and the height is not. That goes for every
  * shaped body, player or not, and for the menu's preview.
  *
+ * A rule can also hold her to a height (height <cm>): the same uniform scale,
+ * up or down, to stand her crown there, so a ratio that lengthens one part
+ * makes the rest of her smaller and she stays in proportion. And it can state
+ * ratios between sets of parts (struct bodyshaperatio), resolved per body
+ * off its own rig.
+ *
  * A step is as long as the leg that takes it. A chr that walks by root
  * motion has its animscale set from her leg length, so she covers the ground
  * her legs do; a player or simulant, whose speed is not the animation's, has
@@ -103,6 +109,20 @@ struct bodyshapejoint {
 	              // the ankle to the sole
 };
 
+// "the left side is `value` of the right side": two sets of groups and an
+// axis each. Lengths are compared as real lengths off the rig, so 1 means as
+// long as; width and depth have nothing to measure and are compared as
+// scales. Resolving one moves the left side.
+#define BODYSHAPE_RULE_RATIOS 8
+
+struct bodyshaperatio {
+	u32 a;      // groups on the left, a bit each
+	s32 aaxis;  // 0 length, 1 width, 2 depth
+	u32 b;
+	s32 baxis;
+	f32 value;
+};
+
 struct bodyshaperule {
 	char operative[BODYSHAPE_NAME_LEN];                      // a head name, or "" for anyone
 	char bodies[BODYSHAPE_RULE_BODIES][BODYSHAPE_NAME_LEN];  // body names
@@ -110,9 +130,19 @@ struct bodyshaperule {
 	u32 setmask;                                             // which groups it states
 	f32 g[BODYGROUP_COUNT][3];                               // length, width, depth
 	s32 modnum;                                              // -1: from the console
+	struct bodyshaperatio ratios[BODYSHAPE_RULE_RATIOS];     // resolved in order, after the scales
+	s32 numratios;
+	f32 height;                                              // crown she is held to, 0 = free
+	f32 heightirl;                                           // or that, as a real height in cm, read off the ruler
 };
 
 extern s32 g_BodyShapeIsolate;
+
+// The ruler: engine centimetres per real (chart) centimetre. A height given
+// as a real one (heightirl) is read off it when it is used, so moving the
+// ruler moves everyone stated that way. The proportions panel's "chart
+// shrink" is this.
+extern f32 g_BodyShapeRuler;
 
 // the latch, for the proportion editor
 s32 bodyShapeLatch(struct chrdata *chr);
@@ -138,6 +168,16 @@ s32 bodyShapeNumRules(void);
 const struct bodyshaperule *bodyShapeRuleAt(s32 i);
 s32 bodyShapeRuleEdit(const char *operative, const char *body, s32 group, f32 len, f32 width, f32 depth);
 s32 bodyShapeRuleClear(const char *operative, const char *body);
+s32 bodyShapeRatioParse(const char *text, struct bodyshaperatio *out);
+s32 bodyShapeRatioWrite(const struct bodyshaperatio *ratio, char *buf, s32 len);
+s32 bodyShapeRuleRatio(const char *operative, const char *body, const struct bodyshaperatio *ratio);
+s32 bodyShapeRuleRatioClear(const char *operative, const char *body);
+s32 bodyShapeRuleHeight(const char *operative, const char *body, f32 height);
+s32 bodyShapeRuleHeightIrl(const char *operative, const char *body, f32 cm);
+f32 bodyShapeIrlParse(const char *text);
+f32 bodyShapeHeightCap(void);
+f32 bodyShapeHeightTarget(s32 bodynum, s32 headnum);
+s32 bodyShapeChrGroups(struct chrdata *chr, f32 out[BODYGROUP_COUNT][3], f32 lens[BODYGROUP_COUNT]);
 s32 bodyShapeRuleFind(const char *operative, const char *body);
 s32 bodyShapeRuleWrite(const struct bodyshaperule *rule, char *buf, s32 len);
 void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[BODYGROUP_COUNT][3]);
@@ -154,7 +194,7 @@ void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx);
 void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx);
 f32 bodyShapeChrStature(struct chrdata *chr);
 f32 bodyShapeChrLift(struct chrdata *chr);
-f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum);
+f32 bodyShapeFit(f32 eye, f32 stature, s32 bodynum, s32 headnum);
 f32 bodyShapeChrFit(struct chrdata *chr);
 f32 bodyShapeChrStride(struct chrdata *chr);
 s32 bodyShapePlayerStale(s32 playernum);

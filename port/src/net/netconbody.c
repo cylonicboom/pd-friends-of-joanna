@@ -227,11 +227,28 @@ static void netConBodyShape(void)
 		}
 	}
 
-	bodyShapeResolve(chr->bodynum, chr->headnum, shape);
-	netConPrintf("group len width depth");
+	{
+		f32 lens[BODYGROUP_COUNT];
+		const f32 fit = bodyShapeChrFit(chr);
+		const f32 target = bodyShapeHeightTarget(chr->bodynum, chr->headnum);
 
-	for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
-		netConPrintf("%s %.3f %.3f %.3f", bodyShapeGroupName(g), shape[g][0], shape[g][1], shape[g][2]);
+		if (target > 0.0f) {
+			netConPrintf("height held at %.0f", target);
+		}
+
+		// with her ratios resolved on her own rig; `long` is the part's
+		// length as drawn, in world units
+		if (!bodyShapeChrGroups(chr, shape, lens)) {
+			bodyShapeResolve(chr->bodynum, chr->headnum, shape);
+			memset(lens, 0, sizeof(lens));
+		}
+
+		netConPrintf("group len width depth long");
+
+		for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
+			netConPrintf("%s %.3f %.3f %.3f %.1f", bodyShapeGroupName(g), shape[g][0], shape[g][1], shape[g][2],
+					lens[g] * shape[g][0] * fit);
+		}
 	}
 }
 
@@ -289,6 +306,60 @@ static void netConBodyFor(const char *arg)
 		} else {
 			netConBodyPrintRule(bodyShapeRuleAt(bodyShapeRuleFind(operative, body)));
 		}
+	} else if (strcmp(verb, "ratio") == 0) {
+		struct bodyshaperatio ratio;
+		char spec[96] = "";
+
+		if (sscanf(arg, "%95s %f", spec, &a) == 1 && strcmp(spec, "clear") == 0) {
+			netConPrintf("%d ratio(s) cleared", bodyShapeRuleRatioClear(operative, body));
+		} else if (sscanf(arg, "%95s %f", spec, &a) != 2 || !bodyShapeRatioParse(spec, &ratio)) {
+			netConBodyNo("ratio <parts>.<len|width|depth>:<parts>.<axis> <value> | ratio clear   (thighs.len:torso.len 0.9, thighs+shins.len:torso.len 1.6; len goes with len)");
+		} else if (a < 0.05f || a > 20.0f) {
+			netConBodyNo("a ratio runs 0.05 to 20");
+		} else {
+			ratio.value = a;
+
+			if (!bodyShapeRuleRatio(operative, body, &ratio)) {
+				netConBodyNo("no room for another ratio in that rule (8)");
+			} else {
+				netConBodyPrintRule(bodyShapeRuleAt(bodyShapeRuleFind(operative, body)));
+			}
+		}
+	} else if (strcmp(verb, "height") == 0 || strcmp(verb, "heightirl") == 0) {
+		const s32 irl = verb[6] != '\0';
+		const f32 cap = bodyShapeHeightCap();
+
+		if (sscanf(arg, "%23s", word) != 1) {
+			netConBodyNo(irl ? "heightirl <5'8\"|173cm|1.73m> | heightirl free" : "height <cm> | height free");
+		} else if (strcmp(word, "free") == 0) {
+			bodyShapeRuleHeight(operative, body, 0.0f);
+			netConPrintf("height free");
+		} else if (irl) {
+			const f32 cm = bodyShapeIrlParse(word);
+			const f32 engine = cm * g_BodyShapeRuler;
+
+			if (cm < 60.0f || cm > 300.0f) {
+				netConBodyNo("heightirl <5'8\"|173cm|1.73m> | heightirl free");
+			} else if (!bodyShapeRuleHeightIrl(operative, body, cm)) {
+				netConBodyNo("no room for another rule");
+			} else if (engine > cap) {
+				netConPrintf("%.1f cm real is %.0f on the ruler (%.4f): held at the cap, %.0f", cm, engine, g_BodyShapeRuler, cap);
+			} else {
+				netConPrintf("%.1f cm real is %.0f on the ruler (%.4f): held there", cm, engine < 60.0f ? 60.0f : engine, g_BodyShapeRuler);
+			}
+		} else if (sscanf(word, "%f", &a) != 1 || a <= 0.0f) {
+			netConBodyNo("height <cm> | height free");
+		} else {
+			const f32 hgt = a > cap ? cap : (a < 60.0f ? 60.0f : a);
+
+			if (!bodyShapeRuleHeight(operative, body, hgt)) {
+				netConBodyNo("no room for another rule");
+			} else if (hgt != a) {
+				netConPrintf("held at %.0f (asked %.0f; heights run 60 to the cap, %.0f)", hgt, a, cap);
+			} else {
+				netConPrintf("held at %.0f", hgt);
+			}
+		}
 	} else if (strcmp(verb, "clear") == 0) {
 		netConPrintf("%d console rule(s) cleared", bodyShapeRuleClear(operative, body));
 	} else if (strcmp(verb, "dump") == 0 || !*verb) {
@@ -300,7 +371,7 @@ static void netConBodyFor(const char *arg)
 			netConBodyPrintRule(bodyShapeRuleAt(i));
 		}
 	} else {
-		netConBodyNo("set <group> <len> <width> <depth> | clear | dump");
+		netConBodyNo("set <group> <len> <width> <depth> | ratio <a>.<axis>:<b>.<axis> <value> | height <cm>|free | heightirl <5'8\"|173cm>|free | clear | dump");
 	}
 }
 
@@ -372,6 +443,20 @@ void netConBody(const char *arg)
 		} else {
 			netConBodyShape();
 		}
+	} else if (strcmp(sub, "ruler") == 0) {
+		// engine cm per real cm: what heightirl reads a real height off
+		if (sscanf(arg, "%f", &a) == 1) {
+			if (a < 0.2f || a > 3.0f) {
+				netConBodyNo("the ruler runs 0.2 to 3");
+				return;
+			}
+
+			g_BodyShapeRuler = a;
+			bodyShapeTouch();
+		}
+
+		netConPrintf("ruler %.4f: the cap of %.0f is %.1f cm real", g_BodyShapeRuler, bodyShapeHeightCap(),
+				bodyShapeHeightCap() / g_BodyShapeRuler);
 	} else if (strcmp(sub, "measure") == 0) {
 		netConBodyMeasure();
 	} else if (strcmp(sub, "release") == 0) {

@@ -2561,6 +2561,67 @@ static char *modConfigParseBodyShape(char *p, char *token, s32 modNum)
 							where, BODYSHAPE_RULE_BODIES, strUnquote(token));
 				}
 			}
+		} else if (!strcmp(token, "ratio")) {
+			struct bodyshaperatio ratio;
+			char spec[96];
+
+			p = strParseToken(p, token, NULL);
+			if (!p || !token[0]) {
+				sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+				return NULL;
+			}
+			snprintf(spec, sizeof(spec), "%s", strUnquote(token));
+
+			p = strParseToken(p, token, NULL);
+			if (!p || !token[0]) {
+				sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+				return NULL;
+			}
+			ratio.value = strtof(token, NULL);
+
+			if (!bodyShapeRatioParse(spec, &ratio) || !(ratio.value >= 0.05f && ratio.value <= 20.0f)) {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: ratio '%s' wants <parts>.<len|width|depth>:<parts>.<axis> and a value from 0.05 to 20, ignored",
+						where, spec);
+			} else if (rule.numratios >= BODYSHAPE_RULE_RATIOS) {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: more than %d ratios, '%s' dropped", where, BODYSHAPE_RULE_RATIOS, spec);
+			} else {
+				rule.ratios[rule.numratios++] = ratio;
+			}
+		} else if (!strcmp(token, "height")) {
+			p = strParseToken(p, token, NULL);
+			if (!p || !token[0]) {
+				sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+				return NULL;
+			}
+
+			// over the cap is held at the cap when it is used, not here: the
+			// rows the cap is read from may not be loaded yet
+			if (!strcmp(token, "free")) {
+				rule.height = 0.0f;
+				rule.heightirl = 0.0f;
+			} else if (strtof(token, NULL) >= 60.0f) {
+				rule.height = strtof(token, NULL);
+				rule.heightirl = 0.0f;
+			} else {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: height wants 60 or more, or free; ignored", where);
+			}
+		} else if (!strcmp(token, "heightirl")) {
+			f32 cm;
+
+			p = strParseToken(p, token, NULL);
+			if (!p || !token[0]) {
+				sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+				return NULL;
+			}
+
+			cm = bodyShapeIrlParse(strUnquote(token));
+
+			if (cm >= 60.0f && cm <= 300.0f) {
+				rule.heightirl = cm;
+				rule.height = 0.0f;
+			} else {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: heightirl wants a real height (173cm, 5ft8, 1.73m), ignored", where);
+			}
 		} else if ((group = bodyShapeGroupByName(token)) >= 0) {
 			f32 v[3] = { 1.0f, 1.0f, 1.0f };
 			bool ok = true;
