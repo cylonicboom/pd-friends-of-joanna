@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #include "constants.h"
 #include "game/chaosstate.h"
+#include "game/bodyshape.h"
 #include "../lib/naudio/n_sndp.h"
 #include "game/cheats.h"
 #include "game/camdraw.h"
@@ -2028,6 +2029,10 @@ static void menuHandleJointPositionedForScale(s32 mtxindex, Mtxf *mtx)
 		return;
 	}
 
+	// The previewed character's body shape, every joint. Nothing happens
+	// unless menuRenderModel found one for this body and head.
+	bodyShapeApplyJoint(&g_CurMenuModelForScale->bodymodel, mtxindex, mtx);
+
 	// Apply only at the root joint so the entire head (or the head subtree
 	// of a head+body preview) is scaled uniformly.
 	if (mtxindex != 0) {
@@ -2769,7 +2774,15 @@ Gfx *menuRenderModel(Gfx *gdl, struct menumodel *menumodel, s32 modeltype)
 		g_CurMenuModelForScale = menumodel;
 		g_ModelJointPositionedFunc = &menuHandleJointPositionedForScale;
 
+		// A body preview is drawn in the shape the rules give that body and
+		// head, the same as the chr it is a preview of.
+		if (menumodel->bodynum >= 0) {
+			bodyShapeBeginModel(&menumodel->bodymodel, menumodel->bodynum, menumodel->headnum);
+		}
+
 		modelSetMatricesWithAnim(&renderdata, &menumodel->bodymodel);
+
+		bodyShapeEndModel();
 
 		g_ModelJointPositionedFunc = g_PrevModelJointPositionedFunc;
 		g_CurMenuModelForScale = NULL;
