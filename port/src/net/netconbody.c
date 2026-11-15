@@ -10,6 +10,20 @@
  *   body isolate on|off          whether a child takes its parent's stretch
  *   body reset                   every scale back to 1
  *   body release                 let go of the chr
+ *
+ * and the rules that outlive a latch (game/bodyshape.h):
+ *
+ *   body shape                   the latched chr: her body, her head, and
+ *                                what the rules make of the pair
+ *   body for <body|any> [as <operative>] set <group> <len> <width> <depth>
+ *   body for <body|any> [as <operative>] clear | dump
+ *   body bake body|operative|outfit
+ *                                fold the latch's override into the rule for
+ *                                her body, for her, or for her in this body
+ *   body dump                    every rule, as modconfig BodyShape blocks
+ *
+ * <body> is a HeadsAndBodies name. <operative> is her head's name, or her
+ * roster name or short name. A body rule and an operative rule multiply.
  *   body measure                 each joint's matrix as last drawn: the
  *                                length of its three axes, then its position
  *   view third|first
@@ -19,6 +33,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <math.h>
 #include "platform.h"
 #include "types.h"
@@ -28,6 +43,7 @@
 #include "game/bodyshape.h"
 #include "game/player.h"
 #include "net/net.h"
+#include "mod.h"
 
 static void netConBodyNo(const char *msg)
 {
@@ -125,6 +141,150 @@ static void netConBodyMeasure(void)
 	}
 }
 
+// one rule's block, a line at a time
+static void netConBodyPrintRule(const struct bodyshaperule *rule)
+{
+	char buf[1024];
+	char *line = buf;
+
+	bodyShapeRuleWrite(rule, buf, sizeof(buf));
+
+	while (*line) {
+		char *nl = strchr(line, '\n');
+
+		if (nl) {
+			*nl = '\0';
+		}
+
+		netConPrintf("%s", line);
+
+		if (!nl) {
+			break;
+		}
+
+		line = nl + 1;
+	}
+}
+
+/**
+ * An operative by any of her names, as the head name the rules are keyed on.
+ * A head with no roster entry is taken as it is.
+ */
+static s32 netConBodyOperative(const char *word, char *out, size_t len)
+{
+	for (s32 i = 0; i < modOperativeCount(); i++) {
+		const struct modoperative *op = modOperativeAt(i);
+
+		if (op && (strcasecmp(word, op->shortname) == 0 || strcasecmp(word, op->name) == 0
+					|| strcasecmp(word, op->head) == 0)) {
+			snprintf(out, len, "%s", op->head);
+			return 1;
+		}
+	}
+
+	if (modLookupHeadnumByName(word) >= 0) {
+		snprintf(out, len, "%s", word);
+		return 1;
+	}
+
+	return 0;
+}
+
+static void netConBodyShape(void)
+{
+	struct chrdata *chr = g_JointScaleChr;
+	f32 shape[BODYGROUP_COUNT][3];
+	const char *body;
+	const char *head;
+
+	if (!chr || bodyShapeNumJoints() <= 0) {
+		netConBodyNo("nobody latched: body latch [chrnum]");
+		return;
+	}
+
+	body = modGetNameForHeadBodyIndex(chr->bodynum);
+	head = chr->headnum >= 0 ? modGetNameForHeadBodyIndex(chr->headnum) : NULL;
+
+	netConPrintf("chr %d body %d %s head %d %s", (s32)chr->chrnum, (s32)chr->bodynum,
+			body ? body : "(no name)", (s32)chr->headnum, head ? head : "(no name)");
+
+	bodyShapeResolve(chr->bodynum, chr->headnum, shape);
+	netConPrintf("group len width depth");
+
+	for (s32 g = 0; g < BODYGROUP_COUNT; g++) {
+		netConPrintf("%s %.3f %.3f %.3f", bodyShapeGroupName(g), shape[g][0], shape[g][1], shape[g][2]);
+	}
+}
+
+// body for <body|any> [as <operative>] set ... | clear | dump
+static void netConBodyFor(const char *arg)
+{
+	char body[BODYSHAPE_NAME_LEN] = "";
+	char who[BODYSHAPE_NAME_LEN] = "";
+	char operative[BODYSHAPE_NAME_LEN] = "";
+	char verb[16] = "";
+	char word[24] = "";
+	f32 a, b, c;
+	s32 n = 0;
+
+	if (sscanf(arg, "%63s%n", body, &n) != 1) {
+		netConBodyNo("body for <body|any> [as <operative>] set <group> <len> <width> <depth> | clear | dump");
+		return;
+	}
+	arg += n;
+
+	if (strcmp(body, "any") == 0) {
+		body[0] = '\0';
+	} else if (modLookupBodynumByName(body) < 0) {
+		netConBodyNo("no body by that name");
+		return;
+	}
+
+	if (sscanf(arg, " as %63s%n", who, &n) == 1) {
+		arg += n;
+
+		if (!netConBodyOperative(who, operative, sizeof(operative))) {
+			netConBodyNo("no operative or head by that name");
+			return;
+		}
+	}
+
+	if (!body[0] && !operative[0]) {
+		netConBodyNo("name a body, an operative, or both");
+		return;
+	}
+
+	n = 0;
+	sscanf(arg, "%15s%n", verb, &n);
+	arg += n;
+
+	if (strcmp(verb, "set") == 0) {
+		s32 group;
+
+		if (sscanf(arg, "%23s %f %f %f", word, &a, &b, &c) != 4 || (group = bodyShapeGroupByName(word)) < 0) {
+			netConBodyNo("set <group> <len> <width> <depth>");
+		} else if (a < 0.05f || a > 4.0f || b < 0.05f || b > 4.0f || c < 0.05f || c > 4.0f) {
+			netConBodyNo("scales run 0.05 to 4");
+		} else if (!bodyShapeRuleEdit(operative, body, group, a, b, c)) {
+			netConBodyNo("no room for another rule");
+		} else {
+			netConBodyPrintRule(bodyShapeRuleAt(bodyShapeRuleFind(operative, body)));
+		}
+	} else if (strcmp(verb, "clear") == 0) {
+		netConPrintf("%d console rule(s) cleared", bodyShapeRuleClear(operative, body));
+	} else if (strcmp(verb, "dump") == 0 || !*verb) {
+		s32 i = bodyShapeRuleFind(operative, body);
+
+		if (i < 0) {
+			netConBodyNo("no rule for that");
+		} else {
+			netConBodyPrintRule(bodyShapeRuleAt(i));
+		}
+	} else {
+		netConBodyNo("set <group> <len> <width> <depth> | clear | dump");
+	}
+}
+
 void netConBody(const char *arg)
 {
 	char sub[16] = "";
@@ -159,6 +319,38 @@ void netConBody(const char *arg)
 		}
 
 		netConBodyMap();
+	} else if (strcmp(sub, "shape") == 0) {
+		netConBodyShape();
+	} else if (strcmp(sub, "for") == 0) {
+		netConBodyFor(arg);
+	} else if (strcmp(sub, "dump") == 0) {
+		if (bodyShapeNumRules() <= 0) {
+			netConPrintf("no rules");
+		}
+
+		for (s32 i = 0; i < bodyShapeNumRules(); i++) {
+			netConBodyPrintRule(bodyShapeRuleAt(i));
+		}
+	} else if (strcmp(sub, "bake") == 0) {
+		s32 target = -1;
+
+		sscanf(arg, "%23s", word);
+
+		if (strcmp(word, "body") == 0) {
+			target = BODYSHAPE_TARGET_BODY;
+		} else if (strcmp(word, "operative") == 0) {
+			target = BODYSHAPE_TARGET_OPERATIVE;
+		} else if (strcmp(word, "outfit") == 0) {
+			target = BODYSHAPE_TARGET_OUTFIT;
+		}
+
+		if (target < 0) {
+			netConBodyNo("body bake body|operative|outfit");
+		} else if (!bodyShapeBake(target)) {
+			netConBodyNo("nobody latched, or her body or head has no name to file it under");
+		} else {
+			netConBodyShape();
+		}
 	} else if (strcmp(sub, "measure") == 0) {
 		netConBodyMeasure();
 	} else if (strcmp(sub, "release") == 0) {
@@ -205,7 +397,7 @@ void netConBody(const char *arg)
 			netConPrintf("mtx %d x %.3f y %.3f z %.3f", mtx, a, b, c);
 		}
 	} else {
-		netConBodyNo("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release");
+		netConBodyNo("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | shape | for <body|any> [as <operative>] set|clear|dump | bake body|operative|outfit | dump");
 	}
 }
 

@@ -304,6 +304,7 @@ static void netConHelp(void)
 	netConPrintf("mark <text>  - a marker in the --profdump trace and pd.log");
 	netConPrintf("state [from n] | squad | list rooms|pads|chrs|weapons [from n] | teleport <anchor>");
 	netConPrintf("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | view third|first");
+	netConPrintf("body shape | for <body|any> [as <operative>] set <group> <len> <width> <depth> | clear | dump | body bake body|operative|outfit | body dump");
 	netConPrintf("order <chr> goto <anchor> | wait | release | order release all   (anchor: pad|chr|room <n>, pos <x> <y> <z>)");
 }
 
