@@ -759,6 +759,8 @@ void netConOrder(const char *arg);
 // the body verbs (netconbody.c)
 void netConBody(const char *arg);
 void netConView(const char *arg);
+// the manual (netconman.c): `man [verb]`
+void netConMan(const char *arg);
 // a client's forwarded console line (CLC_CONSOLE); 0 when not connected
 s32 netClientSendConsole(const char *line);
 

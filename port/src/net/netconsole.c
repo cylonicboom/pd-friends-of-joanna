@@ -81,6 +81,7 @@ struct netconverb {
 static const struct netconverb s_conVerbs[] = {
 	{ "help",       CONV_PLAYER },
 	{ "?",          CONV_PLAYER },
+	{ "man",        CONV_PLAYER }, // netconman.c: `man [verb]`, the manual page for a verb
 	{ "mark",       CONV_PLAYER }, // `mark <text>`: a marker in the --profdump trace and pd.log
 	{ "status",     0 },
 	{ "players",    0 },
@@ -297,6 +298,7 @@ static const char *netConStateName(u32 state)
 
 static void netConHelp(void)
 {
+	netConPrintf("man [verb]  - the manual page for a verb; man alone lists them");
 	netConPrintf("status | players | kick <id|name> | say <text>");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
@@ -696,8 +698,10 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 	// ready / unready are the player's own; everything else is the host's
 	const s32 playercmd = strcmp(cmd, "ready") == 0 || strcmp(cmd, "unready") == 0;
 	const struct netconverb *fwd = netConFindVerb(cmd);
-	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !(fwd && (fwd->flags & CONV_FORWARD))) {
-		netChatLogPush("commands are host only - /ready, /unready, /order and /teleport are yours");
+	// man reads a page out of this binary: nothing for the host to decide
+	const s32 localread = strcmp(cmd, "man") == 0;
+	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !localread && !(fwd && (fwd->flags & CONV_FORWARD))) {
+		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport and /man are yours");
 		return 1;
 	}
 
@@ -746,6 +750,8 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 
 	if (strcmp(cmd, "help") == 0 || strcmp(cmd, "?") == 0) {
 		netConHelp();
+	} else if (strcmp(cmd, "man") == 0) {
+		netConMan(arg);
 	} else if (strcmp(cmd, "mark") == 0) {
 		profMark(arg);
 		netConPrintf(g_ProfOn ? "marked: %s" : "mark: profiler is off (--prof / --profdump); logged only: %s", arg);

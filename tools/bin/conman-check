@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""conman-check: is the console's manual (netconman.c) in step with its verbs?
+
+    tools/bin/conman-check            check; exit 0 clean, 1 broken, 2 review due
+    tools/bin/conman-check --stamp    record the sources as reviewed today
+    tools/bin/conman-check --pages    print every page as `man` would (no who line)
+
+Broken (exit 1) is mechanical: a verb with no page, a page with no verb, a
+line or a page too long for the intercom's datagram, a root-only verb whose
+page does not say so. Review due (exit 2) means a file a page describes has
+changed since someone last read the pages against it; docs/console-man.md
+says what to do about it. No git, no build: it reads the working tree.
+"""
+import hashlib
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CONSOLE = "port/src/net/netconsole.c"
+MAN = "port/src/net/netconman.c"
+STAMP = "docs/console-man.reviewed"
+
+# the files whose behaviour the pages describe. a verb that grows a handler
+# in a new file gets that file added here, in the same commit as its page.
+SOURCES = [
+    CONSOLE,
+    "port/src/net/netconworld.c",
+    "port/src/net/netconbody.c",
+    "port/src/net/netverify.c",
+    "port/src/net/netcaptain.c",
+]
+
+ALIASES = {"?": "help"}   # verbs that share another verb's page
+MAX_LINE = 300            # netConManLines' buffer is 320
+MAX_SUMMARY = 60
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel), "rb") as f:
+        return f.read()
+
+
+def blob(rel):
+    data = read(rel)
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def table(src, name):
+    """the text between `name[] = {` and its closing `};`"""
+    m = re.search(re.escape(name) + r"\[\]\s*=\s*\{\n(.*?)\n\};", src, re.S)
+    if not m:
+        sys.exit("conman-check: cannot find %s[] - did the table move?" % name)
+    return m.group(1)
+
+
+def verbs(src):
+    out = []
+    for m in re.finditer(r'^\t\{\s*"([^"]+)",\s*([A-Z_0-9| ]+?)\s*\}', table(src, "s_conVerbs"), re.M):
+        out.append((m.group(1), m.group(2)))
+    return out
+
+
+def unescape(s):
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s)
+
+
+def pages(src):
+    """rows of s_conPages as (verb, summary, usage, notes); adjacent C string
+    literals are joined the way the compiler joins them"""
+    out = []
+    body = re.sub(r"//[^\n]*", "", table(src, "s_conPages"))
+    tok = re.compile(r'"((?:[^"\\]|\\.)*)"|(NULL)|([{},])')
+    fields, cur, depth = [], None, 0
+    for m in tok.finditer(body):
+        s, null, punct = m.groups()
+        if punct == "{":
+            depth, fields, cur = depth + 1, [], None
+        elif punct == "}":
+            depth -= 1
+            fields.append(cur)
+            if len(fields) != 4:
+                sys.exit("conman-check: a page row has %d fields, wants 4: %r" % (len(fields), fields[:1]))
+            out.append(tuple(fields))
+        elif punct == ",":
+            if depth:
+                fields.append(cur)
+                cur = None
+        elif null:
+            cur = None
+        else:
+            cur = (cur or "") + unescape(s)
+    return out
+
+
+def main():
+    args = sys.argv[1:]
+    con = read(CONSOLE).decode()
+    man = read(MAN).decode()
+    vs = verbs(con)
+    ps = pages(man)
+    m = re.search(r"#define NETCONMAN_BUDGET (\d+)", man)
+    budget = int(m.group(1)) if m else 3000
+
+    if "--pages" in args:
+        for verb, summary, usage, notes in ps:
+            print("%s - %s" % (verb, summary))
+            for l in usage.split("\n"):
+                print("usage: " + l)
+            for l in (notes or "").split("\n") if notes else []:
+                print("  " + l)
+            print()
+        return 0
+
+    if "--stamp" in args:
+        with open(os.path.join(ROOT, STAMP), "w") as f:
+            f.write("# written by tools/bin/conman-check --stamp: the git blob of each file the\n")
+            f.write("# console's manual describes, as of the last time the pages were read against it\n")
+            for rel in SOURCES:
+                f.write("%s\t%s\n" % (blob(rel), rel))
+        print("conman-check: stamped %d files in %s" % (len(SOURCES), STAMP))
+        return 0
+
+    bad, review = [], []
+    vnames = [v for v, _ in vs]
+    pnames = [p[0] for p in ps]
+
+    for v in vnames:
+        if v not in pnames and ALIASES.get(v) not in pnames:
+            bad.append("verb `%s` has no page in %s" % (v, MAN))
+    for p in pnames:
+        if p not in vnames:
+            bad.append("page `%s` has no verb in %s" % (p, CONSOLE))
+    for p in set(pnames):
+        if pnames.count(p) > 1:
+            bad.append("page `%s` is there %d times" % (p, pnames.count(p)))
+    want = [v for v in vnames if v in pnames]
+    have = [p for p in pnames if p in vnames]
+    if want != have and sorted(want) == sorted(have):
+        bad.append("pages are not in s_conVerbs order: want %s" % " ".join(want))
+
+    flags = dict(vs)
+    index = 0
+    for verb, summary, usage, notes in ps:
+        if not summary or len(summary) > MAX_SUMMARY:
+            bad.append("page `%s`: summary is empty or over %d chars" % (verb, MAX_SUMMARY))
+        if not usage:
+            bad.append("page `%s`: no usage" % verb)
+            continue
+        lines = ["%s - %s" % (verb, summary)]
+        names = [verb] + [a for a, t in ALIASES.items() if t == verb]
+        for l in usage.split("\n"):
+            if l.split(" ")[0] not in names:
+                bad.append("page `%s`: usage line does not start with the verb: %r" % (verb, l))
+            lines.append("usage: " + l)
+        lines += ["  " + l for l in (notes or "").split("\n")] if notes else []
+        lines.append("who: root; not the intercom (Api.Allow), not a remote player (Net.ClientAllow)")
+        for l in lines:
+            if len(l) > MAX_LINE:
+                bad.append("page `%s`: a line is %d chars, %d at most: %r" % (verb, len(l), MAX_LINE, l[:60]))
+        size = sum(len(l) + 2 for l in lines)   # '\n' doubles when JSON-escaped
+        if size > budget:
+            bad.append("page `%s` is %d bytes, %d at most (NETCONMAN_BUDGET)" % (verb, size, budget))
+        if "CONV_FLOOR" in flags.get(verb, "") and "Root only" not in (notes or ""):
+            bad.append("page `%s`: the verb is CONV_FLOOR, the notes must say `Root only`" % verb)
+        if "CONV_FLOOR" not in flags.get(verb, "CONV_FLOOR") and "Root only" in (notes or ""):
+            bad.append("page `%s` says `Root only` but the verb is not CONV_FLOOR" % verb)
+        index += max(len(verb), 10) + 1 + len(summary) + 2
+    if index > budget:
+        bad.append("the index (`man` alone) is %d bytes, %d at most: shorten summaries" % (index, budget))
+
+    stamped = {}
+    try:
+        for l in read(STAMP).decode().splitlines():
+            if l and not l.startswith("#"):
+                sha, rel = l.split("\t")
+                stamped[rel] = sha
+    except FileNotFoundError:
+        review.append("%s is missing: read every page against its handler, then --stamp" % STAMP)
+    for rel in SOURCES:
+        if not os.path.exists(os.path.join(ROOT, rel)):
+            bad.append("%s is in SOURCES and not in the tree" % rel)
+        elif stamped and stamped.get(rel) != blob(rel):
+            old = stamped.get(rel)
+            review.append("%s changed since the pages were last reviewed%s" % (
+                rel, ": git diff %s %s" % (old[:12], blob(rel)[:12]) if old else " (never stamped)"))
+
+    for b in bad:
+        print("BROKEN  " + b)
+    for r in review:
+        print("REVIEW  " + r)
+    if bad:
+        return 1
+    if review:
+        print("conman-check: %d verbs, %d pages, structure fine; review due (docs/console-man.md)" % (len(vnames), len(pnames)))
+        return 2
+    print("conman-check: %d verbs, %d pages, in step" % (len(vnames), len(pnames)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
