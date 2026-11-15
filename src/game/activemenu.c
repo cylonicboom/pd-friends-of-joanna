@@ -19,6 +19,7 @@
 #include "game/options.h"
 #include "bss.h"
 #include "game/playermgr.h"
+#include "mod.h"
 #include "lib/vi.h"
 #include "lib/main.h"
 #include "lib/mtx.h"
@@ -226,12 +227,138 @@ struct menudialogdef g_AmPickTargetMenuDialog = {
 	NULL,
 };
 
+/**
+ * Buddy orders by operative. A team mission's buddies each play a roster
+ * operative (their seat's, g_Vars.buddyoperative), and more than one buddy can
+ * play the same one. The orders screens are: screen 2 for every buddy, as
+ * vanilla's, then one screen per operative that still has a buddy standing, in
+ * roster order. An order given on an operative's screen goes to every buddy
+ * playing her.
+ *
+ * Outside a team mission, or with no roster, there are no operative screens
+ * and screen 2 is all there is.
+ */
+#define AMBUDDIES_ALL  -1
+#define AMBUDDIES_NONE -2
+
+static bool amBuddyIsStanding(s32 i)
+{
+	struct chrdata *chr;
+
+	if (i < 0 || i >= g_Vars.numaibuddies || i >= ARRAYCOUNT(g_Vars.aibuddies) || !g_Vars.aibuddies[i]) {
+		return false;
+	}
+
+	chr = g_Vars.aibuddies[i]->chr;
+
+	return chr && chr->actiontype != ACT_DIE
+		&& chr->actiontype != ACT_DEAD
+		&& chr->prop
+		&& chr->model;
+}
+
+/**
+ * The roster operative the i'th buddy plays, or -1: what she spawned as.
+ */
+static s32 amBuddyOperative(s32 i)
+{
+	s32 op;
+
+	if (!g_MissionConfig.isteam || i < 0 || i >= ARRAYCOUNT(g_Vars.aibuddyoperative)) {
+		return -1;
+	}
+
+	op = g_Vars.aibuddyoperative[i];
+
+	return op >= 0 && op < modOperativeCount() ? op : -1;
+}
+
+/**
+ * The operatives with a buddy standing, ascending, into ops (room for
+ * MAX_AIBUDDIES, or NULL to only count).
+ */
+static s32 amBuddyOperatives(s32 *ops)
+{
+	s32 found[MAX_AIBUDDIES];
+	s32 count = 0;
+	s32 i;
+	s32 j;
+
+	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
+		s32 op = amBuddyOperative(i);
+
+		if (op < 0 || !amBuddyIsStanding(i)) {
+			continue;
+		}
+
+		for (j = 0; j < count && found[j] < op; j++);
+
+		if (j < count && found[j] == op) {
+			continue;
+		}
+
+		for (s32 k = count; k > j; k--) {
+			found[k] = found[k - 1];
+		}
+
+		found[j] = op;
+		count++;
+	}
+
+	if (ops) {
+		for (i = 0; i < count; i++) {
+			ops[i] = found[i];
+		}
+	}
+
+	return count;
+}
+
+/**
+ * Who the open orders screen addresses: AMBUDDIES_ALL, a roster operative, or
+ * AMBUDDIES_NONE when the screen's operative has nobody left standing.
+ */
+static s32 amBuddyScreenOperative(void)
+{
+	s32 ops[MAX_AIBUDDIES];
+	s32 index = g_AmMenus[g_AmIndex].screenindex - 3;
+
+	if (index < 0) {
+		return AMBUDDIES_ALL;
+	}
+
+	return index < amBuddyOperatives(ops) ? ops[index] : AMBUDDIES_NONE;
+}
+
+static bool amBuddyIsOnScreen(s32 i)
+{
+	const s32 op = amBuddyScreenOperative();
+
+	return op == AMBUDDIES_ALL || (op >= 0 && amBuddyOperative(i) == op);
+}
+
+/**
+ * The first standing buddy the open orders screen addresses, or -1.
+ */
+static s32 amGetFirstBuddyIndexOnScreen(void)
+{
+	s32 i;
+
+	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
+		if (amBuddyIsStanding(i) && amBuddyIsOnScreen(i)) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
 void amSetAiBuddyTemperament(bool aggressive)
 {
 	s32 i;
 
 	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
-		if (g_Vars.aibuddies[i]) {
+		if (g_Vars.aibuddies[i] && amBuddyIsOnScreen(i)) {
 			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
 
 			if (chr) {
@@ -251,7 +378,7 @@ void amSetAiBuddyStealth(void)
 	s32 i;
 
 	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
-		if (g_Vars.aibuddies[i]) {
+		if (g_Vars.aibuddies[i] && amBuddyIsOnScreen(i)) {
 			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
 
 			if (chr && chr->prop
@@ -485,7 +612,15 @@ void amGetSlotDetails(s32 slot, u32 *flags, char *label)
 
 		if (aiBuddiesActive()) {
 			if (slot == 4) {
-				strcpy(label, langGet(L_MISC_474)); // "Perfect Buddies"
+				const struct modoperative *op = modOperativeAt(amBuddyScreenOperative());
+
+				if (op) {
+					// an operative's screen is headed by her name. callers
+					// hand in as little as 28 bytes
+					snprintf(label, 24, "%s", op->shortname[0] ? op->shortname : op->name);
+				} else {
+					strcpy(label, langGet(L_MISC_474)); // "Perfect Buddies"
+				}
 			} else if (slot == 1) {
 				strcpy(label, langGet(L_MISC_472)); // "Aggressive"
 			} else if (slot == 7) {
@@ -655,8 +790,9 @@ void amChangeScreen(s32 step)
 	} else {
 		// Solo missions, or MP with no teams
 		if (aiBuddiesActive() && amGetFirstBuddyIndex() >= 0) {
-			// Weapon selection, second function and AI buddy commands
-			maxscreenindex = 2;
+			// Weapon selection, second function and AI buddy commands,
+			// then a screen of them per operative in a team mission
+			maxscreenindex = 2 + amBuddyOperatives(NULL);
 		} else {
 			// Weapon selection and second function
 			maxscreenindex = 1;
@@ -1435,7 +1571,9 @@ Gfx *amRender(Gfx *gdl)
 				}
 
 				if (aiBuddiesActive() && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
-					if (mode == AMSLOTMODE_DEFAULT && g_AmMenus[g_AmIndex].screenindex >= 2) {
+					// the stance shown is the first buddy's that the screen addresses
+					if (mode == AMSLOTMODE_DEFAULT && g_AmMenus[g_AmIndex].screenindex >= 2
+							&& (buddynum = amGetFirstBuddyIndexOnScreen(), buddynum >= 0)) {
 						struct chrdata *chr = g_Vars.aibuddies[buddynum]->chr;
 
 #if VERSION >= VERSION_NTSC_1_0
@@ -1483,6 +1621,15 @@ Gfx *amRender(Gfx *gdl)
 
 				if (column == 1 && row == 1) {
 					if (!amIsCramped()) {
+						// an operative's screen is headed in her hud colour
+						if (g_AmMenus[g_AmIndex].screenindex >= 3 && aiBuddiesActive()) {
+							const struct modoperative *op = modOperativeAt(amBuddyScreenOperative());
+
+							if (op && op->colour) {
+								colour = (op->colour & 0xffffff00) | (colour & 0xff);
+							}
+						}
+
 						gdl = amRenderText(gdl, text, colour, slotx, sloty);
 					}
 				} else {
