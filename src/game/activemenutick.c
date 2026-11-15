@@ -282,7 +282,10 @@ void amTick(void)
 				if (toggle) {
 					if (g_AmMenus[g_AmIndex].screenindex >= 2) {
 						if (aiBuddiesActive()) {
-							// Bot command screen, in coop with AI buddies
+							// Bot command screen, in coop with AI buddies.
+							// fojo: the middle of the orders screen steps
+							// back to the picker when there is one
+							// (amChangeScreen)
 							if (g_AmMenus[g_AmIndex].slotnum == 4) {
 								gotonextscreen = true;
 							} else {
