@@ -13,6 +13,11 @@ static char g_ImGuiLuaInput[256];
 static char g_ImGuiLuaResult[512];
 static bool g_ImGuiLuaResultOk = true;
 
+void fojosSetFreeCamQuery(bool (*isOn)(void))
+{
+	g_ImGuiOverlayFreeCamQuery = isOn;
+}
+
 static void imguiOverlayDrawLuaPanel(void)
 {
 	if (!g_LuaAiEnabled) {
@@ -124,9 +129,28 @@ static const struct fojosCommand g_FojosKaiLuaCommands[] = {
 	{ 190, "Teleport to",              imguiOverlayCmdTeleport, kFojoArgAnchor, imguiOverlayVerbTeleport },
 };
 
+static void fojosKaiLuaRuntimeView(void)
+{
+	bool noclip = modSpectateIsOn();
+	if (ImGui::Checkbox("Noclip", &noclip)) {
+		modSpectateSetOn(noclip);
+	}
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Spectator: the player prop flies, is not collided with and not noticed.\n"
+				"Look + move to fly; ! in the bar teleports to a pad, an entity or a room.");
+	}
+}
+
+static bool fojosKaiLuaFreeCam(void)
+{
+	return modSpectateIsOn();
+}
+
 // what the debugger shows for kai's lua and spectator
 void fojosKaiLuaRegister(void)
 {
+	fojosSetFreeCamQuery(fojosKaiLuaFreeCam);
+	fojosRegisterSection("Runtime/view", fojosKaiLuaRuntimeView);
 	for (size_t i = 0; i < sizeof(g_FojosKaiLuaWindows) / sizeof(g_FojosKaiLuaWindows[0]); ++i) {
 		fojosRegisterWindow(&g_FojosKaiLuaWindows[i]);
 	}

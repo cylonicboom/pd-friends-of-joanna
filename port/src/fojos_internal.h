@@ -294,6 +294,34 @@ extern "C" f32 g_JointScaleOverride[][3];
 // hand; the panel never indexes past it.
 static const s32 kFojoMaxJointOverrides = 40;
 
+// ---------------------------------------------------------------------------
+// What the layers above hand the shell (fojos.h). The shell draws, saves and
+// tells only what it was given; it does not know who is listening.
+// ---------------------------------------------------------------------------
+
+static const s32 kFojoMaxHooks = 32;
+
+struct imguiOverlaySectionHook {
+	const char *slot;
+	void (*draw)(void);
+};
+
+struct imguiOverlaySettingsHook {
+	void (*readLine)(const char *line);
+	void (*writeAll)(struct ImGuiTextBuffer *out);
+};
+
+struct imguiOverlayChrActionHook {
+	const char *label;
+	void (*run)(struct chrdata *chr);
+};
+
+typedef void (*imguiOverlayVoidFn)(void);
+typedef void (*imguiOverlayChrFn)(struct chrdata *chr);
+typedef bool (*imguiOverlayDropFn)(const char *path);
+typedef const char *(*imguiOverlayNamerFn)(s32 number);
+typedef bool (*imguiOverlayQueryFn)(void);
+
 struct imguiOverlayProfilerTopRow {
 	const char *name;
 	f32 latest;
@@ -534,45 +562,13 @@ struct imguiOverlayBarAssetCtx {
 };
 
 // imgui_overlay.cpp (the shell)
-extern bool g_ImGuiOverlayShowAssets;
-extern bool g_ImGuiOverlayShowTextures;
-extern bool g_ImGuiOverlayShowSkinMatch;
-extern struct chrdata *g_ImGuiOverlaySkinChr;
-extern bool g_ImGuiOverlayShowProportions;
-extern bool g_ImGuiOverlayShowImport;
-extern struct chrdata *g_ImGuiPropChr;
-extern s32 g_ImGuiPropChrnum;
-extern f32 g_ImGuiPropLoreScale;
-extern s16 g_ImGuiPropPartJoint[kFojoMaxHitPart];
-extern s32 g_ImGuiPropMarkJoint;
-extern f32 g_ImGuiPropHeight;
-extern f32 g_ImGuiPropScale;
-extern s32 g_ImGuiPropBaseHeight;
-extern f32 g_ImGuiPropBaseScale;
 extern struct chrdata *g_ImGuiOverlayFocusChr;
 extern s32 g_ImGuiOverlaySlotMod;
 extern s32 g_ImGuiOverlayTextureProbeId;
-extern GLuint g_ImGuiOverlayTexturePreview;
-extern const u8 *g_ImGuiOverlayTexturePreviewPixels;
-extern std::vector<u8> g_ImGuiOverlayTexturePreviewPixelStorage;
-extern s32 g_ImGuiOverlayTexturePreviewModelFileNum;
-extern s32 g_ImGuiOverlayTexturePreviewTexId;
-extern u32 g_ImGuiOverlayTexturePreviewWidth;
-extern u32 g_ImGuiOverlayTexturePreviewHeight;
-extern std::vector<u8> g_ImGuiOverlayRenderedTexturePixels;
-extern s32 g_ImGuiOverlayRenderedPixelsModelFileNum;
-extern s32 g_ImGuiOverlayRenderedPixelsTexId;
-extern u32 g_ImGuiOverlayRenderedPixelsWidth;
-extern u32 g_ImGuiOverlayRenderedPixelsHeight;
-extern bool g_ImGuiOverlayNativeCompareValid;
-extern bool g_ImGuiOverlayTextureCompareValid;
 extern const u8 *g_ImGuiOverlayTextureProbeData;
 extern ImGuiTextFilter g_ImGuiOverlaySlotFilter;
 extern bool g_ImGuiDropLastPlayerPending;
 extern bool g_ImGuiAddPlayerPending;
-extern char g_ImGuiImportPath[FS_MAXPATH];
-extern s32 g_ImGuiImportKind;
-extern char g_ImGuiImportResult[256];
 extern bool g_ImGuiReloadStagePending;
 extern bool g_ImGuiTeleportPending;
 extern bool g_ImGuiTeleportEye;
@@ -585,13 +581,22 @@ extern bool g_ImGuiSpawnCrosshair;
 extern struct coord g_ImGuiSpawnPos;
 extern struct prop *g_ImGuiSpawnProp;
 extern struct fileguid g_ImGuiAddPlayerGuid;
+extern struct imguiOverlaySettingsHook g_ImGuiOverlaySettingsHooks[kFojoMaxHooks];
+extern s32 g_ImGuiOverlaySettingsHookCount;
+extern imguiOverlayVoidFn g_ImGuiOverlayShutdownHooks[kFojoMaxHooks];
+extern s32 g_ImGuiOverlayShutdownHookCount;
+extern imguiOverlayChrFn g_ImGuiOverlayChrFocusHooks[kFojoMaxHooks];
+extern s32 g_ImGuiOverlayChrFocusHookCount;
+extern imguiOverlayDropFn g_ImGuiOverlayDropHooks[kFojoMaxHooks];
+extern s32 g_ImGuiOverlayDropHookCount;
+extern imguiOverlayNamerFn g_ImGuiOverlayHeadBodyNamer;
+extern imguiOverlayNamerFn g_ImGuiOverlayFileNamer;
+extern imguiOverlayQueryFn g_ImGuiOverlayFreeCamQuery;
+bool imguiOverlayHookRoom(s32 count, const char *what);
 bool imguiOverlayPropIsCurrent(struct prop *prop);
 bool imguiOverlayChrIsCurrent(struct chrdata *chr);
 bool imguiOverlayCanAimInspect(void);
 u32 imguiOverlayImportFieldId(s32 field);
-void imguiOverlayClearTexturePreview(void);
-void imguiOverlayClearRenderedPixels(void);
-void imguiPropLatch(struct chrdata *chr);
 void imguiOverlayBringFlagToCurrentWorkspace(bool *open);
 void imguiOverlaySaveWindowState(void);
 extern s32 g_ImGuiOverlayBarPick;

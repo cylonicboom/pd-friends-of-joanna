@@ -3,11 +3,31 @@
 
 #include "fojos_internal.h"
 
+static bool g_ImGuiOverlayShowAssets = false;
+static bool g_ImGuiOverlayShowTextures = false;
+static bool g_ImGuiOverlayShowSkinMatch = false;
+// The chr the skin match panel edits. Separate from g_ImGuiOverlayFocusChr,
+// which is a one-shot scroll target the Characters list clears as soon as it
+// has scrolled to it - a panel reading it saw NULL on the very next frame.
+static struct chrdata *g_ImGuiOverlaySkinChr = NULL;
+static bool g_ImGuiOverlayShowImport = false;
 static s32 g_ImGuiOverlayTextureModelMod = -1;
 static s32 g_ImGuiOverlayTextureModelFileNum = -1;
+static GLuint g_ImGuiOverlayTexturePreview = 0;
+static const u8 *g_ImGuiOverlayTexturePreviewPixels = NULL;
+static std::vector<u8> g_ImGuiOverlayTexturePreviewPixelStorage;
+static s32 g_ImGuiOverlayTexturePreviewModelFileNum = -1;
+static s32 g_ImGuiOverlayTexturePreviewTexId = -1;
+static u32 g_ImGuiOverlayTexturePreviewWidth = 0;
+static u32 g_ImGuiOverlayTexturePreviewHeight = 0;
 static s32 g_ImGuiOverlayTexturePreviewZoom = 4;
 static s32 g_ImGuiOverlayRenderedTextureZoom = 4;
 static bool g_ImGuiOverlayRenderedTextureFlipY = true;
+static std::vector<u8> g_ImGuiOverlayRenderedTexturePixels;
+static s32 g_ImGuiOverlayRenderedPixelsModelFileNum = -1;
+static s32 g_ImGuiOverlayRenderedPixelsTexId = -1;
+static u32 g_ImGuiOverlayRenderedPixelsWidth = 0;
+static u32 g_ImGuiOverlayRenderedPixelsHeight = 0;
 static std::vector<u8> g_ImGuiOverlayReferenceTexturePixels;
 static u32 g_ImGuiOverlayReferencePixelsWidth = 0;
 static u32 g_ImGuiOverlayReferencePixelsHeight = 0;
@@ -17,10 +37,12 @@ static char g_ImGuiOverlayReferenceModelName[128];
 static u64 g_ImGuiOverlayNativeCompareDifferentPixels = 0;
 static u64 g_ImGuiOverlayNativeCompareChannelDelta = 0;
 static u32 g_ImGuiOverlayNativeCompareMaxDelta = 0;
+static bool g_ImGuiOverlayNativeCompareValid = false;
 static char g_ImGuiOverlayTextureExportStatus[FS_MAXPATH + 64];
 static u64 g_ImGuiOverlayTextureCompareDifferentPixels = 0;
 static u64 g_ImGuiOverlayTextureCompareChannelDelta = 0;
 static u32 g_ImGuiOverlayTextureCompareMaxDelta = 0;
+static bool g_ImGuiOverlayTextureCompareValid = false;
 alignas(16) static u8 g_ImGuiOverlayTextureProbePoolData[64 * 1024];
 static struct texpool g_ImGuiOverlayTextureProbePool;
 static Gfx g_ImGuiOverlayTextureProbeGdl[64];
@@ -59,7 +81,46 @@ static s32 g_ImGuiOverlayModelTextureIdTotal = 0;
 static s32 g_ImGuiOverlayScannedTextureModelMod = -1;
 static s32 g_ImGuiOverlayScannedTextureModelFileNum = -1;
 static ImGuiTextFilter g_ImGuiOverlayModelFilter;
+// Teleport, applied after the overlay renders like the player requests:
+// the bar runs at draw time, the move belongs after it.
+// Stage geometry import + reload (c-geometry-import). The reload is a stage
+// restart: free the four slots so the next load re-resolves loose files,
+// then mainChangeToStage on the same stage. Hot swap was ruled out.
+static char g_ImGuiImportPath[FS_MAXPATH] = "";
+static s32 g_ImGuiImportKind = 0;       // 0 auto, then the four stage fields
+static char g_ImGuiImportResult[256] = "";
 static bool g_ImGuiImportResultOk = true;
+
+void fojosRegisterShutdown(void (*run)(void))
+{
+	if (run && imguiOverlayHookRoom(g_ImGuiOverlayShutdownHookCount, "shutdown job")) {
+		g_ImGuiOverlayShutdownHooks[g_ImGuiOverlayShutdownHookCount++] = run;
+	}
+}
+
+void fojosRegisterChrFocus(void (*focused)(struct chrdata *chr))
+{
+	if (focused && imguiOverlayHookRoom(g_ImGuiOverlayChrFocusHookCount, "chr focus listener")) {
+		g_ImGuiOverlayChrFocusHooks[g_ImGuiOverlayChrFocusHookCount++] = focused;
+	}
+}
+
+void fojosRegisterDropHandler(bool (*take)(const char *path))
+{
+	if (take && imguiOverlayHookRoom(g_ImGuiOverlayDropHookCount, "drop handler")) {
+		g_ImGuiOverlayDropHooks[g_ImGuiOverlayDropHookCount++] = take;
+	}
+}
+
+void fojosSetHeadBodyNamer(const char *(*name)(s32 headbodyindex))
+{
+	g_ImGuiOverlayHeadBodyNamer = name;
+}
+
+void fojosSetFileNamer(const char *(*name)(s32 fileid))
+{
+	g_ImGuiOverlayFileNamer = name;
+}
 
 static bool imguiOverlayHasRomTexture(u16 textureId);
 
@@ -699,6 +760,22 @@ static void imguiOverlayDrawTextureModelSearch(s32 currentModelMod, s32 currentM
 	ImGui::EndChild();
 }
 
+static void imguiOverlayClearTexturePreview(void)
+{
+	if (g_ImGuiOverlayTexturePreview) {
+		glDeleteTextures(1, &g_ImGuiOverlayTexturePreview);
+		g_ImGuiOverlayTexturePreview = 0;
+	}
+
+	g_ImGuiOverlayTexturePreviewPixels = NULL;
+	g_ImGuiOverlayTexturePreviewPixelStorage.clear();
+	g_ImGuiOverlayTexturePreviewModelFileNum = -1;
+	g_ImGuiOverlayTexturePreviewTexId = -1;
+	g_ImGuiOverlayTexturePreviewWidth = 0;
+	g_ImGuiOverlayTexturePreviewHeight = 0;
+	g_ImGuiOverlayTextureCompareValid = false;
+}
+
 static bool imguiOverlayLoadTexturePreview(s32 modelFileNum, u16 localTexId)
 {
 	u32 width = 0;
@@ -836,6 +913,17 @@ static bool imguiOverlayHasRomTexture(u16 textureId)
 {
 	return textureId < NUM_TEXTURES && g_Textures
 		&& g_Textures[textureId].dataoffset != g_Textures[textureId + 1].dataoffset;
+}
+
+static void imguiOverlayClearRenderedPixels(void)
+{
+	g_ImGuiOverlayRenderedTexturePixels.clear();
+	g_ImGuiOverlayRenderedPixelsModelFileNum = -1;
+	g_ImGuiOverlayRenderedPixelsTexId = -1;
+	g_ImGuiOverlayRenderedPixelsWidth = 0;
+	g_ImGuiOverlayRenderedPixelsHeight = 0;
+	g_ImGuiOverlayTextureCompareValid = false;
+	g_ImGuiOverlayNativeCompareValid = false;
 }
 
 static bool imguiOverlayCaptureRenderedPixels(const struct GfxTextureDebugInfo *info, s32 width, s32 height)
@@ -1919,9 +2007,66 @@ static const struct fojosCommand g_FojosModloaderCommands[] = {
 	{ 180, "Reload stage geometry",    imguiOverlayCmdReloadStage },
 };
 
+static void fojosModloaderRuntimeStage(void)
+{
+	ImGui::Text("Active mod: %d", g_ModNum);
+}
+
+// romdataFileGetName reads fileSlots[g_ModNum] and rejects anything at or
+// past ROMDATA_MAX_FILES, so a stage setup id now that it carries an owner
+// tag (bit 24) failed its range check and the Stage panel read "unregistered"
+// for every modded stage. Ask the owner's row directly.
+static const char *fojosModloaderFileName(s32 fileid)
+{
+	const s32 owner = MOD_FILEID_MOD(fileid);
+	return romdataFileGetSlotName(owner >= 0 ? owner : g_ModNum, MOD_FILEID_RAW(fileid));
+}
+
+static const char *fojosModloaderHeadBodyName(s32 index)
+{
+	return modGetNameForHeadBodyIndex(index);
+}
+
+static void fojosModloaderSkinMatchChr(struct chrdata *chr)
+{
+	g_ImGuiOverlaySkinChr = chr;
+	g_ImGuiOverlayShowSkinMatch = true;
+}
+
+// Skin Match takes the chr but is not opened: if the window is up it
+// follows, if it is closed it stays closed.
+static void fojosModloaderChrFocused(struct chrdata *chr)
+{
+	g_ImGuiOverlaySkinChr = chr;
+}
+
+// a file dropped on the game window lands in the Import panel
+static bool fojosModloaderTakeDrop(const char *path)
+{
+	snprintf(g_ImGuiImportPath, sizeof(g_ImGuiImportPath), "%s", path);
+	g_ImGuiImportKind = 0;
+	g_ImGuiImportResult[0] = '\0';
+	fojosOpenWindow("Import", true);
+	return true;
+}
+
+static void fojosModloaderShutdown(void)
+{
+	modeldefEditorWorkspaceUnload();
+	imguiOverlayClearTexturePreview();
+	imguiOverlayClearRenderedPixels();
+}
+
 // what the debugger shows for the modloader
 void fojosModloaderRegister(void)
 {
+	fojosSetHeadBodyNamer(fojosModloaderHeadBodyName);
+	fojosSetFileNamer(fojosModloaderFileName);
+	fojosRegisterSection("Runtime/stage", fojosModloaderRuntimeStage);
+	fojosRegisterChrAction("Skin match this chr", fojosModloaderSkinMatchChr);
+	fojosRegisterChrFocus(fojosModloaderChrFocused);
+	fojosRegisterDropHandler(fojosModloaderTakeDrop);
+	fojosRegisterShutdown(fojosModloaderShutdown);
 	for (size_t i = 0; i < sizeof(g_FojosModloaderWindows) / sizeof(g_FojosModloaderWindows[0]); ++i) {
 		fojosRegisterWindow(&g_FojosModloaderWindows[i]);
 	}

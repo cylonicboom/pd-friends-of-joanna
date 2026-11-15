@@ -6,34 +6,9 @@ static bool g_ImGuiOverlayRestoreMouseLock = false;
 static bool g_ImGuiOverlayShowRuntime = false;
 static bool g_ImGuiOverlayShowStage = false;
 static bool g_ImGuiOverlayShowEntities = false;
-bool g_ImGuiOverlayShowAssets = false;
 static bool g_ImGuiOverlayShowMemory = false;
-bool g_ImGuiOverlayShowTextures = false;
-bool g_ImGuiOverlayShowSkinMatch = false;
-// The chr the skin match panel edits. Separate from g_ImGuiOverlayFocusChr,
-// which is a one-shot scroll target the Characters list clears as soon as it
-// has scrolled to it - a panel reading it saw NULL on the very next frame.
-struct chrdata *g_ImGuiOverlaySkinChr = NULL;
 static bool g_ImGuiOverlayShowLookingAt = false;
-bool g_ImGuiOverlayShowProportions = false;
 static bool g_ImGuiOverlayShowExtOptions = false;
-bool g_ImGuiOverlayShowImport = false;
-struct chrdata *g_ImGuiPropChr = NULL;
-s32 g_ImGuiPropChrnum = -1;
-
-// Concept art is drawn at its own scale, and it is never the engine's: a chart
-// where the lead is 6'4" has to land somewhere in a game whose tallest body is
-// 5'11.7". This is the ratio between the two -- engine centimetres per chart
-// centimetre -- so a height can be read in the units it was designed in and
-// typed in the units the engine wants. 1.0 means the chart is already engine
-// scale. It persists, because it is a property of a project rather than a view.
-f32 g_ImGuiPropLoreScale = 1.0f;
-s16 g_ImGuiPropPartJoint[kFojoMaxHitPart];
-s32 g_ImGuiPropMarkJoint = -1;
-f32 g_ImGuiPropHeight = 0.0f;
-f32 g_ImGuiPropScale = 1.0f;
-s32 g_ImGuiPropBaseHeight = 0;
-f32 g_ImGuiPropBaseScale = 1.0f;
 static bool g_ImGuiOverlayShowActivePropsOnly = true;
 static bool g_ImGuiOverlayExpandLatch = false;
 static bool g_ImGuiOverlayExpandValue = false;
@@ -43,20 +18,6 @@ s32 g_ImGuiOverlaySlotMod = -1;
 static s32 g_ImGuiOverlayPropFilter = 0;
 static s32 g_ImGuiOverlayObjFilter = 0;
 s32 g_ImGuiOverlayTextureProbeId = 0;
-GLuint g_ImGuiOverlayTexturePreview = 0;
-const u8 *g_ImGuiOverlayTexturePreviewPixels = NULL;
-std::vector<u8> g_ImGuiOverlayTexturePreviewPixelStorage;
-s32 g_ImGuiOverlayTexturePreviewModelFileNum = -1;
-s32 g_ImGuiOverlayTexturePreviewTexId = -1;
-u32 g_ImGuiOverlayTexturePreviewWidth = 0;
-u32 g_ImGuiOverlayTexturePreviewHeight = 0;
-std::vector<u8> g_ImGuiOverlayRenderedTexturePixels;
-s32 g_ImGuiOverlayRenderedPixelsModelFileNum = -1;
-s32 g_ImGuiOverlayRenderedPixelsTexId = -1;
-u32 g_ImGuiOverlayRenderedPixelsWidth = 0;
-u32 g_ImGuiOverlayRenderedPixelsHeight = 0;
-bool g_ImGuiOverlayNativeCompareValid = false;
-bool g_ImGuiOverlayTextureCompareValid = false;
 const u8 *g_ImGuiOverlayTextureProbeData = NULL;
 static ImGuiTextFilter g_ImGuiOverlayPropTextFilter;
 static ImGuiTextFilter g_ImGuiOverlayChrTextFilter;
@@ -75,14 +36,6 @@ static bool g_ImGuiOverlayOpenPads = false;
 static char g_ImGuiOverlayIniPath[FS_MAXPATH + 1];
 bool g_ImGuiDropLastPlayerPending = false;
 bool g_ImGuiAddPlayerPending = false;
-// Teleport, applied after the overlay renders like the player requests:
-// the bar runs at draw time, the move belongs after it.
-// Stage geometry import + reload (c-geometry-import). The reload is a stage
-// restart: free the four slots so the next load re-resolves loose files,
-// then mainChangeToStage on the same stage. Hot swap was ruled out.
-char g_ImGuiImportPath[FS_MAXPATH] = "";
-s32 g_ImGuiImportKind = 0;       // 0 auto, then the four stage fields
-char g_ImGuiImportResult[256] = "";
 bool g_ImGuiReloadStagePending = false;
 bool g_ImGuiTeleportPending = false;
 bool g_ImGuiTeleportEye = false;
@@ -97,6 +50,86 @@ bool g_ImGuiSpawnCrosshair = false;
 struct coord g_ImGuiSpawnPos;
 struct prop *g_ImGuiSpawnProp = NULL;     // set: spawn beside it, not in it
 struct fileguid g_ImGuiAddPlayerGuid;
+
+static struct imguiOverlaySectionHook g_ImGuiOverlaySections[kFojoMaxHooks];
+static s32 g_ImGuiOverlaySectionCount = 0;
+struct imguiOverlaySettingsHook g_ImGuiOverlaySettingsHooks[kFojoMaxHooks];
+s32 g_ImGuiOverlaySettingsHookCount = 0;
+imguiOverlayVoidFn g_ImGuiOverlayShutdownHooks[kFojoMaxHooks];
+s32 g_ImGuiOverlayShutdownHookCount = 0;
+static struct imguiOverlayChrActionHook g_ImGuiOverlayChrActions[kFojoMaxHooks];
+static s32 g_ImGuiOverlayChrActionCount = 0;
+imguiOverlayChrFn g_ImGuiOverlayChrFocusHooks[kFojoMaxHooks];
+s32 g_ImGuiOverlayChrFocusHookCount = 0;
+imguiOverlayDropFn g_ImGuiOverlayDropHooks[kFojoMaxHooks];
+s32 g_ImGuiOverlayDropHookCount = 0;
+imguiOverlayNamerFn g_ImGuiOverlayHeadBodyNamer = NULL;
+imguiOverlayNamerFn g_ImGuiOverlayFileNamer = NULL;
+imguiOverlayQueryFn g_ImGuiOverlayFreeCamQuery = NULL;
+
+bool imguiOverlayHookRoom(s32 count, const char *what)
+{
+	if (count < kFojoMaxHooks) {
+		return true;
+	}
+	sysLogPrintf(LOG_ERROR, "IMGUI: no room for another %s (%d registered)", what, count);
+	return false;
+}
+
+void fojosRegisterSection(const char *slot, void (*draw)(void))
+{
+	if (slot && draw && imguiOverlayHookRoom(g_ImGuiOverlaySectionCount, "section")) {
+		g_ImGuiOverlaySections[g_ImGuiOverlaySectionCount].slot = slot;
+		g_ImGuiOverlaySections[g_ImGuiOverlaySectionCount].draw = draw;
+		++g_ImGuiOverlaySectionCount;
+	}
+}
+
+void fojosRegisterChrAction(const char *label, void (*run)(struct chrdata *chr))
+{
+	if (label && run && imguiOverlayHookRoom(g_ImGuiOverlayChrActionCount, "chr action")) {
+		g_ImGuiOverlayChrActions[g_ImGuiOverlayChrActionCount].label = label;
+		g_ImGuiOverlayChrActions[g_ImGuiOverlayChrActionCount].run = run;
+		++g_ImGuiOverlayChrActionCount;
+	}
+}
+
+// draw whatever was registered for this place in a panel, in registration order
+static void imguiOverlaySection(const char *slot)
+{
+	for (s32 i = 0; i < g_ImGuiOverlaySectionCount; ++i) {
+		if (strcmp(g_ImGuiOverlaySections[i].slot, slot) == 0) {
+			g_ImGuiOverlaySections[i].draw();
+		}
+	}
+}
+
+static void imguiOverlayNotifyChrFocus(struct chrdata *chr)
+{
+	for (s32 i = 0; i < g_ImGuiOverlayChrFocusHookCount; ++i) {
+		g_ImGuiOverlayChrFocusHooks[i](chr);
+	}
+}
+
+// NULL when the slot has no name, or nobody names slots
+static const char *imguiOverlayHeadBodyNameOrNull(s32 index)
+{
+	return g_ImGuiOverlayHeadBodyNamer ? g_ImGuiOverlayHeadBodyNamer(index) : NULL;
+}
+
+// a file id as a stage row carries it, owner tag and all
+static const char *imguiOverlayFileName(s32 fileid)
+{
+	return g_ImGuiOverlayFileNamer ? g_ImGuiOverlayFileNamer(fileid) : NULL;
+}
+
+// the player is flying free of her body (a spectator camera)
+static bool imguiOverlayFreeCam(void)
+{
+	return g_ImGuiOverlayFreeCamQuery && g_ImGuiOverlayFreeCamQuery();
+}
+
+static void imguiOverlayBringKeyToCurrentWorkspace(const char *key);
 static void imguiOverlayFocusChr(struct chrdata *chr);
 static void imguiOverlayFocusProp(struct prop *prop);
 
@@ -279,7 +312,7 @@ static const char *imguiOverlayEntityLabel(struct prop *prop, char *buf, size_t 
 			&& imguiOverlayChrIsCurrent(prop->chr)) {
 		// body, then the head when its slot has a name: two chrs in the same
 		// suit are told apart by who is wearing it
-		const char *head = modGetNameForHeadBodyIndex(prop->chr->headnum);
+		const char *head = imguiOverlayHeadBodyNameOrNull(prop->chr->headnum);
 		char who[16];
 
 		// a player chr is jo, whoever is wearing the suit: "jo" in the bar
@@ -313,7 +346,7 @@ static const char *imguiOverlayEntityLabel(struct prop *prop, char *buf, size_t 
 
 static const char *imguiOverlayHeadBodyName(s32 index)
 {
-	const char *name = modGetNameForHeadBodyIndex(index);
+	const char *name = imguiOverlayHeadBodyNameOrNull(index);
 	return name ? name : "unknown";
 }
 
@@ -358,7 +391,7 @@ static void imguiOverlayFocusTextureId(s32 textureId)
 	}
 
 	g_ImGuiOverlayTextureProbeId = textureId;
-	g_ImGuiOverlayShowTextures = true;
+	fojosOpenWindow("Textures", false);
 }
 
 static void imguiOverlayPropJumpLine(const char *label, struct prop *prop)
@@ -476,8 +509,7 @@ static const char *imguiOverlayStageSetupKey(void)
 
 	if (g_StageIndex >= 0 && g_StageIndex < kFojoStageTableLen) {
 		const s32 setupId = (s32)g_Stages[g_StageIndex].setupfileid;
-		const s32 setupOwner = MOD_FILEID_MOD(setupId);
-		const char *name = romdataFileGetSlotName(setupOwner >= 0 ? setupOwner : g_ModNum, MOD_FILEID_RAW(setupId));
+		const char *name = imguiOverlayFileName(setupId);
 		if (name && name[0] == 'U') {
 			size_t n = strlen(name + 1);
 			if (n > 0 && name[n] == 'Z') n--;
@@ -868,19 +900,14 @@ static void imguiOverlayDrawEntityContextMenu(struct prop *prop, struct chrdata 
 	if (chr && imguiOverlayChrIsCurrent(chr)) {
 		ImGui::SeparatorText("Character");
 
-		// TODO(catherine): label is a placeholder.
-		if (ImGui::MenuItem("Latch in proportions")) {
-			imguiPropLatch(chr);
-			g_ImGuiOverlayShowProportions = true;
+		for (s32 i = 0; i < g_ImGuiOverlayChrActionCount; ++i) {
+			if (ImGui::MenuItem(g_ImGuiOverlayChrActions[i].label)) {
+				g_ImGuiOverlayChrActions[i].run(chr);
+			}
 		}
 
 		if (ImGui::MenuItem("Show in Characters")) {
 			imguiOverlayFocusChr(chr);
-		}
-
-		if (ImGui::MenuItem("Skin match this chr")) {
-			g_ImGuiOverlaySkinChr = chr;
-			g_ImGuiOverlayShowSkinMatch = true;
 		}
 
 		if (chr->prop && imguiOverlayPropIsCurrent(chr->prop)
@@ -963,19 +990,10 @@ u32 imguiOverlayImportFieldId(s32 field)
 static void imguiOverlayDrawRuntimePanel(void)
 {
 	ImGui::Text("Stage: 0x%02x", (unsigned int)g_StageNum);
-	ImGui::Text("Active mod: %d", g_ModNum);
+	imguiOverlaySection("Runtime/stage");
 	ImGui::Text("Window: %ux%u", gfx_current_window_dimensions.width,
 			gfx_current_window_dimensions.height);
-	{
-		bool noclip = modSpectateIsOn();
-		if (ImGui::Checkbox("Noclip", &noclip)) {
-			modSpectateSetOn(noclip);
-		}
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Spectator: the player prop flies, is not collided with and not noticed.\n"
-					"Look + move to fly; ! in the bar teleports to a pad, an entity or a room.");
-		}
-	}
+	imguiOverlaySection("Runtime/view");
 	ImGui::Text("Framebuffers: %s", gfx_framebuffers_enabled ? "enabled" : "disabled");
 	{
 		bool paused = chraiIsPaused() != 0;
@@ -993,26 +1011,7 @@ static void imguiOverlayDrawRuntimePanel(void)
 					"Everything else ticks. A chr mid-action finishes the action.");
 		}
 	}
-	{
-		bool source = g_EditSpawnSourceCrosshair != 0;
-		if (ImGui::Checkbox("Perfect Dark Source crosshairs", &source)) {
-			editspawnSetSourceCrosshair(source ? 1 : 0);
-		}
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Off: a crosshair spawn backs 30 off whatever the view ray hit.\n"
-					"On: it backs off by its own size, is pushed out of walls at the height\n"
-					"it will stand, and steps back from an overhang too low for it.\n"
-					"Saved (Editor.SourceCrosshairs); also in Fojo Options > Game.");
-		}
-		if (g_NetMode != NETMODE_NONE) {
-			ImGui::TextDisabled("Spawns: off in netplay");
-		} else {
-			ImGui::Text("Spawns: %d / %d (live only)", editspawnCount(), EDITSPAWN_RESERVE);
-		}
-		if (editspawnLastMessage()[0]) {
-			ImGui::TextDisabled("%s", editspawnLastMessage());
-		}
-	}
+	imguiOverlaySection("Runtime/editor");
 	ImGui::SeparatorText("Time");
 	ImGui::Text("Level frame: %d", g_Vars.lvframenum);
 	ImGui::Text("Level tick: %d (60 Hz), %d (240 Hz)",
@@ -1034,38 +1033,13 @@ static void imguiOverlayDrawStagePanel(void)
 	ImGui::Text("Stage: 0x%02x, table index: 0x%02x",
 			(unsigned int)g_Vars.stagenum, (unsigned int)g_StageIndex);
 	if (g_StageIndex >= 0 && g_StageIndex < kFojoStageTableLen) {
-		// romdataFileGetName reads fileSlots[g_ModNum] and rejects anything at
-		// or past ROMDATA_MAX_FILES, so a stage setup id now that it carries an
-		// owner tag (bit 24) failed its range check and the panel read
-		// "unregistered" for every modded stage. Ask the owner's row directly.
 		const s32 setupId = (s32)g_Stages[g_StageIndex].setupfileid;
-		const s32 setupOwner = MOD_FILEID_MOD(setupId);
-		const char *setupName = romdataFileGetSlotName(
-				setupOwner >= 0 ? setupOwner : g_ModNum, MOD_FILEID_RAW(setupId));
+		const char *setupName = imguiOverlayFileName(setupId);
 		ImGui::Text("Setup: %s", setupName ? setupName : "unregistered");
 	}
 	ImGui::Text("Rooms: %d", g_Vars.roomcount);
 
-	// Tiles as geometry (tilesrender.c): the collision mesh, one hue per
-	// room, lit by each tile's normal. What a blocked-out level looks like
-	// before it has a bg.
-	{
-		int mode = tilesRenderGetMode();
-		ImGui::TextUnformatted("Tiles:");
-		ImGui::SameLine();
-		if (ImGui::RadioButton("off##tiles", &mode, 0)) tilesRenderSetMode(mode);
-		ImGui::SameLine();
-		if (ImGui::RadioButton("shaded##tiles", &mode, 1)) tilesRenderSetMode(mode);
-		ImGui::SameLine();
-		if (ImGui::RadioButton("solid##tiles", &mode, 2)) tilesRenderSetMode(mode);
-		ImGui::SameLine();
-		bool all = g_TilesRenderAllRooms != 0;
-		if (ImGui::Checkbox("every room##tiles", &all)) g_TilesRenderAllRooms = all ? 1 : 0;
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Off: only rooms the portal walk put on screen this frame.\n"
-					"A level with no bg has no walk, so it draws every room either way.");
-		}
-	}
+	imguiOverlaySection("Stage/geometry");
 
 	// The bg itself (bg.c): off skips the rooms' display lists and nothing
 	// else - props, chrs and the portal walk carry on. With tiles on, the
@@ -1458,33 +1432,6 @@ static void imguiOverlayDrawLookingAtPanel(void)
 	ImGui::TextUnformatted("Looking at nothing");
 }
 
-void imguiOverlayClearTexturePreview(void)
-{
-	if (g_ImGuiOverlayTexturePreview) {
-		glDeleteTextures(1, &g_ImGuiOverlayTexturePreview);
-		g_ImGuiOverlayTexturePreview = 0;
-	}
-
-	g_ImGuiOverlayTexturePreviewPixels = NULL;
-	g_ImGuiOverlayTexturePreviewPixelStorage.clear();
-	g_ImGuiOverlayTexturePreviewModelFileNum = -1;
-	g_ImGuiOverlayTexturePreviewTexId = -1;
-	g_ImGuiOverlayTexturePreviewWidth = 0;
-	g_ImGuiOverlayTexturePreviewHeight = 0;
-	g_ImGuiOverlayTextureCompareValid = false;
-}
-
-void imguiOverlayClearRenderedPixels(void)
-{
-	g_ImGuiOverlayRenderedTexturePixels.clear();
-	g_ImGuiOverlayRenderedPixelsModelFileNum = -1;
-	g_ImGuiOverlayRenderedPixelsTexId = -1;
-	g_ImGuiOverlayRenderedPixelsWidth = 0;
-	g_ImGuiOverlayRenderedPixelsHeight = 0;
-	g_ImGuiOverlayTextureCompareValid = false;
-	g_ImGuiOverlayNativeCompareValid = false;
-}
-
 static void imguiOverlaySetVisible(bool visible)
 {
 	if (g_ImGuiOverlayVisible == visible) {
@@ -1505,38 +1452,6 @@ static void imguiOverlaySetVisible(bool visible)
 			inputLockMouse(1);
 			g_ImGuiOverlayRestoreMouseLock = false;
 		}
-	}
-}
-
-void imguiPropLatch(struct chrdata *chr)
-{
-	if (!imguiOverlayChrIsCurrent(chr)) {
-		return;
-	}
-
-	g_ImGuiPropChr = chr;
-	g_ImGuiPropChrnum = (s32)chr->chrnum;
-
-	s32 bodynum = (s32)chr->bodynum;
-	bool bodyok = bodynum >= 0 && bodynum < g_NumHeadsAndBodies;
-
-	g_ImGuiPropBaseHeight = bodyok ? (s32)g_HeadsAndBodies[bodynum].height : 0;
-	g_ImGuiPropBaseScale = bodyok ? g_HeadsAndBodies[bodynum].scale : 1.0f;
-	for (s32 i = 0; i < kFojoMaxHitPart; i++) {
-		g_ImGuiPropPartJoint[i] = -1;
-	}
-
-	g_ImGuiPropHeight = (f32)g_ImGuiPropBaseHeight;
-	g_ImGuiPropScale = g_ImGuiPropBaseScale;
-	g_ImGuiPropMarkJoint = -1;
-
-	// The override table is uninitialised until something latches. Fill it with
-	// identity rather than relying on the engine-side zero-is-unset guard, so
-	// the values the panel shows are the values the engine reads.
-	for (s32 i = 0; i < kFojoMaxJointOverrides; i++) {
-		g_JointScaleOverride[i][0] = 1.0f;
-		g_JointScaleOverride[i][1] = 1.0f;
-		g_JointScaleOverride[i][2] = 1.0f;
 	}
 }
 
@@ -1608,7 +1523,7 @@ static s32 imguiOverlayCollectPickShapes(imguiOverlayPickShape *out, s32 max)
 		// marker on. your own body in first person is the camera and stays
 		// out; projection handles the rest
 		const bool isplayer = prop->type == PROPTYPE_PLAYER;
-		const bool ownbody = isplayer && !modSpectateIsOn()
+		const bool ownbody = isplayer && !imguiOverlayFreeCam()
 			&& playermgrGetPlayerNumByProp(prop) == g_Vars.currentplayernum;
 
 		if (!ownbody && ((prop->flags & PROPFLAG_ONTHISSCREENTHISTICK) || isplayer)
@@ -2043,9 +1958,7 @@ static void imguiOverlayLatchPropEverywhere(struct prop *prop)
 
 	if ((prop->type == PROPTYPE_CHR || prop->type == PROPTYPE_PLAYER) && imguiOverlayChrIsCurrent(prop->chr)) {
 		struct chrdata *chr = prop->chr;
-		// Skin Match takes the chr but is not opened: if the window is up it
-		// follows, if it is closed it stays closed.
-		g_ImGuiOverlaySkinChr = chr;
+		imguiOverlayNotifyChrFocus(chr);
 		imguiOverlayFocusChr(chr);
 		return;
 	}
@@ -2245,6 +2158,42 @@ static void imguiOverlayBringToCurrentWorkspace(s32 index)
 	if (!rt.sticky) {
 		rt.ws = g_ImGuiOverlayWorkspace;
 	}
+}
+
+static s32 imguiOverlayWindowByKey(const char *key)
+{
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		if (strcmp(g_ImGuiOverlayWindowDefs[i].key, key) == 0) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+static void imguiOverlayBringKeyToCurrentWorkspace(const char *key)
+{
+	const s32 index = key ? imguiOverlayWindowByKey(key) : -1;
+
+	if (index >= 0) {
+		imguiOverlayBringToCurrentWorkspace(index);
+	}
+}
+
+bool fojosOpenWindow(const char *key, bool bringHere)
+{
+	const s32 index = key ? imguiOverlayWindowByKey(key) : -1;
+
+	if (index < 0) {
+		return false;
+	}
+
+	*g_ImGuiOverlayWindowDefs[index].open = true;
+	if (bringHere) {
+		imguiOverlayBringToCurrentWorkspace(index);
+	}
+
+	return true;
 }
 
 void imguiOverlayBringFlagToCurrentWorkspace(bool *open)
@@ -2591,9 +2540,11 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 	{
 		int mode;
 
-		if (sscanf(line, "ShowTiles=%d", &mode) == 1) tilesRenderSetMode(mode);
-		if (sscanf(line, "ShowTilesAllRooms=%d", &mode) == 1) g_TilesRenderAllRooms = mode != 0;
 		if (sscanf(line, "RenderBg=%d", &mode) == 1) g_BgRenderEnabled = mode != 0;
+	}
+
+	for (s32 i = 0; i < g_ImGuiOverlaySettingsHookCount; ++i) {
+		g_ImGuiOverlaySettingsHooks[i].readLine(line);
 	}
 
 	{
@@ -2606,10 +2557,6 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 
 	{
 		float fvalue;
-
-		if (sscanf(line, "LoreScale=%f", &fvalue) == 1 && fvalue > 0.05f && fvalue < 20.0f) {
-			g_ImGuiPropLoreScale = fvalue;
-		}
 
 		// Set the value only. The geometry on the other lines was written at
 		// this same scale, so it must NOT be rescaled; the render loop notices
@@ -2652,17 +2599,20 @@ static void imguiOverlaySettingsWriteAll(ImGuiContext *, ImGuiSettingsHandler *h
 				rt.collapsed, rt.ws, rt.sticky);
 	}
 
-	buffer->appendf("ShowTiles=%d\n", tilesRenderGetMode());
-	buffer->appendf("ShowTilesAllRooms=%d\n", g_TilesRenderAllRooms);
 	buffer->appendf("RenderBg=%d\n", g_BgRenderEnabled);
 	buffer->appendf("Workspace=%d\n", g_ImGuiOverlayWorkspace);
-	buffer->appendf("LoreScale=%.5f\n", g_ImGuiPropLoreScale);
 	buffer->appendf("UiScale=%.5f\n", g_ImGuiOverlayUiScale);
 	buffer->appendf("DevMode=%d\n", g_ImGuiOverlayDevMode);
 	buffer->appendf("WindowDefaults=%d\n", g_ImGuiOverlayWindowDefaultsDone);
 	buffer->appendf("ShowProps=%d\n", g_ImGuiOverlayShowPropMarkers);
 	buffer->appendf("ShowPads=%d\n", g_ImGuiOverlayShowPadMarkers);
-	buffer->appendf("ShowPadsAllRooms=%d\n\n", g_ImGuiOverlayPadMarkersAllRooms);
+	buffer->appendf("ShowPadsAllRooms=%d\n", g_ImGuiOverlayPadMarkersAllRooms);
+
+	for (s32 i = 0; i < g_ImGuiOverlaySettingsHookCount; ++i) {
+		g_ImGuiOverlaySettingsHooks[i].writeAll(buffer);
+	}
+
+	buffer->appendf("\n");
 }
 
 /**
@@ -3685,7 +3635,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 			break;
 		case kFojoRegTex:
 			imguiOverlayFocusTextureId(r.tex);
-			imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowTextures);
+			imguiOverlayBringKeyToCurrentWorkspace("Textures");
 			break;
 		default:
 			break;
@@ -3744,7 +3694,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 		// assigned port id for a mod texture - which is what ref.sub carries
 		if (hit->ref.drive == ASSET_DRIVE_TEX) {
 			imguiOverlayFocusTextureId(hit->ref.sub);
-			imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowTextures);
+			imguiOverlayBringKeyToCurrentWorkspace("Textures");
 		}
 		break;
 	case kFojoBarTeleport:
@@ -3782,8 +3732,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 			snprintf(g_ImGuiOverlaySlotFilter.InputBuf,
 					sizeof(g_ImGuiOverlaySlotFilter.InputBuf), "%s", hit->label);
 			g_ImGuiOverlaySlotFilter.Build();
-			g_ImGuiOverlayShowAssets = true;
-			imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowAssets);
+			fojosOpenWindow("Assets", true);
 		}
 		break;
 	}
@@ -4132,9 +4081,9 @@ void imguiOverlayShutdown(void)
 		gfx_forget_debug_texture_data(g_ImGuiOverlayTextureProbeData);
 		g_ImGuiOverlayTextureProbeData = NULL;
 	}
-	modeldefEditorWorkspaceUnload();
-	imguiOverlayClearTexturePreview();
-	imguiOverlayClearRenderedPixels();
+	for (s32 i = 0; i < g_ImGuiOverlayShutdownHookCount; ++i) {
+		g_ImGuiOverlayShutdownHooks[i]();
+	}
 	ImGui::SaveIniSettingsToDisk(g_ImGuiOverlayIniPath);
 	ImGui_ImplOpenGL3_Shutdown();
 	ImGui_ImplSDL2_Shutdown();
@@ -4163,15 +4112,15 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 		imguiOverlaySetVisible(!g_ImGuiOverlayVisible);
 	}
 
-	// a file dropped on the game window lands in the Import panel
+	// a file dropped on the game window goes to whoever takes it
 	if (event->type == SDL_DROPFILE && event->drop.file) {
-		snprintf(g_ImGuiImportPath, sizeof(g_ImGuiImportPath), "%s", event->drop.file);
-		g_ImGuiImportKind = 0;
-		g_ImGuiImportResult[0] = '\0';
+		for (s32 i = 0; i < g_ImGuiOverlayDropHookCount; ++i) {
+			if (g_ImGuiOverlayDropHooks[i](event->drop.file)) {
+				imguiOverlaySetVisible(true);
+				break;
+			}
+		}
 		SDL_free(event->drop.file);
-		g_ImGuiOverlayShowImport = true;
-		imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowImport);
-		imguiOverlaySetVisible(true);
 	}
 
 	// Ctrl+P has to be caught HERE as well as in the frame, or it only works
@@ -4348,7 +4297,7 @@ void imguiOverlayRender(void)
 				} else if (texnum >= 0) {
 					imguiOverlayRegSetTex(kFojoRegUnnamed, texnum, texModel);
 					imguiOverlayFocusTextureId(texnum);
-					imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowTextures);
+					imguiOverlayBringKeyToCurrentWorkspace("Textures");
 				}
 			}
 		}

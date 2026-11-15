@@ -3,6 +3,7 @@
 
 #include "fojos_internal.h"
 
+static bool g_ImGuiOverlayShowProportions = false;
 static bool g_ImGuiOverlayShowStance = false;
 static bool g_ImGuiOverlayShowPauseBlur = false;
 static bool g_ImGuiOverlayShowSway = false;
@@ -10,11 +11,37 @@ static bool g_ImGuiOverlayShowCrosshair = false;
 static bool g_ImGuiOverlayShowMenuBg = false;
 static bool g_ImGuiOverlayShowAudio = false;
 static bool g_ImGuiOverlayShowProfiles = false;
+static struct chrdata *g_ImGuiPropChr = NULL;
+static s32 g_ImGuiPropChrnum = -1;
 static bool g_ImGuiPropApply = true;
 static bool g_ImGuiPropLinkScale = true;
+
+// Concept art is drawn at its own scale, and it is never the engine's: a chart
+// where the lead is 6'4" has to land somewhere in a game whose tallest body is
+// 5'11.7". This is the ratio between the two -- engine centimetres per chart
+// centimetre -- so a height can be read in the units it was designed in and
+// typed in the units the engine wants. 1.0 means the chart is already engine
+// scale. It persists, because it is a property of a project rather than a view.
+static f32 g_ImGuiPropLoreScale = 1.0f;
 static bool g_ImGuiPropTypeValues = false;
+static s16 g_ImGuiPropPartJoint[kFojoMaxHitPart];
 static bool g_ImGuiPropMirror = true;
 static bool g_ImGuiPropDrawBox = true;
+static s32 g_ImGuiPropMarkJoint = -1;
+static f32 g_ImGuiPropHeight = 0.0f;
+static f32 g_ImGuiPropScale = 1.0f;
+static s32 g_ImGuiPropBaseHeight = 0;
+static f32 g_ImGuiPropBaseScale = 1.0f;
+
+void fojosRegisterSettings(void (*readLine)(const char *line), void (*writeAll)(struct ImGuiTextBuffer *out))
+{
+	if (readLine && writeAll && imguiOverlayHookRoom(g_ImGuiOverlaySettingsHookCount, "settings reader")) {
+		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].readLine = readLine;
+		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].writeAll = writeAll;
+		++g_ImGuiOverlaySettingsHookCount;
+	}
+}
+static void imguiPropLatch(struct chrdata *chr);
 
 static void imguiOverlayReloadStage(void)
 {
@@ -120,6 +147,38 @@ static s32 imguiPropJointMirror(struct chrdata *chr, s32 joint)
 	}
 
 	return (s32)skel->things[joint][1];
+}
+
+static void imguiPropLatch(struct chrdata *chr)
+{
+	if (!imguiOverlayChrIsCurrent(chr)) {
+		return;
+	}
+
+	g_ImGuiPropChr = chr;
+	g_ImGuiPropChrnum = (s32)chr->chrnum;
+
+	s32 bodynum = (s32)chr->bodynum;
+	bool bodyok = bodynum >= 0 && bodynum < g_NumHeadsAndBodies;
+
+	g_ImGuiPropBaseHeight = bodyok ? (s32)g_HeadsAndBodies[bodynum].height : 0;
+	g_ImGuiPropBaseScale = bodyok ? g_HeadsAndBodies[bodynum].scale : 1.0f;
+	for (s32 i = 0; i < kFojoMaxHitPart; i++) {
+		g_ImGuiPropPartJoint[i] = -1;
+	}
+
+	g_ImGuiPropHeight = (f32)g_ImGuiPropBaseHeight;
+	g_ImGuiPropScale = g_ImGuiPropBaseScale;
+	g_ImGuiPropMarkJoint = -1;
+
+	// The override table is uninitialised until something latches. Fill it with
+	// identity rather than relying on the engine-side zero-is-unset guard, so
+	// the values the panel shows are the values the engine reads.
+	for (s32 i = 0; i < kFojoMaxJointOverrides; i++) {
+		g_JointScaleOverride[i][0] = 1.0f;
+		g_JointScaleOverride[i][1] = 1.0f;
+		g_JointScaleOverride[i][2] = 1.0f;
+	}
 }
 
 static void imguiPropApplyLive(struct chrdata *chr)
@@ -2447,9 +2506,83 @@ static const struct fojosCommand g_FojosFojoCommands[] = {
 	{ 390, "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
 };
 
+static void fojosFojoRuntimeEditor(void)
+{
+	bool source = g_EditSpawnSourceCrosshair != 0;
+	if (ImGui::Checkbox("Perfect Dark Source crosshairs", &source)) {
+		editspawnSetSourceCrosshair(source ? 1 : 0);
+	}
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Off: a crosshair spawn backs 30 off whatever the view ray hit.\n"
+				"On: it backs off by its own size, is pushed out of walls at the height\n"
+				"it will stand, and steps back from an overhang too low for it.\n"
+				"Saved (Editor.SourceCrosshairs); also in Fojo Options > Game.");
+	}
+	if (g_NetMode != NETMODE_NONE) {
+		ImGui::TextDisabled("Spawns: off in netplay");
+	} else {
+		ImGui::Text("Spawns: %d / %d (live only)", editspawnCount(), EDITSPAWN_RESERVE);
+	}
+	if (editspawnLastMessage()[0]) {
+		ImGui::TextDisabled("%s", editspawnLastMessage());
+	}
+}
+
+// Tiles as geometry (tilesrender.c): the collision mesh, one hue per
+// room, lit by each tile's normal. What a blocked-out level looks like
+// before it has a bg.
+static void fojosFojoStageGeometry(void)
+{
+	int mode = tilesRenderGetMode();
+	ImGui::TextUnformatted("Tiles:");
+	ImGui::SameLine();
+	if (ImGui::RadioButton("off##tiles", &mode, 0)) tilesRenderSetMode(mode);
+	ImGui::SameLine();
+	if (ImGui::RadioButton("shaded##tiles", &mode, 1)) tilesRenderSetMode(mode);
+	ImGui::SameLine();
+	if (ImGui::RadioButton("solid##tiles", &mode, 2)) tilesRenderSetMode(mode);
+	ImGui::SameLine();
+	bool all = g_TilesRenderAllRooms != 0;
+	if (ImGui::Checkbox("every room##tiles", &all)) g_TilesRenderAllRooms = all ? 1 : 0;
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Off: only rooms the portal walk put on screen this frame.\n"
+				"A level with no bg has no walk, so it draws every room either way.");
+	}
+}
+
+static void fojosFojoSettingsReadLine(const char *line)
+{
+	int mode;
+	float fvalue;
+
+	if (sscanf(line, "ShowTiles=%d", &mode) == 1) tilesRenderSetMode(mode);
+	if (sscanf(line, "ShowTilesAllRooms=%d", &mode) == 1) g_TilesRenderAllRooms = mode != 0;
+	if (sscanf(line, "LoreScale=%f", &fvalue) == 1 && fvalue > 0.05f && fvalue < 20.0f) {
+		g_ImGuiPropLoreScale = fvalue;
+	}
+}
+
+static void fojosFojoSettingsWriteAll(struct ImGuiTextBuffer *out)
+{
+	out->appendf("ShowTiles=%d\n", tilesRenderGetMode());
+	out->appendf("ShowTilesAllRooms=%d\n", g_TilesRenderAllRooms);
+	out->appendf("LoreScale=%.5f\n", g_ImGuiPropLoreScale);
+}
+
+// TODO(catherine): label is a placeholder.
+static void fojosFojoLatchProportions(struct chrdata *chr)
+{
+	imguiPropLatch(chr);
+	g_ImGuiOverlayShowProportions = true;
+}
+
 // what the debugger shows for fojo
 void fojosFojoRegister(void)
 {
+	fojosRegisterSection("Runtime/editor", fojosFojoRuntimeEditor);
+	fojosRegisterSection("Stage/geometry", fojosFojoStageGeometry);
+	fojosRegisterSettings(fojosFojoSettingsReadLine, fojosFojoSettingsWriteAll);
+	fojosRegisterChrAction("Latch in proportions", fojosFojoLatchProportions);
 	for (size_t i = 0; i < sizeof(g_FojosFojoWindows) / sizeof(g_FojosFojoWindows[0]); ++i) {
 		fojosRegisterWindow(&g_FojosFojoWindows[i]);
 	}
