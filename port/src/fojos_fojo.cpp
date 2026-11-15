@@ -18,6 +18,11 @@ extern "C" s32 bodyShapeGroupSet(s32 group, f32 len, f32 width, f32 depth);
 extern "C" s32 bodyShapeGroupGet(s32 group, f32 *len, f32 *width, f32 *depth);
 extern "C" s32 bodyShapeMirrorOf(s32 mtx);
 extern "C" const char *bodyShapeJointLabel(s32 mtx);
+// BODYSHAPE_TARGET_* there: body 0, operative 1, outfit 2.
+extern "C" s32 bodyShapeBake(s32 target);
+extern "C" s32 bodyShapeChrWrite(struct chrdata *chr, char *buf, s32 len);
+extern "C" void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[][3]);
+extern "C" const char *bodyShapeName(s32 headBodyIndex);
 
 static bool g_ImGuiOverlayShowProportions = false;
 static bool g_ImGuiOverlayShowStance = false;
@@ -1233,6 +1238,82 @@ static void imguiOverlayDrawProportionsPanel(void)
 			}
 
 			ImGui::EndTable();
+		}
+	}
+
+	// --- rules -----------------------------------------------------------
+	//
+	// The groups table above is a trial on this one chr. These make it true
+	// of something: her body on everyone, her on every body, or her in this
+	// body. The override is multiplied into that rule and cleared, so the
+	// drags go back to 1 and she looks the same. A body rule and an operative
+	// rule multiply; an outfit rule stands in for her general one.
+	{
+		const char *bodyname = bodyShapeName((s32)chr->bodynum);
+		const char *headname = chr->headnum >= 0 ? bodyShapeName((s32)chr->headnum) : NULL;
+		f32 shape[9][3];
+		bool ruled = false;
+
+		bodyShapeResolve((s32)chr->bodynum, (s32)chr->headnum, shape);
+
+		for (s32 g = 0; g < kFojoBodyGroupCount && !ruled; g++) {
+			ruled = shape[g][0] != 1.0f || shape[g][1] != 1.0f || shape[g][2] != 1.0f;
+		}
+
+		ImGui::Text("%s  /  %s", bodyname ? bodyname : "(body has no name)",
+				headname ? headname : "(no head name)");
+
+		if (ruled) {
+			ImGui::TextDisabled("rules already shape this pair; the table above is on top of them");
+		}
+
+		ImGui::BeginDisabled(bodyname == NULL);
+
+		if (ImGui::Button("apply to this body")) {
+			bodyShapeBake(0);
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("Everyone who wears this body.");
+		}
+
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(headname == NULL);
+
+		if (ImGui::Button("apply to her")) {
+			bodyShapeBake(1);
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("This head, on whatever body it is put on.");
+		}
+
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(headname == NULL || bodyname == NULL);
+
+		if (ImGui::Button("apply to her in this body")) {
+			bodyShapeBake(2);
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("This head on this body only. Stands in for her general rule here.");
+		}
+
+		ImGui::EndDisabled();
+
+		if (ImGui::Button("copy as modconfig")) {
+			char buf[2048];
+
+			if (bodyShapeChrWrite(chr, buf, sizeof(buf)) > 0) {
+				ImGui::SetClipboardText(buf);
+			}
+		}
+
+		if (ImGui::IsItemHovered()) {
+			ImGui::SetTooltip("The BodyShape blocks in force on her, as text. Apply first:\n"
+					"what is still only in the table above is not in a rule yet.");
 		}
 	}
 
