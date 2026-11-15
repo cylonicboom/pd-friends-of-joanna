@@ -279,6 +279,10 @@ struct modoperative {
 	char weapon[24];      // what she carries as a Perfect Buddy, by name
 	                      // (the playlist `banned=` tokens), or ""
 	char offhand[24];     // her left hand, same names, or ""
+	char rapidfire[24];   // a gun an AI chr wearing this head keeps the
+	                      // trigger down on, same names, or "". vanilla
+	                      // fires a magnum and a shotgun one shot at a time
+	                      // (Jonathan and Chris T excepted, for the magnum)
 };
 s32 modOperativeCount(void);
 const struct modoperative *modOperativeAt(s32 index);

@@ -2644,7 +2644,7 @@ static s32 g_NumModOperatives = -1;   // -1: rebuild on next ask
 static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 {
 	struct modoperative op;
-	bool has[8] = { false };   // name shortname wardrobe designation colour - weapon offhand
+	bool has[9] = { false };   // name shortname wardrobe designation colour - weapon offhand rapidfire
 	memset(&op, 0, sizeof(op));
 
 	p = strParseToken(p, token, NULL);
@@ -2675,6 +2675,7 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		OP_STR("designation", designation, 3)
 		OP_STR("weapon", weapon, 6)
 		OP_STR("offhand", offhand, 7)
+		OP_STR("rapidfire", rapidfire, 8)
 #undef OP_STR
 		if (!strcmp(token, "colour") || !strcmp(token, "color")) {
 			p = strParseToken(p, token, NULL);
@@ -2711,6 +2712,7 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		if (has[4]) d->op.colour = op.colour;
 		if (has[6]) memcpy(d->op.weapon, op.weapon, sizeof(op.weapon));
 		if (has[7]) memcpy(d->op.offhand, op.offhand, sizeof(op.offhand));
+		if (has[8]) memcpy(d->op.rapidfire, op.rapidfire, sizeof(op.rapidfire));
 		if (d->modnum >= 0) {
 			d->modnum = modNum;   // built-ins stay -1
 		}
