@@ -30,6 +30,7 @@
 #include "game/player.h"
 #include "game/stancetuning.h"
 #include "game/fojofriends.h"
+#include "game/tmbuddy.h"
 #include "game/modeldef.h"
 #include "game/healthbar.h"
 #include "game/hudmsg.h"
@@ -5842,6 +5843,11 @@ void playerTick(bool arg0)
 			// Spawn coop bots
 			for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 				prop = NULL;
+
+				// fojo: who this buddy is, kept with the buddy. the seats can
+				// change under a running mission (hot join), she does not
+				g_Vars.aibuddyoperative[i] = g_MissionConfig.isteam
+					? tmBuddySeatOperative(playermgrBuddySeatAt(i)) : -1;
 
 				// If no buddy cheats are active, spawn Velvet
 				if ((g_CheatsActiveBank0 & (

@@ -236,6 +236,11 @@ void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles)
 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 		g_Vars.playerroles[i] = roles[i];
 	}
+	// the wire carries the players' seats. the buddy-only seats past them are
+	// not on it yet, and this machine's own menu must not leak into the room
+	for (s32 i = MAX_PLAYERS; i < MAX_SEATS; i++) {
+		g_Vars.playerroles[i] = PLAYERROLE_NONE;
+	}
 	// no operative in what arrived: playermgrResetTeamPlayers falls back to seat 0
 
 	titleSetNextStage(g_MissionConfig.stagenum);

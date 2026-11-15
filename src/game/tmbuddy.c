@@ -34,7 +34,7 @@ s32 tmBuddySeatOperative(s32 seat)
 {
 	s32 op;
 
-	if (seat < 0 || seat >= MAX_PLAYERS || g_Vars.playerroles[seat] != PLAYERROLE_BUDDY) {
+	if (seat < 0 || seat >= MAX_SEATS || g_Vars.playerroles[seat] != PLAYERROLE_BUDDY) {
 		return -1;
 	}
 
@@ -54,7 +54,7 @@ s32 tmBuddySeatOperative(s32 seat)
  */
 void tmBuddySettleSeats(void)
 {
-	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+	for (s32 i = 0; i < MAX_SEATS; i++) {
 		tmBuddySeatOperative(i);
 	}
 }

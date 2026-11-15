@@ -187,8 +187,9 @@ struct g_vars {
   /*0x2a8*/ struct player *anti;    // Counter-op; 4-player coopanti: used like
                                     // currentplayer, but for anti
   /*ext*/ struct player *antiplayers[MAX_PLAYERS]; // Counter-op
-  /*ext*/ s32 playerroles[MAX_PLAYERS];
-  /*ext*/ s32 buddyoperative[MAX_PLAYERS]; // fojo: a buddy seat's roster index, -1 = not picked
+  /*ext*/ s32 playerroles[MAX_SEATS];
+  /*ext*/ s32 buddyoperative[MAX_SEATS]; // fojo: a buddy seat's roster index, -1 = not picked
+  /*ext*/ s32 aibuddyoperative[MAX_AIBUDDIES]; // fojo: the roster index aibuddies[i] spawned as, -1 = none
 	/*0x2ac*/ s32 tickmode;
 	/*0x2b0*/ s32 killcount;
 	/*0x2b4*/ u32 knockoutcount;
