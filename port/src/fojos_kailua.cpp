@@ -13,11 +13,6 @@ static char g_ImGuiLuaInput[256];
 static char g_ImGuiLuaResult[512];
 static bool g_ImGuiLuaResultOk = true;
 
-void fojosSetFreeCamQuery(bool (*isOn)(void))
-{
-	g_ImGuiOverlayFreeCamQuery = isOn;
-}
-
 static void imguiOverlayDrawLuaPanel(void)
 {
 	if (!g_LuaAiEnabled) {

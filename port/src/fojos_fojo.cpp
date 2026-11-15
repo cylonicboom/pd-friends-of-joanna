@@ -32,22 +32,6 @@ static f32 g_ImGuiPropHeight = 0.0f;
 static f32 g_ImGuiPropScale = 1.0f;
 static s32 g_ImGuiPropBaseHeight = 0;
 static f32 g_ImGuiPropBaseScale = 1.0f;
-
-void fojosRegisterSettings(void (*readLine)(const char *line), void (*writeAll)(struct ImGuiTextBuffer *out))
-{
-	if (readLine && writeAll && imguiOverlayHookRoom(g_ImGuiOverlaySettingsHookCount, "settings reader")) {
-		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].readLine = readLine;
-		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].writeAll = writeAll;
-		++g_ImGuiOverlaySettingsHookCount;
-	}
-}
-
-void fojosSetPickCatalog(const struct fojosPickCatalog *catalog)
-{
-	if (catalog) {
-		g_ImGuiOverlayPickCatalog = *catalog;
-	}
-}
 static void imguiPropLatch(struct chrdata *chr);
 
 // ---------------------------------------------------------------------------

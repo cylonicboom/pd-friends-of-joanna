@@ -47,21 +47,21 @@ struct prop *g_ImGuiSpawnProp = NULL;     // set: spawn beside it, not in it
 
 static struct imguiOverlaySectionHook g_ImGuiOverlaySections[kFojoMaxHooks];
 static s32 g_ImGuiOverlaySectionCount = 0;
-struct imguiOverlaySettingsHook g_ImGuiOverlaySettingsHooks[kFojoMaxHooks];
-s32 g_ImGuiOverlaySettingsHookCount = 0;
-imguiOverlayVoidFn g_ImGuiOverlayShutdownHooks[kFojoMaxHooks];
-s32 g_ImGuiOverlayShutdownHookCount = 0;
+static struct imguiOverlaySettingsHook g_ImGuiOverlaySettingsHooks[kFojoMaxHooks];
+static s32 g_ImGuiOverlaySettingsHookCount = 0;
+static imguiOverlayVoidFn g_ImGuiOverlayShutdownHooks[kFojoMaxHooks];
+static s32 g_ImGuiOverlayShutdownHookCount = 0;
 static struct imguiOverlayChrActionHook g_ImGuiOverlayChrActions[kFojoMaxHooks];
 static s32 g_ImGuiOverlayChrActionCount = 0;
-imguiOverlayChrFn g_ImGuiOverlayChrFocusHooks[kFojoMaxHooks];
-s32 g_ImGuiOverlayChrFocusHookCount = 0;
-imguiOverlayDropFn g_ImGuiOverlayDropHooks[kFojoMaxHooks];
-s32 g_ImGuiOverlayDropHookCount = 0;
-imguiOverlayNamerFn g_ImGuiOverlayHeadBodyNamer = NULL;
-imguiOverlayNamerFn g_ImGuiOverlayFileNamer = NULL;
-imguiOverlayQueryFn g_ImGuiOverlayFreeCamQuery = NULL;
+static imguiOverlayChrFn g_ImGuiOverlayChrFocusHooks[kFojoMaxHooks];
+static s32 g_ImGuiOverlayChrFocusHookCount = 0;
+static imguiOverlayDropFn g_ImGuiOverlayDropHooks[kFojoMaxHooks];
+static s32 g_ImGuiOverlayDropHookCount = 0;
+static imguiOverlayNamerFn g_ImGuiOverlayHeadBodyNamer = NULL;
+static imguiOverlayNamerFn g_ImGuiOverlayFileNamer = NULL;
+static imguiOverlayQueryFn g_ImGuiOverlayFreeCamQuery = NULL;
 
-bool imguiOverlayHookRoom(s32 count, const char *what)
+static bool imguiOverlayHookRoom(s32 count, const char *what)
 {
 	if (count < kFojoMaxHooks) {
 		return true;
@@ -79,6 +79,22 @@ void fojosRegisterSection(const char *slot, void (*draw)(void))
 	}
 }
 
+void fojosRegisterSettings(void (*readLine)(const char *line), void (*writeAll)(struct ImGuiTextBuffer *out))
+{
+	if (readLine && writeAll && imguiOverlayHookRoom(g_ImGuiOverlaySettingsHookCount, "settings reader")) {
+		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].readLine = readLine;
+		g_ImGuiOverlaySettingsHooks[g_ImGuiOverlaySettingsHookCount].writeAll = writeAll;
+		++g_ImGuiOverlaySettingsHookCount;
+	}
+}
+
+void fojosRegisterShutdown(void (*run)(void))
+{
+	if (run && imguiOverlayHookRoom(g_ImGuiOverlayShutdownHookCount, "shutdown job")) {
+		g_ImGuiOverlayShutdownHooks[g_ImGuiOverlayShutdownHookCount++] = run;
+	}
+}
+
 void fojosRegisterChrAction(const char *label, void (*run)(struct chrdata *chr))
 {
 	if (label && run && imguiOverlayHookRoom(g_ImGuiOverlayChrActionCount, "chr action")) {
@@ -86,6 +102,35 @@ void fojosRegisterChrAction(const char *label, void (*run)(struct chrdata *chr))
 		g_ImGuiOverlayChrActions[g_ImGuiOverlayChrActionCount].run = run;
 		++g_ImGuiOverlayChrActionCount;
 	}
+}
+
+void fojosRegisterChrFocus(void (*focused)(struct chrdata *chr))
+{
+	if (focused && imguiOverlayHookRoom(g_ImGuiOverlayChrFocusHookCount, "chr focus listener")) {
+		g_ImGuiOverlayChrFocusHooks[g_ImGuiOverlayChrFocusHookCount++] = focused;
+	}
+}
+
+void fojosRegisterDropHandler(bool (*take)(const char *path))
+{
+	if (take && imguiOverlayHookRoom(g_ImGuiOverlayDropHookCount, "drop handler")) {
+		g_ImGuiOverlayDropHooks[g_ImGuiOverlayDropHookCount++] = take;
+	}
+}
+
+void fojosSetHeadBodyNamer(const char *(*name)(s32 headbodyindex))
+{
+	g_ImGuiOverlayHeadBodyNamer = name;
+}
+
+void fojosSetFileNamer(const char *(*name)(s32 fileid))
+{
+	g_ImGuiOverlayFileNamer = name;
+}
+
+void fojosSetFreeCamQuery(bool (*isOn)(void))
+{
+	g_ImGuiOverlayFreeCamQuery = isOn;
 }
 
 // draw whatever was registered for this place in a panel, in registration order
@@ -125,11 +170,34 @@ static bool imguiOverlayFreeCam(void)
 
 static void imguiOverlayBringKeyToCurrentWorkspace(const char *key);
 
-struct fojosBarCorpus g_ImGuiOverlayBarCorpora[kFojoMaxHooks];
-s32 g_ImGuiOverlayBarCorpusCount = 0;
-struct fojosPickCatalog g_ImGuiOverlayPickCatalog;
-imguiOverlayPadNamerFn g_ImGuiOverlayPadNamer = NULL;
-imguiOverlayPadNamerFn g_ImGuiOverlayPadSymboler = NULL;
+static struct fojosBarCorpus g_ImGuiOverlayBarCorpora[kFojoMaxHooks];
+static s32 g_ImGuiOverlayBarCorpusCount = 0;
+static struct fojosPickCatalog g_ImGuiOverlayPickCatalog;
+static imguiOverlayPadNamerFn g_ImGuiOverlayPadNamer = NULL;
+static imguiOverlayPadNamerFn g_ImGuiOverlayPadSymboler = NULL;
+
+s32 fojosRegisterBarCorpus(const struct fojosBarCorpus *corpus)
+{
+	if (!corpus || !corpus->sigil || !corpus->search || !corpus->activate
+			|| !imguiOverlayHookRoom(g_ImGuiOverlayBarCorpusCount, "bar corpus")) {
+		return -1;
+	}
+	g_ImGuiOverlayBarCorpora[g_ImGuiOverlayBarCorpusCount] = *corpus;
+	return g_ImGuiOverlayBarCorpusCount++;
+}
+
+void fojosSetPickCatalog(const struct fojosPickCatalog *catalog)
+{
+	if (catalog) {
+		g_ImGuiOverlayPickCatalog = *catalog;
+	}
+}
+
+void fojosSetPadNamer(const char *(*name)(s32 stagenum, s32 padnum), const char *(*symbol)(s32 stagenum, s32 padnum))
+{
+	g_ImGuiOverlayPadNamer = name;
+	g_ImGuiOverlayPadSymboler = symbol;
+}
 
 static s32 imguiOverlayBarCorpusForSigil(char sigil)
 {
@@ -2983,7 +3051,7 @@ static bool imguiOverlayBarNumberHitsProp(struct prop *prop, s32 n)
 	return false;
 }
 
-bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore)
+static bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore)
 {
 	s32 score = 0;
 	s32 run = 0;
@@ -3038,7 +3106,7 @@ bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore)
 	return true;
 }
 
-void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 score,
+static void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 score,
 		const char *label, const char *detail, const struct fojosRef *ref = NULL)
 {
 	s32 slot;
@@ -3135,6 +3203,18 @@ static void imguiOverlayBarSearchPads(const char *q)
 	ctx.kind = kFojoBarPad;
 	ctx.wanted = imguiOverlayBarWantedNumber(q);
 	imguiOverlayForEachPad(imguiOverlayBarPadVisit, &ctx);
+}
+
+void fojosBarEmit(s32 corpus, s32 score, const char *label, const char *detail, const struct fojosRef *ref)
+{
+	if (corpus >= 0 && corpus < g_ImGuiOverlayBarCorpusCount && label) {
+		imguiOverlayBarPush(kFojoBarCorpus, corpus, NULL, score, label, detail, ref);
+	}
+}
+
+bool fojosBarFuzzy(const char *candidate, const char *query, s32 *score)
+{
+	return imguiOverlayBarFuzzy(candidate, query, score);
 }
 
 // ! : one corpus for going places. Pads by name or number (live stage),

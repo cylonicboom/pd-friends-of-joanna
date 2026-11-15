@@ -94,53 +94,6 @@ static char g_ImGuiImportResult[256] = "";
 static bool g_ImGuiImportResultOk = true;
 static bool g_ImGuiReloadStagePending = false;
 
-void fojosRegisterShutdown(void (*run)(void))
-{
-	if (run && imguiOverlayHookRoom(g_ImGuiOverlayShutdownHookCount, "shutdown job")) {
-		g_ImGuiOverlayShutdownHooks[g_ImGuiOverlayShutdownHookCount++] = run;
-	}
-}
-
-void fojosRegisterChrFocus(void (*focused)(struct chrdata *chr))
-{
-	if (focused && imguiOverlayHookRoom(g_ImGuiOverlayChrFocusHookCount, "chr focus listener")) {
-		g_ImGuiOverlayChrFocusHooks[g_ImGuiOverlayChrFocusHookCount++] = focused;
-	}
-}
-
-void fojosRegisterDropHandler(bool (*take)(const char *path))
-{
-	if (take && imguiOverlayHookRoom(g_ImGuiOverlayDropHookCount, "drop handler")) {
-		g_ImGuiOverlayDropHooks[g_ImGuiOverlayDropHookCount++] = take;
-	}
-}
-
-void fojosSetHeadBodyNamer(const char *(*name)(s32 headbodyindex))
-{
-	g_ImGuiOverlayHeadBodyNamer = name;
-}
-
-void fojosSetFileNamer(const char *(*name)(s32 fileid))
-{
-	g_ImGuiOverlayFileNamer = name;
-}
-
-s32 fojosRegisterBarCorpus(const struct fojosBarCorpus *corpus)
-{
-	if (!corpus || !corpus->sigil || !corpus->search || !corpus->activate
-			|| !imguiOverlayHookRoom(g_ImGuiOverlayBarCorpusCount, "bar corpus")) {
-		return -1;
-	}
-	g_ImGuiOverlayBarCorpora[g_ImGuiOverlayBarCorpusCount] = *corpus;
-	return g_ImGuiOverlayBarCorpusCount++;
-}
-
-void fojosSetPadNamer(const char *(*name)(s32 stagenum, s32 padnum), const char *(*symbol)(s32 stagenum, s32 padnum))
-{
-	g_ImGuiOverlayPadNamer = name;
-	g_ImGuiOverlayPadSymboler = symbol;
-}
-
 static bool imguiOverlayHasRomTexture(u16 textureId);
 
 static const char *imguiOverlayFileSourceName(s32 source)
@@ -2066,18 +2019,6 @@ static const struct fojosCommand g_FojosModloaderCommands[] = {
 	{ 170, "Import geometry",          imguiOverlayCmdImport },
 	{ 180, "Reload stage geometry",    imguiOverlayCmdReloadStage },
 };
-
-void fojosBarEmit(s32 corpus, s32 score, const char *label, const char *detail, const struct fojosRef *ref)
-{
-	if (corpus >= 0 && corpus < g_ImGuiOverlayBarCorpusCount && label) {
-		imguiOverlayBarPush(kFojoBarCorpus, corpus, NULL, score, label, detail, ref);
-	}
-}
-
-bool fojosBarFuzzy(const char *candidate, const char *query, s32 *score)
-{
-	return imguiOverlayBarFuzzy(candidate, query, score);
-}
 
 static void fojosModloaderRuntimeStage(void)
 {
