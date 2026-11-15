@@ -264,6 +264,7 @@ void schedStartFrame(OSSched *sc)
 		netConsoleTick();
 		// the intercom: --api-port datagrams, any mode
 		netApiTick();
+		netConsoleRunQueued();
 		// Net.Verify=required: held joins past the timeout are denied
 		netVerifyTick();
 		// the standing list: re-read Captain.StandingFile when the sidecar rewrote it

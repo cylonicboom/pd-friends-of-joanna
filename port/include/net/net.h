@@ -738,11 +738,14 @@ struct netconorigin {
 	s32 kind;
 	s32 fromchat;                              // the line came from a chat box: the '/' is required
 	struct netclient *cl;                      // NETCON_CLIENT: who; replies go to them alone
-	void (*reply)(void *ctx, const char *line); // NETCON_API: where each reply line goes
+	void (*reply)(void *ctx, const char *line); // where each reply line goes; NETCON_API always, others if set
 	void *ctx;
 	s32 ok;                                    // out: 1 ran, 0 refused or unknown
 };
 s32 netConsoleExecFrom(const char *line, struct netconorigin *from);
+// a root line to run from the scheduler, not from where it was typed
+s32 netConsoleQueue(const char *line, void (*reply)(void *ctx, const char *line));
+void netConsoleRunQueued(void);
 s32 netConAllowed(const struct netconorigin *from, const char *verb);
 extern char g_NetConApiAllow[128];    // Api.Allow in pd.ini
 extern char g_NetConClientAllow[128]; // Net.ClientAllow in pd.ini

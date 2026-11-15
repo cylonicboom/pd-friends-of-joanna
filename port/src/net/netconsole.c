@@ -179,8 +179,10 @@ void netConPrintf(const char *fmt, ...)
 	vsnprintf(tmp, sizeof(tmp), fmt, ap);
 	va_end(ap);
 
-	// the intercom gets its replies back on its own channel, never as chat
-	if (s_conFrom && s_conFrom->kind == NETCON_API) {
+	// the intercom gets its replies back on its own channel, never as chat;
+	// so does anything else that brought somewhere to put them (the console
+	// window)
+	if (s_conFrom && (s_conFrom->kind == NETCON_API || s_conFrom->reply)) {
 		if (s_conFrom->reply) {
 			s_conFrom->reply(s_conFrom->ctx, tmp);
 		}
@@ -656,6 +658,49 @@ s32 netConsoleExec(const char *line, s32 fromchat)
 {
 	struct netconorigin from = { NETCON_ROOT, fromchat, NULL, NULL, NULL, 1 };
 	return netConsoleExecFrom(line, &from);
+}
+
+/**
+ * Lines typed somewhere that is not a good place to run them - the console
+ * window is drawn in the middle of a frame's render - wait here and run as
+ * root from the scheduler, beside the intercom's.
+ */
+#define NETCON_QUEUE_MAX 8
+static char s_conQueue[NETCON_QUEUE_MAX][256];
+static void (*s_conQueueReply[NETCON_QUEUE_MAX])(void *ctx, const char *line);
+static s32 s_conQueueNum = 0;
+
+s32 netConsoleQueue(const char *line, void (*reply)(void *ctx, const char *line))
+{
+	if (!line || s_conQueueNum >= NETCON_QUEUE_MAX) {
+		return 0;
+	}
+
+	snprintf(s_conQueue[s_conQueueNum], sizeof(s_conQueue[0]), "%s", line);
+	s_conQueueReply[s_conQueueNum] = reply;
+	s_conQueueNum++;
+	return 1;
+}
+
+void netConsoleRunQueued(void)
+{
+	const s32 num = s_conQueueNum;
+
+	for (s32 i = 0; i < num; i++) {
+		struct netconorigin from = { NETCON_ROOT, 0, NULL, s_conQueueReply[i], NULL, 1 };
+		const s32 taken = netConsoleExecFrom(s_conQueue[i], &from);
+
+		if (s_conQueueReply[i] && (!taken || !from.ok)) {
+			s_conQueueReply[i](NULL, "no such command, or not allowed here - try help");
+		}
+	}
+
+	// a line that queued another while it ran keeps its place for next time
+	for (s32 i = num; i < s_conQueueNum; i++) {
+		memcpy(s_conQueue[i - num], s_conQueue[i], sizeof(s_conQueue[0]));
+		s_conQueueReply[i - num] = s_conQueueReply[i];
+	}
+	s_conQueueNum -= num;
 }
 
 /**
