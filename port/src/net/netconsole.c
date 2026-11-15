@@ -100,6 +100,8 @@ static const struct netconverb s_conVerbs[] = {
 	{ "squad",      0 },           // the issuer's side: health, shield, guns
 	{ "teleport",   CONV_FORWARD }, // the issuer's own player to an anchor
 	{ "order",      CONV_FORWARD }, // a chr's queue: goto <anchor> | wait | release
+	{ "body",       0 },           // netconbody.c: the proportion editor's joint scales
+	{ "view",       0 },           // third | first, the issuer's own camera
 	{ "endmission", CONV_FLOOR },
 	{ "lua",        CONV_FLOOR },
 	{ "quit",       CONV_FLOOR },
@@ -301,6 +303,7 @@ static void netConHelp(void)
 	netConPrintf("captain key [new] | standing [list|reload|add <id|name|principal>|rm <principal>]");
 	netConPrintf("mark <text>  - a marker in the --profdump trace and pd.log");
 	netConPrintf("state [from n] | squad | list rooms|pads|chrs|weapons [from n] | teleport <anchor>");
+	netConPrintf("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | view third|first");
 	netConPrintf("order <chr> goto <anchor> | wait | release | order release all   (anchor: pad|chr|room <n>, pos <x> <y> <z>)");
 }
 
@@ -804,6 +807,10 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 		netConTeleport(arg);
 	} else if (strcmp(cmd, "order") == 0) {
 		netConOrder(arg);
+	} else if (strcmp(cmd, "body") == 0) {
+		netConBody(arg);
+	} else if (strcmp(cmd, "view") == 0) {
+		netConView(arg);
 	} else if (strcmp(cmd, "endmission") == 0) {
 		if (netConInHub()) {
 			netConPrintf("not in a mission");
