@@ -22,6 +22,8 @@ extern "C" const char *bodyShapeJointLabel(s32 mtx);
 extern "C" s32 bodyShapeBake(s32 target);
 extern "C" s32 bodyShapeChrWrite(struct chrdata *chr, char *buf, s32 len);
 extern "C" void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[][3]);
+extern "C" f32 bodyShapeChrStature(struct chrdata *chr);
+extern "C" f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum);
 extern "C" const char *bodyShapeName(s32 headBodyIndex);
 
 static bool g_ImGuiOverlayShowProportions = false;
@@ -902,6 +904,42 @@ static void imguiOverlayDrawProportionsPanel(void)
 					crown, crownus, (s32)(g_ImGuiPropHeight + 0.5f), eyeus);
 			ImGui::TextDisabled("shipped %d cm / %s. 1 unit is about 1 cm.",
 					g_ImGuiPropBaseHeight + headadd, baseus);
+		}
+
+		// What her shape does to all of the above. The fields are the body
+		// row; a shape's leg and spine lengths stand her taller or shorter
+		// than it, and the fit brings her back under the cap.
+		{
+			f32 stature = bodyShapeChrStature(chr);
+			f32 fit = bodyShapeFit(g_ImGuiPropHeight, stature, propheadnum);
+
+			if (stature != 0.0f || fit != 1.0f) {
+				f32 seye = (g_ImGuiPropHeight + stature) * fit;
+				s32 scrown = (s32)(seye + 0.5f) + headadd;
+
+				// the head is not fitted with the body, and a player's crown
+				// is clamped where the fit leaves it a unit over
+				if (isplayer && fit != 1.0f && scrown > cap) {
+					scrown = cap;
+				}
+				char seyeus[24];
+				char scrownus[24];
+
+				imguiOverlayFormatUsHeight(seye, seyeus, sizeof(seyeus));
+				imguiOverlayFormatUsHeight((f32)scrown, scrownus, sizeof(scrownus));
+
+				ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.60f, 1.0f),
+						"in her shape: stands %d cm / %s   (eye %d cm / %s)",
+						scrown, scrownus, (s32)(seye + 0.5f), seyeus);
+
+				if (fit != 1.0f) {
+					ImGui::TextDisabled("legs and spine %+.1f, then drawn at %.3f to stay under %d.",
+							stature, fit, cap);
+				} else {
+					ImGui::TextDisabled("legs and spine %+.1f on the row's %d.",
+							stature, (s32)(g_ImGuiPropHeight + 0.5f) + headadd);
+				}
+			}
 		}
 
 		if (isplayer) {
