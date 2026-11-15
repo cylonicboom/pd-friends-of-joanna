@@ -942,7 +942,9 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 #ifndef PLATFORM_N64
 	// The pelvis. Every other joint is scaled in chrHandleJointPositioned, but
 	// the root's matrix is finished here and never offered to that hook.
-	if (model->unk01 == 1 && model->chr != NULL && model->chr == g_JointScaleChr) {
+	// It is also where a chr's scales for this pass are worked out, so it is
+	// called for every chr that comes this way, shaped or not.
+	if (model->unk01 == 1 && model->chr != NULL) {
 		bodyShapeApplyRoot(model, mtx);
 	}
 #endif
@@ -1714,12 +1716,13 @@ void modelSetMatrices(struct modelrenderdata *renderdata, struct model *model)
 	// unk01 == 1 marks a chr model (chr.c sets it, objs set 0), so the
 	// model->chr union is safe to read. (Kai be46717.)
 	//
-	// The latched chr of the proportion editor takes the C path too: her
-	// pelvis is the root, and the root is only scaled over there.
+	// A chr with a body shape takes the C path too, whether it comes from a
+	// rule or from the proportion editor: her pelvis is the root, and the
+	// root is only scaled over there.
 	if (g_ChaosTPose
 			|| (model->unk01 == 1 && model->chr != NULL
 				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f
-					|| model->chr == g_JointScaleChr))) {
+					|| bodyShapeChrActive(model->chr)))) {
 		modelUpdateMatrices(renderdata, model);
 		return;
 	}

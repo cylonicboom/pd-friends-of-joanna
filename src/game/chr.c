@@ -1815,9 +1815,10 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 		// to be applied while the matrix still expresses the joint's own axes.
 		// It also means every joint is reachable, not just the four named ones
 		// -- bar the root, which never comes through here (see bodyshape.h).
-		if (g_JointScaleChr == g_CurModelChr) {
-			bodyShapeApplyJoint(g_CurModelChr, joint, mtx);
-		}
+		//
+		// bodyShapeApplyJoint only acts on the chr whose root it was just
+		// handed, so for everyone else this is one pointer compare.
+		bodyShapeApplyJoint(g_CurModelChr, joint, mtx);
 #endif
 
 #ifndef PLATFORM_N64

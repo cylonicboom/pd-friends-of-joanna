@@ -6,8 +6,9 @@
 
 #ifndef PLATFORM_N64
 /**
- * Body shape: the latched chr's joints, read off her model, paired left with
- * right and named after the part of the body each one carries.
+ * Body shape: a chr's joints, read off her model, paired left with right and
+ * named after the part of the body each one carries -- and the scales that
+ * apply to them, by who she is and what she is wearing.
  *
  * Three numberings meet on a chr model and they do not agree:
  *
@@ -31,6 +32,15 @@
  * arms widen too. With g_BodyShapeIsolate set a child keeps where its parent's
  * scale put it and drops the stretch, so a group scales its own piece of the
  * body and moves the pieces attached to it without resizing them.
+ *
+ * WHERE A SHAPE COMES FROM. A rule names an operative (by her head), some
+ * bodies, or both, and gives length / width / depth for some groups. For a
+ * chr, the last rule naming only her body corrects the rig, the last rule
+ * naming her is her build, and the two multiply. A rule naming her AND her
+ * body stands in for her general one while she wears it. The proportion
+ * editor's latch (g_JointScaleOverride) multiplies on top of all of it, for
+ * one chr, until it is baked into a rule or reset. Rules come from modconfig
+ * BodyShape blocks and from the console.
  */
 #define BODYGROUP_HEAD      0
 #define BODYGROUP_TORSO     1
@@ -47,6 +57,15 @@
 #define BODYSIDE_LEFT  1
 #define BODYSIDE_RIGHT 2
 
+#define BODYSHAPE_MAX_RULES   96
+#define BODYSHAPE_RULE_BODIES 12
+#define BODYSHAPE_NAME_LEN    64
+
+// which rule a console edit or a bake lands on
+#define BODYSHAPE_TARGET_BODY      0 // her body, whoever wears it
+#define BODYSHAPE_TARGET_OPERATIVE 1 // her, whatever she wears
+#define BODYSHAPE_TARGET_OUTFIT    2 // her, in this body
+
 struct bodyshapejoint {
 	s16 mtx;      // index into g_JointScaleOverride and model->matrices
 	s16 part;     // animation part
@@ -59,11 +78,22 @@ struct bodyshapejoint {
 	u8 root;      // the CHRINFO root, scaled by bodyShapeApplyRoot
 };
 
+struct bodyshaperule {
+	char operative[BODYSHAPE_NAME_LEN];                      // a head name, or "" for anyone
+	char bodies[BODYSHAPE_RULE_BODIES][BODYSHAPE_NAME_LEN];  // body names
+	s32 numbodies;                                           // 0 = whatever she wears
+	u32 setmask;                                             // which groups it states
+	f32 g[BODYGROUP_COUNT][3];                               // length, width, depth
+	s32 modnum;                                              // -1: from the console
+};
+
 extern s32 g_BodyShapeIsolate;
 
+// the latch, for the proportion editor
 s32 bodyShapeLatch(struct chrdata *chr);
 void bodyShapeRelease(void);
 void bodyShapeReset(void);
+void bodyShapeStageReset(void);
 s32 bodyShapeNumJoints(void);
 const struct bodyshapejoint *bodyShapeJoint(s32 i);
 const struct bodyshapejoint *bodyShapeJointByMtx(s32 mtx);
@@ -75,6 +105,22 @@ s32 bodyShapeGroupGet(s32 group, f32 *len, f32 *width, f32 *depth);
 s32 bodyShapeMirrorOf(s32 mtx);
 const char *bodyShapeJointLabel(s32 mtx);
 
+// rules
+void bodyShapeRulesClearMods(void);
+s32 bodyShapeRuleAdd(const struct bodyshaperule *rule);
+s32 bodyShapeNumRules(void);
+const struct bodyshaperule *bodyShapeRuleAt(s32 i);
+s32 bodyShapeRuleEdit(const char *operative, const char *body, s32 group, f32 len, f32 width, f32 depth);
+s32 bodyShapeRuleClear(const char *operative, const char *body);
+s32 bodyShapeRuleFind(const char *operative, const char *body);
+s32 bodyShapeRuleWrite(const struct bodyshaperule *rule, char *buf, s32 len);
+void bodyShapeResolve(s32 bodynum, s32 headnum, f32 out[BODYGROUP_COUNT][3]);
+s32 bodyShapeBake(s32 target);
+s32 bodyShapeChrWrite(struct chrdata *chr, char *buf, s32 len);
+const char *bodyShapeName(s32 headBodyIndex);
+
+// the renderer's side
+s32 bodyShapeChrActive(struct chrdata *chr);
 void bodyShapeApplyJoint(struct chrdata *chr, s32 mtxindex, Mtxf *mtx);
 void bodyShapeApplyRoot(struct model *model, Mtxf *mtx);
 void bodyShapeSnapshot(struct model *model);

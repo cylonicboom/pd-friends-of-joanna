@@ -15,6 +15,7 @@
 #include "game/chaosstate.h"
 #include "game/cheats.h"
 #include "game/chr.h"
+#include "game/bodyshape.h"
 #include "game/chraction.h"
 #include "game/chraicmdlen.h"
 #include "game/credits.h"
@@ -395,7 +396,7 @@ void lvReset(s32 stagenum)
 	g_Vars.aibuddiesspawned = false;
 
 #ifndef PLATFORM_N64
-	g_JointScaleChr = NULL;
+	bodyShapeStageReset();
 #endif
 
 	g_Vars.totalkills = 0;
