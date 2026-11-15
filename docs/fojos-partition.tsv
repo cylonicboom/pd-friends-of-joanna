@@ -1,0 +1,250 @@
+file	function	lines	length	highest layer read	symbols that put it there (first 8 per layer)
+imgui_overlay.cpp	imguiOverlayActionName	106-148	43	pin	
+imgui_overlay.cpp	imguiOverlayPropTypeName	151-163	13	pin	
+imgui_overlay.cpp	imguiOverlayObjTypeName	166-229	64	pin	
+imgui_overlay.cpp	imguiOverlayCoordString	234-240	7	pin	
+imgui_overlay.cpp	imguiOverlayRoomListString	243-253	11	pin	
+imgui_overlay.cpp	imguiOverlayEntityLabel	264-312	49	modloader	modloader:modGetNameForHeadBodyIndex
+imgui_overlay.cpp	imguiOverlayHeadBodyName	315-318	4	modloader	modloader:modGetNameForHeadBodyIndex
+imgui_overlay.cpp	imguiOverlayPropIsCurrent	321-324	4	pin	
+imgui_overlay.cpp	imguiOverlayChrIsCurrent	327-329	3	ext-ini	ext-ini:chrslotIndexOf
+imgui_overlay.cpp	imguiOverlayFocusProp	332-342	11	pin	
+imgui_overlay.cpp	imguiOverlayFocusChr	345-352	8	pin	
+imgui_overlay.cpp	imguiOverlayFocusTextureId	355-362	8	pin	
+imgui_overlay.cpp	imguiOverlayPropJumpLine	365-379	15	pin	
+imgui_overlay.cpp	imguiOverlayChrJumpLine	382-396	15	pin	
+imgui_overlay.cpp	imguiOverlayDescribeProjectile	399-404	6	pin	
+imgui_overlay.cpp	imguiOverlayFlagWord	414-443	30	pin	
+imgui_overlay.cpp	imguiOverlayFlagWord16	446-450	5	pin	
+imgui_overlay.cpp	imguiOverlayFlagWord8	453-457	5	pin	
+imgui_overlay.cpp	imguiOverlayStageSetupKey	466-491	26	modloader	modloader:MOD_FILEID_MOD,MOD_FILEID_RAW,g_ModNum,romdataFileGetSlotName
+imgui_overlay.cpp	imguiOverlayAilistLabel	496-501	6	pin	
+imgui_overlay.cpp	imguiOverlayAilistPicker	504-539	36	pin	
+imgui_overlay.cpp	imguiOverlayNearestPadLine	542-576	35	modloader	modloader:ASSET_DRIVE_PAD,ASSET_OK,assetName,assetPadCount,assetPadUnpack
+imgui_overlay.cpp	imguiOverlayDescribeObj	579-601	23	pin	
+imgui_overlay.cpp	imguiOverlayDescribeWeapon	604-609	6	pin	
+imgui_overlay.cpp	imguiOverlayDescribeHand	612-620	9	pin	
+imgui_overlay.cpp	imguiOverlayPlayerIsCurrent	623-635	13	pin	
+imgui_overlay.cpp	imguiOverlayCanAimInspect	638-647	10	pin	
+imgui_overlay.cpp	imguiOverlayDescribePlayer	650-681	32	pin	
+imgui_overlay.cpp	imguiOverlayDescribeChr	684-749	66	modloader	modloader:aipaused
+imgui_overlay.cpp	imguiOverlayDescribeProp	752-797	46	pin	
+imgui_overlay.cpp	imguiOverlayPropPassesFilters	800-805	6	pin	
+imgui_overlay.cpp	imguiOverlayPropPassesTextFilter	808-830	23	pin	
+imgui_overlay.cpp	imguiOverlayChrPassesTextFilter	833-846	14	pin	
+imgui_overlay.cpp	imguiOverlayDrawEntityContextMenu	856-916	61	pin	
+imgui_overlay.cpp	imguiOverlayDrawPropNode	919-947	29	pin	
+imgui_overlay.cpp	imguiOverlayImportFieldId	950-961	12	modloader	modloader:ASSET_STAGE_BG,ASSET_STAGE_MPSETUP,ASSET_STAGE_PADS,ASSET_STAGE_SETUP,ASSET_STAGE_TILES
+imgui_overlay.cpp	imguiOverlayDrawRuntimePanel	964-1024	61	fojo	modloader:NETMODE_NONE,chraiSetPaused,g_ModNum,g_NetMode | kai-lua:chraiIsPaused,modSpectateIsOn,modSpectateSetOn | fojo:EDITSPAWN_RESERVE,editspawnSetSourceCrosshair,g_EditSpawnSourceCrosshair
+imgui_overlay.cpp	imguiOverlayDrawMemoryPanel	1027-1030	4	pin	
+imgui_overlay.cpp	imguiOverlayDrawStagePanel	1033-1253	221	fojo	modloader:ASSET_DRIVE_PAD,ASSET_OK,MOD_FILEID_MOD,MOD_FILEID_RAW,assetName,assetPadCount,assetPadSymbolName,assetPadUnpack+5 | fojo:g_TilesRenderAllRooms,tilesRenderGetMode,tilesRenderSetMode
+imgui_overlay.cpp	imguiOverlayDrawEntitiesPanel	1256-1389	134	ext-ini	ext-ini:chrslotGet
+imgui_overlay.cpp	imguiOverlayGetSurfaceInfo	1392-1417	26	pin	
+imgui_overlay.cpp	imguiOverlayDrawLookingAtPanel	1420-1459	40	pin	
+imgui_overlay.cpp	imguiOverlayClearTexturePreview	1462-1475	14	pin	
+imgui_overlay.cpp	imguiOverlayClearRenderedPixels	1478-1486	9	pin	
+imgui_overlay.cpp	imguiOverlaySetVisible	1489-1509	21	pin	
+imgui_overlay.cpp	imguiPropLatch	1512-1541	30	port4p	modloader:g_NumHeadsAndBodies | port4p:g_JointScaleOverride
+imgui_overlay.cpp	imguiOverlaySetNextWindowDefaults	1544-1552	9	pin	
+imgui_overlay.cpp	imguiOverlayProjectToWindow	1565-1588	24	pin	
+imgui_overlay.cpp	imguiOverlayCollectPickShapes	1591-1647	57	kai-lua	kai-lua:modSpectateIsOn
+imgui_overlay.cpp	imguiOverlayRegName	1651-1657	7	pin	
+imgui_overlay.cpp	imguiOverlayRegIndex	1660-1666	7	pin	
+imgui_overlay.cpp	imguiOverlayRegIsLive	1669-1687	19	modloader	modloader:assetPadCount
+imgui_overlay.cpp	imguiOverlayRegSetTex	1690-1700	11	pin	
+imgui_overlay.cpp	imguiOverlayRegAnchor	1704-1721	18	modloader	modloader:ASSET_OK,assetPadUnpack
+imgui_overlay.cpp	imguiOverlayRegSetProp	1724-1733	10	pin	
+imgui_overlay.cpp	imguiOverlayRegSetPad	1736-1745	10	modloader	modloader:ASSET_DRIVE_PAD,assetName
+imgui_overlay.cpp	imguiOverlayRegSetRoom	1748-1757	10	pin	
+imgui_overlay.cpp	imguiOverlayRegSetPos	1760-1770	11	pin	
+imgui_overlay.cpp	imguiOverlayRegYank	1774-1778	5	pin	
+imgui_overlay.cpp	imguiOverlayRegLetterForPad	1782-1788	7	pin	
+imgui_overlay.cpp	imguiOverlayRegLetterForProp	1791-1797	7	pin	
+imgui_overlay.cpp	imguiOverlayCollectPadMarks	1800-1857	58	modloader	modloader:ASSET_DRIVE_PAD,ASSET_OK,assetPadCount,assetPadUnpack
+imgui_overlay.cpp	imguiOverlayPickPadAtMouse	1860-1887	28	pin	
+imgui_overlay.cpp	imguiOverlayDrawWorldMarkers	1892-1954	63	modloader	modloader:ASSET_DRIVE_PAD,assetName
+imgui_overlay.cpp	imguiOverlayPickPropAtMouse	1961-1991	31	pin	
+imgui_overlay.cpp	imguiOverlayPickTexLabelAtMouse	1996-2020	25	modloader	modloader:gfx_texlabels_collect
+imgui_overlay.cpp	imguiOverlayProbeModelFileTexture	2023-2032	10	modloader	modloader:G_TEXTYPE_NONE,gfx_get_debug_texture,gfx_get_debug_texture_count
+imgui_overlay.cpp	imguiOverlayLatchPropEverywhere	2038-2056	19	pin	
+imgui_overlay.cpp	fojosRegisterWindow	2064-2080	17	pin	
+imgui_overlay.cpp	imguiOverlayDevModeOn	2109-2111	3	pin	
+imgui_overlay.cpp	imguiOverlayWindowAvailable	2114-2116	3	pin	
+imgui_overlay.cpp	imguiOverlayApplyUiScale	2124-2134	11	pin	
+imgui_overlay.cpp	imguiOverlayRescaleWindowGeometry	2146-2173	28	pin	
+imgui_overlay.cpp	imguiOverlayUiScaleClamp	2176-2181	6	pin	
+imgui_overlay.cpp	imguiOverlaySetUiScale	2184-2203	20	pin	
+imgui_overlay.cpp	imguiOverlayStepUiScale	2215-2223	9	pin	
+imgui_overlay.cpp	imguiOverlayWindowOnThisFloor	2226-2234	9	pin	
+imgui_overlay.cpp	imguiOverlayBringToCurrentWorkspace	2242-2248	7	pin	
+imgui_overlay.cpp	imguiOverlayBringFlagToCurrentWorkspace	2251-2258	8	pin	
+imgui_overlay.cpp	imguiOverlayCollapsedTitleWidth	2261-2265	5	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedColumnWidth	2275-2286	12	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedSlotPos	2289-2304	16	pin	
+imgui_overlay.cpp	imguiOverlayFirstOpenGeometry	2314-2361	48	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedSlot	2364-2372	9	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedVisibleSlot	2380-2398	19	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedPush	2401-2405	5	pin	
+imgui_overlay.cpp	imguiOverlayMinimisedErase	2408-2420	13	pin	
+imgui_overlay.cpp	imguiOverlayBeginWindow	2433-2504	72	pin	
+imgui_overlay.cpp	imguiOverlayWindowLabel	2509-2511	3	pin	
+imgui_overlay.cpp	imguiOverlayApplyWindowGates	2516-2523	8	pin	
+imgui_overlay.cpp	imguiOverlaySettingsReadOpen	2526-2528	3	pin	
+imgui_overlay.cpp	imguiOverlaySettingsReadLine	2531-2635	105	fojo	modloader:g_BgRenderEnabled | fojo:g_TilesRenderAllRooms,tilesRenderSetMode
+imgui_overlay.cpp	imguiOverlaySettingsWriteAll	2638-2666	29	fojo	modloader:g_BgRenderEnabled | fojo:g_TilesRenderAllRooms,tilesRenderGetMode
+imgui_overlay.cpp	imguiOverlayGetWindowState	2674-2684	11	pin	
+imgui_overlay.cpp	imguiOverlayGeometryFingerprint	2692-2709	18	pin	
+imgui_overlay.cpp	imguiOverlaySaveWindowState	2712-2715	4	pin	
+imgui_overlay.cpp	imguiOverlayDrawWindowContextMenu	2722-2782	61	pin	
+imgui_overlay.cpp	imguiOverlayCmdFloor1	2794-2794	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdFloor2	2795-2795	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdFloor3	2796-2796	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdFloor4	2797-2797	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdCloseAll	2800-2804	5	pin	
+imgui_overlay.cpp	imguiOverlayCmdResetPositions	2807-2816	10	pin	
+imgui_overlay.cpp	imguiOverlayCmdRenderBg	2817-2817	1	modloader	modloader:g_BgRenderEnabled
+imgui_overlay.cpp	imguiOverlayCmdHide	2818-2818	1	pin	
+imgui_overlay.cpp	imguiOverlayVerbTeleport	2826-2832	7	pin	
+imgui_overlay.cpp	imguiOverlayQueueSpawn	2837-2845	9	pin	
+imgui_overlay.cpp	imguiOverlayCmdYankPos	2849-2856	8	pin	
+imgui_overlay.cpp	imguiOverlayCmdShowProps	2857-2857	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdShowPads	2858-2858	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdShowPadsAll	2859-2859	1	pin	
+imgui_overlay.cpp	imguiOverlayCmdPauseAi	2861-2861	1	modloader	modloader:chraiSetPaused
+imgui_overlay.cpp	imguiOverlayCmdResumeAi	2862-2862	1	modloader	modloader:chraiSetPaused
+imgui_overlay.cpp	fojosRegisterCommand	2868-2884	17	pin	
+imgui_overlay.cpp	imguiOverlayBarLower	2904-2906	3	pin	
+imgui_overlay.cpp	imguiOverlayBarQueryNumber	2922-2931	10	pin	
+imgui_overlay.cpp	imguiOverlayBarNumberHitsProp	2935-2946	12	pin	
+imgui_overlay.cpp	imguiOverlayBarFuzzy	2949-3001	53	pin	
+imgui_overlay.cpp	imguiOverlayBarPush	3005-3047	43	pin	
+imgui_overlay.cpp	imguiOverlayBarOwnerLabel	3050-3052	3	modloader	modloader:ASSET_OWNER_VANILLA,g_ModNames
+imgui_overlay.cpp	imguiOverlayBarAssetVisit	3058-3105	48	modloader	modloader:ASSET_OK,ASSET_OWNER_VANILLA,assetPadUnpack
+imgui_overlay.cpp	imguiOverlayBarSearchAssets	3108-3124	17	modloader	modloader:assetEnumerate
+imgui_overlay.cpp	imguiOverlayBarTeleportPadVisit	3131-3161	31	modloader	modloader:ASSET_DRIVE_PAD,ASSET_OK,assetPadUnpack
+imgui_overlay.cpp	imguiOverlayBarSearchTeleport	3164-3246	83	modloader	ext-ini:chrslotGet | modloader:ASSET_DRIVE_PAD,assetEnumerate
+imgui_overlay.cpp	imguiOverlayBarSearchAnchor	3250-3285	36	pin	
+imgui_overlay.cpp	imguiOverlayBarSearchPick	3290-3319	30	pin	
+imgui_overlay.cpp	imguiOverlayBarSearchRegisters	3324-3364	41	pin	
+imgui_overlay.cpp	imguiOverlayBarSearch	3367-3555	189	fojo	ext-ini:chrslotGet | fojo:g_EditSpawnSourceCrosshair
+imgui_overlay.cpp	imguiOverlayRegFromHit	3559-3596	38	modloader	modloader:ASSET_DRIVE_PAD
+imgui_overlay.cpp	imguiOverlayBarActivate	3599-3792	194	modloader	modloader:ASSET_DRIVE_FILE,ASSET_DRIVE_PAD,ASSET_DRIVE_STAGE,ASSET_DRIVE_TEX,assetFormat
+imgui_overlay.cpp	imguiOverlayDrawAwesomeBar	3795-3948	154	pin	
+imgui_overlay.cpp	imguiOverlayOpenAwesomeBar	3951-3959	9	pin	
+imgui_overlay.cpp	imguiOverlayDrawWindowMenu	3962-4027	66	pin	
+imgui_overlay.cpp	fojosRegisterAfterRender	4033-4042	10	pin	
+imgui_overlay.cpp	imguiOverlayRegisterBuiltins	4047-4068	22	pin	
+imgui_overlay.cpp	imguiOverlayLogRegistry	4072-4083	12	pin	
+imgui_overlay.cpp	imguiOverlayInit	4086-4122	37	modloader	modloader:fsGetSaveDir
+imgui_overlay.cpp	imguiOverlayShutdown	4125-4143	19	modloader	modloader:gfx_forget_debug_texture_data,gfx_submit_debug_texture_gdl,modeldefEditorWorkspaceUnload
+imgui_overlay.cpp	imguiOverlayProcessEvent	4146-4192	47	pin	
+imgui_overlay.cpp	imguiOverlayStartFrame	4195-4203	9	pin	
+imgui_overlay.cpp	imguiOverlayApplyFirstOpenDefaults	4219-4247	29	pin	
+imgui_overlay.cpp	imguiOverlayRender	4250-4423	174	modloader	modloader:gfx_texlabels_collect
+imgui_overlay.cpp	imguiOverlayCapturesKeyboard	4426-4428	3	pin	
+imgui_overlay.cpp	imguiOverlayCapturesMouse	4431-4433	3	pin	
+fojos_extini.cpp	imguiOverlayCyclesToMs	17-19	3	pin	
+fojos_extini.cpp	imguiOverlayProfileSpanMs	23-30	8	fojo	fojo:markermask
+fojos_extini.cpp	imguiOverlayDrawProfilerGraph	33-63	31	pin	
+fojos_extini.cpp	imguiOverlayAddProfilerTopRow	66-80	15	pin	
+fojos_extini.cpp	imguiOverlayDrawProfilerPanel	83-299	217	fojo	ext-ini:PROF_SEATS,PROF_SEAT_NONE,PROF_ZONE_COUNT,g_ProfOn,profDumpPath,profLastFrame,profTicksPerSecond,profZoneName | fojo:PROFILE_HISTORY_LEN,PROFILE_MARKER_SLOT_COUNT,PROFILE_SLOT_AUDIOFRAME_END,PROFILE_SLOT_AUDIOFRAME_START,PROFILE_SLOT_MAINTICK_END,PROFILE_SLOT_MAINTICK_START,PROFILE_SLOT_RDP_END,PROFILE_SLOT_RDP_START+7
+fojos_extini.cpp	imguiOverlaySlotCell	302-314	13	pin	
+fojos_extini.cpp	imguiOverlayDrawSavesPanel	317-536	220	modloader	ext-ini:CONFIG_MAX_PROFILES,configindex,g_ExtendedProfiles,g_NumProfiles,mpProfileDebugPropCount,mpProfileDebugPropIsS32,mpProfileDebugPropName,mpProfileDebugSlug+5 | modloader:modBodySlotForHash,modBodySlotName,modHeadSlotForHash,modHeadSlotName
+fojos_extini.cpp	imguiOverlayRunSaveRequests	539-602	64	ext-ini	ext-ini:iniProcessPendingProfiles,mpProfileFlushSlotHashes,saveQueueFlush
+fojos_extini.cpp	fojosExtIniRegister	616-624	9	pin	
+fojos_modloader.cpp	imguiOverlayFileSourceName	67-75	9	pin	
+fojos_modloader.cpp	imguiOverlayImportGuessKind	88-100	13	modloader	modloader:ASSET_STAGE_BG,ASSET_STAGE_MPSETUP,ASSET_STAGE_PADS,ASSET_STAGE_SETUP,ASSET_STAGE_TILES
+fojos_modloader.cpp	imguiOverlayImportDest	105-126	22	modloader	modloader:MOD_FILEID_MOD,MOD_FILEID_RAW,g_ModNum,g_NumModDirs,romdataFileGetSlotName
+fojos_modloader.cpp	imguiOverlayImportMkdirs	129-139	11	pin	
+fojos_modloader.cpp	imguiOverlayImportRun	142-213	72	pin	
+fojos_modloader.cpp	imguiOverlayDrawImportPanel	216-250	35	pin	
+fojos_modloader.cpp	imguiOverlayDrawAssetsPanel	253-330	78	modloader	modloader:configuredSource,fsGetBaseDir,fsGetSaveDir,g_ModNum,g_NumModDirs,romdataGetFileSlotCount,romdataGetFileSlotInfo
+fojos_modloader.cpp	imguiOverlayIsModelSlotName	333-341	9	pin	
+fojos_modloader.cpp	imguiOverlayModelTextureDirName	344-355	12	pin	
+fojos_modloader.cpp	imguiOverlayCountModelTextureFiles	358-382	25	modloader	modloader:g_NumModDirs,romdataGetFileSlotInfo
+fojos_modloader.cpp	imguiOverlayAddModelTextureId	385-392	8	pin	
+fojos_modloader.cpp	imguiOverlayMergeWorkspaceTextureIds	395-404	10	modloader	modloader:modTexMapReverseLookup,modeldefEditorWorkspaceGetInfo,modeldefEditorWorkspaceGetTextureInfo,texturecount,textureid
+fojos_modloader.cpp	imguiOverlayGetWorkspaceTextureInfo	407-414	8	modloader	modloader:modeldefEditorWorkspaceGetInfo,modeldefEditorWorkspaceGetTextureInfo,texturecount,textureid
+fojos_modloader.cpp	imguiOverlayEncodeFileId	426-428	3	modloader	modloader:MOD_FILEID_MAKE,MOD_FILEID_RAW
+fojos_modloader.cpp	imguiOverlayScanModelTextureIds	431-445	15	modloader	modloader:modeldefInspectTextureUsage,textureid
+fojos_modloader.cpp	imguiOverlayDrawModelTextureFiles	448-606	159	modloader	modloader:configuredSource,decodedsize,extTexGetDimensions,extTexGetOwnerMod,extTexModelGetTextureCount,extTexModelGetTextureInfo,extTexModelHasEntryForTexid,g_NumModDirs+6
+fojos_modloader.cpp	imguiOverlayDrawTextureModelSearch	609-700	92	modloader	modloader:extTexModelGetTextureCount,g_ModNum,g_NumModDirs,romdataGetFileSlotInfo
+fojos_modloader.cpp	imguiOverlayLoadTexturePreview	703-734	32	modloader	modloader:extTexModelLoadPixels
+fojos_modloader.cpp	imguiOverlayDrawTexturePreview	737-784	48	pin	
+fojos_modloader.cpp	imguiOverlayFindRenderedTexture	788-813	26	modloader	modloader:gfx_get_debug_texture,gfx_get_debug_texture_count
+fojos_modloader.cpp	imguiOverlayTextureFormatName	816-833	18	pin	
+fojos_modloader.cpp	imguiOverlayHasRomTexture	836-839	4	pin	
+fojos_modloader.cpp	imguiOverlayCaptureRenderedPixels	842-866	25	pin	
+fojos_modloader.cpp	imguiOverlayPinRenderedReference	870-880	11	pin	
+fojos_modloader.cpp	imguiOverlayCompareNativeTextures	883-907	25	pin	
+fojos_modloader.cpp	imguiOverlayWritePngChunk	910-924	15	modloader	modloader:Z_NULL
+fojos_modloader.cpp	imguiOverlayWriteRgbaPng	927-958	32	modloader	modloader:Z_BEST_COMPRESSION
+fojos_modloader.cpp	imguiOverlayExportTexturePng	962-987	26	modloader	modloader:fsGetSaveDir
+fojos_modloader.cpp	imguiOverlayCompareTexturePixels	990-1022	33	pin	
+fojos_modloader.cpp	imguiOverlayRequestEngineTexture	1026-1091	66	fojo	modloader:decodedsize,g_NumModDirs,gfx_forget_debug_texture_data,gfx_submit_debug_texture_gdl,modeldefEditorWorkspaceFindTexture,modeldefEditorWorkspaceGetInfo,numcolors,texScopePop+1 | fojo:texBuildDebugLoadGdl
+fojos_modloader.cpp	imguiOverlayDrawModelWorkspace	1094-1133	40	modloader	modloader:MOD_FILEID_MOD,MOD_FILEID_RAW,gfx_forget_debug_texture_data,gfx_submit_debug_texture_gdl,modelcapacity,modeldefEditorWorkspaceGetInfo,modeldefEditorWorkspaceLoad,modeldefEditorWorkspaceUnload+4
+fojos_modloader.cpp	imguiOverlayDrawWorkspacePalette	1136-1185	50	modloader	modloader:duplicateof,modeldefEditorWorkspaceGetPalette,rawvalue,usagecount
+fojos_modloader.cpp	imguiOverlayDrawWorkspaceLods	1188-1224	37	modloader	modloader:decodedoffset,decodedsize,modeldefEditorWorkspaceGetTextureLods,tmemunits
+fojos_modloader.cpp	imguiOverlayDiagnosticRow	1227-1235	9	pin	
+fojos_modloader.cpp	imguiOverlayDrawTextureRoutingDiagnostics	1239-1322	84	modloader	modloader:attemptCount,configuredSource,extTexModelHasEntryForTexid,gfx_get_submitted_debug_texture,modTextureResolveFileDetailed,modeldefEditorWorkspaceFindTexture,modeldefEditorWorkspaceGetInfo,resolvedLocalId+1
+fojos_modloader.cpp	imguiOverlayWrapTextureCoord	1325-1329	5	pin	
+fojos_modloader.cpp	imguiOverlayDrawTextureUvOverlay	1333-1365	33	modloader	modloader:listtype
+fojos_modloader.cpp	imguiOverlayScanTextureUsage	1369-1379	11	modloader	modloader:modeldefInspectTextureUsage
+fojos_modloader.cpp	imguiOverlayDrawRenderedTexturePreview	1383-1611	229	modloader	modloader:gfx_get_submitted_debug_texture,romdataFileGetSlotName
+fojos_modloader.cpp	imguiOverlayDrawTextureUsage	1614-1677	64	modloader	modloader:commandindex,listtype,maxS,maxT,minS,minT,nodeoffset,textureid+1
+fojos_modloader.cpp	imguiOverlayModelTextureIds	1684-1710	27	modloader	modloader:MOD_FILEID_MOD,MOD_FILEID_RAW,extTexModelHasEntryForTexid,modTexMapLookup,modeldefInspectTextureUsage,textureid
+fojos_modloader.cpp	imguiOverlayProbeModelTexture	1720-1750	31	modloader	modloader:MOD_FILEID_MOD,MOD_FILEID_RAW,g_ModNum,gfx_get_submitted_debug_texture,modTextureResolveFile
+fojos_modloader.cpp	imguiOverlayDrawTexturesPanel	1753-1887	135	modloader	modloader:extTexGetDimensions,extTexGetOwnerMod,extTexModelHasEntryForTexid,g_TexCurrentModelFileNum,g_TexModNum,gfx_forget_debug_texture_data,gfx_submit_debug_texture_gdl,modTexMapGetCount+5
+fojos_modloader.cpp	imguiOverlayDrawSkinMatchPanel	1892-1902	11	pin	
+fojos_modloader.cpp	fojosModloaderRegister	1924-1931	8	pin	
+fojos_port4p.cpp	imguiOverlayKbmGive	16-24	9	port4p	ext-ini:saveQueueMarkConfig | port4p:inputKbmPlayer,inputKbmSetSaved
+fojos_port4p.cpp	imguiOverlayDrawPlayersPanel	27-196	170	port4p	modloader:isteam | port4p:hotjoinAvailable,hotjoinFreeSlot,hotjoinInvalidateProfiles,hotjoinLastMessage,hotjoinLastSlot,hotjoinProfileCount,hotjoinProfileInfo,inputKbmGetSaved+1
+fojos_port4p.cpp	imguiOverlayCmdDropLastPlayer	204-204	1	pin	
+fojos_port4p.cpp	imguiOverlayCmdAddPlayer	206-210	5	pin	
+fojos_port4p.cpp	imguiOverlayCmdKbmNext	216-225	10	port4p	port4p:inputKbmPlayer
+fojos_port4p.cpp	imguiOverlayCmdKbm1	226-226	1	pin	
+fojos_port4p.cpp	imguiOverlayCmdKbm2	227-227	1	pin	
+fojos_port4p.cpp	imguiOverlayCmdKbm3	228-228	1	pin	
+fojos_port4p.cpp	imguiOverlayCmdKbm4	229-229	1	pin	
+fojos_port4p.cpp	fojosPort4pRegister	243-250	8	pin	
+fojos_kailua.cpp	imguiOverlayDrawLuaPanel	17-88	72	kai-lua	modloader:g_LuaAiEnabled | kai-lua:g_LuaShowFps,g_LuaShowMem,luaMenuCount,luaaiGetState
+fojos_kailua.cpp	imguiOverlayRunLuaRequests	93-108	16	kai-lua	kai-lua:luaMenusRunString,luaaiReload
+fojos_kailua.cpp	imguiOverlayCmdReloadLua	114-114	1	pin	
+fojos_kailua.cpp	imguiOverlayCmdNoclip	118-118	1	kai-lua	kai-lua:modSpectateIsOn,modSpectateSetOn
+fojos_kailua.cpp	imguiOverlayCmdTeleport	119-119	1	pin	
+fojos_kailua.cpp	fojosKaiLuaRegister	129-137	9	pin	
+fojos_net.cpp	fojosNetRegister	14-18	5	pin	
+fojos_fojo.cpp	imguiOverlayReloadStage	20-34	15	modloader	modloader:ASSET_STAGE_FIELD_COUNT
+fojos_fojo.cpp	imguiPropRelease	53-57	5	port4p	port4p:g_JointScaleChr
+fojos_fojo.cpp	imguiPropLatchIsLive	69-73	5	pin	
+fojos_fojo.cpp	imguiPropChrIsPlayer	76-80	5	pin	
+fojos_fojo.cpp	imguiPropCountSharingBody	83-97	15	ext-ini	ext-ini:chrslotGet
+fojos_fojo.cpp	imguiPropJointCount	100-108	9	pin	
+fojos_fojo.cpp	imguiPropJointMirror	111-123	13	pin	
+fojos_fojo.cpp	imguiPropApplyLive	126-153	28	net	modloader:g_NumHeadsAndBodies | port4p:g_JointScaleChr | net:playerSetHeight
+fojos_fojo.cpp	imguiOverlayStanceKnob	170-176	7	pin	
+fojos_fojo.cpp	imguiOverlayDrawStancePanel	179-436	258	fojo	modloader:oneshotanim | net:splitmask | fojo:g_AimStanceSpeed,g_AnimSplitLowerMask,g_BodyFadeFloor,g_BodyFadeStart,g_BuildCrouchMix,g_BuildSpeedEnabled,g_BuildSpeedRef,g_FlinchBusy+18
+fojos_fojo.cpp	imguiPropHitPartName	447-472	26	pin	
+fojos_fojo.cpp	imguiPropCollectParts	486-545	60	pin	
+fojos_fojo.cpp	imguiOverlayFormatUsHeight	548-560	13	pin	
+fojos_fojo.cpp	imguiOverlayDrawProportionsPanel	563-1385	823	port4p	ext-ini:chrslotGet | modloader:g_NumHeadsAndBodies | port4p:g_JointScaleOverride
+fojos_fojo.cpp	imguiOverlayTrackTypeName	1388-1398	11	pin	
+fojos_fojo.cpp	imguiOverlayDrawAudioPanel	1401-1738	338	fojo	fojo:acmdlen,attick,ducked,g_MusicMenuVolumeDivisor,g_SndCueBeatsPerBar,g_SndCueEnabled,g_SndCueHoldTicks,g_SndCueMaskDucked+32
+fojos_fojo.cpp	imguiOverlayDrawPauseBlurPanel	1741-1831	91	fojo	port4p:blurdose | fojo:expf,g_BlurDoseEnabled,g_BlurDoseFullSecs,g_BlurDoseK,stanceTuningReset
+fojos_fojo.cpp	imguiOverlayRgbaToFloat	1835-1840	6	pin	
+fojos_fojo.cpp	imguiOverlayFloatToRgba	1843-1852	10	pin	
+fojos_fojo.cpp	imguiOverlayMenuBgColour	1855-1876	22	pin	
+fojos_fojo.cpp	imguiOverlayMenuBgHaze	1880-1923	44	pin	
+fojos_fojo.cpp	imguiOverlayDrawMenuBgPanel	1926-2043	118	fojo	ext-ini:saveQueueMarkConfig | fojo:MENUBG_MAX_GLOWS,MENUBG_SUCCESS_SLOW,g_MenuBgGlowShare,g_MenuBgSlowStars,g_MenuBgSlowStarsDefaults,hazebottom,hazebottominset,hazetop+5
+fojos_fojo.cpp	imguiOverlayRunPlayerRequests	2051-2109	59	kai-lua	port4p:hotjoinAddPlayer,hotjoinAvailable,hotjoinDropLastPlayer | kai-lua:modSpectateTeleport,modSpectateTeleportNear
+fojos_fojo.cpp	imguiOverlayDrawSwayPanel	2124-2290	167	fojo	ext-ini:hipsway,reticlewander,saveQueueMarkConfig | fojo:g_CodLeanRoll,g_CodSlide,g_GunFollowCurve,g_GunFollowFar,g_GunFollowGap,g_GunFollowNear,g_HipSwayPhase,g_HipSwayRoll+11
+fojos_fojo.cpp	imguiOverlayCrosshairKnob	2301-2309	9	pin	
+fojos_fojo.cpp	imguiOverlayDrawCrosshairPanel	2312-2404	93	fojo	modloader:skew | fojo:alphamul,editspawnSetSourceCrosshair,g_EditSpawnSourceCrosshair,g_SourceXhair,normaldist,sourceXhairChanged,sourceXhairDrawDist,sourceXhairLive+3
+fojos_fojo.cpp	imguiOverlayCmdShowTiles	2418-2418	1	fojo	fojo:tilesRenderGetMode,tilesRenderSetMode
+fojos_fojo.cpp	imguiOverlayCmdShowTilesAll	2419-2419	1	fojo	fojo:g_TilesRenderAllRooms
+fojos_fojo.cpp	imguiOverlayVerbSpawn	2421-2425	5	pin	
+fojos_fojo.cpp	imguiOverlayCmdSpawn	2426-2426	1	pin	
+fojos_fojo.cpp	imguiOverlayCmdUndoSpawn	2427-2427	1	pin	
+fojos_fojo.cpp	imguiOverlayCmdClearSpawns	2428-2428	1	pin	
+fojos_fojo.cpp	imguiOverlayCmdSourceCrosshair	2430-2433	4	fojo	fojo:editspawnSetSourceCrosshair,g_EditSpawnSourceCrosshair
+fojos_fojo.cpp	fojosFojoRegister	2452-2461	10	pin	

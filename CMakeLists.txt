@@ -256,6 +256,12 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       "${CMAKE_SOURCE_DIR}/port/src/imgui_extoptions.cpp"
       "${CMAKE_SOURCE_DIR}/port/src/imgui_profiles.cpp"
       "${CMAKE_SOURCE_DIR}/port/src/imgui_netplay.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_extini.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_modloader.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_port4p.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_kailua.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_net.cpp"
+      "${CMAKE_SOURCE_DIR}/port/src/fojos_fojo.cpp"
       PROPERTIES COMPILE_OPTIONS "-fpermissive")
   else()
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-changes-meaning>)
