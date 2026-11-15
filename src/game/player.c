@@ -8450,6 +8450,42 @@ void playerChooseThirdPersonAnimation(struct chrdata *chr, s32 crouchpos, f32 sp
 			}
 
 			speed *= row->speed;
+
+#ifndef PLATFORM_N64
+			// A shaped body's step is not the stock body's, and this walk is
+			// played at a rate chosen for the stock one. Slow it by her
+			// stride so each step covers what her legs do; and a player whose
+			// shape moved her eyes also walks at a different speed (bwalk
+			// scales it by eye height), so quicken it by that.
+			if (turnspeed >= 0.05f) {
+				f32 stride = bodyShapeChrStride(chr);
+
+				if (stride != 1.0f) {
+					f32 cadence = 1.0f / stride;
+
+					if (chr->prop->type == PROPTYPE_PLAYER && chr->bodynum >= 0 && chr->bodynum < g_NumHeadsAndBodies) {
+						struct player *player = g_Vars.players[playermgrGetPlayerNumByProp(chr->prop)];
+						f32 stock = ((f32)g_HeadsAndBodies[chr->bodynum].height - 159.0f) / 353.33331298828f + 1.0f;
+						f32 now = ((f32)player->vv_eyeheight - 159.0f) / 353.33331298828f + 1.0f;
+
+						if (stock > 0.0f && now > 0.0f) {
+							cadence *= now / stock;
+						}
+					}
+
+					if (cadence < 0.5f) {
+						cadence = 0.5f;
+					}
+
+					if (cadence > 2.0f) {
+						cadence = 2.0f;
+					}
+
+					speed *= cadence;
+				}
+			}
+#endif
+
 			startframe = row->startframe;
 			endframe = row->endframe;
 		}

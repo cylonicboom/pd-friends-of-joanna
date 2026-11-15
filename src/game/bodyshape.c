@@ -86,11 +86,16 @@ struct bodyshapelift {
 	f32 lift;  // applied this pass
 	f32 next;  // measured this pass
 	bool have;
+	f32 stride;   // her legs against the stock body's, fit included
+	bool strided; // her animscale was set from it and wants putting back
 };
 
 #define BODYSHAPE_LIFT_CACHE 24
 
 static struct bodyshapelift s_Lifts[BODYSHAPE_LIFT_CACHE];
+
+// how many models have had their animscale set from a stride
+static s32 s_NumStrided = 0;
 
 static struct {
 	struct model *model;
@@ -199,7 +204,10 @@ void bodyShapeStageReset(void)
 
 	for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
 		s_Lifts[i].model = NULL;
+		s_Lifts[i].strided = false;
 	}
+
+	s_NumStrided = 0;
 
 	s_Cur.model = NULL;
 	s_Cur.manual = false;
@@ -1091,6 +1099,32 @@ s32 bodyShapeChrActive(struct chrdata *chr)
 }
 
 /**
+ * A chr's model has no shape now. If it had one, its animscale still carries
+ * that shape's stride: put the body row's back.
+ */
+static void bodyShapeUnstride(struct model *model)
+{
+	if (s_NumStrided <= 0) {
+		return;
+	}
+
+	for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
+		struct bodyshapelift *e = &s_Lifts[i];
+
+		if (e->model == model && e->strided) {
+			if (model->anim && model->chr->bodynum >= 0 && model->chr->bodynum < g_NumHeadsAndBodies) {
+				model->anim->animscale = g_HeadsAndBodies[model->chr->bodynum].animscale;
+			}
+
+			e->strided = false;
+			e->stride = 1.0f;
+			s_NumStrided--;
+			return;
+		}
+	}
+}
+
+/**
  * The same question for any model: a chr's, or one bodyShapeBeginModel was
  * just told about.
  */
@@ -1100,7 +1134,17 @@ s32 bodyShapeModelActive(struct model *model)
 		return true;
 	}
 
-	return model->unk01 == 1 && bodyShapeChrActive(model->chr);
+	if (model->unk01 != 1 || model->chr == NULL) {
+		return false;
+	}
+
+	if (bodyShapeChrActive(model->chr)) {
+		return true;
+	}
+
+	bodyShapeUnstride(model);
+
+	return false;
 }
 
 /**
@@ -1185,6 +1229,37 @@ static f32 bodyShapeStatureUnits(const struct bodyshapemap *map, f32 total[MAX_J
 }
 
 /**
+ * How long a set of scales makes a leg against the stock one: hip to ankle,
+ * the thigh's and the shin's rest-pose lengths each times its length scale.
+ * A step covers ground in proportion to the leg that takes it, so this is
+ * what her stride is of the stock body's.
+ */
+static f32 bodyShapeLegRatio(const struct bodyshapemap *map, f32 total[MAX_JOINT_OVERRIDES][3])
+{
+	f32 stock = 0.0f;
+	f32 shaped = 0.0f;
+
+	for (s32 i = 0; i < map->num; i++) {
+		const struct bodyshapejoint *c = &map->joints[i];
+		const struct bodyshapejoint *p;
+
+		if (c->side == BODYSIDE_RIGHT || c->parent < 0 || c->parent >= MAX_JOINT_OVERRIDES
+				|| map->bymtx[c->parent] < 0) {
+			continue;
+		}
+
+		p = &map->joints[map->bymtx[c->parent]];
+
+		if (p->group == BODYGROUP_THIGHS || p->group == BODYGROUP_SHINS) {
+			stock += c->reach;
+			shaped += c->reach * total[p->mtx][p->lenaxis];
+		}
+	}
+
+	return stock > 0.0f ? shaped / stock : 1.0f;
+}
+
+/**
  * The uniform scale that keeps a shaped body under the game's height cap.
  *
  * The engine stops any player's collision top at Mr Blonde's crown, the
@@ -1225,11 +1300,20 @@ static struct bodyshapelift *bodyShapeLiftFor(struct model *model)
 		}
 	}
 
+	// An entry that still owes a model its animscale back is being reused
+	// for another. That model may be gone, so it is not touched; if it is
+	// not, it keeps the stride until its body is rebuilt.
+	if (oldest->model && oldest->strided && s_NumStrided > 0) {
+		s_NumStrided--;
+	}
+
 	oldest->model = model;
 	oldest->frame = -1;
 	oldest->lift = 0.0f;
 	oldest->next = 0.0f;
 	oldest->have = false;
+	oldest->stride = 1.0f;
+	oldest->strided = false;
 
 	return oldest;
 }
@@ -1448,7 +1532,14 @@ void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx)
 	f32 len;
 
 	if (!(s_Cur.manual && s_Cur.model == model)) {
-		if (s_Cur.manual || model->unk01 != 1 || model->chr == NULL || !bodyShapePrepareChr(model->chr, model)) {
+		if (s_Cur.manual || model->unk01 != 1 || model->chr == NULL) {
+			return;
+		}
+
+		// the latched chr comes this way with nothing to apply once her
+		// shape and the editor's override are both back to 1
+		if (!bodyShapePrepareChr(model->chr, model)) {
+			bodyShapeUnstride(model);
 			return;
 		}
 	}
@@ -1491,6 +1582,22 @@ void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx)
 	mtx->m[3][0] += s_Cur.up[0] * s_Cur.lift->lift;
 	mtx->m[3][1] += s_Cur.up[1] * s_Cur.lift->lift;
 	mtx->m[3][2] += s_Cur.up[2] * s_Cur.lift->lift;
+
+	// Her stride. A chr that walks by its animation's root motion covers
+	// ground through animscale, so that is set from it and her feet land
+	// where her legs put them; a longer-legged guard therefore walks faster.
+	// A player or a simulant is moved by its own physics and has its cadence
+	// corrected instead (playerChooseThirdPersonAnimation).
+	s_Cur.lift->stride = s_Cur.fit * bodyShapeLegRatio(s_Cur.map, s_Cur.total);
+
+	if (!s_Cur.manual && model->anim && model->chr->bodynum >= 0 && model->chr->bodynum < g_NumHeadsAndBodies) {
+		model->anim->animscale = g_HeadsAndBodies[model->chr->bodynum].animscale * s_Cur.lift->stride;
+
+		if (!s_Cur.lift->strided) {
+			s_Cur.lift->strided = true;
+			s_NumStrided++;
+		}
+	}
 
 	// The fit goes on the root and is never taken back out below it: the
 	// joints only undo their parent's own stretch, so this reaches all of her.
@@ -1581,6 +1688,23 @@ f32 bodyShapeChrLift(struct chrdata *chr)
 	}
 
 	return 0.0f;
+}
+
+/**
+ * Her stride against the stock body's, as of the last time she was drawn.
+ * 1 if she has no shape.
+ */
+f32 bodyShapeChrStride(struct chrdata *chr)
+{
+	if (chr && chr->model && bodyShapeChrActive(chr)) {
+		for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
+			if (s_Lifts[i].model == chr->model && s_Lifts[i].stride > 0.0f) {
+				return s_Lifts[i].stride;
+			}
+		}
+	}
+
+	return 1.0f;
 }
 
 /**

@@ -43,6 +43,7 @@
 #include "game/bodyshape.h"
 #include "game/player.h"
 #include "game/playermgr.h"
+#include "lib/model.h"
 #include "net/net.h"
 #include "mod.h"
 
@@ -209,8 +210,13 @@ static void netConBodyShape(void)
 	netConPrintf("chr %d body %d %s head %d %s", (s32)chr->chrnum, (s32)chr->bodynum,
 			body ? body : "(no name)", (s32)chr->headnum, head ? head : "(no name)");
 
-	netConPrintf("stature %+.1f lift %+.1f fit %.3f", bodyShapeChrStature(chr), bodyShapeChrLift(chr),
-			bodyShapeChrFit(chr));
+	netConPrintf("stature %+.1f lift %+.1f fit %.3f stride %.3f", bodyShapeChrStature(chr), bodyShapeChrLift(chr),
+			bodyShapeChrFit(chr), bodyShapeChrStride(chr));
+
+	if (chr->model && chr->model->anim) {
+		netConPrintf("anim %d speed %.3f animscale %.3f", (s32)chr->model->anim->animnum,
+				modelGetAnimSpeed(chr->model), chr->model->anim->animscale);
+	}
 
 	if (chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
 		const s32 pn = playermgrGetPlayerNumByProp(chr->prop);

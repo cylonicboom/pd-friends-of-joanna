@@ -55,6 +55,11 @@
  * the proportions are kept and the height is not. That goes for every
  * shaped body, player or not, and for the menu's preview.
  *
+ * A step is as long as the leg that takes it. A chr that walks by root
+ * motion has its animscale set from her leg length, so she covers the ground
+ * her legs do; a player or simulant, whose speed is not the animation's, has
+ * the walk played slower or faster to match (bodyShapeChrStride).
+ *
  * A model that is not a chr -- the menu's character preview -- is shaped by
  * bracketing its matrix pass with bodyShapeBeginModel / bodyShapeEndModel.
  */
@@ -151,6 +156,7 @@ f32 bodyShapeChrStature(struct chrdata *chr);
 f32 bodyShapeChrLift(struct chrdata *chr);
 f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum);
 f32 bodyShapeChrFit(struct chrdata *chr);
+f32 bodyShapeChrStride(struct chrdata *chr);
 s32 bodyShapePlayerStale(s32 playernum);
 void bodyShapeSnapshot(struct model *model);
 const Mtxf *bodyShapeSnapshotMtx(s32 mtx);
