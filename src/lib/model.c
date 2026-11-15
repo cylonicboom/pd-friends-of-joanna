@@ -3,6 +3,8 @@
 #include "platform.h"
 #include "system.h"
 #include "game/chaosstate.h"
+#include "game/chr.h"
+#include "game/bodyshape.h"
 #include "game/game_096700.h"
 #include "game/acosfasinf.h"
 #include "game/quaternion.h"
@@ -936,6 +938,14 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 	} else {
 		mtx4Copy(&sp158, mtx);
 	}
+
+#ifndef PLATFORM_N64
+	// The pelvis. Every other joint is scaled in chrHandleJointPositioned, but
+	// the root's matrix is finished here and never offered to that hook.
+	if (model->unk01 == 1 && model->chr != NULL && model->chr == g_JointScaleChr) {
+		bodyShapeApplyRoot(model, mtx);
+	}
+#endif
 }
 
 void modelPositionJointUsingVecRot(struct modelrenderdata *renderdata, struct model *model, struct modelnode *node, struct coord *rot, struct coord *pos, bool allowscale, struct coord *arg6)
@@ -1703,9 +1713,13 @@ void modelSetMatrices(struct modelrenderdata *renderdata, struct model *model)
 	// — base-scaled bodies keep the fast asm path and their vanilla grounding.
 	// unk01 == 1 marks a chr model (chr.c sets it, objs set 0), so the
 	// model->chr union is safe to read. (Kai be46717.)
+	//
+	// The latched chr of the proportion editor takes the C path too: her
+	// pelvis is the root, and the root is only scaled over there.
 	if (g_ChaosTPose
 			|| (model->unk01 == 1 && model->chr != NULL
-				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f))) {
+				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f
+					|| model->chr == g_JointScaleChr))) {
 		modelUpdateMatrices(renderdata, model);
 		return;
 	}

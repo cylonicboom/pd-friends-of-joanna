@@ -7,6 +7,7 @@
 #include "game/chraction.h"
 #include "game/debug.h"
 #include "game/chr.h"
+#include "game/bodyshape.h"
 #include "game/stancetuning.h"
 #include "game/env.h"
 #include "game/prop.h"
@@ -1812,16 +1813,10 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 		// with the change of basis that block performs, so DK mode and the
 		// per-head scale are safe there; an anisotropic one does not, and has
 		// to be applied while the matrix still expresses the joint's own axes.
-		// It also means every joint is reachable, not just the four named ones.
-		if (g_JointScaleChr == g_CurModelChr && joint >= 0 && joint < MAX_JOINT_OVERRIDES) {
-			f32 *s3 = g_JointScaleOverride[joint];
-
-			// A zero axis is treated as unset rather than as a collapse, so an
-			// uninitialised table is inert. Same idiom as the per-head scale above.
-			if (s3[0] > 0.0f && s3[1] > 0.0f && s3[2] > 0.0f
-					&& (s3[0] != 1.0f || s3[1] != 1.0f || s3[2] != 1.0f)) {
-				mtxScale3(s3[0], s3[1], s3[2], mtx);
-			}
+		// It also means every joint is reachable, not just the four named ones
+		// -- bar the root, which never comes through here (see bodyshape.h).
+		if (g_JointScaleChr == g_CurModelChr) {
+			bodyShapeApplyJoint(g_CurModelChr, joint, mtx);
 		}
 #endif
 
@@ -3251,6 +3246,14 @@ s32 chrTick(struct prop *prop)
 
 			g_ModelJointPositionedFunc = NULL;
 			modelSetDistanceScale(var800629e8);
+
+#ifndef PLATFORM_N64
+			// The matrices are still floats here and will not be for long,
+			// so this is the one place a readout of them can be taken.
+			if (g_JointScaleChr == chr) {
+				bodyShapeSnapshot(model);
+			}
+#endif
 
 			if (fulltick) {
 				colourTween(chr->shadecol, chr->nextcol);
