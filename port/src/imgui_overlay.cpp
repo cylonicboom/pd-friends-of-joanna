@@ -20,6 +20,7 @@
 #include "fs.h"
 #include "game/modeldef.h"
 #include "imgui_overlay.h"
+#include "fojos.h"
 #include "imgui_flagnames.h"
 #include "imgui_modelnames.h"
 #include "imgui_ailistnames.h"
@@ -7305,19 +7306,6 @@ static void imguiOverlayLatchPropEverywhere(struct prop *prop)
 // Skin Match, which share the debug texture probe.
 // ---------------------------------------------------------------------------
 
-struct imguiOverlayWindowDef {
-	const char *key;        // fojo-imgui.ini key under [Fojo][Windows]
-	const char *title;      // ImGui window name, always "Fojo <menu label>"
-	bool *open;
-	void (*draw)(void);
-	f32 defaultW;
-	f32 defaultH;
-	f32 xAnchor;
-	f32 yAnchor;
-	bool (*gate)(void);     // NULL when the window is always available
-	bool dev;               // kFojoDev: hidden unless developer mode is on
-};
-
 // Which side of developer mode a row is on. A developer window is not drawn,
 // not listed and not searchable while developer mode is off; its open flag and
 // its geometry record are left alone, so turning developer mode back on puts
@@ -7635,7 +7623,25 @@ static void imguiOverlayDrawCrosshairPanel(void)
 	}
 }
 
-static const struct imguiOverlayWindowDef g_ImGuiOverlayWindowDefs[] = {
+// The rows the shell was given. Filled by fojosRegisterWindow before the first
+// frame; nothing is added after that.
+static struct fojosWindow g_ImGuiOverlayWindowDefs[FOJOS_MAX_WINDOWS];
+static s32 g_ImGuiOverlayWindowCount = 0;
+
+s32 fojosRegisterWindow(const struct fojosWindow *window)
+{
+	if (!window || !window->key || !window->title || !window->open || !window->draw) {
+		return -1;
+	}
+	if (g_ImGuiOverlayWindowCount >= FOJOS_MAX_WINDOWS) {
+		sysLogPrintf(LOG_ERROR, "IMGUI: no room for window %s (%d registered)", window->key, g_ImGuiOverlayWindowCount);
+		return -1;
+	}
+	g_ImGuiOverlayWindowDefs[g_ImGuiOverlayWindowCount] = *window;
+	return g_ImGuiOverlayWindowCount++;
+}
+
+static const struct fojosWindow g_ImGuiOverlayBuiltinWindows[] = {
 	{ "Runtime",     "Fojo Runtime",     &g_ImGuiOverlayShowRuntime,     imguiOverlayDrawRuntimePanel,     360.0f, 300.0f, 0.0f, 0.00f, NULL, kFojoDev  },
 	{ "Stage",       "Fojo Stage",       &g_ImGuiOverlayShowStage,       imguiOverlayDrawStagePanel,       480.0f, 560.0f, 1.0f, 0.00f, NULL, kFojoDev  },
 	{ "Entities",    "Fojo Entities",    &g_ImGuiOverlayShowEntities,    imguiOverlayDrawEntitiesPanel,    520.0f, 620.0f, 1.0f, 0.00f, NULL, kFojoDev  },
@@ -7661,9 +7667,8 @@ static const struct imguiOverlayWindowDef g_ImGuiOverlayWindowDefs[] = {
 	{ "Crosshair",   "Fojo Crosshair",   &g_ImGuiOverlayShowCrosshair,   imguiOverlayDrawCrosshairPanel,   420.0f, 520.0f, 0.5f, 0.50f, NULL, kFojoUser },
 };
 
-// The change mask below is one bit per row, so the table has a ceiling of 32.
-static const s32 kFojoWindowCount =
-	(s32)(sizeof(g_ImGuiOverlayWindowDefs) / sizeof(g_ImGuiOverlayWindowDefs[0]));
+// The change mask below is one bit per row, so the table has a ceiling of 32
+// (FOJOS_MAX_WINDOWS).
 
 // ---------------------------------------------------------------------------
 // Where a window lands when it comes back.
@@ -7706,8 +7711,8 @@ static s32 g_ImGuiOverlayWorkspace = 0;
 static s32 g_ImGuiOverlayCtxWindow = -1;
 static bool g_ImGuiOverlayCtxOpen = false;
 
-static struct imguiOverlayWindowRt g_ImGuiOverlayWindowRt[kFojoWindowCount];
-static s32 g_ImGuiOverlayMinimisedOrder[kFojoWindowCount];
+static struct imguiOverlayWindowRt g_ImGuiOverlayWindowRt[FOJOS_MAX_WINDOWS];
+static s32 g_ImGuiOverlayMinimisedOrder[FOJOS_MAX_WINDOWS];
 static s32 g_ImGuiOverlayMinimisedCount = 0;
 
 // Developer mode. Off by default, so a player opening fojOS sees the user apps
@@ -7796,7 +7801,7 @@ static void imguiOverlayRescaleWindowGeometry(float ratio)
 	const float maxX = viewport->WorkPos.x + viewport->WorkSize.x - 64.0f;
 	const float maxY = viewport->WorkPos.y + viewport->WorkSize.y - 32.0f;
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 
 		if (!rt.haveGeometry) {
@@ -7895,7 +7900,7 @@ static void imguiOverlayBringToCurrentWorkspace(s32 index)
 
 static void imguiOverlayBringFlagToCurrentWorkspace(bool *open)
 {
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		if (g_ImGuiOverlayWindowDefs[i].open == open) {
 			imguiOverlayBringToCurrentWorkspace(i);
 			return;
@@ -7921,7 +7926,7 @@ static float imguiOverlayMinimisedColumnWidth(void)
 {
 	float widest = 0.0f;
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		if (imguiOverlayWindowAvailable(i)) {
 			const float w = imguiOverlayCollapsedTitleWidth(g_ImGuiOverlayWindowDefs[i].title);
 			widest = w > widest ? w : widest;
@@ -7958,7 +7963,7 @@ static ImVec2 imguiOverlayMinimisedSlotPos(s32 slot)
  */
 static void imguiOverlayFirstOpenGeometry(s32 index, ImVec2 *pos, ImVec2 *size)
 {
-	const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[index];
+	const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[index];
 	const ImGuiViewport *viewport = ImGui::GetMainViewport();
 	const float margin = 8.0f * g_ImGuiOverlayUiScale;
 	const float step = ImGui::GetFrameHeight();
@@ -8045,7 +8050,7 @@ static s32 imguiOverlayMinimisedVisibleSlot(s32 index)
 
 static void imguiOverlayMinimisedPush(s32 index)
 {
-	if (imguiOverlayMinimisedSlot(index) < 0 && g_ImGuiOverlayMinimisedCount < kFojoWindowCount) {
+	if (imguiOverlayMinimisedSlot(index) < 0 && g_ImGuiOverlayMinimisedCount < g_ImGuiOverlayWindowCount) {
 		g_ImGuiOverlayMinimisedOrder[g_ImGuiOverlayMinimisedCount++] = index;
 	}
 }
@@ -8077,7 +8082,7 @@ static void imguiOverlayMinimisedErase(s32 index)
  */
 static bool imguiOverlayBeginWindow(s32 index)
 {
-	const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[index];
+	const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[index];
 	struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[index];
 	// the table's sizes are written at 1.0; a scaled overlay wants scaled boxes
 	const ImVec2 defaultSize(def->defaultW * g_ImGuiOverlayUiScale,
@@ -8151,7 +8156,7 @@ static bool imguiOverlayBeginWindow(s32 index)
 
 // Menu label. Every title is "Fojo <label>"; fall back to the whole title if a
 // row ever breaks that rule rather than chopping five characters off blindly.
-static const char *imguiOverlayWindowLabel(const struct imguiOverlayWindowDef *def)
+static const char *imguiOverlayWindowLabel(const struct fojosWindow *def)
 {
 	return strncmp(def->title, "Fojo ", 5) == 0 ? def->title + 5 : def->title;
 }
@@ -8160,8 +8165,8 @@ static const char *imguiOverlayWindowLabel(const struct imguiOverlayWindowDef *d
 // so a gated-shut window does not show a stale tick for a frame.
 static void imguiOverlayApplyWindowGates(void)
 {
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
-		const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 		if (def->gate && !def->gate()) {
 			*def->open = false;
 		}
@@ -8177,8 +8182,8 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 {
 	int value;
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
-		const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 		const size_t keyLen = strlen(def->key);
 		if (strncmp(line, def->key, keyLen) != 0 || line[keyLen] != '=') {
 			continue;
@@ -8284,8 +8289,8 @@ static void imguiOverlaySettingsWriteAll(ImGuiContext *, ImGuiSettingsHandler *h
 {
 	buffer->appendf("[%s][Windows]\n", handler->TypeName);
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
-		const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 		const struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 
 		if (!rt.haveGeometry) {
@@ -8320,7 +8325,7 @@ static u32 imguiOverlayGetWindowState(void)
 {
 	u32 state = 0;
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		if (*g_ImGuiOverlayWindowDefs[i].open) {
 			state |= 1u << i;
 		}
@@ -8338,7 +8343,7 @@ static u32 imguiOverlayGeometryFingerprint(void)
 {
 	u32 h = 2166136261u;
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		const struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 		const s32 v[5] = {
 			(s32)rt.pos.x, (s32)rt.pos.y, (s32)rt.size.x, (s32)rt.size.y,
@@ -8375,13 +8380,13 @@ static void imguiOverlayDrawWindowContextMenu(void)
 		return;
 	}
 
-	if (g_ImGuiOverlayCtxWindow < 0 || g_ImGuiOverlayCtxWindow >= kFojoWindowCount) {
+	if (g_ImGuiOverlayCtxWindow < 0 || g_ImGuiOverlayCtxWindow >= g_ImGuiOverlayWindowCount) {
 		ImGui::EndPopup();
 		return;
 	}
 
 	const s32 index = g_ImGuiOverlayCtxWindow;
-	const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[index];
+	const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[index];
 	struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[index];
 
 	ImGui::SeparatorText(imguiOverlayWindowLabel(def));
@@ -8495,22 +8500,14 @@ static s32 g_ImGuiOverlayBarHitCount = 0;
 static s32 g_ImGuiOverlayBarVerb = -1;      // command row waiting for its argument, or -1
 static s32 g_ImGuiOverlayBarYankInto = -1;  // "a prefix: the top hit is yanked here instead of acted on
 static s32 g_ImGuiOverlayBarPick = -1;      // spawn verb: catalog row picked, now asking where; -1 = asking what
-static s32 g_ImGuiOverlayBarPickKind = 0;   // spawn verb: which catalog, copied from the verb's spawnKind
+static s32 g_ImGuiOverlayBarPickKind = 0;   // spawn verb: which catalog, copied from the verb's pickKind
 
 // Commands. argKind says whether the bar stops to ask for something after
 // the verb: kFojoArgNone runs at once, kFojoArgAnchor switches the bar into
 // the argument stage (registers first, then every valid target) and runs
 // runArg with what was picked. kFojoArgPick asks for a catalog entry of
-// spawnKind first, then the same anchor stage with the crosshair on top.
-enum { kFojoArgNone, kFojoArgAnchor, kFojoArgPick };
-
-struct imguiOverlayCommandDef {
-	const char *name;
-	void (*run)(void);
-	s32 argKind;
-	void (*runArg)(const struct coord *where, bool eye, const char *label);
-	s32 spawnKind;      // kFojoArgPick only
-};
+// pickKind first, then the same anchor stage with the crosshair on top.
+enum { kFojoArgNone = FOJOS_ARG_NONE, kFojoArgAnchor = FOJOS_ARG_ANCHOR, kFojoArgPick = FOJOS_ARG_PICK };
 
 static void imguiOverlayCmdFloor1(void) { g_ImGuiOverlayWorkspace = 0; }
 static void imguiOverlayCmdFloor2(void) { g_ImGuiOverlayWorkspace = 1; }
@@ -8519,14 +8516,14 @@ static void imguiOverlayCmdFloor4(void) { g_ImGuiOverlayWorkspace = 3; }
 
 static void imguiOverlayCmdCloseAll(void)
 {
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		*g_ImGuiOverlayWindowDefs[i].open = false;
 	}
 }
 
 static void imguiOverlayCmdResetPositions(void)
 {
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 		struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 		rt.haveGeometry = false;
 		rt.minimised = false;
@@ -8643,7 +8640,23 @@ static void imguiOverlayCmdKbm4(void) { imguiOverlayKbmGive(3); }
 static void imguiOverlayCmdPauseAi(void)     { chraiSetPaused(1); }
 static void imguiOverlayCmdResumeAi(void)    { chraiSetPaused(0); }
 
-static const struct imguiOverlayCommandDef g_ImGuiOverlayCommandDefs[] = {
+static struct fojosCommand g_ImGuiOverlayCommandDefs[FOJOS_MAX_COMMANDS];
+static s32 g_ImGuiOverlayCommandCount = 0;
+
+s32 fojosRegisterCommand(const struct fojosCommand *command)
+{
+	if (!command || !command->name || !command->run) {
+		return -1;
+	}
+	if (g_ImGuiOverlayCommandCount >= FOJOS_MAX_COMMANDS) {
+		sysLogPrintf(LOG_ERROR, "IMGUI: no room for command %s (%d registered)", command->name, g_ImGuiOverlayCommandCount);
+		return -1;
+	}
+	g_ImGuiOverlayCommandDefs[g_ImGuiOverlayCommandCount] = *command;
+	return g_ImGuiOverlayCommandCount++;
+}
+
+static const struct fojosCommand g_ImGuiOverlayBuiltinCommands[] = {
 	{ "Go to floor 1",            imguiOverlayCmdFloor1 },
 	{ "Go to floor 2",            imguiOverlayCmdFloor2 },
 	{ "Go to floor 3",            imguiOverlayCmdFloor3 },
@@ -8685,8 +8698,6 @@ static const struct imguiOverlayCommandDef g_ImGuiOverlayCommandDefs[] = {
 	{ "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
 };
 
-static const s32 kFojoCommandCount =
-	(s32)(sizeof(g_ImGuiOverlayCommandDefs) / sizeof(g_ImGuiOverlayCommandDefs[0]));
 
 static char imguiOverlayBarLower(char c)
 {
@@ -9222,8 +9233,8 @@ static void imguiOverlayBarSearch(void)
 	}
 
 	if (wantWindows) {
-		for (s32 i = 0; i < kFojoWindowCount; ++i) {
-			const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+		for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+			const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 			const struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 			const char *label = imguiOverlayWindowLabel(def);
 			char detail[32];
@@ -9248,7 +9259,7 @@ static void imguiOverlayBarSearch(void)
 	}
 
 	if (wantCommands) {
-		for (s32 i = 0; i < kFojoCommandCount; ++i) {
+		for (s32 i = 0; i < g_ImGuiOverlayCommandCount; ++i) {
 			if (imguiOverlayBarFuzzy(g_ImGuiOverlayCommandDefs[i].name, q, &score)) {
 				imguiOverlayBarPush(kFojoBarCommand, i, NULL, score,
 						g_ImGuiOverlayCommandDefs[i].name, "command");
@@ -9406,7 +9417,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 
 	// the argument stage: hand the anchor to the waiting verb
 	if (g_ImGuiOverlayBarVerb >= 0) {
-		const struct imguiOverlayCommandDef *def = &g_ImGuiOverlayCommandDefs[g_ImGuiOverlayBarVerb];
+		const struct fojosCommand *def = &g_ImGuiOverlayCommandDefs[g_ImGuiOverlayBarVerb];
 		struct coord where = hit->where;
 		bool eye = hit->whereIsEye;
 		bool ok = hit->kind == kFojoBarTeleport;
@@ -9514,7 +9525,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 			// stay open, ask for the argument
 			g_ImGuiOverlayBarVerb = hit->index;
 			g_ImGuiOverlayBarPick = -1;
-			g_ImGuiOverlayBarPickKind = g_ImGuiOverlayCommandDefs[hit->index].spawnKind;
+			g_ImGuiOverlayBarPickKind = g_ImGuiOverlayCommandDefs[hit->index].pickKind;
 			g_ImGuiOverlayBarQuery[0] = '\0';
 			g_ImGuiOverlayBarSel = 0;
 			g_ImGuiOverlayBarJustOpened = true;
@@ -9783,8 +9794,8 @@ static void imguiOverlayDrawWindowMenu(void)
 
 	ImGui::SeparatorText("Fojo Windows");
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
-		const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 		const struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 		const bool wasOpen = *def->open;
 		char label[64];
@@ -9820,10 +9831,67 @@ static void imguiOverlayDrawWindowMenu(void)
 	ImGui::EndPopup();
 }
 
+static void (*g_ImGuiOverlayAfterRender[FOJOS_MAX_AFTER_RENDER])(void);
+static s32 g_ImGuiOverlayAfterRenderCount = 0;
+
+void fojosRegisterAfterRender(void (*run)(void))
+{
+	if (!run) {
+		return;
+	}
+	if (g_ImGuiOverlayAfterRenderCount >= FOJOS_MAX_AFTER_RENDER) {
+		sysLogPrintf(LOG_ERROR, "IMGUI: no room for another after-render job (%d registered)", g_ImGuiOverlayAfterRenderCount);
+		return;
+	}
+	g_ImGuiOverlayAfterRender[g_ImGuiOverlayAfterRenderCount++] = run;
+}
+
+// Everything this file still owns, in the order the tables always had.
+static void imguiOverlayRegisterBuiltins(void)
+{
+	static bool done = false;
+
+	if (done) {
+		return;
+	}
+	done = true;
+
+	for (size_t i = 0; i < sizeof(g_ImGuiOverlayBuiltinWindows) / sizeof(g_ImGuiOverlayBuiltinWindows[0]); ++i) {
+		fojosRegisterWindow(&g_ImGuiOverlayBuiltinWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_ImGuiOverlayBuiltinCommands) / sizeof(g_ImGuiOverlayBuiltinCommands[0]); ++i) {
+		fojosRegisterCommand(&g_ImGuiOverlayBuiltinCommands[i]);
+	}
+	fojosRegisterAfterRender(imguiOverlayRunLuaRequests);
+	fojosRegisterAfterRender(imguiOverlayRunSaveRequests);
+	fojosRegisterAfterRender(imguiOverlayRunPlayerRequests);
+	fojosRegisterAfterRender(imguiProfilesRunRequests);
+}
+
+// --fojos-list: what was registered, one line each, for diffing two builds
+static void imguiOverlayLogRegistry(void)
+{
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
+		sysLogPrintf(LOG_NOTE, "IMGUI: window %02d %s \"%s\" %s%s", i, def->key, def->title,
+				def->dev ? "dev" : "user", def->gate ? " gated" : "");
+	}
+	for (s32 i = 0; i < g_ImGuiOverlayCommandCount; ++i) {
+		const struct fojosCommand *def = &g_ImGuiOverlayCommandDefs[i];
+		sysLogPrintf(LOG_NOTE, "IMGUI: command %02d \"%s\" arg=%d pick=%d", i, def->name, def->argKind, def->pickKind);
+	}
+	sysLogPrintf(LOG_NOTE, "IMGUI: %d after-render jobs", g_ImGuiOverlayAfterRenderCount);
+}
+
 void imguiOverlayInit(void *window)
 {
 	if (g_ImGuiOverlayInitialized || !window) {
 		return;
+	}
+
+	imguiOverlayRegisterBuiltins();
+	if (sysArgCheck("--fojos-list")) {
+		imguiOverlayLogRegistry();
 	}
 
 	IMGUI_CHECKVERSION();
@@ -9954,8 +10022,8 @@ static void imguiOverlayApplyFirstOpenDefaults(void)
 		return;
 	}
 
-	for (s32 i = 0; i < kFojoWindowCount; ++i) {
-		const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 		struct imguiOverlayWindowRt &rt = g_ImGuiOverlayWindowRt[i];
 
 		if (*def->open) {
@@ -10091,8 +10159,8 @@ void imguiOverlayRender(void)
 			g_ImGuiOverlayShowEntities = true;
 		}
 
-		for (s32 i = 0; i < kFojoWindowCount; ++i) {
-			const struct imguiOverlayWindowDef *def = &g_ImGuiOverlayWindowDefs[i];
+		for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+			const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
 			if (!*def->open || !imguiOverlayWindowOnThisFloor(i)) {
 				// closed, or living on a floor you are not standing on. either
 				// way it is not submitted this frame, so the next time it is,
@@ -10150,10 +10218,9 @@ void imguiOverlayRender(void)
 	ImGui::Render();
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
-	imguiOverlayRunLuaRequests();
-	imguiOverlayRunSaveRequests();
-	imguiOverlayRunPlayerRequests();
-	imguiProfilesRunRequests();
+	for (s32 i = 0; i < g_ImGuiOverlayAfterRenderCount; ++i) {
+		g_ImGuiOverlayAfterRender[i]();
+	}
 }
 
 bool imguiOverlayCapturesKeyboard(void)
