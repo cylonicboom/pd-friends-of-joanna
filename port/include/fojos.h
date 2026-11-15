@@ -106,4 +106,51 @@ void fojosSetHeadBodyNamer(const char *(*name)(s32 headbodyindex));
 void fojosSetFileNamer(const char *(*name)(s32 fileid));
 void fojosSetFreeCamQuery(bool (*isOn)(void));
 
+// ---- things by reference ---------------------------------------------------
+// What a bar hit or a register points at when it is not a prop. The shell
+// reads one kind itself: a pad of the running stage. Every other kind
+// belongs to whoever emitted it, and the shell only carries it back to them.
+struct fojosRef {
+	u8 drive;   // FOJOS_REF_PAD, or the emitter's own number
+	s8 owner;
+	s32 id;     // pad: the stagenum
+	s32 sub;    // pad: the pad number
+	s32 via;
+};
+
+#define FOJOS_REF_PAD 10
+
+// The shell reads pads straight from the loaded pad file and calls them by
+// number. Whoever knows better names says so here: `name` is what lists and
+// the bar show, `symbol` what a setup line wants. NULL from either means
+// "no opinion".
+void fojosSetPadNamer(const char *(*name)(s32 stagenum, s32 padnum), const char *(*symbol)(s32 stagenum, s32 padnum));
+
+// ---- the bar ----------------------------------------------------------------
+// A corpus the bar searches when the query starts with its sigil. search is
+// handed the query without the sigil and calls fojosBarEmit for each hit;
+// activate gets the ref and label of the hit that was entered.
+struct fojosBarCorpus {
+	char sigil;
+	void (*search)(const char *query, s32 corpus);
+	void (*activate)(const struct fojosRef *ref, const char *label);
+};
+
+// Returns the corpus number search will be called with, or -1.
+s32 fojosRegisterBarCorpus(const struct fojosBarCorpus *corpus);
+void fojosBarEmit(s32 corpus, s32 score, const char *label, const char *detail, const struct fojosRef *ref);
+// the bar's own matcher: every query character in order, not adjacently
+bool fojosBarFuzzy(const char *candidate, const char *query, s32 *score);
+
+// The lists a FOJOS_ARG_PICK command chooses from, by its pickKind. One
+// provider. detail fills the dim text beside a row; hereDetail, if set, is
+// the dim text beside "crosshair" in the place stage.
+struct fojosPickCatalog {
+	s32 (*count)(s32 kind);
+	const char *(*name)(s32 kind, s32 index);
+	void (*detail)(s32 kind, s32 index, char *out, u32 len);
+	const char *(*hereDetail)(void);
+};
+void fojosSetPickCatalog(const struct fojosPickCatalog *catalog);
+
 #endif

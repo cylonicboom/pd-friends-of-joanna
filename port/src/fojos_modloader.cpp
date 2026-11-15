@@ -11,6 +11,7 @@ static bool g_ImGuiOverlayShowSkinMatch = false;
 // has scrolled to it - a panel reading it saw NULL on the very next frame.
 static struct chrdata *g_ImGuiOverlaySkinChr = NULL;
 static bool g_ImGuiOverlayShowImport = false;
+static s32 g_ImGuiOverlaySlotMod = -1;
 static s32 g_ImGuiOverlayTextureModelMod = -1;
 static s32 g_ImGuiOverlayTextureModelFileNum = -1;
 static GLuint g_ImGuiOverlayTexturePreview = 0;
@@ -80,6 +81,7 @@ static s32 g_ImGuiOverlayModelTextureIdCount = 0;
 static s32 g_ImGuiOverlayModelTextureIdTotal = 0;
 static s32 g_ImGuiOverlayScannedTextureModelMod = -1;
 static s32 g_ImGuiOverlayScannedTextureModelFileNum = -1;
+static ImGuiTextFilter g_ImGuiOverlaySlotFilter;
 static ImGuiTextFilter g_ImGuiOverlayModelFilter;
 // Teleport, applied after the overlay renders like the player requests:
 // the bar runs at draw time, the move belongs after it.
@@ -121,6 +123,22 @@ void fojosSetHeadBodyNamer(const char *(*name)(s32 headbodyindex))
 void fojosSetFileNamer(const char *(*name)(s32 fileid))
 {
 	g_ImGuiOverlayFileNamer = name;
+}
+
+s32 fojosRegisterBarCorpus(const struct fojosBarCorpus *corpus)
+{
+	if (!corpus || !corpus->sigil || !corpus->search || !corpus->activate
+			|| !imguiOverlayHookRoom(g_ImGuiOverlayBarCorpusCount, "bar corpus")) {
+		return -1;
+	}
+	g_ImGuiOverlayBarCorpora[g_ImGuiOverlayBarCorpusCount] = *corpus;
+	return g_ImGuiOverlayBarCorpusCount++;
+}
+
+void fojosSetPadNamer(const char *(*name)(s32 stagenum, s32 padnum), const char *(*symbol)(s32 stagenum, s32 padnum))
+{
+	g_ImGuiOverlayPadNamer = name;
+	g_ImGuiOverlayPadSymboler = symbol;
 }
 
 static bool imguiOverlayHasRomTexture(u16 textureId);
@@ -2049,6 +2067,18 @@ static const struct fojosCommand g_FojosModloaderCommands[] = {
 	{ 180, "Reload stage geometry",    imguiOverlayCmdReloadStage },
 };
 
+void fojosBarEmit(s32 corpus, s32 score, const char *label, const char *detail, const struct fojosRef *ref)
+{
+	if (corpus >= 0 && corpus < g_ImGuiOverlayBarCorpusCount && label) {
+		imguiOverlayBarPush(kFojoBarCorpus, corpus, NULL, score, label, detail, ref);
+	}
+}
+
+bool fojosBarFuzzy(const char *candidate, const char *query, s32 *score)
+{
+	return imguiOverlayBarFuzzy(candidate, query, score);
+}
+
 static void fojosModloaderRuntimeStage(void)
 {
 	ImGui::Text("Active mod: %d", g_ModNum);
@@ -2099,9 +2129,183 @@ static void fojosModloaderShutdown(void)
 	imguiOverlayClearRenderedPixels();
 }
 
+// ---------------------------------------------------------------------------
+// The asset drive in the bar: # files, / stages, % textures. The shell's
+// refs and the drive's are the same five fields; a pad is a pad in both.
+// ---------------------------------------------------------------------------
+
+static struct assetref fojosModloaderAssetRef(const struct fojosRef *ref)
+{
+	static_assert(FOJOS_REF_PAD == ASSET_DRIVE_PAD, "the shell and the asset drive must agree on what a pad ref is");
+	struct assetref out;
+	out.drive = ref->drive;
+	out.owner = ref->owner;
+	out.id = ref->id;
+	out.sub = ref->sub;
+	out.via = ref->via;
+	return out;
+}
+
+static struct fojosRef fojosModloaderShellRef(const struct assetref *ref)
+{
+	struct fojosRef out;
+	out.drive = ref->drive;
+	out.owner = ref->owner;
+	out.id = ref->id;
+	out.sub = ref->sub;
+	out.via = ref->via;
+	return out;
+}
+
+static const char *fojosModloaderPadName(s32 stagenum, s32 padnum)
+{
+	struct assetref ref;
+	memset(&ref, 0, sizeof(ref));
+	ref.drive = ASSET_DRIVE_PAD;
+	ref.owner = -1;
+	ref.id = stagenum;
+	ref.sub = padnum;
+	ref.via = -1;
+	return assetName(&ref);
+}
+
+static const char *fojosModloaderPadSymbol(s32 stagenum, s32 padnum)
+{
+	struct assetref ref;
+	memset(&ref, 0, sizeof(ref));
+	ref.drive = ASSET_DRIVE_PAD;
+	ref.owner = -1;
+	ref.id = stagenum;
+	ref.sub = padnum;
+	ref.via = -1;
+	return assetPadSymbolName(&ref);
+}
+
+static s32 g_FojosModloaderFileCorpus = -1;
+static s32 g_FojosModloaderStageCorpus = -1;
+static s32 g_FojosModloaderTexCorpus = -1;
+
+static const char *fojosModloaderOwnerLabel(s8 owner)
+{
+	return owner == ASSET_OWNER_VANILLA ? "vanilla" : (owner >= 0 && owner < 64 && g_ModNames[owner][0]) ? g_ModNames[owner] : "?";
+}
+
+// One visitor for the three corpora. The bar's sigils map onto drives
+// (# file:, / stage:, % tex:) before this is ever called; the drive layer
+// never sees a sigil.
+static s32 fojosModloaderBarVisit(const struct assetref *ref, const char *name, void *vctx)
+{
+	const struct fojosModloaderBarCtx *ctx = (const struct fojosModloaderBarCtx *)vctx;
+	char detail[32];
+	s32 score;
+
+	if (ctx->wanted >= 0) {
+		const s32 number = ref->drive == ASSET_DRIVE_TEX ? ref->sub : ref->id;
+
+		if (number != ctx->wanted) {
+			return 1;
+		}
+
+		score = 1000;
+	} else if (!fojosBarFuzzy(name, ctx->q, &score)) {
+		return 1;
+	}
+
+	switch (ref->drive) {
+	case ASSET_DRIVE_FILE:
+		snprintf(detail, sizeof(detail), "file %d  %s", ref->id, fojosModloaderOwnerLabel(ref->owner));
+		break;
+	case ASSET_DRIVE_STAGE:
+		snprintf(detail, sizeof(detail), "stage 0x%02x  %s", ref->id, fojosModloaderOwnerLabel(ref->owner));
+		break;
+	case ASSET_DRIVE_TEX:
+		if (ref->owner == ASSET_OWNER_VANILLA) {
+			snprintf(detail, sizeof(detail), "tex %d  vanilla", ref->id);
+		} else {
+			snprintf(detail, sizeof(detail), "port %d  %s", ref->sub, fojosModloaderOwnerLabel(ref->owner));
+		}
+		break;
+	default:
+		detail[0] = '\0';
+		break;
+	}
+
+	const struct fojosRef shellref = fojosModloaderShellRef(ref);
+	fojosBarEmit(ctx->corpus, score, name, detail, &shellref);
+	return 1;
+}
+
+static void fojosModloaderBarSearch(const char *q, s32 corpus)
+{
+	// "#3412" / "%3412" / "/32" mean that number, not a name containing it
+	bool numeric = q[0] != '\0';
+
+	for (const char *c = q; *c; ++c) {
+		if (*c < '0' || *c > '9') {
+			numeric = false;
+			break;
+		}
+	}
+
+	struct fojosModloaderBarCtx ctx;
+	ctx.q = q;
+	ctx.corpus = corpus;
+	ctx.wanted = numeric ? atoi(q) : -1;
+	assetEnumerate(corpus == g_FojosModloaderFileCorpus ? "file:/"
+			: corpus == g_FojosModloaderStageCorpus ? "stage:/" : "tex:/",
+			fojosModloaderBarVisit, &ctx);
+}
+
+// the Stage panel shows the running stage; there is no row to scroll to
+// yet, so this opens the panel and leaves the path in the log
+static void fojosModloaderBarOpenStage(const struct fojosRef *ref, const char *label)
+{
+	if (ref->drive == ASSET_DRIVE_STAGE) {
+		const struct assetref aref = fojosModloaderAssetRef(ref);
+		char path[64];
+		assetFormat(&aref, path, sizeof(path));
+		sysLogPrintf(LOG_NOTE, "IMGUI: bar -> %s", path);
+		fojosOpenWindow("Stage", true);
+	}
+}
+
+// the probe wants the engine-side number: the texnum for vanilla, the
+// assigned port id for a mod texture - which is what ref.sub carries
+static void fojosModloaderBarOpenTexture(const struct fojosRef *ref, const char *label)
+{
+	if (ref->drive == ASSET_DRIVE_TEX) {
+		imguiOverlayFocusTextureId(ref->sub);
+		imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowTextures);
+	}
+}
+
+// open Assets on the right mod with the slot table already filtered to
+// the name, which is where you were going to end up anyway. A vanilla
+// file is in every mod's row, so the selected mod is left alone.
+static void fojosModloaderBarOpenFile(const struct fojosRef *ref, const char *label)
+{
+	if (ref->drive == ASSET_DRIVE_FILE) {
+		if (ref->owner >= 0) {
+			g_ImGuiOverlaySlotMod = ref->owner;
+		}
+		snprintf(g_ImGuiOverlaySlotFilter.InputBuf,
+				sizeof(g_ImGuiOverlaySlotFilter.InputBuf), "%s", label);
+		g_ImGuiOverlaySlotFilter.Build();
+		fojosOpenWindow("Assets", true);
+	}
+}
+
+static const struct fojosBarCorpus g_FojosModloaderFileCorpusDef = { '#', fojosModloaderBarSearch, fojosModloaderBarOpenFile };
+static const struct fojosBarCorpus g_FojosModloaderStageCorpusDef = { '/', fojosModloaderBarSearch, fojosModloaderBarOpenStage };
+static const struct fojosBarCorpus g_FojosModloaderTexCorpusDef = { '%', fojosModloaderBarSearch, fojosModloaderBarOpenTexture };
+
 // what the debugger shows for the modloader
 void fojosModloaderRegister(void)
 {
+	fojosSetPadNamer(fojosModloaderPadName, fojosModloaderPadSymbol);
+	g_FojosModloaderFileCorpus = fojosRegisterBarCorpus(&g_FojosModloaderFileCorpusDef);
+	g_FojosModloaderStageCorpus = fojosRegisterBarCorpus(&g_FojosModloaderStageCorpusDef);
+	g_FojosModloaderTexCorpus = fojosRegisterBarCorpus(&g_FojosModloaderTexCorpusDef);
 	fojosSetHeadBodyNamer(fojosModloaderHeadBodyName);
 	fojosSetFileNamer(fojosModloaderFileName);
 	fojosRegisterSection("Runtime/stage", fojosModloaderRuntimeStage);

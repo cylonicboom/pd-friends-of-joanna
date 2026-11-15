@@ -41,6 +41,13 @@ void fojosRegisterSettings(void (*readLine)(const char *line), void (*writeAll)(
 		++g_ImGuiOverlaySettingsHookCount;
 	}
 }
+
+void fojosSetPickCatalog(const struct fojosPickCatalog *catalog)
+{
+	if (catalog) {
+		g_ImGuiOverlayPickCatalog = *catalog;
+	}
+}
 static void imguiPropLatch(struct chrdata *chr);
 
 // ---------------------------------------------------------------------------
@@ -2515,9 +2522,43 @@ static void fojosFojoLatchProportions(struct chrdata *chr)
 	g_ImGuiOverlayShowProportions = true;
 }
 
+static s32 fojosFojoSpawnCount(s32 kind)
+{
+	return editspawnCatalogCount(kind);
+}
+
+static const char *fojosFojoSpawnName(s32 kind, s32 index)
+{
+	return editspawnCatalogName(kind, index);
+}
+
+// Props and glass carry their model number so two crates can be told apart.
+static void fojosFojoSpawnDetail(s32 kind, s32 index, char *out, u32 len)
+{
+	switch (kind) {
+	case EDITSPAWN_PROP:
+	case EDITSPAWN_GLASS:
+		snprintf(out, len, "model 0x%03x", editspawnCatalogModel(kind, index));
+		break;
+	default:
+		snprintf(out, len, "spawn");
+		break;
+	}
+}
+
+static const char *fojosFojoSpawnHereDetail(void)
+{
+	return g_EditSpawnSourceCrosshair ? "where you look  source" : "where you look";
+}
+
+static const struct fojosPickCatalog g_FojosFojoSpawnCatalog = {
+	fojosFojoSpawnCount, fojosFojoSpawnName, fojosFojoSpawnDetail, fojosFojoSpawnHereDetail,
+};
+
 // what the debugger shows for fojo
 void fojosFojoRegister(void)
 {
+	fojosSetPickCatalog(&g_FojosFojoSpawnCatalog);
 	fojosRegisterSection("Runtime/editor", fojosFojoRuntimeEditor);
 	fojosRegisterSection("Stage/geometry", fojosFojoStageGeometry);
 	fojosRegisterSettings(fojosFojoSettingsReadLine, fojosFojoSettingsWriteAll);

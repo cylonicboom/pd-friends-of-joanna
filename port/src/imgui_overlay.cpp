@@ -14,14 +14,12 @@ static bool g_ImGuiOverlayExpandLatch = false;
 static bool g_ImGuiOverlayExpandValue = false;
 static struct prop *g_ImGuiOverlayFocusProp = NULL;
 struct chrdata *g_ImGuiOverlayFocusChr = NULL;
-s32 g_ImGuiOverlaySlotMod = -1;
 static s32 g_ImGuiOverlayPropFilter = 0;
 static s32 g_ImGuiOverlayObjFilter = 0;
 s32 g_ImGuiOverlayTextureProbeId = 0;
 const u8 *g_ImGuiOverlayTextureProbeData = NULL;
 static ImGuiTextFilter g_ImGuiOverlayPropTextFilter;
 static ImGuiTextFilter g_ImGuiOverlayChrTextFilter;
-ImGuiTextFilter g_ImGuiOverlaySlotFilter;
 // Stage panel pads table (pad: drive). Sel is a pad number in the running
 // stage, -1 for none; OpenPads pops the tree node once when the bar lands.
 static ImGuiTextFilter g_ImGuiOverlayPadFilter;
@@ -126,6 +124,114 @@ static bool imguiOverlayFreeCam(void)
 }
 
 static void imguiOverlayBringKeyToCurrentWorkspace(const char *key);
+
+struct fojosBarCorpus g_ImGuiOverlayBarCorpora[kFojoMaxHooks];
+s32 g_ImGuiOverlayBarCorpusCount = 0;
+struct fojosPickCatalog g_ImGuiOverlayPickCatalog;
+imguiOverlayPadNamerFn g_ImGuiOverlayPadNamer = NULL;
+imguiOverlayPadNamerFn g_ImGuiOverlayPadSymboler = NULL;
+
+static s32 imguiOverlayBarCorpusForSigil(char sigil)
+{
+	for (s32 i = 0; sigil && i < g_ImGuiOverlayBarCorpusCount; ++i) {
+		if (g_ImGuiOverlayBarCorpora[i].sigil == sigil) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+static s32 imguiOverlayPickCount(s32 kind)
+{
+	return g_ImGuiOverlayPickCatalog.count ? g_ImGuiOverlayPickCatalog.count(kind) : 0;
+}
+
+static const char *imguiOverlayPickName(s32 kind, s32 index)
+{
+	const char *name = g_ImGuiOverlayPickCatalog.name ? g_ImGuiOverlayPickCatalog.name(kind, index) : NULL;
+	return name ? name : "";
+}
+
+// Pads are the running stage's, read from the loaded pad file through
+// padUnpack. -1 when there is no pad file to read.
+static s32 imguiOverlayPadCount(void)
+{
+	return (g_StageSetup.padfiledata != NULL && g_PadsFile != NULL) ? g_PadsFile->numpads : -1;
+}
+
+static void imguiOverlayPadRef(struct fojosRef *ref, s32 padnum)
+{
+	memset(ref, 0, sizeof(*ref));
+	ref->drive = FOJOS_REF_PAD;
+	ref->owner = -1;
+	ref->id = g_Vars.stagenum;
+	ref->sub = padnum;
+	ref->via = -1;
+}
+
+static bool imguiOverlayPadUnpack(const struct fojosRef *ref, struct pad *out)
+{
+	if (!ref || !out || ref->drive != FOJOS_REF_PAD || ref->sub < 0 || ref->id != g_Vars.stagenum
+			|| ref->sub >= imguiOverlayPadCount()) {
+		return false;
+	}
+
+	padUnpack(ref->sub, PADFIELD_POS | PADFIELD_LOOK | PADFIELD_UP | PADFIELD_NORMAL
+			| PADFIELD_BBOX | PADFIELD_ROOM | PADFIELD_FLAGS | PADFIELD_LIFT, out);
+	return true;
+}
+
+// what to call a pad: the namer's answer, else its number
+static const char *imguiOverlayPadName(const struct fojosRef *ref)
+{
+	static char buf[24];
+	const char *name;
+
+	if (!ref || ref->drive != FOJOS_REF_PAD || ref->sub < 0) {
+		return NULL;
+	}
+
+	name = g_ImGuiOverlayPadNamer ? g_ImGuiOverlayPadNamer(ref->id, ref->sub) : NULL;
+	if (name) {
+		return name;
+	}
+
+	snprintf(buf, sizeof(buf), "pad 0x%04x", ref->sub);
+	return buf;
+}
+
+static const char *imguiOverlayPadSymbol(const struct fojosRef *ref)
+{
+	static char buf[24];
+	const char *name;
+
+	if (!ref || ref->drive != FOJOS_REF_PAD || ref->sub < 0) {
+		return NULL;
+	}
+
+	name = g_ImGuiOverlayPadSymboler ? g_ImGuiOverlayPadSymboler(ref->id, ref->sub) : NULL;
+	if (name) {
+		return name;
+	}
+
+	snprintf(buf, sizeof(buf), "pad 0x%04x", ref->sub);
+	return buf;
+}
+
+// every pad of the running stage, until the visitor returns 0
+static void imguiOverlayForEachPad(imguiOverlayPadVisitFn fn, void *ctx)
+{
+	const s32 numPads = imguiOverlayPadCount();
+
+	for (s32 i = 0; i < numPads; ++i) {
+		struct fojosRef ref;
+		imguiOverlayPadRef(&ref, i);
+		if (!fn(&ref, imguiOverlayPadName(&ref), ctx)) {
+			break;
+		}
+	}
+}
 static void imguiOverlayFocusChr(struct chrdata *chr);
 static void imguiOverlayFocusProp(struct prop *prop);
 
@@ -380,7 +486,7 @@ static void imguiOverlayFocusChr(struct chrdata *chr)
 	g_ImGuiOverlayChrTextFilter.Clear();
 }
 
-static void imguiOverlayFocusTextureId(s32 textureId)
+void imguiOverlayFocusTextureId(s32 textureId)
 {
 	if (textureId < 0 || textureId > 0xffff) {
 		return;
@@ -568,12 +674,12 @@ static s32 imguiOverlayAilistPicker(const char *label, s32 currentId)
 
 static void imguiOverlayNearestPadLine(const struct coord *pos)
 {
-	const s32 numPads = assetPadCount(g_Vars.stagenum);
+	const s32 numPads = imguiOverlayPadCount();
 	if (numPads <= 0 || !pos) return;
 
-	struct assetref ref;
+	struct fojosRef ref;
 	memset(&ref, 0, sizeof(ref));
-	ref.drive = ASSET_DRIVE_PAD;
+	ref.drive = FOJOS_REF_PAD;
 	ref.owner = -1;
 	ref.id = g_Vars.stagenum;
 	ref.via = -1;
@@ -583,7 +689,7 @@ static void imguiOverlayNearestPadLine(const struct coord *pos)
 	for (s32 i = 0; i < numPads; ++i) {
 		struct pad pad;
 		ref.sub = i;
-		if (assetPadUnpack(&ref, &pad) != ASSET_OK) continue;
+		if (!imguiOverlayPadUnpack(&ref, &pad)) continue;
 		const f32 dx = pad.pos.x - pos->x, dy = pad.pos.y - pos->y, dz = pad.pos.z - pos->z;
 		const f32 d = dx * dx + dy * dy + dz * dz;
 		if (d < bestd) { bestd = d; best = i; }
@@ -591,7 +697,7 @@ static void imguiOverlayNearestPadLine(const struct coord *pos)
 
 	if (best < 0) return;
 	ref.sub = best;
-	const char *name = assetName(&ref);
+	const char *name = imguiOverlayPadName(&ref);
 	ImGui::Text("Nearest pad: %s (%.0f)", name ? name : "?", sqrtf(bestd));
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click: select it in the Stage panel");
 	if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -1073,7 +1179,7 @@ static void imguiOverlayDrawStagePanel(void)
 	// PAD_<STAGE>_<HEX> the drive shows is the symbol src/setups compiles
 	// against, synthesized the way mkpads does.
 	{
-		const s32 numPads = assetPadCount(g_Vars.stagenum);
+		const s32 numPads = imguiOverlayPadCount();
 
 		if (g_ImGuiOverlayOpenPads) {
 			ImGui::SetNextItemOpen(true);
@@ -1100,9 +1206,9 @@ static void imguiOverlayDrawStagePanel(void)
 					ImGui::TableSetupColumn("Look", ImGuiTableColumnFlags_WidthStretch);
 					ImGui::TableHeadersRow();
 
-					struct assetref ref;
+					struct fojosRef ref;
 					memset(&ref, 0, sizeof(ref));
-					ref.drive = ASSET_DRIVE_PAD;
+					ref.drive = FOJOS_REF_PAD;
 					ref.owner = -1;
 					ref.id = g_Vars.stagenum;
 					ref.via = -1;
@@ -1115,10 +1221,10 @@ static void imguiOverlayDrawStagePanel(void)
 						const char *name;
 
 						ref.sub = padnum;
-						symbol = assetPadSymbolName(&ref);
+						symbol = imguiOverlayPadSymbol(&ref);
 						snprintf(label, sizeof(label), "%s", symbol ? symbol : "?");
-						// assetName is the sidecar name when there is one, else the symbol
-						name = assetName(&ref);
+						// the name is the sidecar name when there is one, else the symbol
+						name = imguiOverlayPadName(&ref);
 						named[0] = '\0';
 						if (name && symbol && strcmp(name, symbol) != 0) {
 							snprintf(named, sizeof(named), "%s", name);
@@ -1133,7 +1239,7 @@ static void imguiOverlayDrawStagePanel(void)
 							}
 						}
 
-						if (assetPadUnpack(&ref, &pad) != ASSET_OK) {
+						if (!imguiOverlayPadUnpack(&ref, &pad)) {
 							continue;
 						}
 
@@ -1571,7 +1677,7 @@ static bool imguiOverlayRegIsLive(const imguiOverlayRegister *r)
 		if (r->chrnum >= 0) return r->prop->chr && r->prop->chr->chrnum == r->chrnum;
 		return true;
 	case kFojoRegPad:
-		return r->ref.sub >= 0 && r->ref.sub < assetPadCount(g_Vars.stagenum);
+		return r->ref.sub >= 0 && r->ref.sub < imguiOverlayPadCount();
 	case kFojoRegRoom:
 		return r->room > 0 && r->room < g_Vars.roomcount;
 	case kFojoRegPos:
@@ -1605,7 +1711,7 @@ static bool imguiOverlayRegAnchor(const imguiOverlayRegister *r, struct coord *w
 		*where = r->prop->pos; *eye = true; return true;
 	case kFojoRegPad: {
 		struct pad pad;
-		if (assetPadUnpack(&r->ref, &pad) != ASSET_OK) return false;
+		if (!imguiOverlayPadUnpack(&r->ref, &pad)) return false;
 		*where = pad.pos; *eye = false; return true;
 	}
 	case kFojoRegRoom:
@@ -1635,9 +1741,9 @@ static void imguiOverlayRegSetPad(s32 idx, s32 padnum)
 	memset(&r, 0, sizeof(r));
 	r.kind = kFojoRegPad;
 	r.chrnum = -1;
-	r.ref.drive = ASSET_DRIVE_PAD; r.ref.owner = -1; r.ref.id = g_Vars.stagenum; r.ref.sub = padnum; r.ref.via = -1;
+	r.ref.drive = FOJOS_REF_PAD; r.ref.owner = -1; r.ref.id = g_Vars.stagenum; r.ref.sub = padnum; r.ref.via = -1;
 	r.stagenum = g_Vars.stagenum;
-	const char *name = assetName(&r.ref);
+	const char *name = imguiOverlayPadName(&r.ref);
 	snprintf(r.label, sizeof(r.label), "%s", name ? name : "pad");
 }
 
@@ -1695,16 +1801,16 @@ static char imguiOverlayRegLetterForProp(struct prop *prop)
 
 static s32 imguiOverlayCollectPadMarks(imguiOverlayPadMark *out, s32 max)
 {
-	const s32 numPads = assetPadCount(g_Vars.stagenum);
+	const s32 numPads = imguiOverlayPadCount();
 	s32 n = 0;
 
 	if (numPads <= 0 || !imguiOverlayCanAimInspect()) {
 		return 0;
 	}
 
-	struct assetref ref;
+	struct fojosRef ref;
 	memset(&ref, 0, sizeof(ref));
-	ref.drive = ASSET_DRIVE_PAD;
+	ref.drive = FOJOS_REF_PAD;
 	ref.owner = -1;
 	ref.id = g_Vars.stagenum;
 	ref.via = -1;
@@ -1714,7 +1820,7 @@ static s32 imguiOverlayCollectPadMarks(imguiOverlayPadMark *out, s32 max)
 
 		ref.sub = padnum;
 
-		if (assetPadUnpack(&ref, &pad) != ASSET_OK) {
+		if (!imguiOverlayPadUnpack(&ref, &pad)) {
 			continue;
 		}
 
@@ -1818,9 +1924,9 @@ static void imguiOverlayDrawWorldMarkers(void)
 	if (g_ImGuiOverlayShowPadMarkers) {
 		imguiOverlayPadMark marks[512];
 		const s32 n = imguiOverlayCollectPadMarks(marks, 512);
-		struct assetref ref;
+		struct fojosRef ref;
 		memset(&ref, 0, sizeof(ref));
-		ref.drive = ASSET_DRIVE_PAD;
+		ref.drive = FOJOS_REF_PAD;
 		ref.owner = -1;
 		ref.id = g_Vars.stagenum;
 		ref.via = -1;
@@ -1831,7 +1937,7 @@ static void imguiOverlayDrawWorldMarkers(void)
 			// pads are the coaster colour; the selected one is solid
 			const ImU32 col = sel ? IM_COL32(255, 140, 60, 255) : IM_COL32(230, 160, 90, 200);
 			ref.sub = m.padnum;
-			const char *name = assetName(&ref);
+			const char *name = imguiOverlayPadName(&ref);
 
 			fg->AddCircle(m.p, m.radius, col, 0, sel ? 2.5f : 1.0f);
 			fg->AddLine(m.p, m.look, col, sel ? 2.5f : 1.0f);
@@ -2773,7 +2879,7 @@ void imguiOverlayQueueSpawn(s32 kind, s32 index, bool crosshair, const struct co
 	if (where) g_ImGuiSpawnPos = *where;
 	g_ImGuiSpawnProp = crosshair ? NULL : g_ImGuiOverlayAnchorProp;
 	g_ImGuiSpawnPending = true;
-	sysLogPrintf(LOG_NOTE, "IMGUI: spawn %s -> %s", editspawnCatalogName(kind, index), label);
+	sysLogPrintf(LOG_NOTE, "IMGUI: spawn %s -> %s", imguiOverlayPickName(kind, index), label);
 }
 
 // "" takes where jo stands; "a then enter on it copies it up
@@ -2877,7 +2983,7 @@ static bool imguiOverlayBarNumberHitsProp(struct prop *prop, s32 n)
 	return false;
 }
 
-static bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore)
+bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore)
 {
 	s32 score = 0;
 	s32 run = 0;
@@ -2932,8 +3038,8 @@ static bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outSc
 	return true;
 }
 
-static void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 score,
-		const char *label, const char *detail, const struct assetref *ref = NULL)
+void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 score,
+		const char *label, const char *detail, const struct fojosRef *ref = NULL)
 {
 	s32 slot;
 
@@ -2978,24 +3084,16 @@ static void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 scor
 	snprintf(hit.detail, sizeof(hit.detail), "%s", detail ? detail : "");
 }
 
-static const char *imguiOverlayBarOwnerLabel(s8 owner)
-{
-	return owner == ASSET_OWNER_VANILLA ? "vanilla" : (owner >= 0 && owner < 64 && g_ModNames[owner][0]) ? g_ModNames[owner] : "?";
-}
-
-// One visitor for the three asset corpora. The bar's sigils map onto drives
-// (# file:, / stage:, % tex:, _ pad:) before this is ever called; the drive layer
-// never sees a sigil.
-static s32 imguiOverlayBarAssetVisit(const struct assetref *ref, const char *name, void *vctx)
+// _ : the running stage's pads, by name or by number
+static s32 imguiOverlayBarPadVisit(const struct fojosRef *ref, const char *name, void *vctx)
 {
 	const struct imguiOverlayBarAssetCtx *ctx = (const struct imguiOverlayBarAssetCtx *)vctx;
 	char detail[32];
+	struct pad pad;
 	s32 score;
 
 	if (ctx->wanted >= 0) {
-		const s32 number = (ctx->kind == kFojoBarTexture || ctx->kind == kFojoBarPad) ? ref->sub : ref->id;
-
-		if (number != ctx->wanted) {
+		if (ref->sub != ctx->wanted) {
 			return 1;
 		}
 
@@ -3004,62 +3102,46 @@ static s32 imguiOverlayBarAssetVisit(const struct assetref *ref, const char *nam
 		return 1;
 	}
 
-	switch (ctx->kind) {
-	case kFojoBarFileSlot:
-		snprintf(detail, sizeof(detail), "file %d  %s", ref->id, imguiOverlayBarOwnerLabel(ref->owner));
-		break;
-	case kFojoBarStage:
-		snprintf(detail, sizeof(detail), "stage 0x%02x  %s", ref->id, imguiOverlayBarOwnerLabel(ref->owner));
-		break;
-	case kFojoBarTexture:
-		if (ref->owner == ASSET_OWNER_VANILLA) {
-			snprintf(detail, sizeof(detail), "tex %d  vanilla", ref->id);
-		} else {
-			snprintf(detail, sizeof(detail), "port %d  %s", ref->sub, imguiOverlayBarOwnerLabel(ref->owner));
-		}
-		break;
-	case kFojoBarPad: {
-		struct pad pad;
-		if (assetPadUnpack(ref, &pad) == ASSET_OK) {
-			snprintf(detail, sizeof(detail), "pad 0x%04x  room %d", ref->sub, pad.room);
-		} else {
-			snprintf(detail, sizeof(detail), "pad 0x%04x", ref->sub);
-		}
-		break;
-	}
-	default:
-		detail[0] = '\0';
-		break;
+	if (imguiOverlayPadUnpack(ref, &pad)) {
+		snprintf(detail, sizeof(detail), "pad 0x%04x  room %d", ref->sub, pad.room);
+	} else {
+		snprintf(detail, sizeof(detail), "pad 0x%04x", ref->sub);
 	}
 
-	imguiOverlayBarPush(ctx->kind, -1, NULL, score, name, detail, ref);
+	imguiOverlayBarPush(kFojoBarPad, -1, NULL, score, name, detail, ref);
 	return 1;
 }
 
-static void imguiOverlayBarSearchAssets(const char *q, s32 kind, const char *drivePath)
+// "_3412" means that number, not a name containing it
+static s32 imguiOverlayBarWantedNumber(const char *q)
 {
-	// "#3412" / "%3412" / "/32" mean that number, not a name containing it
-	bool numeric = q[0] != '\0';
+	if (q[0] == '\0') {
+		return -1;
+	}
 
 	for (const char *c = q; *c; ++c) {
 		if (*c < '0' || *c > '9') {
-			numeric = false;
-			break;
+			return -1;
 		}
 	}
 
+	return atoi(q);
+}
+
+static void imguiOverlayBarSearchPads(const char *q)
+{
 	struct imguiOverlayBarAssetCtx ctx;
 	ctx.q = q;
-	ctx.kind = kind;
-	ctx.wanted = numeric ? atoi(q) : -1;
-	assetEnumerate(drivePath, imguiOverlayBarAssetVisit, &ctx);
+	ctx.kind = kFojoBarPad;
+	ctx.wanted = imguiOverlayBarWantedNumber(q);
+	imguiOverlayForEachPad(imguiOverlayBarPadVisit, &ctx);
 }
 
 // ! : one corpus for going places. Pads by name or number (live stage),
 // chrs and props by their entity label, rooms by number. Every hit carries
 // its world position, and activating one hands it to modSpectateTeleport
 // after the frame. Turn noclip on first if there are walls in the way.
-static s32 imguiOverlayBarTeleportPadVisit(const struct assetref *ref, const char *name, void *vctx)
+static s32 imguiOverlayBarTeleportPadVisit(const struct fojosRef *ref, const char *name, void *vctx)
 {
 	const struct imguiOverlayBarAssetCtx *ctx = (const struct imguiOverlayBarAssetCtx *)vctx;
 	struct pad pad;
@@ -3072,7 +3154,7 @@ static s32 imguiOverlayBarTeleportPadVisit(const struct assetref *ref, const cha
 		return 1;
 	}
 
-	if (assetPadUnpack(ref, &pad) != ASSET_OK) {
+	if (!imguiOverlayPadUnpack(ref, &pad)) {
 		return 1;
 	}
 
@@ -3083,7 +3165,7 @@ static s32 imguiOverlayBarTeleportPadVisit(const struct assetref *ref, const cha
 	// the push copies the ref; the position rides on the newest hit for it
 	for (s32 i = 0; i < g_ImGuiOverlayBarHitCount; ++i) {
 		struct imguiOverlayBarHit &hit = g_ImGuiOverlayBarHits[i];
-		if (hit.kind == kFojoBarTeleport && hit.ref.drive == ASSET_DRIVE_PAD && hit.ref.sub == ref->sub && hit.ref.id == ref->id) {
+		if (hit.kind == kFojoBarTeleport && hit.ref.drive == FOJOS_REF_PAD && hit.ref.sub == ref->sub && hit.ref.id == ref->id) {
 			hit.where = pad.pos;
 			hit.whereIsEye = false;
 		}
@@ -3107,7 +3189,7 @@ static void imguiOverlayBarSearchTeleport(const char *q)
 		ctx.q = q;
 		ctx.kind = kFojoBarTeleport;
 		ctx.wanted = numeric ? atoi(q) : -1;
-		assetEnumerate("pad:/", imguiOverlayBarTeleportPadVisit, &ctx);
+		imguiOverlayForEachPad(imguiOverlayBarTeleportPadVisit, &ctx);
 	}
 
 	// rooms, by number only
@@ -3119,7 +3201,7 @@ static void imguiOverlayBarSearchTeleport(const char *q)
 			imguiOverlayBarPush(kFojoBarTeleport, room, NULL, 900, label, "go: room centre");
 			for (s32 i = 0; i < g_ImGuiOverlayBarHitCount; ++i) {
 				struct imguiOverlayBarHit &hit = g_ImGuiOverlayBarHits[i];
-				if (hit.kind == kFojoBarTeleport && hit.prop == NULL && hit.index == room && hit.ref.drive != ASSET_DRIVE_PAD) {
+				if (hit.kind == kFojoBarTeleport && hit.prop == NULL && hit.index == room && hit.ref.drive != FOJOS_REF_PAD) {
 					hit.where = g_Rooms[room].centre;
 					hit.whereIsEye = true;
 				}
@@ -3216,19 +3298,18 @@ static void imguiOverlayBarSearchAnchor(const char *q)
 	}
 }
 
-// a spawn verb's first stage: its catalog, fuzzed. Props and glass carry
-// their model number so two crates can be told apart.
+// a pick verb's first stage: its catalog, fuzzed
 static void imguiOverlayBarSearchPick(const char *q)
 {
 	const s32 kind = g_ImGuiOverlayBarPickKind;
-	const s32 n = editspawnCatalogCount(kind);
+	const s32 n = imguiOverlayPickCount(kind);
 	s32 score;
 
 	for (s32 i = 0; i < n; ++i) {
 		char label[80];
 		char detail[32];
 
-		snprintf(label, sizeof(label), "%s", editspawnCatalogName(kind, i));
+		snprintf(label, sizeof(label), "%s", imguiOverlayPickName(kind, i));
 
 		if (q[0]) {
 			if (!imguiOverlayBarFuzzy(label, q, &score)) continue;
@@ -3236,14 +3317,9 @@ static void imguiOverlayBarSearchPick(const char *q)
 			score = 1000 - i; // catalog order
 		}
 
-		switch (kind) {
-		case EDITSPAWN_PROP:
-		case EDITSPAWN_GLASS:
-			snprintf(detail, sizeof(detail), "model 0x%03x", editspawnCatalogModel(kind, i));
-			break;
-		default:
-			snprintf(detail, sizeof(detail), "spawn");
-			break;
+		detail[0] = '\0';
+		if (g_ImGuiOverlayPickCatalog.detail) {
+			g_ImGuiOverlayPickCatalog.detail(kind, i, detail, sizeof(detail));
 		}
 
 		imguiOverlayBarPush(kFojoBarPick, i, NULL, score, label, detail);
@@ -3301,9 +3377,7 @@ static void imguiOverlayBarSearch(void)
 	bool wantWindows = true;
 	bool wantEntities = true;
 	bool wantCommands = true;
-	bool wantFiles = false;   // opt-in: thousands of rows would swamp a bare query
-	bool wantStages = false;
-	bool wantTextures = false;
+	s32 wantCorpus = -1;      // opt-in: thousands of rows would swamp a bare query
 	bool wantPads = false;
 	bool wantTeleport = false;
 	s32 score;
@@ -3320,7 +3394,7 @@ static void imguiOverlayBarSearch(void)
 			// enter on an empty query spawns at the crosshair
 			if (!q[0] || imguiOverlayBarFuzzy("crosshair", q, &score)) {
 				imguiOverlayBarPush(kFojoBarCrosshair, -1, NULL, 20000, "crosshair",
-						g_EditSpawnSourceCrosshair ? "where you look  source" : "where you look");
+						g_ImGuiOverlayPickCatalog.hereDetail ? g_ImGuiOverlayPickCatalog.hereDetail() : "where you look");
 			}
 		}
 		imguiOverlayBarSearchAnchor(q);
@@ -3342,11 +3416,10 @@ static void imguiOverlayBarSearch(void)
 	if (q[0] == '`')      { wantEntities = wantCommands = false; q++; }
 	else if (q[0] == '@') { wantWindows = wantCommands = false;  q++; }
 	else if (q[0] == '>') { wantWindows = wantEntities = false;  q++; }
-	else if (q[0] == '#') { wantWindows = wantEntities = wantCommands = false; wantFiles = true; q++; }
-	else if (q[0] == '/') { wantWindows = wantEntities = wantCommands = false; wantStages = true; q++; }
-	else if (q[0] == '%') { wantWindows = wantEntities = wantCommands = false; wantTextures = true; q++; }
 	else if (q[0] == '_') { wantWindows = wantEntities = wantCommands = false; wantPads = true; q++; }
 	else if (q[0] == '!') { wantWindows = wantEntities = wantCommands = false; wantTeleport = true; q++; }
+	// a registered corpus: # files, / stages, % textures when the modloader is there
+	else if ((wantCorpus = imguiOverlayBarCorpusForSigil(q[0])) >= 0) { wantWindows = wantEntities = wantCommands = false; q++; }
 	else if (!strncmp(q, "\xE2\x98\x95", 3)) {
 		// the coffee cup, U+2615, alias for pad: - Doak's coasters. Some
 		// keyboards append the emoji variation selector U+FE0F; eat it too.
@@ -3445,21 +3518,13 @@ static void imguiOverlayBarSearch(void)
 		}
 	}
 
-	if (wantFiles) {
-		imguiOverlayBarSearchAssets(q, kFojoBarFileSlot, "file:/");
-	}
-
-	if (wantStages) {
-		imguiOverlayBarSearchAssets(q, kFojoBarStage, "stage:/");
-	}
-
-	if (wantTextures) {
-		imguiOverlayBarSearchAssets(q, kFojoBarTexture, "tex:/");
+	if (wantCorpus >= 0) {
+		g_ImGuiOverlayBarCorpora[wantCorpus].search(q, wantCorpus);
 	}
 
 	if (wantPads) {
-		// live only: the drive walks the running stage's pad file
-		imguiOverlayBarSearchAssets(q, kFojoBarPad, "pad:/");
+		// live only: the running stage's pad file
+		imguiOverlayBarSearchPads(q);
 	}
 
 	if (wantTeleport) {
@@ -3501,7 +3566,7 @@ static bool imguiOverlayRegFromHit(const struct imguiOverlayBarHit *hit, imguiOv
 			*out = g_ImGuiRegs[kFojoRegLastYank];
 			return true;
 		}
-		if (hit->ref.drive == ASSET_DRIVE_PAD) {
+		if (hit->ref.drive == FOJOS_REF_PAD) {
 			imguiOverlayRegSetPad(kFojoRegLastYank, hit->ref.sub);
 			*out = g_ImGuiRegs[kFojoRegLastYank];
 			return true;
@@ -3513,7 +3578,7 @@ static bool imguiOverlayRegFromHit(const struct imguiOverlayBarHit *hit, imguiOv
 		}
 		return false;
 	case kFojoBarPad:
-		if (hit->ref.drive == ASSET_DRIVE_PAD) {
+		if (hit->ref.drive == FOJOS_REF_PAD) {
 			imguiOverlayRegSetPad(kFojoRegLastYank, hit->ref.sub);
 			*out = g_ImGuiRegs[kFojoRegLastYank];
 			return true;
@@ -3578,7 +3643,7 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 
 		if (ok && def->runArg) {
 			def->runArg(&where, eye, hit->label);
-			if (hit->ref.drive == ASSET_DRIVE_PAD) g_ImGuiOverlayPadSel = hit->ref.sub;
+			if (hit->ref.drive == FOJOS_REF_PAD) g_ImGuiOverlayPadSel = hit->ref.sub;
 		} else {
 			sysLogPrintf(LOG_NOTE, "IMGUI: %s: that is not somewhere to go", def->name);
 		}
@@ -3660,23 +3725,9 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 		}
 		g_ImGuiOverlayCommandDefs[hit->index].run();
 		break;
-	case kFojoBarStage:
-		// the Stage panel shows the running stage; there is no row to scroll
-		// to yet, so this opens the panel and leaves the path in the log
-		if (hit->ref.drive == ASSET_DRIVE_STAGE) {
-			char path[64];
-			assetFormat(&hit->ref, path, sizeof(path));
-			sysLogPrintf(LOG_NOTE, "IMGUI: bar -> %s", path);
-			g_ImGuiOverlayShowStage = true;
-			imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowStage);
-		}
-		break;
-	case kFojoBarTexture:
-		// the probe wants the engine-side number: the texnum for vanilla, the
-		// assigned port id for a mod texture - which is what ref.sub carries
-		if (hit->ref.drive == ASSET_DRIVE_TEX) {
-			imguiOverlayFocusTextureId(hit->ref.sub);
-			imguiOverlayBringKeyToCurrentWorkspace("Textures");
+	case kFojoBarCorpus:
+		if (hit->index >= 0 && hit->index < g_ImGuiOverlayBarCorpusCount) {
+			g_ImGuiOverlayBarCorpora[hit->index].activate(&hit->ref, hit->label);
 		}
 		break;
 	case kFojoBarTeleport:
@@ -3684,14 +3735,14 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 		g_ImGuiOverlayAnchorProp = hit->prop;
 		imguiOverlayVerbTeleport(&hit->where, hit->whereIsEye, hit->label);
 		g_ImGuiOverlayAnchorProp = NULL;
-		if (hit->ref.drive == ASSET_DRIVE_PAD) {
+		if (hit->ref.drive == FOJOS_REF_PAD) {
 			g_ImGuiOverlayPadSel = hit->ref.sub;
 		}
 		break;
 	case kFojoBarPad:
 		// Stage panel, Pads node open, the table filtered to the symbol and
 		// the row selected. The overlay marker for it is c-overlay-toggles.
-		if (hit->ref.drive == ASSET_DRIVE_PAD) {
+		if (hit->ref.drive == FOJOS_REF_PAD) {
 			imguiOverlayRegSetPad(kFojoRegUnnamed, hit->ref.sub);
 			// the row is found by number, the filter just narrows the table to it
 			snprintf(g_ImGuiOverlayPadFilter.InputBuf,
@@ -3701,20 +3752,6 @@ static void imguiOverlayBarActivate(const struct imguiOverlayBarHit *hit)
 			g_ImGuiOverlayOpenPads = true;
 			g_ImGuiOverlayShowStage = true;
 			imguiOverlayBringFlagToCurrentWorkspace(&g_ImGuiOverlayShowStage);
-		}
-		break;
-	case kFojoBarFileSlot:
-		// open Assets on the right mod with the slot table already filtered to
-		// the name, which is where you were going to end up anyway. A vanilla
-		// file is in every mod's row, so the selected mod is left alone.
-		if (hit->ref.drive == ASSET_DRIVE_FILE) {
-			if (hit->ref.owner >= 0) {
-				g_ImGuiOverlaySlotMod = hit->ref.owner;
-			}
-			snprintf(g_ImGuiOverlaySlotFilter.InputBuf,
-					sizeof(g_ImGuiOverlaySlotFilter.InputBuf), "%s", hit->label);
-			g_ImGuiOverlaySlotFilter.Build();
-			fojosOpenWindow("Assets", true);
 		}
 		break;
 	}
@@ -3786,7 +3823,7 @@ static void imguiOverlayDrawAwesomeBar(void)
 
 	if (pickVerb && g_ImGuiOverlayBarPick >= 0) {
 		ImGui::TextDisabled("%s %s \u2026 where", g_ImGuiOverlayCommandDefs[g_ImGuiOverlayBarVerb].name,
-				editspawnCatalogName(g_ImGuiOverlayBarPickKind, g_ImGuiOverlayBarPick));
+				imguiOverlayPickName(g_ImGuiOverlayBarPickKind, g_ImGuiOverlayBarPick));
 	} else if (g_ImGuiOverlayBarVerb >= 0) {
 		ImGui::TextDisabled("%s \u2026", g_ImGuiOverlayCommandDefs[g_ImGuiOverlayBarVerb].name);
 	}

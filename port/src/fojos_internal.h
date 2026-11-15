@@ -65,6 +65,7 @@
 extern s32 g_StageNum;
 extern "C" s32 g_MainChangeToStageNum;
 extern "C" s32 g_NetMode;
+extern "C" void padUnpack(s32 padnum, u32 fields, struct pad *pad); // src/game/pad.c
 extern "C" bool hotjoinAvailable(void);
 extern "C" s32 hotjoinFreeSlot(void);
 extern "C" s32 hotjoinLastSlot(void);
@@ -321,6 +322,9 @@ typedef void (*imguiOverlayChrFn)(struct chrdata *chr);
 typedef bool (*imguiOverlayDropFn)(const char *path);
 typedef const char *(*imguiOverlayNamerFn)(s32 number);
 typedef bool (*imguiOverlayQueryFn)(void);
+typedef const char *(*imguiOverlayPadNamerFn)(s32 stagenum, s32 padnum);
+
+typedef s32 (*imguiOverlayPadVisitFn)(const struct fojosRef *ref, const char *name, void *ctx);
 
 struct imguiOverlayProfilerTopRow {
 	const char *name;
@@ -370,7 +374,7 @@ struct imguiOverlayRegister {
 	s32 kind;
 	struct prop *prop;
 	s32 chrnum;             // for a chr: re-found by number after a reload
-	struct assetref ref;    // pad
+	struct fojosRef ref;    // pad
 	s32 room;
 	s32 tex;                // texture: the number the probe wants (port id / texnum)
 	struct coord pos;       // pos, and the cached anchor for the others
@@ -523,9 +527,7 @@ enum {
 	kFojoBarWindow,
 	kFojoBarEntity,
 	kFojoBarCommand,
-	kFojoBarFileSlot,
-	kFojoBarStage,
-	kFojoBarTexture,
+	kFojoBarCorpus,     // a registered corpus, index = which; the ref is its own
 	kFojoBarPad,
 	kFojoBarTeleport,   // ! sigil / argument stage: a pad, an entity or a room, activated = go there
 	kFojoBarRegister,   // a register, index = slot
@@ -538,7 +540,7 @@ struct imguiOverlayBarHit {
 	s32 kind;
 	s32 index;              // window row, or command row
 	struct prop *prop;      // entity
-	struct assetref ref;    // file slot, stage, texture
+	struct fojosRef ref;    // file slot, stage, texture
 	struct coord where;     // teleport target
 	bool whereIsEye;        // teleport: pos is the eye (a prop) rather than the feet (a pad)
 	s32 score;
@@ -557,16 +559,20 @@ enum { kFojoArgNone = FOJOS_ARG_NONE, kFojoArgAnchor = FOJOS_ARG_ANCHOR, kFojoAr
 
 struct imguiOverlayBarAssetCtx {
 	const char *q;
-	s32 kind;       // kFojoBarFileSlot / kFojoBarStage / kFojoBarTexture
+	s32 kind;
+	s32 wanted;     // literal number from a "#3412" style query, else -1
+};
+
+struct fojosModloaderBarCtx {
+	const char *q;
+	s32 corpus;
 	s32 wanted;     // literal number from a "#3412" style query, else -1
 };
 
 // imgui_overlay.cpp (the shell)
 extern struct chrdata *g_ImGuiOverlayFocusChr;
-extern s32 g_ImGuiOverlaySlotMod;
 extern s32 g_ImGuiOverlayTextureProbeId;
 extern const u8 *g_ImGuiOverlayTextureProbeData;
-extern ImGuiTextFilter g_ImGuiOverlaySlotFilter;
 extern bool g_ImGuiTeleportPending;
 extern bool g_ImGuiTeleportEye;
 extern struct coord g_ImGuiTeleportPos;
@@ -589,8 +595,14 @@ extern imguiOverlayNamerFn g_ImGuiOverlayHeadBodyNamer;
 extern imguiOverlayNamerFn g_ImGuiOverlayFileNamer;
 extern imguiOverlayQueryFn g_ImGuiOverlayFreeCamQuery;
 bool imguiOverlayHookRoom(s32 count, const char *what);
+extern struct fojosBarCorpus g_ImGuiOverlayBarCorpora[kFojoMaxHooks];
+extern s32 g_ImGuiOverlayBarCorpusCount;
+extern struct fojosPickCatalog g_ImGuiOverlayPickCatalog;
+extern imguiOverlayPadNamerFn g_ImGuiOverlayPadNamer;
+extern imguiOverlayPadNamerFn g_ImGuiOverlayPadSymboler;
 bool imguiOverlayPropIsCurrent(struct prop *prop);
 bool imguiOverlayChrIsCurrent(struct chrdata *chr);
+void imguiOverlayFocusTextureId(s32 textureId);
 bool imguiOverlayCanAimInspect(void);
 void imguiOverlayBringFlagToCurrentWorkspace(bool *open);
 void imguiOverlaySaveWindowState(void);
@@ -598,6 +610,8 @@ extern s32 g_ImGuiOverlayBarPick;
 extern s32 g_ImGuiOverlayBarPickKind;
 void imguiOverlayVerbTeleport(const struct coord *where, bool eye, const char *label);
 void imguiOverlayQueueSpawn(s32 kind, s32 index, bool crosshair, const struct coord *where, const char *label);
+bool imguiOverlayBarFuzzy(const char *cand, const char *query, s32 *outScore);
+void imguiOverlayBarPush(s32 kind, s32 index, struct prop *prop, s32 score, const char *label, const char *detail, const struct fojosRef *ref = NULL);
 
 // fojos_extini.cpp
 void fojosExtIniRegister(void);
