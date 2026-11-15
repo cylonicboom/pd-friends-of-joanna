@@ -17,6 +17,9 @@
 #include "data.h"
 #include "gbiex.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "mod.h"
+#endif
 
 u32 g_RadarX;
 u32 g_RadarY;
@@ -386,7 +389,20 @@ Gfx *radarRender(Gfx *gdl)
 				pos.y = prop->pos.y - g_Vars.currentplayer->prop->pos.y;
 				pos.z = prop->pos.z - g_Vars.currentplayer->prop->pos.z;
 
-				gdl = radarDrawDot(gdl, prop, &pos, 0x00ff0000, 0, 0);
+				colour = 0x00ff0000;
+
+#ifndef PLATFORM_N64
+				// fojo: a team mission's buddy is dotted in her operative's colour
+				if (g_MissionConfig.isteam) {
+					const struct modoperative *op = modOperativeAt(g_Vars.aibuddyoperative[i]);
+
+					if (op && op->colour) {
+						colour = op->colour & 0xffffff00;
+					}
+				}
+#endif
+
+				gdl = radarDrawDot(gdl, prop, &pos, colour, 0, 0);
 			}
 		}
 	}
