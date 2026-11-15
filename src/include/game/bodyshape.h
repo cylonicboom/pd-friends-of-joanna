@@ -144,6 +144,15 @@ extern s32 g_BodyShapeIsolate;
 // shrink" is this.
 extern f32 g_BodyShapeRuler;
 
+// While this is set the ruler is not anyone's to pick: it is whatever stands
+// the tallest real height any rule states exactly on the cap, or 1 if nobody
+// is over it. So real heights scale to fit and keep their order, where a
+// ruler of 1 would stand everyone over the cap at the cap. Setting a ruler by
+// hand (`body ruler <v>`, the panel's chart shrink) clears it.
+extern s32 g_BodyShapeRulerAuto;
+f32 bodyShapeRulerUpdate(void);
+f32 bodyShapeRulerTallest(void);
+
 // the latch, for the proportion editor
 s32 bodyShapeLatch(struct chrdata *chr);
 void bodyShapeRelease(void);

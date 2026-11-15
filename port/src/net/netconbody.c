@@ -253,6 +253,21 @@ static void netConBodyShape(void)
 }
 
 // body for <body|any> [as <operative>] set ... | clear | dump
+static void netConBodyRuler(void)
+{
+	const f32 ruler = bodyShapeRulerUpdate();
+	const f32 cap = bodyShapeHeightCap();
+	const f32 tallest = bodyShapeRulerTallest();
+
+	if (!g_BodyShapeRulerAuto) {
+		netConPrintf("ruler %.4f, set by hand: the cap of %.0f is %.1f cm real", ruler, cap, cap / ruler);
+	} else if (tallest > cap) {
+		netConPrintf("ruler %.4f, auto: the tallest stated, %.1f cm real, stands at the cap of %.0f", ruler, tallest, cap);
+	} else {
+		netConPrintf("ruler %.4f, auto: nobody is stated over the cap of %.0f", ruler, cap);
+	}
+}
+
 static void netConBodyFor(const char *arg)
 {
 	char body[BODYSHAPE_NAME_LEN] = "";
@@ -333,19 +348,30 @@ static void netConBodyFor(const char *arg)
 			netConBodyNo(irl ? "heightirl <5'8\"|173cm|1.73m> | heightirl free" : "height <cm> | height free");
 		} else if (strcmp(word, "free") == 0) {
 			bodyShapeRuleHeight(operative, body, 0.0f);
+			bodyShapeRulerUpdate();
 			netConPrintf("height free");
 		} else if (irl) {
 			const f32 cm = bodyShapeIrlParse(word);
-			const f32 engine = cm * g_BodyShapeRuler;
+			const f32 before = g_BodyShapeRuler;
 
 			if (cm < 60.0f || cm > 300.0f) {
 				netConBodyNo("heightirl <5'8\"|173cm|1.73m> | heightirl free");
 			} else if (!bodyShapeRuleHeightIrl(operative, body, cm)) {
 				netConBodyNo("no room for another rule");
-			} else if (engine > cap) {
-				netConPrintf("%.1f cm real is %.0f on the ruler (%.4f): held at the cap, %.0f", cm, engine, g_BodyShapeRuler, cap);
 			} else {
-				netConPrintf("%.1f cm real is %.0f on the ruler (%.4f): held there", cm, engine < 60.0f ? 60.0f : engine, g_BodyShapeRuler);
+				// on auto, a new tallest moves the ruler, and everyone on it
+				const f32 ruler = bodyShapeRulerUpdate();
+				const f32 engine = cm * ruler;
+
+				if (engine > cap + 0.05f) {
+					netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held at the cap, %.0f", cm, engine, ruler, cap);
+				} else {
+					netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held there", cm, engine < 60.0f ? 60.0f : engine, ruler);
+				}
+
+				if (ruler != before) {
+					netConPrintf("the ruler moved from %.4f: everyone stated in real heights moved with it", before);
+				}
 			}
 		} else if (sscanf(word, "%f", &a) != 1 || a <= 0.0f) {
 			netConBodyNo("height <cm> | height free");
@@ -445,18 +471,21 @@ void netConBody(const char *arg)
 		}
 	} else if (strcmp(sub, "ruler") == 0) {
 		// engine cm per real cm: what heightirl reads a real height off
-		if (sscanf(arg, "%f", &a) == 1) {
+		if (sscanf(arg, "%23s", word) == 1 && strcmp(word, "auto") == 0) {
+			g_BodyShapeRulerAuto = true;
+			bodyShapeTouch();
+		} else if (sscanf(arg, "%f", &a) == 1) {
 			if (a < 0.2f || a > 3.0f) {
-				netConBodyNo("the ruler runs 0.2 to 3");
+				netConBodyNo("the ruler runs 0.2 to 3, or auto");
 				return;
 			}
 
+			g_BodyShapeRulerAuto = false;
 			g_BodyShapeRuler = a;
 			bodyShapeTouch();
 		}
 
-		netConPrintf("ruler %.4f: the cap of %.0f is %.1f cm real", g_BodyShapeRuler, bodyShapeHeightCap(),
-				bodyShapeHeightCap() / g_BodyShapeRuler);
+		netConBodyRuler();
 	} else if (strcmp(sub, "measure") == 0) {
 		netConBodyMeasure();
 	} else if (strcmp(sub, "release") == 0) {

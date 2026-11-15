@@ -72,6 +72,7 @@ struct bodyshaperesolved {
 #define BODYSHAPE_RESOLVE_CACHE 24
 
 f32 g_BodyShapeRuler = 1.0f;
+s32 g_BodyShapeRulerAuto = true;
 
 static struct bodyshaperesolved s_Resolved[BODYSHAPE_RESOLVE_CACHE];
 static s32 s_NextResolved = 0;
@@ -1654,6 +1655,49 @@ f32 bodyShapeHeightCap(void)
 }
 
 /**
+ * The tallest real height any rule states, in centimetres. 0 if none does.
+ */
+f32 bodyShapeRulerTallest(void)
+{
+	f32 tallest = 0.0f;
+
+	for (s32 i = 0; i < s_NumRules; i++) {
+		if (s_Rules[i].heightirl > tallest) {
+			tallest = s_Rules[i].heightirl;
+		}
+	}
+
+	return tallest;
+}
+
+/**
+ * Bring the ruler up to date and return it. On auto it is set from the
+ * tallest real height stated; a ruler that has moved since it was last set
+ * here was moved by hand (the panel drags it directly), and that takes it
+ * off auto.
+ */
+f32 bodyShapeRulerUpdate(void)
+{
+	static f32 wrote = -1.0f;
+
+	if (g_BodyShapeRulerAuto && wrote > 0.0f && g_BodyShapeRuler != wrote) {
+		g_BodyShapeRulerAuto = false;
+	}
+
+	if (g_BodyShapeRulerAuto) {
+		const f32 tallest = bodyShapeRulerTallest();
+		const f32 cap = bodyShapeHeightCap();
+
+		g_BodyShapeRuler = tallest > cap && tallest > 0.0f ? cap / tallest : 1.0f;
+		wrote = g_BodyShapeRuler;
+	} else {
+		wrote = -1.0f;
+	}
+
+	return g_BodyShapeRuler > 0.0001f ? g_BodyShapeRuler : 1.0f;
+}
+
+/**
  * The crown a (body, head) pair is held to by its rules, or 0.
  */
 f32 bodyShapeHeightTarget(s32 bodynum, s32 headnum)
@@ -1666,7 +1710,7 @@ f32 bodyShapeHeightTarget(s32 bodynum, s32 headnum)
 	}
 
 	r = bodyShapeResolved(bodynum, headnum);
-	h = r->heightirl > 0.0f ? r->heightirl * (g_BodyShapeRuler > 0.0001f ? g_BodyShapeRuler : 1.0f) : r->height;
+	h = r->heightirl > 0.0f ? r->heightirl * bodyShapeRulerUpdate() : r->height;
 
 	if (h <= 0.0f) {
 		return 0.0f;
@@ -2201,7 +2245,10 @@ s32 bodyShapePlayerStale(s32 playernum)
 {
 	static f32 ruler = 1.0f;
 
-	// the panel drags the ruler directly; a height read off it has moved
+	// the panel drags the ruler directly, and on auto a new tallest moves
+	// it; either way a height read off it has moved
+	bodyShapeRulerUpdate();
+
 	if (ruler != g_BodyShapeRuler) {
 		ruler = g_BodyShapeRuler;
 		bodyShapeTouch();

@@ -47,6 +47,7 @@ static bool g_ImGuiPropLinkScale = true;
 // scale. It persists, because it is a property of a project rather than a view.
 // It lives with the body shapes (bodyshape.c), which read real heights off it.
 extern "C" f32 g_BodyShapeRuler;
+extern "C" s32 g_BodyShapeRulerAuto;
 #define g_ImGuiPropLoreScale g_BodyShapeRuler
 static bool g_ImGuiPropTypeValues = false;
 static s16 g_ImGuiPropPartJoint[kFojoMaxHitPart];
@@ -2728,7 +2729,14 @@ static void fojosFojoSettingsReadLine(const char *line)
 	if (sscanf(line, "ShowTilesAllRooms=%d", &mode) == 1) g_TilesRenderAllRooms = mode != 0;
 	if (sscanf(line, "LoreScale=%f", &fvalue) == 1 && fvalue > 0.05f && fvalue < 20.0f) {
 		g_ImGuiPropLoreScale = fvalue;
+
+		// an ini from before the ruler could set itself: a shrink someone
+		// chose stays chosen. RulerAuto, written after this, has the last word.
+		if (fvalue != 1.0f) {
+			g_BodyShapeRulerAuto = false;
+		}
 	}
+	if (sscanf(line, "RulerAuto=%d", &mode) == 1) g_BodyShapeRulerAuto = mode != 0;
 }
 
 static void fojosFojoSettingsWriteAll(struct ImGuiTextBuffer *out)
@@ -2736,6 +2744,7 @@ static void fojosFojoSettingsWriteAll(struct ImGuiTextBuffer *out)
 	out->appendf("ShowTiles=%d\n", tilesRenderGetMode());
 	out->appendf("ShowTilesAllRooms=%d\n", g_TilesRenderAllRooms);
 	out->appendf("LoreScale=%.5f\n", g_ImGuiPropLoreScale);
+	out->appendf("RulerAuto=%d\n", g_BodyShapeRulerAuto ? 1 : 0);
 }
 
 // TODO(catherine): label is a placeholder.

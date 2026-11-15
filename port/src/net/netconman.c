@@ -265,7 +265,7 @@ static const struct netconpage s_conPages[] = {
 		"body for <body|any> [as <operative>] set|ratio|height|heightirl|clear|dump ...\n"
 		"body bake body|operative|outfit\n"
 		"body dump\n"
-		"body ruler [value]",
+		"body ruler [auto|value]",
 		"latch takes a chr (the issuer's own with no number) and prints its map,\n"
 		"one joint per line; `body` alone prints it again.\n"
 		"groups: head torso pelvis upperarms forearms hands thighs shins feet. A\n"
@@ -333,7 +333,10 @@ static const struct netconpage s_conPages[] = {
 		"It is read off the ruler (body ruler) each time it is used, so moving\n"
 		"the ruler moves everyone stated this way.\n"
 		"`<cm> cm real is <n> on the ruler (<ruler>): held there`, or\n"
-		"`... held at the cap, <c>` when that is over it. free is height free." },
+		"`... held at the cap, <c>` when a ruler set by hand leaves it over.\n"
+		"On auto a new tallest moves the ruler, and a second line says so:\n"
+		"`the ruler moved from <f>: everyone stated in real heights moved with it`.\n"
+		"free is height free." },
 	{ "body bake", "file the editor's override as a rule",
 		"body bake body|operative|outfit",
 		"Folds the override on the latched chr into the console's rule for her\n"
@@ -346,10 +349,19 @@ static const struct netconpage s_conPages[] = {
 		"Each rule in force as a BodyShape block, modconfigs' first and then the\n"
 		"console's. `no rules` if there are none." },
 	{ "body ruler", "engine centimetres per real centimetre",
-		"body ruler [value]",
+		"body ruler\n"
+		"body ruler auto\n"
+		"body ruler <value>",
 		"What heightirl reads a real height off; the proportions panel's chart\n"
-		"shrink is the same number. It runs 0.2 to 3. With or without a value:\n"
-		"`ruler <f>: the cap of <n> is <cm> cm real`." },
+		"shrink is the same number.\n"
+		"auto, which it starts on: the ruler is whatever stands the tallest real\n"
+		"height any rule states exactly on the cap, or 1 if nobody is over it. So\n"
+		"real heights scale to fit and keep their order.\n"
+		"<value> runs 0.2 to 3 and takes it off auto, as dragging chart shrink\n"
+		"does; then a height over the cap is held at the cap.\n"
+		"`ruler <f>, auto: the tallest stated, <cm> cm real, stands at the cap of\n"
+		"<n>`, `ruler <f>, auto: nobody is stated over the cap of <n>`, or\n"
+		"`ruler <f>, set by hand: the cap of <n> is <cm> cm real`." },
 	{ "view", "first or third person for your own camera",
 		"view\n"
 		"view third|first",
