@@ -263,6 +263,8 @@ static const struct netconpage s_conPages[] = {
 		"body release\n"
 		"body shape\n"
 		"body for <body|any> [as <operative>] set|ratio|height|heightirl|clear|dump ...\n"
+		"body height <cm>|free\n"
+		"body heightirl <height>|free\n"
 		"body bake body|operative|outfit\n"
 		"body dump\n"
 		"body ruler [auto|value]",
@@ -324,7 +326,8 @@ static const struct netconpage s_conPages[] = {
 		"replaces the value it had. They resolve in order, the body's rule's and\n"
 		"then hers, after the rule's scales. `ratio clear`: `<n> ratio(s) cleared`." },
 	{ "body for height", "hold her crown at a height",
-		"body for <body|any> [as <operative>] height <cm>|free",
+		"body for <body|any> [as <operative>] height <cm>|free\n"
+		"body height <cm>|free",
 		"Her whole body is scaled, up or down, to stand her crown at <cm> in\n"
 		"engine centimetres, so her proportions are kept. What is scaled is the\n"
 		"height her rig stands (body shape's `rig` line), not her body's row, so\n"
@@ -332,9 +335,14 @@ static const struct netconpage s_conPages[] = {
 		"cap every player's crown is held to; one outside is brought in:\n"
 		"`held at <n>` or `held at <n> (asked <m>; heights run 60 to the cap, <c>)`.\n"
 		"free lets her stand as tall as her shape makes her: `height free`.\n"
-		"Hers wins over her body's. heightirl states it as a real height." },
+		"Hers wins over her body's. heightirl states it as a real height.\n"
+		"Without `for` it is the latched chr's: filed under her head, so it is\n"
+		"hers whatever she wears, or under her body if her head has no name. The\n"
+		"first reply line says which: `for any as <head>:` or `for <body> (her\n"
+		"head has no name):`." },
 	{ "body for heightirl", "hold her at a real-life height",
-		"body for <body|any> [as <operative>] heightirl <height>|free",
+		"body for <body|any> [as <operative>] heightirl <height>|free\n"
+		"body heightirl <height>|free",
 		"<height> is 5'8\", 5'8, 5ft8, 173, 173cm or 1.73m, from 60 to 300 cm.\n"
 		"It is read off the ruler (body ruler) each time it is used, so moving\n"
 		"the ruler moves everyone stated this way.\n"
@@ -342,7 +350,8 @@ static const struct netconpage s_conPages[] = {
 		"`... held at the cap, <c>` when a ruler set by hand leaves it over.\n"
 		"On auto a new tallest moves the ruler, and a second line says so:\n"
 		"`the ruler moved from <f>: everyone stated in real heights moved with it`.\n"
-		"free is height free." },
+		"free is height free. Without `for` it is the latched chr's, filed as\n"
+		"`body height` files it." },
 	{ "body bake", "file the editor's override as a rule",
 		"body bake body|operative|outfit",
 		"Folds the override on the latched chr into the console's rule for her\n"
