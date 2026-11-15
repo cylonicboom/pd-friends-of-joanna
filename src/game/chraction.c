@@ -59,6 +59,7 @@
 #include "lib/vi.h"
 #include "data.h"
 #include "types.h"
+#include "game/fojofriends.h"
 #ifndef PLATFORM_N64
 #include "prof.h"
 #else
@@ -2485,13 +2486,15 @@ void chrAttackWalk(struct chrdata *chr, bool run)
 						!g_Vars.normmplayerisrunning
 						&& weapon->weaponnum == WEAPON_DY357MAGNUM
 						&& chr->headnum != HEAD_JONATHAN
-						&& chr->headnum != HEAD_CHRIST)
+						&& chr->headnum != HEAD_CHRIST
+						&& !fojoHeadRapidFires(chr->headnum, WEAPON_DY357MAGNUM))
 					|| (
 						!g_Vars.normmplayerisrunning
 						&& weapon->weaponnum == WEAPON_DY357LX)
 					|| (
 						!g_Vars.normmplayerisrunning
-						&& weapon->weaponnum == WEAPON_SHOTGUN)) {
+						&& weapon->weaponnum == WEAPON_SHOTGUN
+						&& !fojoHeadRapidFires(chr->headnum, WEAPON_SHOTGUN))) {
 				singleshot[i] = true;
 			}
 		}
@@ -2650,13 +2653,15 @@ void chrAttackRoll(struct chrdata *chr, bool toleft)
 						!g_Vars.normmplayerisrunning
 						&& weapon->weaponnum == WEAPON_DY357MAGNUM
 						&& chr->headnum != HEAD_JONATHAN
-						&& chr->headnum != HEAD_CHRIST)
+						&& chr->headnum != HEAD_CHRIST
+						&& !fojoHeadRapidFires(chr->headnum, WEAPON_DY357MAGNUM))
 					|| (
 						!g_Vars.normmplayerisrunning
 						&& weapon->weaponnum == WEAPON_DY357LX)
 					|| (
 						!g_Vars.normmplayerisrunning
-						&& weapon->weaponnum == WEAPON_SHOTGUN)) {
+						&& weapon->weaponnum == WEAPON_SHOTGUN
+						&& !fojoHeadRapidFires(chr->headnum, WEAPON_SHOTGUN))) {
 				singleshot[i] = true;
 			}
 		}
@@ -2903,13 +2908,15 @@ void chrAttack(struct chrdata *chr, struct attackanimgroup **animgroups, bool fl
 							!g_Vars.normmplayerisrunning
 							&& weapon->weaponnum == WEAPON_DY357MAGNUM
 							&& chr->headnum != HEAD_JONATHAN
-							&& chr->headnum != HEAD_CHRIST)
+							&& chr->headnum != HEAD_CHRIST
+							&& !fojoHeadRapidFires(chr->headnum, WEAPON_DY357MAGNUM))
 						|| (
 							!g_Vars.normmplayerisrunning
 							&& weapon->weaponnum == WEAPON_DY357LX)
 						|| (
 							!g_Vars.normmplayerisrunning
-							&& weapon->weaponnum == WEAPON_SHOTGUN)) {
+							&& weapon->weaponnum == WEAPON_SHOTGUN
+							&& !fojoHeadRapidFires(chr->headnum, WEAPON_SHOTGUN))) {
 					singleshot[i] = true;
 				}
 			}

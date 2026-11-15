@@ -253,3 +253,33 @@ void fojoFriendsInit(void)
 	g_HudTintFn = fojoFriendsHudTint;
 	g_MenuBgGlowShareFn = fojoFriendsGlowShare;
 }
+
+/**
+ * Whether an AI chr wearing this head keeps the trigger down on this gun: an
+ * operative whose block names it as her rapidfire. Vanilla fires the magnum
+ * and the shotgun one shot at a time, and lets only Jonathan and Chris T off
+ * for the magnum; this is the same exception, by head, from the roster.
+ * Asked when an attack starts, not per shot.
+ */
+bool fojoHeadRapidFires(s32 headnum, s32 weaponnum)
+{
+	const s32 count = modOperativeCount();
+
+	for (s32 i = 0; i < count; i++) {
+		const struct modoperative *op = modOperativeAt(i);
+		s32 mpweapon;
+
+		if (!op || !op->rapidfire[0] || mpGetHeadId(op->mpheadnum) != headnum) {
+			continue;
+		}
+
+		mpweapon = playlistLookupMpWeapon(op->rapidfire);
+
+		if (mpweapon > MPWEAPON_NONE && mpweapon < NUM_MPWEAPONS
+				&& g_MpWeapons[mpweapon].weaponnum == weaponnum) {
+			return true;
+		}
+	}
+
+	return false;
+}
