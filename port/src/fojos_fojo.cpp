@@ -3,6 +3,22 @@
 
 #include "fojos_internal.h"
 
+// src/game/bodyshape.c: the latched chr's joints, named and paired off her
+// model. Declared by hand, like the rest of the game's symbols in
+// fojos_internal.h: the game headers are not extern "C" wrapped.
+// BODYGROUP_COUNT there is 9.
+static const s32 kFojoBodyGroupCount = 9;
+extern "C" s32 g_BodyShapeIsolate;
+extern "C" s32 bodyShapeLatch(struct chrdata *chr);
+extern "C" void bodyShapeRelease(void);
+extern "C" void bodyShapeReset(void);
+extern "C" const char *bodyShapeGroupName(s32 group);
+extern "C" s32 bodyShapeGroupJoints(s32 group, s32 *left, s32 *right);
+extern "C" s32 bodyShapeGroupSet(s32 group, f32 len, f32 width, f32 depth);
+extern "C" s32 bodyShapeGroupGet(s32 group, f32 *len, f32 *width, f32 *depth);
+extern "C" s32 bodyShapeMirrorOf(s32 mtx);
+extern "C" const char *bodyShapeJointLabel(s32 mtx);
+
 static bool g_ImGuiOverlayShowProportions = false;
 static bool g_ImGuiOverlayShowStance = false;
 static bool g_ImGuiOverlayShowPauseBlur = false;
@@ -54,7 +70,7 @@ static void imguiPropRelease(void)
 {
 	g_ImGuiPropChr = NULL;
 	g_ImGuiPropChrnum = -1;
-	g_JointScaleChr = NULL;
+	bodyShapeRelease();
 }
 
 /**
@@ -108,19 +124,21 @@ static s32 imguiPropJointCount(struct chrdata *chr)
 	return n > kFojoMaxJointOverrides ? kFojoMaxJointOverrides : n;
 }
 
+/**
+ * The same joint on the other side, as a matrix index.
+ *
+ * This used to read skel->things[joint][1] with the matrix index it was
+ * handed. That table is indexed by animation part, and a part and a matrix
+ * are different numbers for the same joint: the pelvis is part 0 and matrix
+ * 4, and things[4] is the right upper arm's part, whose mirror is 3 -- which
+ * as a matrix is the right upper arm. So the pelvis row, with mirror ticked,
+ * wrote its numbers to an arm. bodyshape.c goes part -> part -> matrix.
+ */
 static s32 imguiPropJointMirror(struct chrdata *chr, s32 joint)
 {
-	if (!chr || !chr->model || !chr->model->definition || !chr->model->definition->skel) {
-		return joint;
-	}
+	(void)chr;
 
-	struct skeleton *skel = chr->model->definition->skel;
-
-	if (joint < 0 || joint >= (s32)skel->numthings) {
-		return joint;
-	}
-
-	return (s32)skel->things[joint][1];
+	return bodyShapeMirrorOf(joint);
 }
 
 static void imguiPropLatch(struct chrdata *chr)
@@ -145,14 +163,9 @@ static void imguiPropLatch(struct chrdata *chr)
 	g_ImGuiPropScale = g_ImGuiPropBaseScale;
 	g_ImGuiPropMarkJoint = -1;
 
-	// The override table is uninitialised until something latches. Fill it with
-	// identity rather than relying on the engine-side zero-is-unset guard, so
-	// the values the panel shows are the values the engine reads.
-	for (s32 i = 0; i < kFojoMaxJointOverrides; i++) {
-		g_JointScaleOverride[i][0] = 1.0f;
-		g_JointScaleOverride[i][1] = 1.0f;
-		g_JointScaleOverride[i][2] = 1.0f;
-	}
+	// Reads the joint map off her model and fills the override table with
+	// identity, so the values the panel shows are the values the engine reads.
+	bodyShapeLatch(chr);
 }
 
 static void imguiPropApplyLive(struct chrdata *chr)
@@ -1133,6 +1146,96 @@ static void imguiOverlayDrawProportionsPanel(void)
 		}
 	}
 
+	// --- groups ----------------------------------------------------------
+	//
+	// The body by name, left and right together. Length runs along the bone,
+	// width across the body, depth front to back -- bodyshape.c works out
+	// which of a joint's own axes each of those is, so a row means the same
+	// thing on a limb as on the spine. Writes the same overrides as the two
+	// tables below.
+	ImGui::SeparatorText("Groups");
+
+	{
+		bool isolate = g_BodyShapeIsolate != 0;
+
+		if (ImGui::Checkbox("isolate", &isolate)) {
+			g_BodyShapeIsolate = isolate ? 1 : 0;
+		}
+
+		if (ImGui::IsItemHovered()) {
+			ImGui::SetTooltip("On: a group scales its own piece of the body and moves what\n"
+					"hangs off it without resizing it. Off: the scale runs down the\n"
+					"limb, so a wider torso is also a wider head and wider arms.");
+		}
+
+		if (ImGui::BeginTable("fojoproportiongroups", 5,
+				ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+			ImGui::TableSetupColumn("group");
+			ImGui::TableSetupColumn("joints");
+			ImGui::TableSetupColumn("length");
+			ImGui::TableSetupColumn("width");
+			ImGui::TableSetupColumn("depth");
+			ImGui::TableHeadersRow();
+
+			for (s32 g = 0; g < kFojoBodyGroupCount; g++) {
+				s32 left = -1;
+				s32 right = -1;
+				f32 v[3] = { 1.0f, 1.0f, 1.0f };
+
+				if (bodyShapeGroupJoints(g, &left, &right) <= 0
+						|| !bodyShapeGroupGet(g, &v[0], &v[1], &v[2])) {
+					continue;
+				}
+
+				ImGui::TableNextRow();
+				ImGui::PushID(2000 + g);
+
+				ImGui::TableNextColumn();
+				ImGui::Text("%s", bodyShapeGroupName(g));
+
+				ImGui::TableNextColumn();
+
+				if (left >= 0 && right >= 0) {
+					ImGui::TextDisabled("%d / %d", left, right);
+				} else {
+					ImGui::TextDisabled("%d", left >= 0 ? left : right);
+				}
+
+				bool edited = false;
+
+				for (s32 axis = 0; axis < 3; axis++) {
+					ImGui::TableNextColumn();
+					ImGui::PushID(axis);
+					ImGui::SetNextItemWidth(72.0f);
+
+					if (g_ImGuiPropTypeValues) {
+						edited |= ImGui::InputFloat("##gv", &v[axis], 0.0f, 0.0f, "%.3f");
+					} else {
+						edited |= ImGui::DragFloat("##gv", &v[axis], 0.002f, 0.05f, 4.0f, "%.3f");
+					}
+
+					if (v[axis] < 0.05f) {
+						v[axis] = 0.05f;
+					}
+
+					if (v[axis] > 4.0f) {
+						v[axis] = 4.0f;
+					}
+
+					ImGui::PopID();
+				}
+
+				if (edited) {
+					bodyShapeGroupSet(g, v[0], v[1], v[2]);
+				}
+
+				ImGui::PopID();
+			}
+
+			ImGui::EndTable();
+		}
+	}
+
 	// --- parts -----------------------------------------------------------
 	//
 	// The joints table addresses a body by matrix index, which is honest and
@@ -1323,10 +1426,11 @@ static void imguiOverlayDrawProportionsPanel(void)
 
 	if (jointcount <= 0) {
 		ImGui::TextDisabled("no skeleton");
-	} else if (ImGui::BeginTable("fojoproportionjoints", 6,
+	} else if (ImGui::BeginTable("fojoproportionjoints", 7,
 			ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
 			ImVec2(0.0f, 260.0f))) {
 		ImGui::TableSetupColumn("#");
+		ImGui::TableSetupColumn("what");
 		ImGui::TableSetupColumn("mir");
 		ImGui::TableSetupColumn("x");
 		ImGui::TableSetupColumn("y");
@@ -1343,6 +1447,20 @@ static void imguiOverlayDrawProportionsPanel(void)
 
 			ImGui::TableNextColumn();
 			ImGui::Text("%d", j);
+
+			// A matrix with no name is an elbow or knee blend, or past the
+			// end of the model: it follows its neighbours and has no hook.
+			ImGui::TableNextColumn();
+
+			{
+				const char *what = bodyShapeJointLabel(j);
+
+				if (what) {
+					ImGui::Text("%s", what);
+				} else {
+					ImGui::TextDisabled("--");
+				}
+			}
 
 			ImGui::TableNextColumn();
 
