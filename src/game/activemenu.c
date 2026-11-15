@@ -395,6 +395,20 @@ static s32 amBuddyScreenOperative(void)
 /**
  * Pick who the orders go to and open the orders screen.
  */
+/**
+ * Put the focus back on the middle after the buddy screens swap under it.
+ * The mouse's offset from the middle is dropped, and a direction still held
+ * from the last screen is ignored until it is let go (amTick).
+ */
+static void amBuddyRecentre(void)
+{
+#ifndef PLATFORM_N64
+	g_AmMenus[g_AmIndex].mousex = 0.f;
+	g_AmMenus[g_AmIndex].mousey = 0.f;
+#endif
+	g_AmMenus[g_AmIndex].recentre = true;
+}
+
 static void amBuddyPick(s32 slot)
 {
 	const s32 target = amBuddyPickerSlotTarget(slot);
@@ -406,6 +420,7 @@ static void amBuddyPick(s32 slot)
 	g_AmMenus[g_AmIndex].buddytarget = target;
 	g_AmMenus[g_AmIndex].screenindex = 3;
 	amChangeScreen(0);
+	amBuddyRecentre();
 }
 
 /**
@@ -924,6 +939,7 @@ void amChangeScreen(s32 step)
 			if (amBuddyOperatives(NULL) > 0) {
 				if (step > 0 && g_AmMenus[g_AmIndex].screenindex == 4) {
 					g_AmMenus[g_AmIndex].screenindex = 2;
+					amBuddyRecentre();
 				} else if (step > 0 && g_AmMenus[g_AmIndex].screenindex == 3) {
 					g_AmMenus[g_AmIndex].screenindex = 0;
 				} else if (step == 0) {
@@ -1065,6 +1081,7 @@ void amOpen(void)
 		g_AmMenus[g_AmIndex].origscreennum = 0;
 		g_AmMenus[g_AmIndex].prevallbots = 0;
 		g_AmMenus[g_AmIndex].allbots = false;
+		g_AmMenus[g_AmIndex].recentre = false;
 	}
 }
 
