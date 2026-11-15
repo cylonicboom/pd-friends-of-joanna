@@ -4248,6 +4248,29 @@ void imguiOverlayStartFrame(void)
 		return;
 	}
 
+	// The port stops SDL text input at startup (inputInit, for a Wayland
+	// problem) and only starts it for its own text entry, and this ImGui
+	// backend no longer starts it itself. So a field here would get key
+	// presses and no characters. Ask for text while one of ours wants it,
+	// and hand it back unless the game is in the middle of its own.
+	{
+		static bool ours = false;
+		const bool want = g_ImGuiOverlayVisible && ImGui::GetIO().WantTextInput;
+
+		// checked against SDL and not against `ours`: the game ending an
+		// entry of its own stops it under us
+		if (want && (!ours || !SDL_IsTextInputActive())) {
+			SDL_StartTextInput();
+			ours = true;
+		} else if (!want && ours) {
+			if (!inputIsTextInputActive()) {
+				SDL_StopTextInput();
+			}
+
+			ours = false;
+		}
+	}
+
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL2_NewFrame();
 	ImGui::NewFrame();
