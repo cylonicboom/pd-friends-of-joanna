@@ -17,6 +17,7 @@
 #include "game/stagetable.h"
 #include "game/env.h"
 #include "game/lang.h"
+#include "game/bodyshape.h"
 #include "game/stagemusic.h"
 
 #define DEBUG_MODELS(fmt, ...) \
@@ -2496,6 +2497,116 @@ static void modChrBioFree(struct modchrbio *b)
 	memset(b, 0, sizeof(*b));
 }
 
+/*
+ * BodyShape { [operative "<head name>"] [bodies "<body>" "<body>" ...]
+ *             <group> <length> <width> <depth> ... }
+ *
+ * Scales for the named parts of a body (game/bodyshape.h): head torso pelvis
+ * upperarms forearms hands thighs shins feet. Length runs along the bone,
+ * width across the body, depth front to back; a group not listed stays 1.
+ *
+ * `bodies` alone reshapes those bodies on everyone who wears them.
+ * `operative` alone is her build, on whatever she wears. Both together is her
+ * build in those bodies, and stands in for her general one there. A body
+ * block and an operative block that both apply multiply. Names are
+ * HeadsAndBodies names, vanilla or any mod's, looked up when a chr is drawn
+ * rather than here, so the block can sit above the entry it names.
+ */
+static char *modConfigParseBodyShape(char *p, char *token, s32 modNum)
+{
+	struct bodyshaperule rule;
+	char where[64];
+
+	memset(&rule, 0, sizeof(rule));
+	rule.modnum = modNum;
+	snprintf(where, sizeof(where), "BodyShape (mod %d)", modNum);
+
+	p = strParseToken(p, token, NULL);
+	if (token[0] != '{' || token[1] != '\0') {
+		return NULL;
+	}
+
+	while (true) {
+		s32 group;
+
+		p = strParseToken(p, token, NULL);
+		if (!p || !token[0]) {
+			sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+			return NULL;
+		}
+		if (token[0] == '}' && token[1] == '\0') {
+			break;
+		}
+
+		if (!strcmp(token, "operative")) {
+			p = strParseToken(p, token, NULL);
+			strncpy(rule.operative, strUnquote(token), sizeof(rule.operative) - 1);
+		} else if (!strcmp(token, "bodies") || !strcmp(token, "body")) {
+			// every quoted name that follows; the first token that is not one
+			// is handed back to the loop
+			while (true) {
+				char *prev = p;
+
+				p = strParseToken(p, token, NULL);
+				if (!p || token[0] != '"') {
+					p = prev;
+					break;
+				}
+
+				if (rule.numbodies < BODYSHAPE_RULE_BODIES) {
+					strncpy(rule.bodies[rule.numbodies], strUnquote(token), BODYSHAPE_NAME_LEN - 1);
+					rule.numbodies++;
+				} else {
+					sysLogPrintf(LOG_WARNING, "modconfig: %s: more than %d bodies, '%s' dropped; use a second block",
+							where, BODYSHAPE_RULE_BODIES, strUnquote(token));
+				}
+			}
+		} else if ((group = bodyShapeGroupByName(token)) >= 0) {
+			f32 v[3] = { 1.0f, 1.0f, 1.0f };
+			bool ok = true;
+
+			for (s32 a = 0; a < 3; a++) {
+				p = strParseToken(p, token, NULL);
+				if (!p || !token[0]) {
+					sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+					return NULL;
+				}
+				v[a] = strtof(token, NULL);
+				if (!(v[a] >= 0.05f && v[a] <= 4.0f)) {
+					ok = false;
+				}
+			}
+
+			if (ok) {
+				rule.g[group][0] = v[0];
+				rule.g[group][1] = v[1];
+				rule.g[group][2] = v[2];
+				rule.setmask |= 1u << group;
+			} else {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: %s wants three scales from 0.05 to 4, ignored",
+						where, bodyShapeGroupName(group));
+			}
+		} else {
+			p = modConfigSkipUnknownKey(p, where, token);
+			if (!p) {
+				return NULL;
+			}
+		}
+	}
+
+	if (!rule.operative[0] && rule.numbodies == 0) {
+		sysLogPrintf(LOG_WARNING, "modconfig: %s names no operative and no bodies, skipped", where);
+		return p;
+	}
+
+	if (bodyShapeRuleAdd(&rule) < 0) {
+		sysLogPrintf(LOG_WARNING, "modconfig: %s: no room for another body shape (%d), skipped",
+				where, BODYSHAPE_MAX_RULES);
+	}
+
+	return p;
+}
+
 static char *modConfigParseChrBio(char *p, char *token, s32 modNum)
 {
 	struct modchrbio tmp;
@@ -3909,6 +4020,7 @@ s32 modLoadAIO(void)
 {
 	s32 loaded = 0;
 	modScanAllMods();
+	bodyShapeRulesClearMods();
 
 	for (s32 i = 0; i < g_NumModDirs; ++i) {
 		char path[FS_MAXPATH];
@@ -3953,6 +4065,14 @@ s32 modLoadAIO(void)
 				p = modConfigParseOperative(p, token, i);
 				if (!p) {
 					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed Operative block in %s", modDirs[i]);
+					p = modConfigSkipBlock(prev, token);
+				}
+				continue;
+			} else if (!strcmp(token, "BodyShape")) {
+				char *prev = p;
+				p = modConfigParseBodyShape(p, token, i);
+				if (!p) {
+					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed BodyShape block in %s", modDirs[i]);
 					p = modConfigSkipBlock(prev, token);
 				}
 				continue;
@@ -4309,6 +4429,14 @@ s32 modConfigLoad(const char *fname)
 			p = modConfigSkipBlock(p, token);
 			if (!p) {
 				sysLogPrintf(LOG_ERROR, "modconfig: malformed ChrBio block");
+				success = false;
+				break;
+			}
+		} else if (!strcmp(token, "BodyShape")) {
+			// Parsed for every mounted mod by modLoadAIO, not per active mod.
+			p = modConfigSkipBlock(p, token);
+			if (!p) {
+				sysLogPrintf(LOG_ERROR, "modconfig: malformed BodyShape block");
 				success = false;
 				break;
 			}
