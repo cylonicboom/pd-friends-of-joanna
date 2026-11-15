@@ -41,6 +41,10 @@
 // wire caps sims at NET_MAX_BOTS, which is MAX_BOTS here.
 #define MAX_LOCAL_PLAYERS      MAX_PLAYERS
 #define NET_MAX_BOTS           MAX_BOTS
+// fojo: Team Missions seats (g_Vars.playerroles). A seat holds a person or a
+// Perfect Buddy. People still stop at MAX_PLAYERS, so only the first
+// MAX_PLAYERS seats can hold one; the rest are a buddy's or nobody's.
+#define MAX_SEATS              6
 #define MAX_PLAYERNAME         15
 #define MPCHRSLOTS_PLAYERS_MASK ((1ULL << MAX_PLAYERS) - 1)
 #define MPCHRSLOTS_BOTS_MASK    (((1ULL << MAX_BOTS) - 1) << MAX_PLAYERS)
