@@ -1811,7 +1811,9 @@ static const s32 g_SeatRolesWithoutPad[] = {
 };
 
 static const s32 *seatRoleOptions(s32 playernum, s32 *count) {
-  if (joyGetConnectedControllers() & (1 << playernum)) {
+  // a seat past the last player's never has a pad
+  if (playernum < MAX_PLAYERS &&
+      (joyGetConnectedControllers() & (1 << playernum))) {
     *count = ARRAYCOUNT(g_SeatRolesWithPad);
     return g_SeatRolesWithPad;
   }
@@ -1870,8 +1872,11 @@ menuhandlerBuddyOptionsPlayerAssign(s32 operation, struct menuitem *item,
         break;
       }
     }
-    iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1,
-                          playernum);
+    // only a player's seat has a profile to save
+    if (playernum < MAX_PLAYERS) {
+      iniRegisterPlayerSave(&g_PlayerConfigsArray[playernum].fileguid, 1,
+                            playernum);
+    }
   } break;
   }
   return 0;
@@ -1926,6 +1931,18 @@ MenuItemHandlerResult menuhandlerBuddySeat4Operative(s32 operation,
                                                      struct menuitem *item,
                                                      union handlerdata *data) {
   return menuhandlerBuddySeatOperative(operation, item, data, 3);
+}
+
+MenuItemHandlerResult menuhandlerBuddySeat5Operative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerBuddySeatOperative(operation, item, data, 4);
+}
+
+MenuItemHandlerResult menuhandlerBuddySeat6Operative(s32 operation,
+                                                     struct menuitem *item,
+                                                     union handlerdata *data) {
+  return menuhandlerBuddySeatOperative(operation, item, data, 5);
 }
 
 MenuItemHandlerResult
@@ -2709,6 +2726,20 @@ menuhandlerBuddyOptionsPlayer4Assign(s32 operation, struct menuitem *item,
   return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 3);
 }
 
+// fojo: seats five and six. No player sits there, so the dropdown only ever
+// offers a Perfect Buddy or nobody.
+MenuItemHandlerResult
+menuhandlerBuddyOptionsSeat5Assign(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 4);
+}
+
+MenuItemHandlerResult
+menuhandlerBuddyOptionsSeat6Assign(s32 operation, struct menuitem *item,
+                                   union handlerdata *data) {
+  return menuhandlerBuddyOptionsPlayerAssign(operation, item, data, 5);
+}
+
 MenuItemHandlerResult menuhandlerCoopBuddy(s32 operation, struct menuitem *item,
                                            union handlerdata *data) {
 	const u16 labels[] = {
@@ -3026,6 +3057,38 @@ struct menuitem g_TeamPlayerRolesMenuItems[] = {
         0,
         menuhandlerBuddySeat4Operative,
     }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Seat 5",
+        0,
+        menuhandlerBuddyOptionsSeat5Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"    as",
+        0,
+        menuhandlerBuddySeat5Operative,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Seat 6",
+        0,
+        menuhandlerBuddyOptionsSeat6Assign,
+    }, // ""
+    {
+        MENUITEMTYPE_DROPDOWN,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"    as",
+        0,
+        menuhandlerBuddySeat6Operative,
+    }, // ""
     {MENUITEMTYPE_SEPARATOR},
     {
         MENUITEMTYPE_MARQUEE,
@@ -3177,11 +3240,14 @@ void teamMissionConfigStrUpdateMarquee() {
   // printf("Player 4: %s\n", player4Name);
 
   sprintf(g_TeamMissionConfig_marqueestring,
-          "Mission: %s | %s: %s, %s: %s, %s: %s, %s: %s\n\0", nextStageName,
+          "Mission: %s | %s: %s, %s: %s, %s: %s, %s: %s, Seat 5: %s, Seat 6: %s\n\0",
+          nextStageName,
           player1Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[0]],
           player2Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[1]],
           player3Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[2]],
-          player4Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[3]]);
+          player4Name, (char *)g_PlayerRoleNames[g_Vars.playerroles[3]],
+          (char *)g_PlayerRoleNames[g_Vars.playerroles[4]],
+          (char *)g_PlayerRoleNames[g_Vars.playerroles[5]]);
 
   // TODO: remove debug text
   // printf("Marquee: %s\n", g_TeamMissionConfig_marqueestring);

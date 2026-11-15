@@ -77,7 +77,7 @@ void playermgrDisableTeamPlayers(bool clearroles)
 	g_Vars.antiplayernum = -1;
 	if (clearroles) {
 		g_Vars.playerroles[g_Vars.bondplayernum] = PLAYERROLE_BOND;
-		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		for (s32 i = 0; i < MAX_SEATS; i++) {
 			if (i == g_Vars.bondplayernum) continue;
 			g_Vars.playerroles[i] = PLAYERROLE_BUDDY;
 			g_Vars.buddyoperative[i] = -1;
@@ -98,6 +98,14 @@ void playermgrDisableTeamPlayers(bool clearroles)
 void playermgrResetTeamPlayers(void)
 {
 	s32 bondseat = -1;
+	// a seat past the last player's can only be a buddy's or nobody's.
+	// everything below that looks for people stops at MAX_PLAYERS on that
+	// promise.
+	for (s32 i = MAX_PLAYERS; i < MAX_SEATS; i++) {
+		if (g_Vars.playerroles[i] != PLAYERROLE_BUDDY) {
+			g_Vars.playerroles[i] = PLAYERROLE_NONE;
+		}
+	}
 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 		if (g_Vars.playerroles[i] == PLAYERROLE_BOND) {
 			bondseat = i;
@@ -188,9 +196,10 @@ void playermgrReset(void)
  */
 s32 playermgrAllocatePlayers(s32 playercount)
 {
-	sysLogPrintf(LOG_NOTE, "playermgrAllocatePlayers(%d): isteam=%d roles={%d,%d,%d,%d} bond=%d coop=%d curcoop=%d anti=%d numplayers=%d",
+	sysLogPrintf(LOG_NOTE, "playermgrAllocatePlayers(%d): isteam=%d roles={%d,%d,%d,%d,%d,%d} bond=%d coop=%d curcoop=%d anti=%d numplayers=%d",
 		playercount, g_MissionConfig.isteam,
 		g_Vars.playerroles[0], g_Vars.playerroles[1], g_Vars.playerroles[2], g_Vars.playerroles[3],
+		g_Vars.playerroles[4], g_Vars.playerroles[5],
 		g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.currentcoopplayernum, g_Vars.antiplayernum, getNumPlayers());
 
 	g_Vars.players[0] = NULL;
@@ -866,7 +875,7 @@ s32 playermgrCountBuddySeats(void)
 {
 	s32 count = 0;
 
-	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+	for (s32 i = 0; i < MAX_SEATS; i++) {
 		if (g_Vars.playerroles[i] == PLAYERROLE_BUDDY) {
 			count++;
 		}
@@ -881,7 +890,7 @@ s32 playermgrCountBuddySeats(void)
  */
 s32 playermgrBuddySeatAt(s32 index)
 {
-	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+	for (s32 i = 0; i < MAX_SEATS; i++) {
 		if (g_Vars.playerroles[i] == PLAYERROLE_BUDDY && index-- == 0) {
 			return i;
 		}
