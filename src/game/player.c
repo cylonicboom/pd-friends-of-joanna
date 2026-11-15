@@ -11,6 +11,7 @@
 #include "game/nbomb.h"
 #include "game/title.h"
 #include "game/chr.h"
+#include "game/bodyshape.h"
 #include "game/debug.h"
 #include "game/body.h"
 #include "game/prop.h"
@@ -1682,6 +1683,26 @@ static bool playerBodyUsesGunMem(void)
  */
 void playerSetHeight(s32 eyeheight, s32 headnum)
 {
+#ifndef PLATFORM_N64
+	// A body shape that makes her taller or shorter standing moves her eyes
+	// by the same figure, and the collision top below follows the eyes.
+	// eyeheight stays the body row's number, so every caller passes what it
+	// always did.
+	if (g_Vars.currentplayer->prop && g_Vars.currentplayer->prop->chr) {
+		f32 stature = bodyShapeChrStature(g_Vars.currentplayer->prop->chr);
+
+		eyeheight += (s32)(stature < 0.0f ? stature - 0.5f : stature + 0.5f);
+
+		if (eyeheight < 40) {
+			eyeheight = 40;
+		}
+
+		if (eyeheight > 255) {
+			eyeheight = 255;
+		}
+	}
+#endif
+
 	g_Vars.currentplayer->vv_eyeheight = eyeheight;
 
 #if VERSION >= VERSION_NTSC_1_0
@@ -2034,6 +2055,15 @@ void playerTickChrBody(void)
 			chrSetLookAngle(g_Vars.currentplayer->prop->chr, turnangle);
 			bmoveUpdateRooms(g_Vars.currentplayer);
 		}
+
+#ifndef PLATFORM_N64
+		// A body shape rule changed under her: her height was worked out
+		// against the old ones when the body was built.
+		if (bodyShapePlayerStale(g_Vars.currentplayernum)
+				&& chr->bodynum >= 0 && chr->bodynum < g_NumHeadsAndBodies) {
+			playerSetHeight((s32)g_HeadsAndBodies[chr->bodynum].height, chr->headnum);
+		}
+#endif
 	}
 }
 

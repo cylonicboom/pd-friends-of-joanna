@@ -42,6 +42,7 @@
 #include "game/chr.h"
 #include "game/bodyshape.h"
 #include "game/player.h"
+#include "game/playermgr.h"
 #include "net/net.h"
 #include "mod.h"
 
@@ -208,6 +209,17 @@ static void netConBodyShape(void)
 	netConPrintf("chr %d body %d %s head %d %s", (s32)chr->chrnum, (s32)chr->bodynum,
 			body ? body : "(no name)", (s32)chr->headnum, head ? head : "(no name)");
 
+	netConPrintf("stature %+.1f lift %+.1f", bodyShapeChrStature(chr), bodyShapeChrLift(chr));
+
+	if (chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
+		const s32 pn = playermgrGetPlayerNumByProp(chr->prop);
+
+		if (pn >= 0 && pn < MAX_PLAYERS && g_Vars.players[pn]) {
+			netConPrintf("eye %d crown %d", (s32)g_Vars.players[pn]->vv_eyeheight,
+					(s32)g_Vars.players[pn]->vv_headheight);
+		}
+	}
+
 	bodyShapeResolve(chr->bodynum, chr->headnum, shape);
 	netConPrintf("group len width depth");
 
@@ -294,6 +306,8 @@ void netConBody(const char *arg)
 
 	sscanf(arg ? arg : "", "%15s%n", sub, &n);
 	arg = arg ? arg + n : "";
+
+	s32 touched = true;
 
 	if (!*sub || strcmp(sub, "map") == 0) {
 		netConBodyMap();
@@ -397,7 +411,14 @@ void netConBody(const char *arg)
 			netConPrintf("mtx %d x %.3f y %.3f z %.3f", mtx, a, b, c);
 		}
 	} else {
+		touched = false;
 		netConBodyNo("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | shape | for <body|any> [as <operative>] set|clear|dump | bake body|operative|outfit | dump");
+	}
+
+	// anything above may have moved the editor's override, which a player's
+	// height is worked out from
+	if (touched) {
+		bodyShapeTouch();
 	}
 }
 

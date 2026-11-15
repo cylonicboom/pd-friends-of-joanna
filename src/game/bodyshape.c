@@ -2,6 +2,7 @@
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
+#include <math.h>
 #include "constants.h"
 #include "game/chr.h"
 #include "game/bodyshape.h"
@@ -73,12 +74,37 @@ static s32 s_NextResolved = 0;
  * ends up with. Filled by the root hook, which runs before any of her joints,
  * and good for that pass only.
  */
-static struct {
-	struct chrdata *chr;
+/**
+ * How far to raise a model's root so its feet stay put. Measured on one pass
+ * and used on the next, because the feet are the last joints to be placed and
+ * the root is the first. Keyed by model; an entry nobody has drawn for a
+ * while is reused.
+ */
+struct bodyshapelift {
+	struct model *model;
 	s32 frame;
+	f32 lift;  // applied this pass
+	f32 next;  // measured this pass
+	bool have;
+};
+
+#define BODYSHAPE_LIFT_CACHE 24
+
+static struct bodyshapelift s_Lifts[BODYSHAPE_LIFT_CACHE];
+
+static struct {
+	struct model *model;
+	s32 frame;
+	bool manual; // set by bodyShapeBeginModel, for a model that is not a chr's
 	const struct bodyshapemap *map;
 	f32 total[MAX_JOINT_OVERRIDES][3];
+	f32 moved[MAX_JOINT_OVERRIDES][3]; // how far the scales above it moved each joint, view space
+	f32 up[3];                         // which way is up, view space, unit length
+	struct bodyshapelift *lift;
 } s_Cur;
+
+// the rule generation each player's height was last worked out against
+static u32 s_PlayerGen[MAX_PLAYERS];
 
 static const char *s_GroupNames[BODYGROUP_COUNT] = {
 	"head", "torso", "pelvis", "upperarms", "forearms", "hands", "thighs", "shins", "feet",
@@ -168,7 +194,12 @@ void bodyShapeStageReset(void)
 		s_Maps[i].num = 0;
 	}
 
-	s_Cur.chr = NULL;
+	for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
+		s_Lifts[i].model = NULL;
+	}
+
+	s_Cur.model = NULL;
+	s_Cur.manual = false;
 }
 
 /**
@@ -214,6 +245,8 @@ static void bodyShapeBuildMap(struct modeldef *def, struct bodyshapemap *map)
 		j->side = BODYSIDE_NONE;
 		j->lenaxis = 2;
 		j->root = type == MODELNODETYPE_CHRINFO;
+		j->reach = 0.0f;
+		j->tip = 0.0f;
 
 		map->bymtx[mtx] = map->num;
 		map->num++;
@@ -302,6 +335,42 @@ static void bodyShapeBuildMap(struct modeldef *def, struct bodyshapemap *map)
 			j->lenaxis = j->parent >= 0 && map->bymtx[j->parent] >= 0
 				? map->joints[map->bymtx[j->parent]].lenaxis
 				: 1;
+		}
+	}
+
+	// Rest-pose lengths, for working out how much taller a shape makes her
+	// and where a foot's sole is. reach: this joint's offset from its parent,
+	// along the parent's bone. tip: the far end of its own bbox along its own
+	// bone, signed.
+	for (node = def->rootnode; node; node = bodyShapeNextNode(node)) {
+		s32 type = node->type & 0xff;
+
+		if (node->rodata == NULL) {
+			continue;
+		}
+
+		if (type == MODELNODETYPE_POSITION && node->parent) {
+			s32 pmtx = modelFindNodeMtxIndex(node->parent, 0);
+			s32 mtx = node->rodata->position.mtxindex0;
+
+			if (pmtx >= 0 && pmtx < MAX_JOINT_OVERRIDES && map->bymtx[pmtx] >= 0
+					&& mtx >= 0 && mtx < MAX_JOINT_OVERRIDES && map->bymtx[mtx] >= 0) {
+				f32 v = node->rodata->position.pos.f[map->joints[map->bymtx[pmtx]].lenaxis];
+
+				map->joints[map->bymtx[mtx]].reach = v < 0.0f ? -v : v;
+			}
+		} else if (type == MODELNODETYPE_BBOX) {
+			s32 mtx = modelFindNodeMtxIndex(node, 0);
+
+			if (mtx >= 0 && mtx < MAX_JOINT_OVERRIDES && map->bymtx[mtx] >= 0) {
+				struct bodyshapejoint *j = &map->joints[map->bymtx[mtx]];
+				f32 lo = j->lenaxis == 0 ? node->rodata->bbox.xmin : node->rodata->bbox.ymin;
+				f32 hi = j->lenaxis == 0 ? node->rodata->bbox.xmax : node->rodata->bbox.ymax;
+
+				if (j->tip == 0.0f) {
+					j->tip = (lo < 0.0f ? -lo : lo) > (hi < 0.0f ? -hi : hi) ? lo : hi;
+				}
+			}
 		}
 	}
 }
@@ -494,6 +563,20 @@ const char *bodyShapeJointLabel(s32 mtx)
 // ---------------------------------------------------------------------------
 // rules
 // ---------------------------------------------------------------------------
+
+/**
+ * Something that feeds a shape changed outside the rules -- the editor's
+ * override, set from the console. Players re-work their height on the next
+ * tick, as they do when a rule changes.
+ */
+void bodyShapeTouch(void)
+{
+	s_RuleGen++;
+
+	if (s_RuleGen == 0) {
+		s_RuleGen = 1;
+	}
+}
 
 static void bodyShapeRulesChanged(void)
 {
@@ -1005,45 +1088,29 @@ s32 bodyShapeChrActive(struct chrdata *chr)
 }
 
 /**
- * Work out what every one of her matrices is scaled by: her resolved shape,
- * laid onto each joint's own axes, times the editor's override if she is the
- * one latched.
+ * The same question for any model: a chr's, or one bodyShapeBeginModel was
+ * just told about.
  */
-static void bodyShapePrepare(struct chrdata *chr, struct model *model)
+s32 bodyShapeModelActive(struct model *model)
 {
-	const struct bodyshaperesolved *shape = NULL;
-	const struct bodyshapemap *map;
-	const f32 (*over)[3] = NULL;
+	if (s_Cur.manual && s_Cur.model == model) {
+		return true;
+	}
+
+	return model->unk01 == 1 && bodyShapeChrActive(model->chr);
+}
+
+/**
+ * Lay a resolved shape onto each joint's own axes, times the editor's
+ * override if there is one. Returns whether anything came out other than 1.
+ */
+static bool bodyShapeTotals(const struct bodyshapemap *map, const struct bodyshaperesolved *shape,
+		const f32 (*over)[3], f32 total[MAX_JOINT_OVERRIDES][3])
+{
 	bool any = false;
 
-	s_Cur.chr = NULL;
-
-	if (s_NumRules > 0) {
-		shape = bodyShapeResolved(chr->bodynum, chr->headnum);
-
-		if (!shape->any) {
-			shape = NULL;
-		}
-	}
-
-	if (chr == g_JointScaleChr) {
-		over = (const f32 (*)[3])g_JointScaleOverride;
-	}
-
-	if (shape == NULL && over == NULL) {
-		return;
-	}
-
-	map = chr == s_MapChr && s_Latched.def == model->definition
-		? &s_Latched
-		: bodyShapeMapFor(model->definition);
-
-	if (map == NULL) {
-		return;
-	}
-
 	for (s32 m = 0; m < MAX_JOINT_OVERRIDES; m++) {
-		f32 *t = s_Cur.total[m];
+		f32 *t = total[m];
 
 		t[0] = t[1] = t[2] = 1.0f;
 
@@ -1068,79 +1135,207 @@ static void bodyShapePrepare(struct chrdata *chr, struct model *model)
 		}
 	}
 
-	if (any) {
-		s_Cur.chr = chr;
-		s_Cur.frame = g_Vars.lvframenum;
-		s_Cur.map = map;
+	return any;
+}
+
+static struct bodyshapelift *bodyShapeLiftFor(struct model *model)
+{
+	struct bodyshapelift *oldest = &s_Lifts[0];
+
+	for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
+		if (s_Lifts[i].model == model) {
+			return &s_Lifts[i];
+		}
+
+		if (s_Lifts[i].model == NULL || s_Lifts[i].frame < oldest->frame) {
+			oldest = &s_Lifts[i];
+		}
+	}
+
+	oldest->model = model;
+	oldest->frame = -1;
+	oldest->lift = 0.0f;
+	oldest->next = 0.0f;
+	oldest->have = false;
+
+	return oldest;
+}
+
+/**
+ * Make `model` the one being drawn, if this pair has a shape.
+ */
+static bool bodyShapePrepare(struct model *model, s32 bodynum, s32 headnum, const f32 (*over)[3],
+		const struct bodyshapemap *map)
+{
+	const struct bodyshaperesolved *shape = NULL;
+
+	s_Cur.model = NULL;
+
+	if (model == NULL || model->definition == NULL) {
+		return false;
+	}
+
+	if (s_NumRules > 0) {
+		shape = bodyShapeResolved(bodynum, headnum);
+
+		if (!shape->any) {
+			shape = NULL;
+		}
+	}
+
+	if (shape == NULL && over == NULL) {
+		return false;
+	}
+
+	if (map == NULL) {
+		map = bodyShapeMapFor(model->definition);
+	}
+
+	if (map == NULL || !bodyShapeTotals(map, shape, over, s_Cur.total)) {
+		return false;
+	}
+
+	s_Cur.model = model;
+	s_Cur.frame = g_Vars.lvframenum;
+	s_Cur.map = map;
+	s_Cur.lift = NULL;
+	memset(s_Cur.moved, 0, sizeof(s_Cur.moved));
+
+	return true;
+}
+
+static bool bodyShapePrepareChr(struct chrdata *chr, struct model *model)
+{
+	return bodyShapePrepare(model, chr->bodynum, chr->headnum,
+			chr == g_JointScaleChr ? (const f32 (*)[3])g_JointScaleOverride : NULL,
+			chr == s_MapChr && s_Latched.def == model->definition ? &s_Latched : NULL);
+}
+
+/**
+ * Shape a model that is not a chr's, for the matrix pass that follows. The
+ * caller's joint hook hands each joint to bodyShapeApplyJoint and calls
+ * bodyShapeEndModel when the pass is done. Returns whether there is anything
+ * to do.
+ */
+s32 bodyShapeBeginModel(struct model *model, s32 bodynum, s32 headnum)
+{
+	s_Cur.manual = bodyShapePrepare(model, bodynum, headnum, NULL, NULL);
+
+	return s_Cur.manual;
+}
+
+void bodyShapeEndModel(void)
+{
+	s_Cur.manual = false;
+	s_Cur.model = NULL;
+}
+
+/**
+ * F3 * S^-1 * F3^-1 * v: a direction as the parent would carry it without
+ * its own stretch. `inv` is the parent's inverse.
+ */
+static void bodyShapeUnstretchVec(const Mtxf *parent, const Mtxf *inv, const f32 *ps, const f32 *v, f32 *out)
+{
+	f32 l[3];
+
+	for (s32 r = 0; r < 3; r++) {
+		l[r] = (inv->m[0][r] * v[0] + inv->m[1][r] * v[1] + inv->m[2][r] * v[2]) / ps[r];
+	}
+
+	for (s32 r = 0; r < 3; r++) {
+		out[r] = parent->m[0][r] * l[0] + parent->m[1][r] * l[1] + parent->m[2][r] * l[2];
 	}
 }
 
 /**
- * Take the parent's stretch back out of a child.
+ * One joint, as the renderer places it.
  *
  * The child arrives as F * L: the parent's finished matrix, scale and all,
- * times the child's own. What is wanted is F * S^-1 * L in the three axes,
- * and the translation left where F * L put it -- so the child sits where the
- * scaled parent says and is the size it always was. The parent's own matrix
- * was corrected the same way before it was scaled, so S is only ever the
- * parent's own override and never the whole chain above it.
+ * times the child's own. Two things come out of the parent's stretch S here.
+ *
+ * How far it moved this joint: the offset from the parent would have been
+ * F3 * S^-1 * F3^-1 of what it is, so the difference, added to however far
+ * the parent itself was moved, is how far the scales above have carried this
+ * joint from where the animation put it. That is what the feet are measured
+ * by.
+ *
+ * And, with isolate on, the stretch itself is taken back out of the child's
+ * three axes, leaving its translation where F * L put it -- so it sits where
+ * the scaled parent says and is the size it always was. The parent was
+ * corrected the same way before it was scaled, so S is only ever the parent's
+ * own scale and never the whole chain above it.
  */
-static void bodyShapeUnstretch(Mtxf *parent, f32 *ps, Mtxf *mtx)
+void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx)
 {
-	Mtxf inv;
-	f32 det;
-
-	det = parent->m[0][0] * (parent->m[1][1] * parent->m[2][2] - parent->m[1][2] * parent->m[2][1])
-		- parent->m[1][0] * (parent->m[0][1] * parent->m[2][2] - parent->m[0][2] * parent->m[2][1])
-		+ parent->m[2][0] * (parent->m[0][1] * parent->m[1][2] - parent->m[0][2] * parent->m[1][1]);
-
-	if (det > -0.0000001f && det < 0.0000001f) {
-		return;
-	}
-
-	mtx000172f0(parent->m, inv.m);
-
-	for (s32 c = 0; c < 3; c++) {
-		f32 v[3];
-		f32 n0 = mtx->m[c][0];
-		f32 n1 = mtx->m[c][1];
-		f32 n2 = mtx->m[c][2];
-
-		// v = F^-1 * column, as a direction
-		for (s32 r = 0; r < 3; r++) {
-			v[r] = inv.m[0][r] * n0 + inv.m[1][r] * n1 + inv.m[2][r] * n2;
-		}
-
-		// S^-1, in the parent's own axes
-		v[0] /= ps[0];
-		v[1] /= ps[1];
-		v[2] /= ps[2];
-
-		for (s32 r = 0; r < 3; r++) {
-			mtx->m[c][r] = parent->m[0][r] * v[0] + parent->m[1][r] * v[1] + parent->m[2][r] * v[2];
-		}
-	}
-}
-
-void bodyShapeApplyJoint(struct chrdata *chr, s32 mtxindex, Mtxf *mtx)
-{
+	const struct bodyshapejoint *j;
 	const f32 *s3;
 
-	if (chr != s_Cur.chr || s_Cur.frame != g_Vars.lvframenum
-			|| mtxindex < 0 || mtxindex >= MAX_JOINT_OVERRIDES) {
+	if (model == NULL || model != s_Cur.model || (!s_Cur.manual && s_Cur.frame != g_Vars.lvframenum)
+			|| mtxindex < 0 || mtxindex >= MAX_JOINT_OVERRIDES || s_Cur.map->bymtx[mtxindex] < 0) {
 		return;
 	}
 
-	if (g_BodyShapeIsolate && s_Cur.map->bymtx[mtxindex] >= 0 && chr->model) {
-		s32 parent = s_Cur.map->joints[s_Cur.map->bymtx[mtxindex]].parent;
+	j = &s_Cur.map->joints[s_Cur.map->bymtx[mtxindex]];
+	s3 = s_Cur.total[mtxindex];
 
-		if (parent >= 0 && parent < MAX_JOINT_OVERRIDES && parent != mtxindex
-				&& !bodyShapeIsIdentity(s_Cur.total[parent])) {
-			bodyShapeUnstretch(&chr->model->matrices[parent], s_Cur.total[parent], mtx);
+	if (j->parent >= 0 && j->parent < MAX_JOINT_OVERRIDES && j->parent != mtxindex) {
+		const f32 *ps = s_Cur.total[j->parent];
+		Mtxf *parent = &model->matrices[j->parent];
+		f32 *moved = s_Cur.moved[mtxindex];
+
+		moved[0] = s_Cur.moved[j->parent][0];
+		moved[1] = s_Cur.moved[j->parent][1];
+		moved[2] = s_Cur.moved[j->parent][2];
+
+		if (!bodyShapeIsIdentity(ps)) {
+			f32 det = parent->m[0][0] * (parent->m[1][1] * parent->m[2][2] - parent->m[1][2] * parent->m[2][1])
+				- parent->m[1][0] * (parent->m[0][1] * parent->m[2][2] - parent->m[0][2] * parent->m[2][1])
+				+ parent->m[2][0] * (parent->m[0][1] * parent->m[1][2] - parent->m[0][2] * parent->m[1][1]);
+
+			if (det < -0.0000001f || det > 0.0000001f) {
+				Mtxf inv;
+				f32 d[3];
+				f32 u[3];
+
+				mtx000172f0(parent->m, inv.m);
+
+				d[0] = mtx->m[3][0] - parent->m[3][0];
+				d[1] = mtx->m[3][1] - parent->m[3][1];
+				d[2] = mtx->m[3][2] - parent->m[3][2];
+
+				bodyShapeUnstretchVec(parent, &inv, ps, d, u);
+
+				moved[0] += d[0] - u[0];
+				moved[1] += d[1] - u[1];
+				moved[2] += d[2] - u[2];
+
+				if (g_BodyShapeIsolate) {
+					for (s32 c = 0; c < 3; c++) {
+						f32 col[3] = { mtx->m[c][0], mtx->m[c][1], mtx->m[c][2] };
+
+						bodyShapeUnstretchVec(parent, &inv, ps, col, mtx->m[c]);
+					}
+				}
+			}
 		}
 	}
 
-	s3 = s_Cur.total[mtxindex];
+	// A foot: where its sole has gone. The sole is the far end of the foot's
+	// box along its bone, and the foot's own length scale moves it further.
+	if (j->group == BODYGROUP_FEET && s_Cur.lift) {
+		f32 extra = (s3[j->lenaxis] - 1.0f) * j->tip;
+		f32 dy = 0.0f;
+
+		for (s32 r = 0; r < 3; r++) {
+			dy += (s_Cur.moved[mtxindex][r] + mtx->m[j->lenaxis][r] * extra) * s_Cur.up[r];
+		}
+
+		// the foot pushed furthest is the one she is standing on
+		if (!s_Cur.lift->have || (dy < 0.0f ? -dy : dy) > (s_Cur.lift->next < 0.0f ? -s_Cur.lift->next : s_Cur.lift->next)) {
+			s_Cur.lift->next = -dy;
+			s_Cur.lift->have = true;
+		}
+	}
 
 	if (!bodyShapeIsIdentity(s3)) {
 		mtxScale3(s3[0], s3[1], s3[2], mtx);
@@ -1148,25 +1343,175 @@ void bodyShapeApplyJoint(struct chrdata *chr, s32 mtxindex, Mtxf *mtx)
 }
 
 /**
- * The root. This runs before any of her joints, so it is also where her
- * scales for this pass are worked out.
+ * The root. This runs before any of her joints, so it is where a chr's scales
+ * for this pass are worked out, and where she is raised by what the last pass
+ * found her feet had sunk. `parentmtx` is what the root was placed in -- the
+ * camera for a chr, the menu's placement for a preview -- and its y axis is
+ * taken for up.
  */
-void bodyShapeApplyRoot(struct model *model, Mtxf *mtx)
+void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx)
 {
 	const f32 *s3;
 	s32 mtxindex = (s32)(mtx - model->matrices);
+	f32 len;
 
-	bodyShapePrepare(model->chr, model);
+	if (!(s_Cur.manual && s_Cur.model == model)) {
+		if (s_Cur.manual || model->unk01 != 1 || model->chr == NULL || !bodyShapePrepareChr(model->chr, model)) {
+			return;
+		}
+	}
 
-	if (s_Cur.chr != model->chr || mtxindex < 0 || mtxindex >= MAX_JOINT_OVERRIDES) {
+	if (mtxindex < 0 || mtxindex >= MAX_JOINT_OVERRIDES) {
+		s_Cur.model = NULL;
 		return;
 	}
+
+	s_Cur.up[0] = 0.0f;
+	s_Cur.up[1] = 1.0f;
+	s_Cur.up[2] = 0.0f;
+
+	if (parentmtx) {
+		len = sqrtf(parentmtx->m[1][0] * parentmtx->m[1][0] + parentmtx->m[1][1] * parentmtx->m[1][1]
+				+ parentmtx->m[1][2] * parentmtx->m[1][2]);
+
+		if (len > 0.000001f) {
+			s_Cur.up[0] = parentmtx->m[1][0] / len;
+			s_Cur.up[1] = parentmtx->m[1][1] / len;
+			s_Cur.up[2] = parentmtx->m[1][2] / len;
+		}
+	}
+
+	s_Cur.lift = bodyShapeLiftFor(model);
+
+	// not drawn for a few frames: what it measured then is about another pose
+	if (s_Cur.lift->frame > g_Vars.lvframenum || g_Vars.lvframenum - s_Cur.lift->frame > 2) {
+		s_Cur.lift->lift = 0.0f;
+		s_Cur.lift->have = false;
+	}
+
+	if (s_Cur.lift->have) {
+		s_Cur.lift->lift = s_Cur.lift->next;
+	}
+
+	s_Cur.lift->have = false;
+	s_Cur.lift->frame = g_Vars.lvframenum;
+
+	mtx->m[3][0] += s_Cur.up[0] * s_Cur.lift->lift;
+	mtx->m[3][1] += s_Cur.up[1] * s_Cur.lift->lift;
+	mtx->m[3][2] += s_Cur.up[2] * s_Cur.lift->lift;
 
 	s3 = s_Cur.total[mtxindex];
 
 	if (!bodyShapeIsIdentity(s3)) {
 		mtxScale3(s3[0], s3[1], s3[2], mtx);
 	}
+}
+
+/**
+ * How much taller her shape makes her standing, in world units: the soles to
+ * the neck, legs straight. Each joint's rest-pose reach along its parent's
+ * bone, times what that bone's length scale adds, down one leg and up the
+ * spine. The head's own scale is left out -- where the eyes sit inside it is
+ * not something the model says.
+ */
+f32 bodyShapeChrStature(struct chrdata *chr)
+{
+	static f32 total[MAX_JOINT_OVERRIDES][3];
+	const struct bodyshaperesolved *shape = NULL;
+	const struct bodyshapemap *map;
+	const f32 (*over)[3] = NULL;
+	f32 units = 0.0f;
+
+	if (chr == NULL || chr->model == NULL || chr->model->definition == NULL) {
+		return 0.0f;
+	}
+
+	if (s_NumRules > 0) {
+		shape = bodyShapeResolved(chr->bodynum, chr->headnum);
+
+		if (!shape->any) {
+			shape = NULL;
+		}
+	}
+
+	if (chr == g_JointScaleChr) {
+		over = (const f32 (*)[3])g_JointScaleOverride;
+	}
+
+	if (shape == NULL && over == NULL) {
+		return 0.0f;
+	}
+
+	map = chr == s_MapChr && s_Latched.def == chr->model->definition
+		? &s_Latched
+		: bodyShapeMapFor(chr->model->definition);
+
+	if (map == NULL || !bodyShapeTotals(map, shape, over, total)) {
+		return 0.0f;
+	}
+
+	for (s32 i = 0; i < map->num; i++) {
+		const struct bodyshapejoint *j = &map->joints[i];
+		s32 at;
+
+		// one foot and the head are the two ends; walk each up to the root
+		if (!(j->group == BODYGROUP_HEAD || (j->group == BODYGROUP_FEET && j->side != BODYSIDE_RIGHT))) {
+			continue;
+		}
+
+		if (j->group == BODYGROUP_FEET) {
+			units += (j->tip < 0.0f ? -j->tip : j->tip) * (total[j->mtx][j->lenaxis] - 1.0f);
+		}
+
+		at = i;
+
+		for (s32 guard = 0; guard < MAX_JOINT_OVERRIDES; guard++) {
+			const struct bodyshapejoint *c = &map->joints[at];
+			const struct bodyshapejoint *p;
+
+			if (c->parent < 0 || c->parent >= MAX_JOINT_OVERRIDES || map->bymtx[c->parent] < 0) {
+				break;
+			}
+
+			p = &map->joints[map->bymtx[c->parent]];
+			units += c->reach * (total[p->mtx][p->lenaxis] - 1.0f);
+			at = map->bymtx[c->parent];
+		}
+	}
+
+	return units * chr->model->scale;
+}
+
+/**
+ * How far her root is being raised to keep her feet where they were, in
+ * world units. 0 if she is not being shaped, or has not been drawn.
+ */
+f32 bodyShapeChrLift(struct chrdata *chr)
+{
+	if (chr && chr->model) {
+		for (s32 i = 0; i < BODYSHAPE_LIFT_CACHE; i++) {
+			if (s_Lifts[i].model == chr->model) {
+				return g_Vars.lvframenum - s_Lifts[i].frame > 2 ? 0.0f : s_Lifts[i].lift;
+			}
+		}
+	}
+
+	return 0.0f;
+}
+
+/**
+ * Whether the rules have changed since this player's height was last worked
+ * out. Asking marks it done.
+ */
+s32 bodyShapePlayerStale(s32 playernum)
+{
+	if (playernum < 0 || playernum >= MAX_PLAYERS || s_PlayerGen[playernum] == s_RuleGen) {
+		return false;
+	}
+
+	s_PlayerGen[playernum] = s_RuleGen;
+
+	return true;
 }
 
 /**

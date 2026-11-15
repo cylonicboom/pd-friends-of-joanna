@@ -41,6 +41,17 @@
  * editor's latch (g_JointScaleOverride) multiplies on top of all of it, for
  * one chr, until it is baked into a rule or reset. Rules come from modconfig
  * BodyShape blocks and from the console.
+ *
+ * WHAT FOLLOWS A SHAPE. Longer legs would put the feet through the floor,
+ * because the pelvis is placed by the animation. So the pass measures how far
+ * the scales pushed each sole, and the next pass lifts the root by that much:
+ * the feet stay where the animation had them and the rest of her rises. A
+ * player's eye height and the top of her collision volume move by the same
+ * standing figure (bodyShapeChrStature, through playerSetHeight). An AI chr's
+ * flat 185 does not move, and nothing here widens anybody's collision.
+ *
+ * A model that is not a chr -- the menu's character preview -- is shaped by
+ * bracketing its matrix pass with bodyShapeBeginModel / bodyShapeEndModel.
  */
 #define BODYGROUP_HEAD      0
 #define BODYGROUP_TORSO     1
@@ -76,6 +87,10 @@ struct bodyshapejoint {
 	u8 side;      // BODYSIDE_*
 	u8 lenaxis;   // 0 = x, 1 = y: the local axis the bone runs along
 	u8 root;      // the CHRINFO root, scaled by bodyShapeApplyRoot
+	f32 reach;    // how far this joint sits from its parent, along the
+	              // parent's bone, in model units
+	f32 tip;      // how far its own bbox runs along its own bone: for a foot,
+	              // the ankle to the sole
 };
 
 struct bodyshaperule {
@@ -106,6 +121,7 @@ s32 bodyShapeMirrorOf(s32 mtx);
 const char *bodyShapeJointLabel(s32 mtx);
 
 // rules
+void bodyShapeTouch(void);
 void bodyShapeRulesClearMods(void);
 s32 bodyShapeRuleAdd(const struct bodyshaperule *rule);
 s32 bodyShapeNumRules(void);
@@ -121,8 +137,14 @@ const char *bodyShapeName(s32 headBodyIndex);
 
 // the renderer's side
 s32 bodyShapeChrActive(struct chrdata *chr);
-void bodyShapeApplyJoint(struct chrdata *chr, s32 mtxindex, Mtxf *mtx);
-void bodyShapeApplyRoot(struct model *model, Mtxf *mtx);
+s32 bodyShapeModelActive(struct model *model);
+s32 bodyShapeBeginModel(struct model *model, s32 bodynum, s32 headnum);
+void bodyShapeEndModel(void);
+void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx);
+void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx);
+f32 bodyShapeChrStature(struct chrdata *chr);
+f32 bodyShapeChrLift(struct chrdata *chr);
+s32 bodyShapePlayerStale(s32 playernum);
 void bodyShapeSnapshot(struct model *model);
 const Mtxf *bodyShapeSnapshotMtx(s32 mtx);
 #endif

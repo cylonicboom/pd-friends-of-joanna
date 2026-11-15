@@ -1818,7 +1818,7 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 		//
 		// bodyShapeApplyJoint only acts on the chr whose root it was just
 		// handed, so for everyone else this is one pointer compare.
-		bodyShapeApplyJoint(g_CurModelChr, joint, mtx);
+		bodyShapeApplyJoint(g_CurModelChr->model, joint, mtx);
 #endif
 
 #ifndef PLATFORM_N64

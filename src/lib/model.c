@@ -942,11 +942,10 @@ void modelUpdateChrNodeMtx(struct modelrenderdata *arg0, struct model *model, st
 #ifndef PLATFORM_N64
 	// The pelvis. Every other joint is scaled in chrHandleJointPositioned, but
 	// the root's matrix is finished here and never offered to that hook.
-	// It is also where a chr's scales for this pass are worked out, so it is
-	// called for every chr that comes this way, shaped or not.
-	if (model->unk01 == 1 && model->chr != NULL) {
-		bodyShapeApplyRoot(model, mtx);
-	}
+	// It is also where a model's scales for this pass are worked out and
+	// where its feet are put back on the floor, so every root comes through;
+	// bodyshape knows which models are its business.
+	bodyShapeApplyRoot(model, mtx, sp24c);
 #endif
 }
 
@@ -1721,8 +1720,8 @@ void modelSetMatrices(struct modelrenderdata *renderdata, struct model *model)
 	// root is only scaled over there.
 	if (g_ChaosTPose
 			|| (model->unk01 == 1 && model->chr != NULL
-				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f
-					|| bodyShapeChrActive(model->chr)))) {
+				&& (model->chr->yscale != 1.0f || model->chr->groundmult != 1.0f))
+			|| bodyShapeModelActive(model)) {
 		modelUpdateMatrices(renderdata, model);
 		return;
 	}
