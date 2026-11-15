@@ -7300,7 +7300,7 @@ static void imguiOverlayLatchPropEverywhere(struct prop *prop)
 // loops over this table, so adding a window means adding a row and nothing
 // else. It used to mean touching five separate lists and a render block.
 //
-// Row order is menu order. Two orderings in it are load-bearing: Entities
+// The order number is menu order. Two orderings in it are load-bearing: Entities
 // before Skin Match, because the Entities panel clears g_ImGuiOverlayFocusChr
 // once it has scrolled to it and Skin Match reads it; and Textures before
 // Skin Match, which share the debug texture probe.
@@ -7637,34 +7637,58 @@ s32 fojosRegisterWindow(const struct fojosWindow *window)
 		sysLogPrintf(LOG_ERROR, "IMGUI: no room for window %s (%d registered)", window->key, g_ImGuiOverlayWindowCount);
 		return -1;
 	}
-	g_ImGuiOverlayWindowDefs[g_ImGuiOverlayWindowCount] = *window;
-	return g_ImGuiOverlayWindowCount++;
+	s32 at = g_ImGuiOverlayWindowCount;
+	while (at > 0 && g_ImGuiOverlayWindowDefs[at - 1].order > window->order) {
+		g_ImGuiOverlayWindowDefs[at] = g_ImGuiOverlayWindowDefs[at - 1];
+		--at;
+	}
+	g_ImGuiOverlayWindowDefs[at] = *window;
+	++g_ImGuiOverlayWindowCount;
+	return 0;
 }
 
 static const struct fojosWindow g_ImGuiOverlayBuiltinWindows[] = {
-	{ "Runtime",     "Fojo Runtime",     &g_ImGuiOverlayShowRuntime,     imguiOverlayDrawRuntimePanel,     360.0f, 300.0f, 0.0f, 0.00f, NULL, kFojoDev  },
-	{ "Stage",       "Fojo Stage",       &g_ImGuiOverlayShowStage,       imguiOverlayDrawStagePanel,       480.0f, 560.0f, 1.0f, 0.00f, NULL, kFojoDev  },
-	{ "Entities",    "Fojo Entities",    &g_ImGuiOverlayShowEntities,    imguiOverlayDrawEntitiesPanel,    520.0f, 620.0f, 1.0f, 0.00f, NULL, kFojoDev  },
-	{ "Assets",      "Fojo Assets",      &g_ImGuiOverlayShowAssets,      imguiOverlayDrawAssetsPanel,      620.0f, 560.0f, 0.5f, 0.20f, NULL, kFojoDev  },
-	{ "Textures",    "Fojo Textures",    &g_ImGuiOverlayShowTextures,    imguiOverlayDrawTexturesPanel,    520.0f, 620.0f, 1.0f, 0.25f, NULL, kFojoDev  },
-	{ "SkinMatch",   "Fojo Skin Match",  &g_ImGuiOverlayShowSkinMatch,   imguiOverlayDrawSkinMatchPanel,   760.0f, 640.0f, 1.0f, 0.50f, NULL, kFojoDev  },
-	{ "Memory",      "Fojo Memory",      &g_ImGuiOverlayShowMemory,      imguiOverlayDrawMemoryPanel,      360.0f, 300.0f, 0.0f, 1.00f, NULL, kFojoDev  },
-	{ "Profiler",    "Fojo Profiler",    &g_ImGuiOverlayShowProfiler,    imguiOverlayDrawProfilerPanel,    620.0f, 360.0f, 0.5f, 1.00f, NULL, kFojoDev  },
-	{ "LookingAt",   "Fojo Looking At",  &g_ImGuiOverlayShowLookingAt,   imguiOverlayDrawLookingAtPanel,   430.0f, 340.0f, 1.0f, 0.00f, imguiOverlayCanAimInspect, kFojoDev  },
-	{ "Audio",       "Fojo Audio",       &g_ImGuiOverlayShowAudio,       imguiOverlayDrawAudioPanel,       440.0f, 560.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "Proportions", "Fojo Proportions", &g_ImGuiOverlayShowProportions, imguiOverlayDrawProportionsPanel, 460.0f, 620.0f, 0.0f, 0.50f, NULL, kFojoDev  },
-	{ "Stance",      "Fojo Stance",      &g_ImGuiOverlayShowStance,      imguiOverlayDrawStancePanel,      420.0f, 560.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "Sway",        "Fojo Sway",        &g_ImGuiOverlayShowSway,        imguiOverlayDrawSwayPanel,        420.0f, 640.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "PauseBlur",   "Fojo Pause Blur",  &g_ImGuiOverlayShowPauseBlur,   imguiOverlayDrawPauseBlurPanel,   400.0f, 300.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "MenuBg",      "Fojo Menu Bg",     &g_ImGuiOverlayShowMenuBg,      imguiOverlayDrawMenuBgPanel,      380.0f, 600.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "Lua",         "Fojo Lua",         &g_ImGuiOverlayShowLua,         imguiOverlayDrawLuaPanel,         420.0f, 300.0f, 0.0f, 0.75f, NULL, kFojoDev  },
-	{ "Saves",       "Fojo Saves",       &g_ImGuiOverlayShowSaves,       imguiOverlayDrawSavesPanel,       520.0f, 420.0f, 0.5f, 0.50f, NULL, kFojoDev  },
-	{ "Players",     "Fojo Players",     &g_ImGuiOverlayShowPlayers,     imguiOverlayDrawPlayersPanel,     420.0f, 340.0f, 0.5f, 0.35f, NULL, kFojoUser },
-	{ "ExtOptions",  "Fojo Options", &g_ImGuiOverlayShowExtOptions, imguiExtOptionsDrawPanel,  560.0f, 620.0f, 0.5f, 0.40f, NULL, kFojoUser },
-	{ "Profiles",    "Fojo Profiles",    &g_ImGuiOverlayShowProfiles,    imguiProfilesDrawPanel,           520.0f, 520.0f, 0.5f, 0.45f, NULL, kFojoUser },
-	{ "Netplay",     "Fojo Netplay",     &g_ImGuiOverlayShowNetplay,     imguiNetplayDrawPanel,            520.0f, 560.0f, 0.5f, 0.45f, NULL, kFojoUser },
-	{ "Import",      "Fojo Import",      &g_ImGuiOverlayShowImport,      imguiOverlayDrawImportPanel,      460.0f, 260.0f, 0.5f, 0.65f, NULL, kFojoDev  },
-	{ "Crosshair",   "Fojo Crosshair",   &g_ImGuiOverlayShowCrosshair,   imguiOverlayDrawCrosshairPanel,   420.0f, 520.0f, 0.5f, 0.50f, NULL, kFojoUser },
+	{  10, "Runtime",     "Fojo Runtime",     &g_ImGuiOverlayShowRuntime,     imguiOverlayDrawRuntimePanel,     360.0f, 300.0f, 0.0f, 0.00f, NULL, kFojoDev  },
+	{  20, "Stage",       "Fojo Stage",       &g_ImGuiOverlayShowStage,       imguiOverlayDrawStagePanel,       480.0f, 560.0f, 1.0f, 0.00f, NULL, kFojoDev  },
+	{  30, "Entities",    "Fojo Entities",    &g_ImGuiOverlayShowEntities,    imguiOverlayDrawEntitiesPanel,    520.0f, 620.0f, 1.0f, 0.00f, NULL, kFojoDev  },
+	{  70, "Memory",      "Fojo Memory",      &g_ImGuiOverlayShowMemory,      imguiOverlayDrawMemoryPanel,      360.0f, 300.0f, 0.0f, 1.00f, NULL, kFojoDev  },
+	{  90, "LookingAt",   "Fojo Looking At",  &g_ImGuiOverlayShowLookingAt,   imguiOverlayDrawLookingAtPanel,   430.0f, 340.0f, 1.0f, 0.00f, imguiOverlayCanAimInspect, kFojoDev  },
+	{ 190, "ExtOptions",  "Fojo Options", &g_ImGuiOverlayShowExtOptions, imguiExtOptionsDrawPanel,  560.0f, 620.0f, 0.5f, 0.40f, NULL, kFojoUser },
+};
+
+static const struct fojosWindow g_FojosExtIniWindows[] = {
+	{  80, "Profiler",    "Fojo Profiler",    &g_ImGuiOverlayShowProfiler,    imguiOverlayDrawProfilerPanel,    620.0f, 360.0f, 0.5f, 1.00f, NULL, kFojoDev  },
+	{ 170, "Saves",       "Fojo Saves",       &g_ImGuiOverlayShowSaves,       imguiOverlayDrawSavesPanel,       520.0f, 420.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+};
+
+static const struct fojosWindow g_FojosModloaderWindows[] = {
+	{  40, "Assets",      "Fojo Assets",      &g_ImGuiOverlayShowAssets,      imguiOverlayDrawAssetsPanel,      620.0f, 560.0f, 0.5f, 0.20f, NULL, kFojoDev  },
+	{  50, "Textures",    "Fojo Textures",    &g_ImGuiOverlayShowTextures,    imguiOverlayDrawTexturesPanel,    520.0f, 620.0f, 1.0f, 0.25f, NULL, kFojoDev  },
+	{  60, "SkinMatch",   "Fojo Skin Match",  &g_ImGuiOverlayShowSkinMatch,   imguiOverlayDrawSkinMatchPanel,   760.0f, 640.0f, 1.0f, 0.50f, NULL, kFojoDev  },
+	{ 220, "Import",      "Fojo Import",      &g_ImGuiOverlayShowImport,      imguiOverlayDrawImportPanel,      460.0f, 260.0f, 0.5f, 0.65f, NULL, kFojoDev  },
+};
+
+static const struct fojosWindow g_FojosPort4pWindows[] = {
+	{ 180, "Players",     "Fojo Players",     &g_ImGuiOverlayShowPlayers,     imguiOverlayDrawPlayersPanel,     420.0f, 340.0f, 0.5f, 0.35f, NULL, kFojoUser },
+};
+
+static const struct fojosWindow g_FojosKaiLuaWindows[] = {
+	{ 160, "Lua",         "Fojo Lua",         &g_ImGuiOverlayShowLua,         imguiOverlayDrawLuaPanel,         420.0f, 300.0f, 0.0f, 0.75f, NULL, kFojoDev  },
+};
+
+static const struct fojosWindow g_FojosNetWindows[] = {
+	{ 210, "Netplay",     "Fojo Netplay",     &g_ImGuiOverlayShowNetplay,     imguiNetplayDrawPanel,            520.0f, 560.0f, 0.5f, 0.45f, NULL, kFojoUser },
+};
+
+static const struct fojosWindow g_FojosFojoWindows[] = {
+	{ 100, "Audio",       "Fojo Audio",       &g_ImGuiOverlayShowAudio,       imguiOverlayDrawAudioPanel,       440.0f, 560.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+	{ 110, "Proportions", "Fojo Proportions", &g_ImGuiOverlayShowProportions, imguiOverlayDrawProportionsPanel, 460.0f, 620.0f, 0.0f, 0.50f, NULL, kFojoDev  },
+	{ 120, "Stance",      "Fojo Stance",      &g_ImGuiOverlayShowStance,      imguiOverlayDrawStancePanel,      420.0f, 560.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+	{ 130, "Sway",        "Fojo Sway",        &g_ImGuiOverlayShowSway,        imguiOverlayDrawSwayPanel,        420.0f, 640.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+	{ 140, "PauseBlur",   "Fojo Pause Blur",  &g_ImGuiOverlayShowPauseBlur,   imguiOverlayDrawPauseBlurPanel,   400.0f, 300.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+	{ 150, "MenuBg",      "Fojo Menu Bg",     &g_ImGuiOverlayShowMenuBg,      imguiOverlayDrawMenuBgPanel,      380.0f, 600.0f, 0.5f, 0.50f, NULL, kFojoDev  },
+	{ 200, "Profiles",    "Fojo Profiles",    &g_ImGuiOverlayShowProfiles,    imguiProfilesDrawPanel,           520.0f, 520.0f, 0.5f, 0.45f, NULL, kFojoUser },
+	{ 230, "Crosshair",   "Fojo Crosshair",   &g_ImGuiOverlayShowCrosshair,   imguiOverlayDrawCrosshairPanel,   420.0f, 520.0f, 0.5f, 0.50f, NULL, kFojoUser },
 };
 
 // The change mask below is one bit per row, so the table has a ceiling of 32
@@ -8652,50 +8676,71 @@ s32 fojosRegisterCommand(const struct fojosCommand *command)
 		sysLogPrintf(LOG_ERROR, "IMGUI: no room for command %s (%d registered)", command->name, g_ImGuiOverlayCommandCount);
 		return -1;
 	}
-	g_ImGuiOverlayCommandDefs[g_ImGuiOverlayCommandCount] = *command;
-	return g_ImGuiOverlayCommandCount++;
+	s32 at = g_ImGuiOverlayCommandCount;
+	while (at > 0 && g_ImGuiOverlayCommandDefs[at - 1].order > command->order) {
+		g_ImGuiOverlayCommandDefs[at] = g_ImGuiOverlayCommandDefs[at - 1];
+		--at;
+	}
+	g_ImGuiOverlayCommandDefs[at] = *command;
+	++g_ImGuiOverlayCommandCount;
+	return 0;
 }
 
 static const struct fojosCommand g_ImGuiOverlayBuiltinCommands[] = {
-	{ "Go to floor 1",            imguiOverlayCmdFloor1 },
-	{ "Go to floor 2",            imguiOverlayCmdFloor2 },
-	{ "Go to floor 3",            imguiOverlayCmdFloor3 },
-	{ "Go to floor 4",            imguiOverlayCmdFloor4 },
-	{ "Close all windows",        imguiOverlayCmdCloseAll },
-	{ "Reset window positions",   imguiOverlayCmdResetPositions },
-	{ "Show tiles",               imguiOverlayCmdShowTiles },
-	{ "Show tiles: every room",   imguiOverlayCmdShowTilesAll },
-	{ "Toggle render bg",         imguiOverlayCmdRenderBg },
-	{ "Reload Lua",               imguiOverlayCmdReloadLua },
-	{ "Flush saves",              imguiOverlayCmdFlushSaves },
-	{ "Hide the debugger",        imguiOverlayCmdHide },
-	{ "Show props",               imguiOverlayCmdShowProps },
-	{ "Show pads",                imguiOverlayCmdShowPads },
-	{ "Show pads: every room",    imguiOverlayCmdShowPadsAll },
-	{ "Noclip",                   imguiOverlayCmdNoclip },
-	{ "Import geometry",          imguiOverlayCmdImport },
-	{ "Reload stage geometry",    imguiOverlayCmdReloadStage },
-	{ "Teleport to",              imguiOverlayCmdTeleport, kFojoArgAnchor, imguiOverlayVerbTeleport },
-	{ "Yank position",            imguiOverlayCmdYankPos },
-	{ "Add player",               imguiOverlayCmdAddPlayer },
-	{ "Drop last player",         imguiOverlayCmdDropLastPlayer },
-	{ "Pass KB+M to next player", imguiOverlayCmdKbmNext },
-	{ "KB+M to player 1",         imguiOverlayCmdKbm1 },
-	{ "KB+M to player 2",         imguiOverlayCmdKbm2 },
-	{ "KB+M to player 3",         imguiOverlayCmdKbm3 },
-	{ "KB+M to player 4",         imguiOverlayCmdKbm4 },
-	{ "Pause ailists",            imguiOverlayCmdPauseAi },
-	{ "Resume ailists",           imguiOverlayCmdResumeAi },
-	{ "Spawn chr",                imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_CHR },
-	{ "Spawn ally",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_ALLY },
-	{ "Spawn prop",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_PROP },
-	{ "Spawn glass",              imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GLASS },
-	{ "Spawn weapon",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_WEAPON },
-	{ "Spawn gadget",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GADGET },
-	{ "Spawn ammo",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_AMMO },
-	{ "Undo spawn",               imguiOverlayCmdUndoSpawn },
-	{ "Clear spawns",             imguiOverlayCmdClearSpawns },
-	{ "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
+	{  10, "Go to floor 1",            imguiOverlayCmdFloor1 },
+	{  20, "Go to floor 2",            imguiOverlayCmdFloor2 },
+	{  30, "Go to floor 3",            imguiOverlayCmdFloor3 },
+	{  40, "Go to floor 4",            imguiOverlayCmdFloor4 },
+	{  50, "Close all windows",        imguiOverlayCmdCloseAll },
+	{  60, "Reset window positions",   imguiOverlayCmdResetPositions },
+	{  90, "Toggle render bg",         imguiOverlayCmdRenderBg },
+	{ 120, "Hide the debugger",        imguiOverlayCmdHide },
+	{ 130, "Show props",               imguiOverlayCmdShowProps },
+	{ 140, "Show pads",                imguiOverlayCmdShowPads },
+	{ 150, "Show pads: every room",    imguiOverlayCmdShowPadsAll },
+	{ 200, "Yank position",            imguiOverlayCmdYankPos },
+	{ 280, "Pause ailists",            imguiOverlayCmdPauseAi },
+	{ 290, "Resume ailists",           imguiOverlayCmdResumeAi },
+};
+
+static const struct fojosCommand g_FojosExtIniCommands[] = {
+	{ 110, "Flush saves",              imguiOverlayCmdFlushSaves },
+};
+
+static const struct fojosCommand g_FojosModloaderCommands[] = {
+	{ 170, "Import geometry",          imguiOverlayCmdImport },
+	{ 180, "Reload stage geometry",    imguiOverlayCmdReloadStage },
+};
+
+static const struct fojosCommand g_FojosPort4pCommands[] = {
+	{ 210, "Add player",               imguiOverlayCmdAddPlayer },
+	{ 220, "Drop last player",         imguiOverlayCmdDropLastPlayer },
+	{ 230, "Pass KB+M to next player", imguiOverlayCmdKbmNext },
+	{ 240, "KB+M to player 1",         imguiOverlayCmdKbm1 },
+	{ 250, "KB+M to player 2",         imguiOverlayCmdKbm2 },
+	{ 260, "KB+M to player 3",         imguiOverlayCmdKbm3 },
+	{ 270, "KB+M to player 4",         imguiOverlayCmdKbm4 },
+};
+
+static const struct fojosCommand g_FojosKaiLuaCommands[] = {
+	{ 100, "Reload Lua",               imguiOverlayCmdReloadLua },
+	{ 160, "Noclip",                   imguiOverlayCmdNoclip },
+	{ 190, "Teleport to",              imguiOverlayCmdTeleport, kFojoArgAnchor, imguiOverlayVerbTeleport },
+};
+
+static const struct fojosCommand g_FojosFojoCommands[] = {
+	{  70, "Show tiles",               imguiOverlayCmdShowTiles },
+	{  80, "Show tiles: every room",   imguiOverlayCmdShowTilesAll },
+	{ 300, "Spawn chr",                imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_CHR },
+	{ 310, "Spawn ally",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_ALLY },
+	{ 320, "Spawn prop",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_PROP },
+	{ 330, "Spawn glass",              imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GLASS },
+	{ 340, "Spawn weapon",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_WEAPON },
+	{ 350, "Spawn gadget",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GADGET },
+	{ 360, "Spawn ammo",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_AMMO },
+	{ 370, "Undo spawn",               imguiOverlayCmdUndoSpawn },
+	{ 380, "Clear spawns",             imguiOverlayCmdClearSpawns },
+	{ 390, "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
 };
 
 
@@ -9846,7 +9891,75 @@ void fojosRegisterAfterRender(void (*run)(void))
 	g_ImGuiOverlayAfterRender[g_ImGuiOverlayAfterRenderCount++] = run;
 }
 
-// Everything this file still owns, in the order the tables always had.
+// what the debugger shows for the save system and profiler
+void fojosExtIniRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosExtIniWindows) / sizeof(g_FojosExtIniWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosExtIniWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_FojosExtIniCommands) / sizeof(g_FojosExtIniCommands[0]); ++i) {
+		fojosRegisterCommand(&g_FojosExtIniCommands[i]);
+	}
+	fojosRegisterAfterRender(imguiOverlayRunSaveRequests);
+}
+
+// what the debugger shows for the modloader
+void fojosModloaderRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosModloaderWindows) / sizeof(g_FojosModloaderWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosModloaderWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_FojosModloaderCommands) / sizeof(g_FojosModloaderCommands[0]); ++i) {
+		fojosRegisterCommand(&g_FojosModloaderCommands[i]);
+	}
+}
+
+// what the debugger shows for four-player Team Missions
+void fojosPort4pRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosPort4pWindows) / sizeof(g_FojosPort4pWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosPort4pWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_FojosPort4pCommands) / sizeof(g_FojosPort4pCommands[0]); ++i) {
+		fojosRegisterCommand(&g_FojosPort4pCommands[i]);
+	}
+}
+
+// what the debugger shows for kai's lua and spectator
+void fojosKaiLuaRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosKaiLuaWindows) / sizeof(g_FojosKaiLuaWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosKaiLuaWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_FojosKaiLuaCommands) / sizeof(g_FojosKaiLuaCommands[0]); ++i) {
+		fojosRegisterCommand(&g_FojosKaiLuaCommands[i]);
+	}
+	fojosRegisterAfterRender(imguiOverlayRunLuaRequests);
+}
+
+// what the debugger shows for netplay
+void fojosNetRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosNetWindows) / sizeof(g_FojosNetWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosNetWindows[i]);
+	}
+}
+
+// what the debugger shows for fojo
+void fojosFojoRegister(void)
+{
+	for (size_t i = 0; i < sizeof(g_FojosFojoWindows) / sizeof(g_FojosFojoWindows[0]); ++i) {
+		fojosRegisterWindow(&g_FojosFojoWindows[i]);
+	}
+	for (size_t i = 0; i < sizeof(g_FojosFojoCommands) / sizeof(g_FojosFojoCommands[0]); ++i) {
+		fojosRegisterCommand(&g_FojosFojoCommands[i]);
+	}
+	fojosRegisterAfterRender(imguiOverlayRunPlayerRequests);
+	fojosRegisterAfterRender(imguiProfilesRunRequests);
+}
+
+// The shell's own rows, then everyone else's. Rows sort by their order field,
+// so the sequence here is only for reading.
 static void imguiOverlayRegisterBuiltins(void)
 {
 	static bool done = false;
@@ -9862,10 +9975,13 @@ static void imguiOverlayRegisterBuiltins(void)
 	for (size_t i = 0; i < sizeof(g_ImGuiOverlayBuiltinCommands) / sizeof(g_ImGuiOverlayBuiltinCommands[0]); ++i) {
 		fojosRegisterCommand(&g_ImGuiOverlayBuiltinCommands[i]);
 	}
-	fojosRegisterAfterRender(imguiOverlayRunLuaRequests);
-	fojosRegisterAfterRender(imguiOverlayRunSaveRequests);
-	fojosRegisterAfterRender(imguiOverlayRunPlayerRequests);
-	fojosRegisterAfterRender(imguiProfilesRunRequests);
+
+	fojosExtIniRegister();
+	fojosModloaderRegister();
+	fojosPort4pRegister();
+	fojosKaiLuaRegister();
+	fojosNetRegister();
+	fojosFojoRegister();
 }
 
 // --fojos-list: what was registered, one line each, for diffing two builds

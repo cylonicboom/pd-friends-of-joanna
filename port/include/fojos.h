@@ -23,6 +23,7 @@ struct coord;
 #define FOJOS_MAX_AFTER_RENDER 16
 
 struct fojosWindow {
+	s32 order;              // menu and draw position, lowest first; ties keep registration order
 	const char *key;        // ini key under [Windows]; also how other code names the window
 	const char *title;      // ImGui window name
 	bool *open;             // the owner's flag; the shell reads and writes it
@@ -44,6 +45,7 @@ enum {
 };
 
 struct fojosCommand {
+	s32 order;              // position in the bar's list, lowest first
 	const char *name;
 	void (*run)(void);
 	s32 argKind;
@@ -52,8 +54,11 @@ struct fojosCommand {
 };
 
 // Both copy the row and keep its strings by pointer, so pass literals or
-// statics. Order of registration is menu order and draw order. Return the row
-// index, or -1 when the table is full.
+// statics. Rows sort by `order`, so who registers first does not matter; two
+// draw orders are load-bearing and are kept by the numbers (see the window
+// table in imgui_overlay.cpp). Register before the first frame: row indices
+// are handed out to the bar after that. Return 0, or -1 when the table is
+// full or the row is incomplete.
 s32 fojosRegisterWindow(const struct fojosWindow *window);
 s32 fojosRegisterCommand(const struct fojosCommand *command);
 
