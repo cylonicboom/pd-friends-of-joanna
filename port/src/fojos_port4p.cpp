@@ -4,8 +4,37 @@
 #include "fojos_internal.h"
 
 static bool g_ImGuiOverlayShowPlayers = false;
+static bool g_ImGuiDropLastPlayerPending = false;
+static bool g_ImGuiAddPlayerPending = false;
+static struct fileguid g_ImGuiAddPlayerGuid;
 static bool g_ImGuiPlayersFocusPicker = false;
 static s32 g_ImGuiPlayersPick = -1;
+
+// Hot join. Both requests are deferred to after the overlay renders, like the
+// Lua reload and the saves flush - a player must not appear or vanish half way
+// through a frame that is iterating players.
+static void imguiOverlayRunPlayerRequests(void)
+{
+	if (g_ImGuiDropLastPlayerPending) {
+		g_ImGuiDropLastPlayerPending = false;
+
+		if (hotjoinAvailable() && g_MainChangeToStageNum < 0) {
+			hotjoinDropLastPlayer();
+		} else {
+			sysLogPrintf(LOG_NOTE, "IMGUI: drop player: no team mission running");
+		}
+	}
+
+	if (g_ImGuiAddPlayerPending) {
+		g_ImGuiAddPlayerPending = false;
+
+		if (hotjoinAvailable() && g_MainChangeToStageNum < 0) {
+			hotjoinAddPlayer(&g_ImGuiAddPlayerGuid);
+		} else {
+			sysLogPrintf(LOG_NOTE, "IMGUI: add player: no team mission running");
+		}
+	}
+}
 
 // Window > Players. One row per slot; the last live slot can leave, the first
 // free slot can be filled from the profile list. Slot numbers are shown 1-based
@@ -247,4 +276,5 @@ void fojosPort4pRegister(void)
 	for (size_t i = 0; i < sizeof(g_FojosPort4pCommands) / sizeof(g_FojosPort4pCommands[0]); ++i) {
 		fojosRegisterCommand(&g_FojosPort4pCommands[i]);
 	}
+	fojosRegisterAfterRender(imguiOverlayRunPlayerRequests);
 }

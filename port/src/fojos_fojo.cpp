@@ -43,23 +43,6 @@ void fojosRegisterSettings(void (*readLine)(const char *line), void (*writeAll)(
 }
 static void imguiPropLatch(struct chrdata *chr);
 
-static void imguiOverlayReloadStage(void)
-{
-	if (g_Vars.stagenum <= 0 || g_MainChangeToStageNum >= 0) {
-		sysLogPrintf(LOG_NOTE, "IMGUI: reload stage: no stage running");
-		return;
-	}
-
-	for (s32 f = 0; f < ASSET_STAGE_FIELD_COUNT; ++f) {
-		const s32 id = (s32)imguiOverlayImportFieldId(f);
-		if (id) romdataFileFree(id);
-	}
-
-	sysLogPrintf(LOG_NOTE, "IMGUI: reload stage 0x%02x", (unsigned int)g_Vars.stagenum);
-	g_Vars.restartlevel = true;
-	mainChangeToStage(g_Vars.stagenum);
-}
-
 // ---------------------------------------------------------------------------
 // Proportions panel
 //
@@ -2101,43 +2084,9 @@ static void imguiOverlayDrawMenuBgPanel(void)
 	}
 }
 
-// Runs after the overlay has rendered, for the same reason as the Lua requests:
-// the game frame is finished and the next has not started.
-// Hot join. Both requests are deferred to after the overlay renders, like the
-// Lua reload and the saves flush - a player must not appear or vanish half way
-// through a frame that is iterating players.
-static void imguiOverlayRunPlayerRequests(void)
+// The bar queues what to spawn and where; the editor spawns it.
+static void imguiOverlayRunSpawnRequest(void)
 {
-	if (g_ImGuiDropLastPlayerPending) {
-		g_ImGuiDropLastPlayerPending = false;
-
-		if (hotjoinAvailable() && g_MainChangeToStageNum < 0) {
-			hotjoinDropLastPlayer();
-		} else {
-			sysLogPrintf(LOG_NOTE, "IMGUI: drop player: no team mission running");
-		}
-	}
-
-	if (g_ImGuiReloadStagePending) {
-		g_ImGuiReloadStagePending = false;
-		imguiOverlayReloadStage();
-	}
-
-	if (g_ImGuiTeleportPending) {
-		g_ImGuiTeleportPending = false;
-
-		if (g_MainChangeToStageNum < 0 && g_Vars.currentplayer && g_Vars.currentplayer->prop) {
-			// A prop is a thing to stand beside; modSpectateTeleportNear
-			// finds the clear spot (the pd.teleport_to_chr recipe). Only when
-			// nothing around it is clear do we land on the bare position.
-			if (!(g_ImGuiTeleportProp && imguiOverlayPropIsCurrent(g_ImGuiTeleportProp)
-					&& modSpectateTeleportNear(g_ImGuiTeleportProp))) {
-				modSpectateTeleport(&g_ImGuiTeleportPos, g_ImGuiTeleportEye);
-			}
-		}
-		g_ImGuiTeleportProp = NULL;
-	}
-
 	if (g_ImGuiSpawnPending) {
 		g_ImGuiSpawnPending = false;
 
@@ -2154,16 +2103,6 @@ static void imguiOverlayRunPlayerRequests(void)
 			}
 		}
 		g_ImGuiSpawnProp = NULL;
-	}
-
-	if (g_ImGuiAddPlayerPending) {
-		g_ImGuiAddPlayerPending = false;
-
-		if (hotjoinAvailable() && g_MainChangeToStageNum < 0) {
-			hotjoinAddPlayer(&g_ImGuiAddPlayerGuid);
-		} else {
-			sysLogPrintf(LOG_NOTE, "IMGUI: add player: no team mission running");
-		}
 	}
 }
 
@@ -2589,6 +2528,6 @@ void fojosFojoRegister(void)
 	for (size_t i = 0; i < sizeof(g_FojosFojoCommands) / sizeof(g_FojosFojoCommands[0]); ++i) {
 		fojosRegisterCommand(&g_FojosFojoCommands[i]);
 	}
-	fojosRegisterAfterRender(imguiOverlayRunPlayerRequests);
+	fojosRegisterAfterRender(imguiOverlayRunSpawnRequest);
 	fojosRegisterAfterRender(imguiProfilesRunRequests);
 }

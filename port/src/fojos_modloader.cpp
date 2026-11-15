@@ -90,6 +90,7 @@ static char g_ImGuiImportPath[FS_MAXPATH] = "";
 static s32 g_ImGuiImportKind = 0;       // 0 auto, then the four stage fields
 static char g_ImGuiImportResult[256] = "";
 static bool g_ImGuiImportResultOk = true;
+static bool g_ImGuiReloadStagePending = false;
 
 void fojosRegisterShutdown(void (*run)(void))
 {
@@ -158,6 +159,20 @@ static s32 imguiOverlayImportGuessKind(const char *path)
 	if (strstr(base, "setup") || strstr(base, "Usetup")) return ASSET_STAGE_SETUP + 1;
 	if (strstr(base, "bg")) return ASSET_STAGE_BG + 1;
 	return 0;
+}
+
+static u32 imguiOverlayImportFieldId(s32 field)
+{
+	if (g_StageIndex < 0 || g_StageIndex >= kFojoStageTableLen) return 0;
+	const struct stagetableentry *e = &g_Stages[g_StageIndex];
+	switch (field) {
+	case ASSET_STAGE_BG:      return e->bgfileid;
+	case ASSET_STAGE_TILES:   return e->tilefileid;
+	case ASSET_STAGE_PADS:    return e->padsfileid;
+	case ASSET_STAGE_SETUP:   return e->setupfileid;
+	case ASSET_STAGE_MPSETUP: return e->mpsetupfileid;
+	default:                  return 0;
+	}
 }
 
 // where the field's bytes would be read from as a loose file: the owner's
@@ -308,6 +323,23 @@ static void imguiOverlayDrawImportPanel(void)
 		ImGui::TextWrapped("%s", g_ImGuiImportResult);
 		ImGui::PopStyleColor();
 	}
+}
+
+static void imguiOverlayReloadStage(void)
+{
+	if (g_Vars.stagenum <= 0 || g_MainChangeToStageNum >= 0) {
+		sysLogPrintf(LOG_NOTE, "IMGUI: reload stage: no stage running");
+		return;
+	}
+
+	for (s32 f = 0; f < ASSET_STAGE_FIELD_COUNT; ++f) {
+		const s32 id = (s32)imguiOverlayImportFieldId(f);
+		if (id) romdataFileFree(id);
+	}
+
+	sysLogPrintf(LOG_NOTE, "IMGUI: reload stage 0x%02x", (unsigned int)g_Vars.stagenum);
+	g_Vars.restartlevel = true;
+	mainChangeToStage(g_Vars.stagenum);
 }
 
 static void imguiOverlayDrawAssetsPanel(void)
@@ -1974,6 +2006,16 @@ static void imguiOverlayDrawTexturesPanel(void)
 	ImGui::TextWrapped("First compare source and rendered pixels. If they match, continue with screenshot crops and diagnostic X/Y offsets before changing UV code.");
 }
 
+// Runs after the overlay has rendered, for the same reason as the Lua requests:
+// the game frame is finished and the next has not started.
+static void imguiOverlayRunReloadStageRequest(void)
+{
+	if (g_ImGuiReloadStagePending) {
+		g_ImGuiReloadStagePending = false;
+		imguiOverlayReloadStage();
+	}
+}
+
 // The skin match panel takes its chr as an argument and re-latches it from the
 // focus chr first, so it gets a wrapper rather than a special case in the loop.
 static void imguiOverlayDrawSkinMatchPanel(void)
@@ -2073,4 +2115,5 @@ void fojosModloaderRegister(void)
 	for (size_t i = 0; i < sizeof(g_FojosModloaderCommands) / sizeof(g_FojosModloaderCommands[0]); ++i) {
 		fojosRegisterCommand(&g_FojosModloaderCommands[i]);
 	}
+	fojosRegisterAfterRender(imguiOverlayRunReloadStageRequest);
 }

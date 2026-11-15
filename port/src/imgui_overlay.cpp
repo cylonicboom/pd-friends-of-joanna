@@ -34,9 +34,6 @@ static bool g_ImGuiOverlayPadMarkersAllRooms = false;
 static s32 g_ImGuiOverlayPadSel = -1;
 static bool g_ImGuiOverlayOpenPads = false;
 static char g_ImGuiOverlayIniPath[FS_MAXPATH + 1];
-bool g_ImGuiDropLastPlayerPending = false;
-bool g_ImGuiAddPlayerPending = false;
-bool g_ImGuiReloadStagePending = false;
 bool g_ImGuiTeleportPending = false;
 bool g_ImGuiTeleportEye = false;
 struct coord g_ImGuiTeleportPos;
@@ -49,7 +46,6 @@ s32 g_ImGuiSpawnIndex = -1;
 bool g_ImGuiSpawnCrosshair = false;
 struct coord g_ImGuiSpawnPos;
 struct prop *g_ImGuiSpawnProp = NULL;     // set: spawn beside it, not in it
-struct fileguid g_ImGuiAddPlayerGuid;
 
 static struct imguiOverlaySectionHook g_ImGuiOverlaySections[kFojoMaxHooks];
 static s32 g_ImGuiOverlaySectionCount = 0;
@@ -970,20 +966,6 @@ static void imguiOverlayDrawPropNode(struct prop *prop, s32 index)
 	if (focus && g_ImGuiOverlayFocusProp) {
 		ImGui::SetScrollHereY(0.25f);
 		g_ImGuiOverlayFocusProp = NULL;
-	}
-}
-
-u32 imguiOverlayImportFieldId(s32 field)
-{
-	if (g_StageIndex < 0 || g_StageIndex >= kFojoStageTableLen) return 0;
-	const struct stagetableentry *e = &g_Stages[g_StageIndex];
-	switch (field) {
-	case ASSET_STAGE_BG:      return e->bgfileid;
-	case ASSET_STAGE_TILES:   return e->tilefileid;
-	case ASSET_STAGE_PADS:    return e->padsfileid;
-	case ASSET_STAGE_SETUP:   return e->setupfileid;
-	case ASSET_STAGE_MPSETUP: return e->mpsetupfileid;
-	default:                  return 0;
 	}
 }
 

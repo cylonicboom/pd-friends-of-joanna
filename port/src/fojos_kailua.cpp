@@ -112,6 +112,25 @@ static void imguiOverlayRunLuaRequests(void)
 	}
 }
 
+// The bar queues a place to go; the spectator is what can take you there.
+static void imguiOverlayRunTeleportRequest(void)
+{
+	if (g_ImGuiTeleportPending) {
+		g_ImGuiTeleportPending = false;
+
+		if (g_MainChangeToStageNum < 0 && g_Vars.currentplayer && g_Vars.currentplayer->prop) {
+			// A prop is a thing to stand beside; modSpectateTeleportNear
+			// finds the clear spot (the pd.teleport_to_chr recipe). Only when
+			// nothing around it is clear do we land on the bare position.
+			if (!(g_ImGuiTeleportProp && imguiOverlayPropIsCurrent(g_ImGuiTeleportProp)
+					&& modSpectateTeleportNear(g_ImGuiTeleportProp))) {
+				modSpectateTeleport(&g_ImGuiTeleportPos, g_ImGuiTeleportEye);
+			}
+		}
+		g_ImGuiTeleportProp = NULL;
+	}
+}
+
 static const struct fojosWindow g_FojosKaiLuaWindows[] = {
 	{ 160, "Lua",         "Fojo Lua",         &g_ImGuiOverlayShowLua,         imguiOverlayDrawLuaPanel,         420.0f, 300.0f, 0.0f, 0.75f, NULL, kFojoDev  },
 };
@@ -158,4 +177,5 @@ void fojosKaiLuaRegister(void)
 		fojosRegisterCommand(&g_FojosKaiLuaCommands[i]);
 	}
 	fojosRegisterAfterRender(imguiOverlayRunLuaRequests);
+	fojosRegisterAfterRender(imguiOverlayRunTeleportRequest);
 }
