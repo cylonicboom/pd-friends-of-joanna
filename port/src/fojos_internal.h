@@ -93,6 +93,7 @@ static const s32 kFojoStageTableLen = 119;
 extern "C" u32 mempGetStageFree(void);
 extern "C" bool bgTestHitInRoom(struct coord *frompos, struct coord *topos, s32 roomnum, struct hitthing *hitthing);
 extern "C" struct prop *propFindAimingAt(s32 handnum, bool isshooting, u32 context);
+extern "C" Mtxf *camGetProjectionMtxF(void);
 extern "C" void portal00018148(struct coord *pos, struct coord *pos2, RoomNum *rooms, RoomNum *arg3, RoomNum *arg4, s32 arg5);
 extern "C" void texInitPool(struct texpool *pool, u8 *start, s32 len);
 extern "C" void texLoad(texnum_t *updateword, struct texpool *pool, bool unusedarg);

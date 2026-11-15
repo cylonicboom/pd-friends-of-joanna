@@ -845,7 +845,10 @@ bool imguiOverlayCanAimInspect(void)
 		&& g_Rooms
 		&& g_Vars.roomcount > 0
 		&& g_Vars.currentplayer->cam_room >= 0
-		&& g_Vars.currentplayer->cam_room < g_Vars.roomcount;
+		&& g_Vars.currentplayer->cam_room < g_Vars.roomcount
+		// propFindAimingAt() transforms through this, and on the first
+		// frames of a stage nothing has set it yet
+		&& camGetProjectionMtxF() != NULL;
 }
 
 static void imguiOverlayDescribePlayer(struct player *player)
