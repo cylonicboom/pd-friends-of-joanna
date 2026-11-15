@@ -36,9 +36,19 @@ static void fojosConsolePush(const char *line)
 	s_ConScroll = true;
 }
 
+static std::string s_ConEcho;
+
 static void fojosConsoleReply(void *ctx, const char *line)
 {
 	(void)ctx;
+
+	// the console echoes a root line back for the chat's benefit; it is
+	// already on the screen here
+	if (!s_ConEcho.empty() && s_ConEcho == line) {
+		s_ConEcho.clear();
+		return;
+	}
+
 	fojosConsolePush(line);
 }
 
@@ -79,6 +89,7 @@ static void fojosConsoleSubmit(void)
 
 	std::string echo = std::string("> ") + p;
 	fojosConsolePush(echo.c_str());
+	s_ConEcho = echo;
 
 	if (s_ConHistory.empty() || s_ConHistory.back() != p) {
 		s_ConHistory.emplace_back(p);
@@ -97,7 +108,7 @@ static void fojosConsoleDrawPanel(void)
 {
 	const float footer = ImGui::GetStyle().ItemSpacing.y + ImGui::GetFrameHeightWithSpacing();
 
-	if (ImGui::BeginChild("##conlines", ImVec2(0.0f, -footer), false, ImGuiWindowFlags_HorizontalScrollbar)) {
+	if (ImGui::BeginChild("##conlines", ImVec2(0.0f, -footer), false)) {
 		if (s_ConLines.empty()) {
 			ImGui::TextDisabled("help lists the verbs. man <verb> is the page for one.");
 		}
@@ -106,7 +117,7 @@ static void fojosConsoleDrawPanel(void)
 			if (line.size() > 1 && line[0] == '>' && line[1] == ' ') {
 				ImGui::TextDisabled("%s", line.c_str());
 			} else {
-				ImGui::TextUnformatted(line.c_str());
+				ImGui::TextWrapped("%s", line.c_str());
 			}
 		}
 

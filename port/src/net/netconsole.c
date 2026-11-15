@@ -170,6 +170,9 @@ s32 netConAllowed(const struct netconorigin *from, const char *verb)
 	}
 }
 
+// how many reply lines have gone back to an origin's own channel
+static u32 s_conReplies = 0;
+
 void netConPrintf(const char *fmt, ...)
 {
 	char tmp[400];
@@ -183,6 +186,8 @@ void netConPrintf(const char *fmt, ...)
 	// so does anything else that brought somewhere to put them (the console
 	// window)
 	if (s_conFrom && (s_conFrom->kind == NETCON_API || s_conFrom->reply)) {
+		s_conReplies++;
+
 		if (s_conFrom->reply) {
 			s_conFrom->reply(s_conFrom->ctx, tmp);
 		}
@@ -689,10 +694,12 @@ void netConsoleRunQueued(void)
 
 	for (s32 i = 0; i < num; i++) {
 		struct netconorigin from = { NETCON_ROOT, 0, NULL, s_conQueueReply[i], NULL, 1 };
+		const u32 said = s_conReplies;
 		const s32 taken = netConsoleExecFrom(s_conQueue[i], &from);
 
-		if (s_conQueueReply[i] && (!taken || !from.ok)) {
-			s_conQueueReply[i](NULL, "no such command, or not allowed here - try help");
+		// a line that was refused without a word still gets an answer
+		if (s_conQueueReply[i] && said == s_conReplies && (!taken || !from.ok)) {
+			s_conQueueReply[i](NULL, "no such command - help lists them");
 		}
 	}
 
