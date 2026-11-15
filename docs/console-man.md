@@ -146,8 +146,23 @@ is made when the page prints and is not written in the row.
   has its row renamed. The check cannot see sub-commands in the handler -
   there is no table of them - so this is found in a REVIEW, not as BROKEN.
 
-As of 2026-11-15 only `body` has sub pages. `captain`, `standing`, `list`,
-`order` and `stage` branch on a second word and are still one page each.
+As of 2026-11-15: `body` (9), `captain` (2), `standing` (4), `list` (4),
+`order` (3) and `stage` (1) have sub pages. `order`'s are named for the
+keyword, not the chr before it: `order goto`, typed `order <chr> goto`.
+
+### a new verb or a new sub-command
+
+The page is part of the change, in the same commit as the handler:
+
+1. a verb: its row in `s_conVerbs`, its line in `help`, its page. A
+   sub-command: its form in the verb's usage, and a sub page if it takes
+   arguments or replies with something worth spelling out.
+2. a handler in a file `conman-check`'s `SOURCES` does not list: add it.
+3. `tools/bin/conman-check` until it exits 0, `--stamp` once the pages have
+   been read against the handler as it now is.
+
+`conman-check` fails on a verb with no page. It cannot fail on a
+sub-command with none, so that one is on whoever adds it.
 
 ## not the run's to decide
 

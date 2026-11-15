@@ -78,6 +78,11 @@ struct netconverb {
 	const char *name;
 	u32 flags;
 };
+// A verb added here owes a line in `help` and a page in netconman.c, in the
+// same commit; a sub-command owes its form in the verb's page and a sub page
+// if it takes arguments. tools/bin/conman-check fails on a verb with no page
+// and cannot see a sub-command, so that one is yours to remember.
+// docs/console-man.md, "a new verb or a new sub-command".
 static const struct netconverb s_conVerbs[] = {
 	{ "help",       CONV_PLAYER },
 	{ "?",          CONV_PLAYER },

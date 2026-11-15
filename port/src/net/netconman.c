@@ -83,6 +83,10 @@ static const struct netconpage s_conPages[] = {
 		"index. An argument picks one (host only): a solo stage index, a STAGE_*\n"
 		"row name, or any part of the display name, case-insensitive\n"
 		"(`stage defection`). A locked stage is refused." },
+	{ "stage list", "the stages that can be picked",
+		"stage list",
+		"One line per unlocked solo stage, `<index> <name>`, by the rule the\n"
+		"mission list uses on the host's save. The index is what `stage <n>` takes." },
 	{ "roles", "show or set the role of each seat",
 		"roles\n"
 		"roles <letter per seat>",
@@ -109,6 +113,18 @@ static const struct netconpage s_conPages[] = {
 		"`key new` rotates it; rejoin for the new one to count.\n"
 		"`captain standing ...` is the `standing` verb under another spelling and\n"
 		"is checked against `standing`'s rights, not captain's." },
+	{ "captain key", "show or rotate this machine's captain key",
+		"captain key\n"
+		"captain key new",
+		"Alone: `captain key pk:<base64>`, the public half, or `captain key: none`.\n"
+		"new mints another and replies `captain key rotated - rejoin for it to\n"
+		"count`, then shows it; `captain key: could not mint one (no random\n"
+		"source)` if it cannot." },
+	{ "captain standing", "the standing verb under captain's name",
+		"captain standing <...>",
+		"Hands the rest of the line to `standing` after checking the issuer\n"
+		"against `standing`'s rights: `standing: not yours to run` when they\n"
+		"fall short. `man standing` has the sub-commands." },
 	{ "standing", "the standing-captain list",
 		"standing\n"
 		"standing list\n"
@@ -121,6 +137,30 @@ static const struct netconpage s_conPages[] = {
 		"spelled pk:... or account:... (a uuid: entry is refused: the log says\n"
 		"why). A player with no key and no account cannot be added until they\n"
 		"run `captain key new` and rejoin." },
+	{ "standing list", "who is a standing captain",
+		"standing\n"
+		"standing list",
+		"One principal per line, with `  (file)` after one that comes from the\n"
+		"standing file and not pd.ini, then `<n> standing captain(s)`." },
+	{ "standing reload", "read the standing file again",
+		"standing reload",
+		"Replies `reloaded <n>`. The game also re-reads the file by itself when\n"
+		"it changes; this is the nudge for doing it now." },
+	{ "standing add", "make a player or a principal a standing captain",
+		"standing add <id|name|principal>",
+		"Host only. <id|name> is a connected player as `players` shows them;\n"
+		"a principal is spelled pk:... or account:... .\n"
+		"`standing: added <principal>`, `standing: <principal> is already listed`,\n"
+		"or `standing: refused <principal> (the log says why)`.\n"
+		"`standing add: no player <x> (players lists them)` for a name nobody\n"
+		"has; a player with no key and no account is told to run `captain key\n"
+		"new` and rejoin." },
+	{ "standing rm", "take a standing captain off the pd.ini list",
+		"standing rm <id|name|principal>",
+		"Host only. Takes the same spellings as add.\n"
+		"`standing: removed <principal>`, `standing: <principal> is not in the\n"
+		"ini list (a file entry goes by the file)`, or `standing: refused\n"
+		"<principal> (the log says why)`." },
 	{ "start", "start the armed Team Mission",
 		"start",
 		"Host only. Refused with the reason when the lobby is not ready to go." },
@@ -147,6 +187,31 @@ static const struct netconpage s_conPages[] = {
 		"chrs    `c <chrnum> <body> <head> <team>`\n"
 		"weapons `w <num> <short name>`\n"
 		"Paged like state: a last line `more <n>` means `from <n>` carries on." },
+	{ "list rooms", "every room and its centre",
+		"list rooms\n"
+		"list rooms from <n>",
+		"`r <id> <x> <y> <z>` per room, the centre in whole units, from room 1.\n"
+		"`more <n>` on the last line means `list rooms from <n>` carries on.\n"
+		"Refused outside a stage." },
+	{ "list pads", "every pad, its room and position",
+		"list pads\n"
+		"list pads from <n>",
+		"`p <id> <room> <x> <y> <z>` per pad in the stage's pads file.\n"
+		"`more <n>` on the last line means `list pads from <n>` carries on.\n"
+		"Refused outside a stage." },
+	{ "list chrs", "every chr in the stage, its body, head and team",
+		"list chrs\n"
+		"list chrs from <n>",
+		"`c <chrnum> <body> <head> <team>` per chr that has a prop. body and\n"
+		"head are HeadsAndBodies indexes. `more <n>` carries on with\n"
+		"`list chrs from <n>`; that <n> counts chr slots, not chrnums.\n"
+		"Refused outside a stage." },
+	{ "list weapons", "every weapon number and its short name",
+		"list weapons\n"
+		"list weapons from <n>",
+		"`w <num> <short name>` per weapon that has a name; the number is the\n"
+		"weaponnum squad reports. `more <n>` carries on with `list weapons from\n"
+		"<n>`. Refused outside a stage." },
 	{ "squad", "the issuer's side: health, shield, guns",
 		"squad",
 		"First line `squad <frame> me <playernum|-1> side <c|a|->`, then per member\n"
@@ -172,6 +237,20 @@ static const struct netconpage s_conPages[] = {
 		"it hold when the queue runs out; release hands it back to its ailist.\n"
 		"A player cannot be ordered. A remote player may order only chrs on\n"
 		"their own side. Typed on a client the line is sent to the host." },
+	{ "order goto", "add a place to go to a chr's queue",
+		"order <chr> goto <anchor>",
+		"anchor: pad <n> | chr <n> | room <n> | pos <x> <y> <z>.\n"
+		"Replies `order: chr <n> <what was queued>`, or the same line with why\n"
+		"it was not. The chr leaves its ailist for the queue." },
+	{ "order wait", "make a chr hold when its queue runs out",
+		"order <chr> wait",
+		"Replies `order: chr <n> <what was queued>, holds when done`. Without\n"
+		"it a chr that finishes its queue goes back to its ailist." },
+	{ "order release", "hand a chr, or every chr, back to its ailist",
+		"order <chr> release\n"
+		"order release all",
+		"`order: chr <n> back on its ailist`, or `order: chr <n> had no orders`.\n"
+		"all: `order: every chr is back on its ailist`." },
 	{ "body", "body shapes: the editor's scales and the rules",
 		"body\n"
 		"body map\n"
