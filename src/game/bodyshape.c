@@ -100,11 +100,14 @@ static struct {
 	f32 total[MAX_JOINT_OVERRIDES][3];
 	f32 moved[MAX_JOINT_OVERRIDES][3]; // how far the scales above it moved each joint, view space
 	f32 up[3];                         // which way is up, view space, unit length
+	f32 fit;                           // uniform scale that keeps her under the height cap
 	struct bodyshapelift *lift;
 } s_Cur;
 
 // the rule generation each player's height was last worked out against
 static u32 s_PlayerGen[MAX_PLAYERS];
+
+static f32 bodyShapeStatureUnits(const struct bodyshapemap *map, f32 total[MAX_JOINT_OVERRIDES][3]);
 
 static const char *s_GroupNames[BODYGROUP_COUNT] = {
 	"head", "torso", "pelvis", "upperarms", "forearms", "hands", "thighs", "shins", "feet",
@@ -1138,6 +1141,76 @@ static bool bodyShapeTotals(const struct bodyshapemap *map, const struct bodysha
 	return any;
 }
 
+/**
+ * How much taller a set of scales makes a body standing, in model units: the
+ * soles to the neck, legs straight. Each joint's rest-pose reach along its
+ * parent's bone, times what that bone's length scale adds, down one leg and
+ * up the spine. The head's own scale is left out -- where the eyes sit inside
+ * it is not something the model says.
+ */
+static f32 bodyShapeStatureUnits(const struct bodyshapemap *map, f32 total[MAX_JOINT_OVERRIDES][3])
+{
+	f32 units = 0.0f;
+
+	for (s32 i = 0; i < map->num; i++) {
+		const struct bodyshapejoint *j = &map->joints[i];
+		s32 at;
+
+		// one foot and the head are the two ends; walk each up to the root
+		if (!(j->group == BODYGROUP_HEAD || (j->group == BODYGROUP_FEET && j->side != BODYSIDE_RIGHT))) {
+			continue;
+		}
+
+		if (j->group == BODYGROUP_FEET) {
+			units += (j->tip < 0.0f ? -j->tip : j->tip) * (total[j->mtx][j->lenaxis] - 1.0f);
+		}
+
+		at = i;
+
+		for (s32 guard = 0; guard < MAX_JOINT_OVERRIDES; guard++) {
+			const struct bodyshapejoint *c = &map->joints[at];
+			const struct bodyshapejoint *p;
+
+			if (c->parent < 0 || c->parent >= MAX_JOINT_OVERRIDES || map->bymtx[c->parent] < 0) {
+				break;
+			}
+
+			p = &map->joints[map->bymtx[c->parent]];
+			units += c->reach * (total[p->mtx][p->lenaxis] - 1.0f);
+			at = map->bymtx[c->parent];
+		}
+	}
+
+	return units;
+}
+
+/**
+ * The uniform scale that keeps a shaped body under the game's height cap.
+ *
+ * The engine stops any player's collision top at Mr Blonde's crown, the
+ * tallest body the levels were built around, and a shape is not allowed to
+ * raise that. So a shape that would stand her taller is drawn smaller all
+ * over by this much: she keeps the proportions she was given and tops out at
+ * the cap. A body that is over the cap before any shape is left at its own
+ * height, never shrunk below it. 1 when there is nothing to do.
+ *
+ * `eye` is the body's eye height before the shape, `stature` what the shape
+ * adds, both in world units.
+ */
+f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum)
+{
+	f32 headadd = headnum >= 0 && headnum < g_NumHeadsAndBodies ? (f32)g_HeadsAndBodies[headnum].height : 13.0f;
+	f32 cap = (f32)(g_HeadsAndBodies[BODY_MRBLONDE].height + g_HeadsAndBodies[HEAD_MRBLONDE].height);
+	f32 stock = eye + headadd;
+	f32 wanted = stock + stature;
+
+	if (stock > cap) {
+		cap = stock;
+	}
+
+	return stature > 0.0f && wanted > cap ? cap / wanted : 1.0f;
+}
+
 static struct bodyshapelift *bodyShapeLiftFor(struct model *model)
 {
 	struct bodyshapelift *oldest = &s_Lifts[0];
@@ -1199,6 +1272,10 @@ static bool bodyShapePrepare(struct model *model, s32 bodynum, s32 headnum, cons
 	s_Cur.frame = g_Vars.lvframenum;
 	s_Cur.map = map;
 	s_Cur.lift = NULL;
+	s_Cur.fit = bodynum >= 0 && bodynum < g_NumHeadsAndBodies
+		? bodyShapeFit((f32)g_HeadsAndBodies[bodynum].height,
+				bodyShapeStatureUnits(map, s_Cur.total) * model->scale, headnum)
+		: 1.0f;
 	memset(s_Cur.moved, 0, sizeof(s_Cur.moved));
 
 	return true;
@@ -1287,35 +1364,48 @@ void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx)
 		moved[1] = s_Cur.moved[j->parent][1];
 		moved[2] = s_Cur.moved[j->parent][2];
 
-		if (!bodyShapeIsIdentity(ps)) {
-			f32 det = parent->m[0][0] * (parent->m[1][1] * parent->m[2][2] - parent->m[1][2] * parent->m[2][1])
-				- parent->m[1][0] * (parent->m[0][1] * parent->m[2][2] - parent->m[0][2] * parent->m[2][1])
-				+ parent->m[2][0] * (parent->m[0][1] * parent->m[1][2] - parent->m[0][2] * parent->m[1][1]);
+		{
+			f32 d[3];
+			f32 u[3];
+			bool have = false;
 
-			if (det < -0.0000001f || det > 0.0000001f) {
-				Mtxf inv;
-				f32 d[3];
-				f32 u[3];
+			d[0] = mtx->m[3][0] - parent->m[3][0];
+			d[1] = mtx->m[3][1] - parent->m[3][1];
+			d[2] = mtx->m[3][2] - parent->m[3][2];
 
-				mtx000172f0(parent->m, inv.m);
+			u[0] = d[0];
+			u[1] = d[1];
+			u[2] = d[2];
 
-				d[0] = mtx->m[3][0] - parent->m[3][0];
-				d[1] = mtx->m[3][1] - parent->m[3][1];
-				d[2] = mtx->m[3][2] - parent->m[3][2];
+			if (!bodyShapeIsIdentity(ps)) {
+				f32 det = parent->m[0][0] * (parent->m[1][1] * parent->m[2][2] - parent->m[1][2] * parent->m[2][1])
+					- parent->m[1][0] * (parent->m[0][1] * parent->m[2][2] - parent->m[0][2] * parent->m[2][1])
+					+ parent->m[2][0] * (parent->m[0][1] * parent->m[1][2] - parent->m[0][2] * parent->m[1][1]);
 
-				bodyShapeUnstretchVec(parent, &inv, ps, d, u);
+				if (det < -0.0000001f || det > 0.0000001f) {
+					Mtxf inv;
 
-				moved[0] += d[0] - u[0];
-				moved[1] += d[1] - u[1];
-				moved[2] += d[2] - u[2];
+					mtx000172f0(parent->m, inv.m);
+					bodyShapeUnstretchVec(parent, &inv, ps, d, u);
+					have = true;
 
-				if (g_BodyShapeIsolate) {
-					for (s32 c = 0; c < 3; c++) {
-						f32 col[3] = { mtx->m[c][0], mtx->m[c][1], mtx->m[c][2] };
+					if (g_BodyShapeIsolate) {
+						for (s32 c = 0; c < 3; c++) {
+							f32 col[3] = { mtx->m[c][0], mtx->m[c][1], mtx->m[c][2] };
 
-						bodyShapeUnstretchVec(parent, &inv, ps, col, mtx->m[c]);
+							bodyShapeUnstretchVec(parent, &inv, ps, col, mtx->m[c]);
+						}
 					}
 				}
+			}
+
+			// The fit is on every offset in the body, the parent's stretch
+			// only on this one; what the animation meant is this offset
+			// with both taken out.
+			if (have || s_Cur.fit != 1.0f) {
+				moved[0] += d[0] - u[0] / s_Cur.fit;
+				moved[1] += d[1] - u[1] / s_Cur.fit;
+				moved[2] += d[2] - u[2] / s_Cur.fit;
 			}
 		}
 	}
@@ -1323,7 +1413,9 @@ void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx)
 	// A foot: where its sole has gone. The sole is the far end of the foot's
 	// box along its bone, and the foot's own length scale moves it further.
 	if (j->group == BODYGROUP_FEET && s_Cur.lift) {
-		f32 extra = (s3[j->lenaxis] - 1.0f) * j->tip;
+		// the foot's axis already carries the fit; without it the sole
+		// would be tip / fit along it
+		f32 extra = (s3[j->lenaxis] - 1.0f / s_Cur.fit) * j->tip;
 		f32 dy = 0.0f;
 
 		for (s32 r = 0; r < 3; r++) {
@@ -1400,6 +1492,12 @@ void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx)
 	mtx->m[3][1] += s_Cur.up[1] * s_Cur.lift->lift;
 	mtx->m[3][2] += s_Cur.up[2] * s_Cur.lift->lift;
 
+	// The fit goes on the root and is never taken back out below it: the
+	// joints only undo their parent's own stretch, so this reaches all of her.
+	if (s_Cur.fit != 1.0f) {
+		mtxScale3(s_Cur.fit, s_Cur.fit, s_Cur.fit, mtx);
+	}
+
 	s3 = s_Cur.total[mtxindex];
 
 	if (!bodyShapeIsIdentity(s3)) {
@@ -1450,36 +1548,22 @@ f32 bodyShapeChrStature(struct chrdata *chr)
 		return 0.0f;
 	}
 
-	for (s32 i = 0; i < map->num; i++) {
-		const struct bodyshapejoint *j = &map->joints[i];
-		s32 at;
-
-		// one foot and the head are the two ends; walk each up to the root
-		if (!(j->group == BODYGROUP_HEAD || (j->group == BODYGROUP_FEET && j->side != BODYSIDE_RIGHT))) {
-			continue;
-		}
-
-		if (j->group == BODYGROUP_FEET) {
-			units += (j->tip < 0.0f ? -j->tip : j->tip) * (total[j->mtx][j->lenaxis] - 1.0f);
-		}
-
-		at = i;
-
-		for (s32 guard = 0; guard < MAX_JOINT_OVERRIDES; guard++) {
-			const struct bodyshapejoint *c = &map->joints[at];
-			const struct bodyshapejoint *p;
-
-			if (c->parent < 0 || c->parent >= MAX_JOINT_OVERRIDES || map->bymtx[c->parent] < 0) {
-				break;
-			}
-
-			p = &map->joints[map->bymtx[c->parent]];
-			units += c->reach * (total[p->mtx][p->lenaxis] - 1.0f);
-			at = map->bymtx[c->parent];
-		}
-	}
+	units = bodyShapeStatureUnits(map, total);
 
 	return units * chr->model->scale;
+}
+
+/**
+ * The fit in force on a chr: 1, or less if her shape would stand her over
+ * the height cap.
+ */
+f32 bodyShapeChrFit(struct chrdata *chr)
+{
+	if (chr == NULL || chr->bodynum < 0 || chr->bodynum >= g_NumHeadsAndBodies) {
+		return 1.0f;
+	}
+
+	return bodyShapeFit((f32)g_HeadsAndBodies[chr->bodynum].height, bodyShapeChrStature(chr), chr->headnum);
 }
 
 /**

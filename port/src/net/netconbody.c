@@ -209,7 +209,8 @@ static void netConBodyShape(void)
 	netConPrintf("chr %d body %d %s head %d %s", (s32)chr->chrnum, (s32)chr->bodynum,
 			body ? body : "(no name)", (s32)chr->headnum, head ? head : "(no name)");
 
-	netConPrintf("stature %+.1f lift %+.1f", bodyShapeChrStature(chr), bodyShapeChrLift(chr));
+	netConPrintf("stature %+.1f lift %+.1f fit %.3f", bodyShapeChrStature(chr), bodyShapeChrLift(chr),
+			bodyShapeChrFit(chr));
 
 	if (chr->prop && chr->prop->type == PROPTYPE_PLAYER) {
 		const s32 pn = playermgrGetPlayerNumByProp(chr->prop);

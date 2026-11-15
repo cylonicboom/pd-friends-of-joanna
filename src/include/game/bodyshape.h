@@ -50,6 +50,11 @@
  * standing figure (bodyShapeChrStature, through playerSetHeight). An AI chr's
  * flat 185 does not move, and nothing here widens anybody's collision.
  *
+ * A shape may not stand anyone taller than the game's height cap, Mr
+ * Blonde's crown. One that would is drawn smaller all over (bodyShapeFit):
+ * the proportions are kept and the height is not. That goes for every
+ * shaped body, player or not, and for the menu's preview.
+ *
  * A model that is not a chr -- the menu's character preview -- is shaped by
  * bracketing its matrix pass with bodyShapeBeginModel / bodyShapeEndModel.
  */
@@ -144,6 +149,8 @@ void bodyShapeApplyJoint(struct model *model, s32 mtxindex, Mtxf *mtx);
 void bodyShapeApplyRoot(struct model *model, Mtxf *mtx, Mtxf *parentmtx);
 f32 bodyShapeChrStature(struct chrdata *chr);
 f32 bodyShapeChrLift(struct chrdata *chr);
+f32 bodyShapeFit(f32 eye, f32 stature, s32 headnum);
+f32 bodyShapeChrFit(struct chrdata *chr);
 s32 bodyShapePlayerStale(s32 playernum);
 void bodyShapeSnapshot(struct model *model);
 const Mtxf *bodyShapeSnapshotMtx(s32 mtx);

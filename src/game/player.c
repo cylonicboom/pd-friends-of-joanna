@@ -1690,8 +1690,11 @@ void playerSetHeight(s32 eyeheight, s32 headnum)
 	// always did.
 	if (g_Vars.currentplayer->prop && g_Vars.currentplayer->prop->chr) {
 		f32 stature = bodyShapeChrStature(g_Vars.currentplayer->prop->chr);
+		f32 eye = ((f32)eyeheight + stature) * bodyShapeFit((f32)eyeheight, stature, headnum);
 
-		eyeheight += (s32)(stature < 0.0f ? stature - 0.5f : stature + 0.5f);
+		// bodyShapeFit: a shape may not take her over the cap the crown is
+		// held to below, and her body is drawn smaller by the same factor.
+		eyeheight = (s32)(eye + 0.5f);
 
 		if (eyeheight < 40) {
 			eyeheight = 40;
