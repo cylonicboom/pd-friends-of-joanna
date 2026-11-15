@@ -334,6 +334,18 @@ void amTick(void)
 					}
 				}
 
+				// fojo: the buddy screens just swapped. a direction carried
+				// over from the last one does not move the focus; the next
+				// one does
+				if (g_AmMenus[g_AmIndex].recentre) {
+					if (column == 1 && row == 1) {
+						g_AmMenus[g_AmIndex].recentre = false;
+					} else {
+						column = 1;
+						row = 1;
+					}
+				}
+
 				slotnum = column * 1 + row * 3;
 
 				if (g_Vars.currentplayer->activemenumode != AMMODE_EDIT) {
