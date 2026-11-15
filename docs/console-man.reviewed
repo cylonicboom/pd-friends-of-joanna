@@ -1,7 +1,7 @@
 # written by tools/bin/conman-check --stamp: the git blob of each file the
 # console's manual describes, as of the last time the pages were read against it
-3d8f9767b4eff08b2cd24ddfbe1b029c2f2071e3	port/src/net/netconsole.c
+ac75703ef041ec77a06fadf0cde674418e647612	port/src/net/netconsole.c
 2edfbd6c6e0e7cb5298faae54ac63709b108e7dd	port/src/net/netconworld.c
-b63ab9b8e7e7ddabdf90d68be5901ad644bdf304	port/src/net/netconbody.c
+2402f8e03785e5622c40d56dd39595495fe45375	port/src/net/netconbody.c
 971da0346e5a653b556dc5fc5bc0395aa0b85d35	port/src/net/netverify.c
 188d58f46bb126a1a062f115cef8fb55fd1b4a11	port/src/net/netcaptain.c

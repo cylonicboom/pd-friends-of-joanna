@@ -282,6 +282,61 @@ static void netConBodyRuler(void)
 	}
 }
 
+/**
+ * `height` and `heightirl`, for a pair: hold her crown there, or let go.
+ */
+static void netConBodyHeight(const char *operative, const char *body, const char *verb, const char *arg)
+{
+	char word[24] = "";
+	f32 a;
+
+	const s32 irl = verb[6] != '\0';
+	const f32 cap = bodyShapeHeightCap();
+
+	if (sscanf(arg, "%23s", word) != 1) {
+		netConBodyNo(irl ? "heightirl <5'8\"|173cm|1.73m> | heightirl free" : "height <cm> | height free");
+	} else if (strcmp(word, "free") == 0) {
+		bodyShapeRuleHeight(operative, body, 0.0f);
+		bodyShapeRulerUpdate();
+		netConPrintf("height free");
+	} else if (irl) {
+		const f32 cm = bodyShapeIrlParse(word);
+		const f32 before = g_BodyShapeRuler;
+
+		if (cm < 60.0f || cm > 300.0f) {
+			netConBodyNo("heightirl <5'8\"|173cm|1.73m> | heightirl free");
+		} else if (!bodyShapeRuleHeightIrl(operative, body, cm)) {
+			netConBodyNo("no room for another rule");
+		} else {
+			// on auto, a new tallest moves the ruler, and everyone on it
+			const f32 ruler = bodyShapeRulerUpdate();
+			const f32 engine = cm * ruler;
+
+			if (engine > cap + 0.05f) {
+				netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held at the cap, %.0f", cm, engine, ruler, cap);
+			} else {
+				netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held there", cm, engine < 60.0f ? 60.0f : engine, ruler);
+			}
+
+			if (ruler != before) {
+				netConPrintf("the ruler moved from %.4f: everyone stated in real heights moved with it", before);
+			}
+		}
+	} else if (sscanf(word, "%f", &a) != 1 || a <= 0.0f) {
+		netConBodyNo("height <cm> | height free");
+	} else {
+		const f32 hgt = a > cap ? cap : (a < 60.0f ? 60.0f : a);
+
+		if (!bodyShapeRuleHeight(operative, body, hgt)) {
+			netConBodyNo("no room for another rule");
+		} else if (hgt != a) {
+			netConPrintf("held at %.0f (asked %.0f; heights run 60 to the cap, %.0f)", hgt, a, cap);
+		} else {
+			netConPrintf("held at %.0f", hgt);
+		}
+	}
+}
+
 static void netConBodyFor(const char *arg)
 {
 	char body[BODYSHAPE_NAME_LEN] = "";
@@ -355,51 +410,7 @@ static void netConBodyFor(const char *arg)
 			}
 		}
 	} else if (strcmp(verb, "height") == 0 || strcmp(verb, "heightirl") == 0) {
-		const s32 irl = verb[6] != '\0';
-		const f32 cap = bodyShapeHeightCap();
-
-		if (sscanf(arg, "%23s", word) != 1) {
-			netConBodyNo(irl ? "heightirl <5'8\"|173cm|1.73m> | heightirl free" : "height <cm> | height free");
-		} else if (strcmp(word, "free") == 0) {
-			bodyShapeRuleHeight(operative, body, 0.0f);
-			bodyShapeRulerUpdate();
-			netConPrintf("height free");
-		} else if (irl) {
-			const f32 cm = bodyShapeIrlParse(word);
-			const f32 before = g_BodyShapeRuler;
-
-			if (cm < 60.0f || cm > 300.0f) {
-				netConBodyNo("heightirl <5'8\"|173cm|1.73m> | heightirl free");
-			} else if (!bodyShapeRuleHeightIrl(operative, body, cm)) {
-				netConBodyNo("no room for another rule");
-			} else {
-				// on auto, a new tallest moves the ruler, and everyone on it
-				const f32 ruler = bodyShapeRulerUpdate();
-				const f32 engine = cm * ruler;
-
-				if (engine > cap + 0.05f) {
-					netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held at the cap, %.0f", cm, engine, ruler, cap);
-				} else {
-					netConPrintf("%.1f cm real is %.1f on the ruler (%.4f): held there", cm, engine < 60.0f ? 60.0f : engine, ruler);
-				}
-
-				if (ruler != before) {
-					netConPrintf("the ruler moved from %.4f: everyone stated in real heights moved with it", before);
-				}
-			}
-		} else if (sscanf(word, "%f", &a) != 1 || a <= 0.0f) {
-			netConBodyNo("height <cm> | height free");
-		} else {
-			const f32 hgt = a > cap ? cap : (a < 60.0f ? 60.0f : a);
-
-			if (!bodyShapeRuleHeight(operative, body, hgt)) {
-				netConBodyNo("no room for another rule");
-			} else if (hgt != a) {
-				netConPrintf("held at %.0f (asked %.0f; heights run 60 to the cap, %.0f)", hgt, a, cap);
-			} else {
-				netConPrintf("held at %.0f", hgt);
-			}
-		}
+		netConBodyHeight(operative, body, verb, arg);
 	} else if (strcmp(verb, "clear") == 0) {
 		netConPrintf("%d console rule(s) cleared", bodyShapeRuleClear(operative, body));
 	} else if (strcmp(verb, "dump") == 0 || !*verb) {
@@ -482,6 +493,24 @@ void netConBody(const char *arg)
 			netConBodyNo("nobody latched, or her body or head has no name to file it under");
 		} else {
 			netConBodyShape();
+		}
+	} else if (strcmp(sub, "height") == 0 || strcmp(sub, "heightirl") == 0) {
+		// the latched chr's, without naming her: filed under her head, so it
+		// is hers whatever she wears; under her body if her head has no name
+		struct chrdata *chr = g_JointScaleChr;
+		const char *head = chr && chr->headnum >= 0 ? modGetNameForHeadBodyIndex(chr->headnum) : NULL;
+		const char *bodyname = chr ? modGetNameForHeadBodyIndex(chr->bodynum) : NULL;
+
+		if (!chr) {
+			netConBodyNo("nobody latched: body latch [chrnum], or body for <body|any> [as <operative>] height ...");
+		} else if (head && head[0]) {
+			netConPrintf("for any as %s:", head);
+			netConBodyHeight(head, "", sub, arg);
+		} else if (bodyname && bodyname[0]) {
+			netConPrintf("for %s (her head has no name):", bodyname);
+			netConBodyHeight("", bodyname, sub, arg);
+		} else {
+			netConBodyNo("her body and her head have no name to file it under");
 		}
 	} else if (strcmp(sub, "ruler") == 0) {
 		// engine cm per real cm: what heightirl reads a real height off
