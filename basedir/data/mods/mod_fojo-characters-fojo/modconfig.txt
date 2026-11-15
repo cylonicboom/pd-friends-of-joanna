@@ -88,6 +88,7 @@ Operative {
     colour 0xe0a6c4b0
     weapon "DY357MAGNUM"
     offhand "DY357MAGNUM"
+    rapidfire "DY357MAGNUM"
 }
 
 Operative {
@@ -116,6 +117,7 @@ Operative {
     colour 0xa6e6bcb0
     designation "CI Combat Unit #200x-0A1F"
     weapon "SHOTGUN"
+    rapidfire "SHOTGUN"
 }
 
 Operative {
