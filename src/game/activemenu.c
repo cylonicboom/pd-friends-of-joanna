@@ -233,15 +233,22 @@ struct menudialogdef g_AmPickTargetMenuDialog = {
 
 /**
  * Buddy orders by operative. A team mission's buddies each play a roster
- * operative (their seat's, g_Vars.buddyoperative), and more than one buddy can
- * play the same one. The orders screens are: screen 2 for every buddy, as
- * vanilla's, then one screen per operative that still has a buddy standing, in
- * roster order. An order given on an operative's screen goes to every buddy
- * playing her.
+ * operative, and more than one buddy can play the same one. Screen 2 is then
+ * a picker: a button for every buddy, and a button per operative that still
+ * has a buddy standing, in roster order. Picking one (the screen button, with
+ * the slot focused) opens screen 3, the orders, addressed to who was picked:
+ * an order given there goes to every buddy playing her. The screen button on
+ * the middle of screen 3 goes back to the picker.
  *
- * Outside a team mission, or with no roster, there are no operative screens
- * and screen 2 is all there is.
+ * Outside a team mission, or with no roster, there is no picker and screen 2
+ * is vanilla's orders screen for every buddy.
  */
+void amChangeScreen(s32 step);
+
+// fojo: set round a slot to draw its border and text in this 0xrrggbbaa
+// instead of vanilla's orange. 0 = vanilla's
+static u32 g_AmSlotTint = 0;
+
 #define AMBUDDIES_ALL  -1
 #define AMBUDDIES_NONE -2
 
@@ -318,20 +325,104 @@ static s32 amBuddyOperatives(s32 *ops)
 	return count;
 }
 
+// the picker's slots in the order they fill: everyone on top, then the
+// operatives round the sides before the corners
+static const u8 g_AmBuddyPickerSlots[] = { 1, 3, 5, 7, 0, 2, 6, 8 };
+
+/**
+ * Whether the open screen is the picker.
+ */
+static bool amBuddyPickerIsOpen(void)
+{
+	return g_AmMenus[g_AmIndex].screenindex == 2
+		&& aiBuddiesActive()
+		&& amBuddyOperatives(NULL) > 0;
+}
+
+/**
+ * Who a picker slot stands for: AMBUDDIES_ALL, a roster operative, or
+ * AMBUDDIES_NONE for a slot with no button.
+ */
+static s32 amBuddyPickerSlotTarget(s32 slot)
+{
+	s32 ops[MAX_AIBUDDIES];
+	const s32 count = amBuddyOperatives(ops);
+
+	for (s32 i = 0; i < ARRAYCOUNT(g_AmBuddyPickerSlots); i++) {
+		if (g_AmBuddyPickerSlots[i] == slot) {
+			if (i == 0) {
+				return AMBUDDIES_ALL;
+			}
+
+			return i - 1 < count ? ops[i - 1] : AMBUDDIES_NONE;
+		}
+	}
+
+	return AMBUDDIES_NONE;
+}
+
 /**
  * Who the open orders screen addresses: AMBUDDIES_ALL, a roster operative, or
- * AMBUDDIES_NONE when the screen's operative has nobody left standing.
+ * AMBUDDIES_NONE when the operative picked has nobody left standing.
  */
 static s32 amBuddyScreenOperative(void)
 {
 	s32 ops[MAX_AIBUDDIES];
-	s32 index = g_AmMenus[g_AmIndex].screenindex - 3;
+	s32 count;
+	s32 target;
 
-	if (index < 0) {
+	if (g_AmMenus[g_AmIndex].screenindex != 3) {
 		return AMBUDDIES_ALL;
 	}
 
-	return index < amBuddyOperatives(ops) ? ops[index] : AMBUDDIES_NONE;
+	target = g_AmMenus[g_AmIndex].buddytarget;
+
+	if (target == AMBUDDIES_ALL) {
+		return AMBUDDIES_ALL;
+	}
+
+	count = amBuddyOperatives(ops);
+
+	for (s32 i = 0; i < count; i++) {
+		if (ops[i] == target) {
+			return target;
+		}
+	}
+
+	return AMBUDDIES_NONE;
+}
+
+/**
+ * Pick who the orders go to and open the orders screen.
+ */
+static void amBuddyPick(s32 slot)
+{
+	const s32 target = amBuddyPickerSlotTarget(slot);
+
+	if (target == AMBUDDIES_NONE) {
+		return;
+	}
+
+	g_AmMenus[g_AmIndex].buddytarget = target;
+	g_AmMenus[g_AmIndex].screenindex = 3;
+	amChangeScreen(0);
+}
+
+/**
+ * The colour a picker slot's button is drawn in: her Operative block's, or 0
+ * for vanilla's.
+ */
+static u32 amBuddyPickerSlotColour(s32 slot)
+{
+	const struct modoperative *op;
+
+	if (!amBuddyPickerIsOpen()) {
+		return 0;
+	}
+
+	op = modOperativeAt(amBuddyPickerSlotTarget(slot));
+
+	return op ? op->colour : 0;
 }
 
 static bool amBuddyIsOnScreen(s32 i)
@@ -510,7 +601,9 @@ void amApply(s32 slot)
 		break;
 	default:
 		if (aiBuddiesActive()) {
-			if (amGetFirstBuddyIndex() > -1) {
+			if (amBuddyPickerIsOpen()) {
+				amBuddyPick(slot);
+			} else if (amGetFirstBuddyIndex() > -1) {
 				if (slot == 1) {
 					amSetAiBuddyTemperament(true); // aggressive
 				} else if (slot == 7) {
@@ -631,7 +724,19 @@ void amGetSlotDetails(s32 slot, u32 *flags, char *label, s32 len)
 	default: // Orders screen
 		AMLABELCPY(label, len, "");
 
-		if (aiBuddiesActive()) {
+		if (aiBuddiesActive() && amBuddyPickerIsOpen()) {
+			const s32 target = amBuddyPickerSlotTarget(slot);
+			const struct modoperative *op = modOperativeAt(target);
+
+			// callers hand in as little as 28 bytes
+			if (slot == 4) {
+				snprintf(label, 24, "%s", langGet(L_MISC_172)); // "Orders"
+			} else if (op) {
+				snprintf(label, 24, "%s", op->shortname[0] ? op->shortname : op->name);
+			} else if (target == AMBUDDIES_ALL) {
+				snprintf(label, 24, "%s", langGet(L_MISC_474)); // "Perfect Buddies"
+			}
+		} else if (aiBuddiesActive()) {
 			if (slot == 4) {
 				const struct modoperative *op = modOperativeAt(amBuddyScreenOperative());
 
@@ -810,9 +915,21 @@ void amChangeScreen(s32 step)
 	} else {
 		// Solo missions, or MP with no teams
 		if (aiBuddiesActive() && amGetFirstBuddyIndex() >= 0) {
-			// Weapon selection, second function and AI buddy commands,
-			// then a screen of them per operative in a team mission
-			maxscreenindex = 2 + amBuddyOperatives(NULL);
+			// Weapon selection, second function and AI buddy commands.
+			// With operatives to pick from, screen 2 is the picker and 3
+			// the orders: 3 is only reached by picking, and steps back to
+			// the picker.
+			maxscreenindex = 2;
+
+			if (amBuddyOperatives(NULL) > 0) {
+				if (step > 0 && g_AmMenus[g_AmIndex].screenindex == 4) {
+					g_AmMenus[g_AmIndex].screenindex = 2;
+				} else if (step > 0 && g_AmMenus[g_AmIndex].screenindex == 3) {
+					g_AmMenus[g_AmIndex].screenindex = 0;
+				} else if (step == 0) {
+					maxscreenindex = 3;
+				}
+			}
 		} else {
 			// Weapon selection and second function
 			maxscreenindex = 1;
@@ -1375,6 +1492,10 @@ Gfx *amRenderSlot(Gfx *gdl, char *text, s16 x, s16 y, s32 mode, s32 flags)
 	// Render borders
 	colour = obcol;
 
+	if (g_AmSlotTint) {
+		colour = (g_AmSlotTint & 0xffffff00) | (obcol & 0xff);
+	}
+
 	if (flags & AMSLOTFLAG_NOAMMO) {
 		colour &= 0x000000ff;
 	}
@@ -1423,6 +1544,10 @@ Gfx *amRenderSlot(Gfx *gdl, char *text, s16 x, s16 y, s32 mode, s32 flags)
 
 	// Render text
 	colour = defcol;
+
+	if (g_AmSlotTint) {
+		colour = (g_AmSlotTint & 0xffffff00) | (defcol & 0xff);
+	}
 
 	if (mode == AMSLOTMODE_CURRENT || (flags & AMSLOTFLAG_CURRENT)) {
 		colour = 0xffffffff;
@@ -1601,6 +1726,7 @@ Gfx *amRender(Gfx *gdl)
 				if (aiBuddiesActive() && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
 					// the stance shown is the first buddy's that the screen addresses
 					if (mode == AMSLOTMODE_DEFAULT && g_AmMenus[g_AmIndex].screenindex >= 2
+							&& !amBuddyPickerIsOpen()
 							&& (buddynum = amGetFirstBuddyIndexOnScreen(), buddynum >= 0)) {
 						struct chrdata *chr = g_Vars.aibuddies[buddynum]->chr;
 
@@ -1661,7 +1787,10 @@ Gfx *amRender(Gfx *gdl)
 						gdl = amRenderText(gdl, text, colour, slotx, sloty);
 					}
 				} else {
+					// a picker button is drawn in her colour
+					g_AmSlotTint = amBuddyPickerSlotColour(column + row * 3);
 					gdl = amRenderSlot(gdl, text, slotx, sloty, mode, flags);
+					g_AmSlotTint = 0;
 				}
 			}
 		}
