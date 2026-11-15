@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# conman-session: work on the console's manual from a chat session.
+#
+#   conman-session open            lay the files out in a scratch dir off comp/fojo
+#   conman-session check           tools/bin/conman-check there
+#   conman-session cc              gcc -fsyntax-only on netconman.c and netconsole.c
+#   conman-session commit -m MSG   commit what changed onto wt/conman-<date>
+#
+# Why not a checkout: comp/fojo is checked out in a worktree a session cannot
+# reach, and the session's mount cannot unlink, so git's own checkout, add and
+# commit leave locks behind. This reads with `git archive` and writes with
+# plumbing (hash-object, a scratch index, commit-tree, update-ref): no working
+# tree, nothing to unlink. It never moves comp/fojo, never pushes, never merges.
+#
+#   CONMAN_REPO    the clone                     (where this script sits)
+#   CONMAN_BASE    the branch to work off        (comp/fojo)
+#   CONMAN_BRANCH  the branch to commit onto     (wt/conman-YYYYMMDD)
+#   CONMAN_DIR     the scratch dir, off the mount ($HOME/conman)
+#   CONMAN_AUTHOR  "Name <email>"                (the repo's user.name/user.email)
+set -euo pipefail
+
+REPO=${CONMAN_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}
+if ! [ -e "$REPO/.git" ]; then
+	echo "conman-session: $REPO is not the clone - run the copy inside it, or set CONMAN_REPO" >&2; exit 1
+fi
+BASE=${CONMAN_BASE:-comp/fojo}
+BRANCH=${CONMAN_BRANCH:-wt/conman-$(date +%Y%m%d)}
+DIR=${CONMAN_DIR:-$HOME/conman}
+export GIT_OPTIONAL_LOCKS=0
+
+# what a commit may carry without --any: the manual and its own tooling
+ALLOW='^(port/src/net/netconman\.c|docs/console-man\.md|docs/console-man\.reviewed|tools/bin/conman-check|tools/bin/conman-session)$'
+# what open lays out: the above, plus what the pages describe and what cc needs
+PATHS="include src/include port/include port/lua port/src/net src/lib/ultra/audio src/game/luaai_api_menus.c tools/bin/conman-check tools/bin/conman-session docs/console-man.md docs/console-man.reviewed"
+
+g() { git -C "$REPO" "$@"; }
+sweep() {
+	mkdir -p "$REPO/.git/_stale"
+	for l in "$REPO"/.git/*.lock; do
+		[ -e "$l" ] && mv "$l" "$REPO/.git/_stale/$(basename "$l").$(date +%s)" || true
+	done
+}
+
+case "${1:-}" in
+open)
+	case "$DIR" in "$REPO"*) echo "conman-session: $DIR is inside the clone; the scratch dir must be off the mount" >&2; exit 1;; esac
+	if [ -e "$DIR/.base" ]; then
+		echo "conman-session: $DIR is already open on $(cat "$DIR/.base"); set CONMAN_DIR for a fresh one" >&2; exit 1
+	fi
+	mkdir -p "$DIR"
+	have=""
+	for p in $PATHS; do
+		g cat-file -e "$BASE:$p" 2>/dev/null && have="$have $p"
+	done
+	g archive "$BASE" $have | tar -x -C "$DIR"
+	g rev-parse "$BASE" > "$DIR/.base"
+	echo "opened $BASE ($(cut -c1-9 "$DIR/.base")) in $DIR"
+	;;
+check)
+	shift
+	exec python3 "$DIR/tools/bin/conman-check" "$@"
+	;;
+cc)
+	gen="$REPO/build/src/generated/ntsc-final"
+	if ! [ -e "$gen/animations.h" ]; then
+		echo "conman-session: no generated headers at $gen - cannot syntax-check here; say so in the report" >&2; exit 3
+	fi
+	cd "$DIR"
+	for f in port/src/net/netconman.c port/src/net/netconsole.c; do
+		gcc -std=gnu11 -fsyntax-only -Wall \
+			-Werror=implicit-function-declaration -Werror=return-type \
+			-Werror=int-conversion -Werror=incompatible-pointer-types \
+			-DMATCHING=0 -DPIRACYCHECKS=0 -DROM_SIZE=32 -DAVOID_UB=1 -D_LANGUAGE_C=1 \
+			-DPAL=0 -DDPRINT=0 -DFOJO_LOG_DEFAULT=0 -DVERSION=2 -DPLATFORM_64BIT=1 \
+			-Iinclude -Iinclude/PR -Isrc/include -I"$gen" -Isrc/lib/ultra/audio \
+			-Iport/include -Iport/lua -I"$REPO/build/port/include" "$f"
+		echo "syntax ok: $f"
+	done
+	echo "this is gcc -fsyntax-only, not a build: her clang build is the one that counts"
+	;;
+commit)
+	shift
+	msg=""; any=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-m) msg=$2; shift 2;;
+		--any) any=1; shift;;
+		*) echo "conman-session commit -m MSG [--any]" >&2; exit 1;;
+		esac
+	done
+	[ -n "$msg" ] || { echo "conman-session: commit wants -m" >&2; exit 1; }
+	[ -e "$DIR/.base" ] || { echo "conman-session: $DIR is not open" >&2; exit 1; }
+
+	if g rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null; then
+		parent=$(g rev-parse "refs/heads/$BRANCH")
+	else
+		parent=$(cat "$DIR/.base")
+	fi
+	if [ "$(g rev-parse "$BASE")" != "$(cat "$DIR/.base")" ] && ! g merge-base --is-ancestor "$(g rev-parse "$BASE")" "$parent"; then
+		echo "conman-session: $BASE moved since this dir was opened; open a fresh CONMAN_DIR" >&2; exit 1
+	fi
+
+	export GIT_INDEX_FILE="$DIR/.index"
+	sweep
+	g read-tree "$parent"
+	n=0
+	while IFS= read -r f; do
+		f=${f#./}
+		new=$(g hash-object "$DIR/$f")
+		old=$(g rev-parse -q --verify "$parent:$f" 2>/dev/null || true)
+		[ "$new" = "$old" ] && continue
+		if [ $any -eq 0 ] && ! [[ "$f" =~ $ALLOW ]]; then
+			echo "conman-session: $f changed and is not the manual's to change (see docs/console-man.md; --any if this is deliberate)" >&2; exit 1
+		fi
+		mode=100644; [ -x "$DIR/$f" ] && mode=100755
+		blob=$(g hash-object -w "$DIR/$f")
+		g update-index --add --cacheinfo "$mode,$blob,$f"
+		echo "  $f"
+		n=$((n + 1))
+	done < <(cd "$DIR" && find . -type f ! -name .base ! -name .index ! -name '.index.lock' | sort)
+	[ $n -gt 0 ] || { echo "conman-session: nothing changed"; exit 0; }
+
+	tree=$(g write-tree)
+	who=${CONMAN_AUTHOR:-"$(g config user.name || true) <$(g config user.email || true)>"}
+	name=${who%% <*}; email=${who##*<}; email=${email%>}
+	if [ -z "$name" ] || [ -z "$email" ]; then
+		echo "conman-session: no author - set CONMAN_AUTHOR=\"Name <email>\"" >&2; exit 1
+	fi
+	new=$(GIT_AUTHOR_NAME=$name GIT_AUTHOR_EMAIL=$email GIT_COMMITTER_NAME=$name GIT_COMMITTER_EMAIL=$email \
+		g commit-tree "$tree" -p "$parent" -m "$msg")
+	g update-ref "refs/heads/$BRANCH" "$new"
+	sweep
+	echo "$BRANCH -> $(echo "$new" | cut -c1-9) ($n file(s)) on $(echo "$parent" | cut -c1-9)"
+	echo "not merged, not pushed. hers to run: git -C <the comp/fojo worktree> merge $BRANCH"
+	;;
+*)
+	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+	exit 1
+	;;
+esac
