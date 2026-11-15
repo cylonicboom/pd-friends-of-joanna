@@ -16,7 +16,7 @@ knowing anything else about the tree.
 | `docs/console-man.reviewed` | the git blob of each handler file as of the last review. Written by `conman-check --stamp`, never by hand. |
 
 `man` alone lists every verb; `man <verb>` prints summary, usage, notes and
-a `who:` line. The `who:` line is not in the page: the game asks
+a `who:` line. `man <verb> <sub>...` prints a sub page (below). The `who:` line is not in the page: the game asks
 `netConAllowed()` when it prints, so it follows `Api.Allow` and
 `Net.ClientAllow` on that machine. Do not write rights into a page, with
 one exception the check enforces: a `CONV_FLOOR` verb's notes say
@@ -119,6 +119,35 @@ A page is four C strings: `{ "verb", "summary", "usage", "notes" }`.
   `SOURCES` in `tools/bin/conman-check` in the same commit, then `--stamp`.
 - An alias (`?` for `help`) shares a page: add it to `ALIASES` in
   `conman-check` and to `netConManFind` if `man <alias>` should resolve.
+
+## sub pages
+
+A verb whose handler branches on a second word can have a page per branch:
+a row named for the words that reach it, `"body for"`, `"body for ratio"`.
+`man body for ratio` prints it; so does `man body ratio`, because the last
+words are enough when only one page in the verb's family ends with them. A
+page gets a `more:` line naming the sub pages one word below it; that line
+is made when the page prints and is not written in the row.
+
+- **When to write one.** The sub-command takes arguments or gives a reply
+  that the verb's page cannot say in a line or two. `body reset` does not
+  earn one; `body for ratio` does. The verb's own page still lists every
+  form in its usage, one line each, so nothing is reachable only through a
+  sub page.
+- **Where it goes.** Straight after its verb's row, a page before the pages
+  below it (`body for` before `body for ratio`). The check enforces both.
+- **Usage lines** start with the verb, as typed in full:
+  `body for <body|any> [as <operative>] ratio ...`, not `ratio ...`.
+- **Rights** are the verb's. A sub page says `Root only` exactly when its
+  verb's page does.
+- Each sub page has its own `NETCONMAN_BUDGET`. `man` alone lists verbs
+  only, so sub pages cost the index nothing.
+- A sub-command that is removed takes its page with it; one that is renamed
+  has its row renamed. The check cannot see sub-commands in the handler -
+  there is no table of them - so this is found in a REVIEW, not as BROKEN.
+
+As of 2026-11-15 only `body` has sub pages. `captain`, `standing`, `list`,
+`order` and `stage` branch on a second word and are still one page each.
 
 ## not the run's to decide
 

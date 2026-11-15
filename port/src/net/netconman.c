@@ -1,11 +1,17 @@
 /**
- * `man`: the console's manual. One page per verb in netconsole.c's table.
+ * `man`: the console's manual. One page per verb in netconsole.c's table,
+ * and a sub page for any sub-command that needs more than its verb's page
+ * has room for.
  *
- *   man            every verb with its one-line summary
- *   man <verb>     that verb's page: summary, usage, notes, who may run it
+ *   man                  every verb with its one-line summary
+ *   man <verb>           that verb's page: summary, usage, notes, who may run it
+ *   man <verb> <sub>...  a sub page: `man body for`, `man body for ratio`
  *
  * A page is a row in s_conPages below: the verb, a summary, the usage lines
- * and the notes. The "who" line is not written down - it is asked of
+ * and the notes. A sub page is a row named for the words that reach it
+ * ("body for ratio"), sitting after its verb's row; a page lists the sub
+ * pages one word below it on a `more:` line. The last words are enough when
+ * they pick one page out of a verb's family: `man body ratio`. The "who" line is not written down - it is asked of
  * netConAllowed() when the page is printed, so it follows Api.Allow and
  * Net.ClientAllow as they are set on this machine.
  *
@@ -35,7 +41,9 @@ struct netconpage {
 	const char *notes; // free text, one reply line per line; NULL for none
 };
 
-// keep the rows in netconsole.c's s_conVerbs order; conman-check compares the two
+// keep the verbs' rows in netconsole.c's s_conVerbs order, each verb's sub
+// pages straight after it, a page before the pages below it; conman-check
+// compares the two
 static const struct netconpage s_conPages[] = {
 	{ "help", "the verbs, a line or two per family",
 		"help\n"
@@ -164,7 +172,7 @@ static const struct netconpage s_conPages[] = {
 		"it hold when the queue runs out; release hands it back to its ailist.\n"
 		"A player cannot be ordered. A remote player may order only chrs on\n"
 		"their own side. Typed on a client the line is sent to the host." },
-	{ "body", "the proportion editor's joint scales",
+	{ "body", "body shapes: the editor's scales and the rules",
 		"body\n"
 		"body map\n"
 		"body latch [chrnum]\n"
@@ -173,7 +181,12 @@ static const struct netconpage s_conPages[] = {
 		"body isolate on|off\n"
 		"body measure\n"
 		"body reset\n"
-		"body release",
+		"body release\n"
+		"body shape\n"
+		"body for <body|any> [as <operative>] set|ratio|height|heightirl|clear|dump ...\n"
+		"body bake body|operative|outfit\n"
+		"body dump\n"
+		"body ruler [value]",
 		"latch takes a chr (the issuer's own with no number) and prints its map,\n"
 		"one joint per line; `body` alone prints it again.\n"
 		"groups: head torso pelvis upperarms forearms hands thighs shins feet. A\n"
@@ -181,7 +194,83 @@ static const struct netconpage s_conPages[] = {
 		"Scales run 0.05 to 4. isolate says whether a child takes its parent's\n"
 		"stretch. measure reads each joint's matrix back as last drawn: the length\n"
 		"of its three axes, then its position. reset puts every scale back to 1;\n"
-		"release lets go of the chr." },
+		"release lets go of the chr.\n"
+		"set and joint are the editor's override on the latched chr alone. A rule\n"
+		"(body for) is what a body or an operative is given wherever they appear." },
+	{ "body shape", "the latched chr's shape as it resolves",
+		"body shape",
+		"`chr <n> body <n> <name> head <n> <name>`, then\n"
+		"`stature <+units> lift <+units> fit <f> stride <f>`: what her shape adds\n"
+		"to her standing height, how far her root is raised to keep her feet down,\n"
+		"the uniform scale holding her to a height or under the cap, and her step\n"
+		"against the stock body's. `anim <n> speed <f> animscale <f>` follows, and\n"
+		"for a player `eye <n> crown <n>`. `height held at <n>` if a rule holds her.\n"
+		"Then `group len width depth long` and a line per group: its scales with\n"
+		"her ratios resolved on her own rig, and its length as drawn.\n"
+		"Needs a latched chr." },
+	{ "body for", "a rule for a body, an operative, or her in a body",
+		"body for <body|any> [as <operative>] set <group> <len> <width> <depth>\n"
+		"body for <body|any> [as <operative>] ratio <parts>.<axis>:<parts>.<axis> <value>\n"
+		"body for <body|any> [as <operative>] ratio clear\n"
+		"body for <body|any> [as <operative>] height <cm>|free\n"
+		"body for <body|any> [as <operative>] heightirl <height>|free\n"
+		"body for <body|any> [as <operative>] clear\n"
+		"body for <body|any> [as <operative>] [dump]",
+		"<body> is a body's modconfig name; any with `as` is her whatever she\n"
+		"wears. <operative> is an operative's name or short name, or a head's name.\n"
+		"A chr's shape is the last rule naming only her body, times her rule for\n"
+		"that body if she has one, her general rule if not.\n"
+		"Each edit replies with the rule as the BodyShape block that would make it.\n"
+		"clear takes the console's rules for that pair away and leaves a\n"
+		"modconfig's: `<n> console rule(s) cleared`. dump, or nothing, prints the\n"
+		"rule in force." },
+	{ "body for set", "a group's scales in a rule",
+		"body for <body|any> [as <operative>] set <group> <len> <width> <depth>",
+		"groups: head torso pelvis upperarms forearms hands thighs shins feet.\n"
+		"len is along the bone, width and depth across it. Scales run 0.05 to 4." },
+	{ "body for ratio", "how two sets of parts stand to each other",
+		"body for <body|any> [as <operative>] ratio <parts>.<axis>:<parts>.<axis> <value>\n"
+		"body for <body|any> [as <operative>] ratio clear",
+		"The left side is moved until it is <value> of the right:\n"
+		"`ratio thighs.len:torso.len 0.9`. <parts> is a group, or several joined\n"
+		"with +: `thighs+shins.len:torso.len`. A group's singular reads too, and\n"
+		"lowerarm for forearms. <axis> is len, width or depth.\n"
+		"len goes with len and compares real lengths off the body's own rig, so 1\n"
+		"is as long as. width and depth go with each other and compare scales.\n"
+		"The value runs 0.05 to 20. A rule holds 8; one between the same two sides\n"
+		"replaces the value it had. They resolve in order, the body's rule's and\n"
+		"then hers, after the rule's scales. `ratio clear`: `<n> ratio(s) cleared`." },
+	{ "body for height", "hold her crown at a height",
+		"body for <body|any> [as <operative>] height <cm>|free",
+		"Her whole body is scaled, up or down, to stand her crown at <cm> in\n"
+		"engine centimetres, so her proportions are kept. Heights run 60 to the\n"
+		"cap every player's crown is held to; one outside is brought in:\n"
+		"`held at <n>` or `held at <n> (asked <m>; heights run 60 to the cap, <c>)`.\n"
+		"free lets her stand as tall as her shape makes her: `height free`.\n"
+		"Hers wins over her body's. heightirl states it as a real height." },
+	{ "body for heightirl", "hold her at a real-life height",
+		"body for <body|any> [as <operative>] heightirl <height>|free",
+		"<height> is 5'8\", 5'8, 5ft8, 173, 173cm or 1.73m, from 60 to 300 cm.\n"
+		"It is read off the ruler (body ruler) each time it is used, so moving\n"
+		"the ruler moves everyone stated this way.\n"
+		"`<cm> cm real is <n> on the ruler (<ruler>): held there`, or\n"
+		"`... held at the cap, <c>` when that is over it. free is height free." },
+	{ "body bake", "file the editor's override as a rule",
+		"body bake body|operative|outfit",
+		"Folds the override on the latched chr into the console's rule for her\n"
+		"body, for her, or for her in this body, and clears the override; then\n"
+		"prints body shape. Works in groups: a joint moved on its own, or one side\n"
+		"without the other, does not survive it. Refused with nobody latched, or\n"
+		"when her body or head has no name to file it under." },
+	{ "body dump", "every rule, as modconfig",
+		"body dump",
+		"Each rule in force as a BodyShape block, modconfigs' first and then the\n"
+		"console's. `no rules` if there are none." },
+	{ "body ruler", "engine centimetres per real centimetre",
+		"body ruler [value]",
+		"What heightirl reads a real height off; the proportions panel's chart\n"
+		"shrink is the same number. It runs 0.2 to 3. With or without a value:\n"
+		"`ruler <f>: the cap of <n> is <cm> cm real`." },
 	{ "view", "first or third person for your own camera",
 		"view\n"
 		"view third|first",
@@ -212,6 +301,89 @@ static const struct netconpage *netConManFind(const char *verb)
 		}
 	}
 	return NULL;
+}
+
+/**
+ * The page for a line of words. The longest run of them from the front that
+ * names a page; or, when that leaves words over, the one page in the same
+ * verb's family that ends with everything after the verb (`body ratio` for
+ * "body for ratio"). *left is what could not be placed, or NULL.
+ */
+static const struct netconpage *netConManResolve(const char *words, const char **left)
+{
+	char buf[96];
+	const struct netconpage *page = NULL;
+	const struct netconpage *tail = NULL;
+	const char *rest;
+	s32 tails = 0;
+	size_t vlen;
+
+	*left = NULL;
+	snprintf(buf, sizeof(buf), "%s", words);
+
+	while (buf[0]) {
+		char *sp;
+
+		page = netConManFind(buf);
+		if (page) {
+			break;
+		}
+		sp = strrchr(buf, ' ');
+		if (!sp) {
+			return NULL;
+		}
+		*sp = '\0';
+	}
+
+	if (!page || strlen(buf) == strlen(words)) {
+		return page;
+	}
+
+	// words were left over: do the ones after the verb end exactly one page?
+	rest = strchr(words, ' ');
+	vlen = rest ? (size_t)(rest - words) : strlen(words);
+
+	for (u32 i = 0; rest && i < ARRAYCOUNT(s_conPages); i++) {
+		const char *name = s_conPages[i].verb;
+		const size_t nlen = strlen(name);
+		const size_t rlen = strlen(rest);
+
+		if (nlen > rlen && strncasecmp(name, words, vlen) == 0 && name[vlen] == ' '
+				&& strcasecmp(name + nlen - rlen, rest) == 0) {
+			tail = &s_conPages[i];
+			tails++;
+		}
+	}
+
+	if (tails == 1) {
+		return tail;
+	}
+
+	*left = words + strlen(buf) + 1;
+	return page;
+}
+
+// the sub pages one word below `page`, on one line
+static void netConManMore(const struct netconpage *page)
+{
+	char line[320] = "more:";
+	const size_t plen = strlen(page->verb);
+	size_t off = strlen(line);
+	s32 n = 0;
+
+	for (u32 i = 0; i < ARRAYCOUNT(s_conPages); i++) {
+		const char *name = s_conPages[i].verb;
+
+		if (strncmp(name, page->verb, plen) == 0 && name[plen] == ' ' && !strchr(name + plen + 1, ' ')
+				&& off < sizeof(line) - 1) {
+			off += snprintf(line + off, sizeof(line) - off, "%s man %s", n ? " |" : "", name);
+			n++;
+		}
+	}
+
+	if (n) {
+		netConPrintf("%s", line);
+	}
 }
 
 // print `text` one reply line per '\n', each behind `prefix`
@@ -252,32 +424,48 @@ static void netConManWho(const char *verb)
 
 void netConMan(const char *arg)
 {
+	char words[96];
 	char verb[32];
+	const char *left = NULL;
 	s32 n = 0;
 
-	while (arg && (*arg == ' ' || *arg == '/')) {
-		arg++;
-	}
-	while (arg && *arg && *arg != ' ' && n < (s32)sizeof(verb) - 1) {
-		verb[n++] = (char)tolower((unsigned char)*arg++);
-	}
-	verb[n] = '\0';
-
-	if (!*verb) {
-		for (u32 i = 0; i < ARRAYCOUNT(s_conPages); i++) {
-			netConPrintf("%-10s %s", s_conPages[i].verb, s_conPages[i].summary);
+	// the words, lower case, one space apart
+	while (arg && *arg && n < (s32)sizeof(words) - 1) {
+		if (*arg == ' ' || *arg == '\t' || (n == 0 && *arg == '/')) {
+			if (n > 0 && words[n - 1] != ' ') {
+				words[n++] = ' ';
+			}
+			arg++;
+		} else {
+			words[n++] = (char)tolower((unsigned char)*arg++);
 		}
-		netConPrintf("man <verb> for the page");
+	}
+	while (n > 0 && words[n - 1] == ' ') {
+		n--;
+	}
+	words[n] = '\0';
+
+	if (!*words) {
+		for (u32 i = 0; i < ARRAYCOUNT(s_conPages); i++) {
+			if (!strchr(s_conPages[i].verb, ' ')) {
+				netConPrintf("%-10s %s", s_conPages[i].verb, s_conPages[i].summary);
+			}
+		}
+		netConPrintf("man <verb> for the page; a page lists its sub pages");
 		return;
 	}
 
-	const struct netconpage *page = netConManFind(verb);
+	const struct netconpage *page = netConManResolve(words, &left);
 	if (!page) {
 		if (netConOrigin()) {
 			netConOrigin()->ok = 0;
 		}
-		netConPrintf("no manual entry for %s (man lists them)", verb);
+		netConPrintf("no manual entry for %s (man lists them)", words);
 		return;
+	}
+
+	if (left) {
+		netConPrintf("no page for `%s` under %s; this is %s:", left, page->verb, page->verb);
 	}
 
 	netConPrintf("%s - %s", page->verb, page->summary);
@@ -285,5 +473,12 @@ void netConMan(const char *arg)
 	if (page->notes) {
 		netConManLines("  ", page->notes);
 	}
-	netConManWho(page->verb);
+	netConManMore(page);
+
+	// rights are the verb's, whichever of its pages this is
+	snprintf(verb, sizeof(verb), "%s", page->verb);
+	if (strchr(verb, ' ')) {
+		*strchr(verb, ' ') = '\0';
+	}
+	netConManWho(verb);
 }

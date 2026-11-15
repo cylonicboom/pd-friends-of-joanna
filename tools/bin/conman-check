@@ -6,8 +6,8 @@
     tools/bin/conman-check --pages    print every page as `man` would (no who line)
 
 Broken (exit 1) is mechanical: a verb with no page, a page with no verb, a
-line or a page too long for the intercom's datagram, a root-only verb whose
-page does not say so. Review due (exit 2) means a file a page describes has
+sub page out of place, a line or a page too long for the intercom's datagram,
+a root-only verb whose page does not say so. Review due (exit 2) means a file a page describes has
 changed since someone last read the pages against it; docs/console-man.md
 says what to do about it. No git, no build: it reads the working tree.
 """
@@ -93,6 +93,12 @@ def pages(src):
     return out
 
 
+def more(names, page):
+    """the `more:` line `man` adds to a page: the sub pages one word below it"""
+    kids = [n for n in names if n.startswith(page + " ") and " " not in n[len(page) + 1:]]
+    return "more: " + " | ".join("man " + k for k in kids) if kids else ""
+
+
 def main():
     args = sys.argv[1:]
     con = read(CONSOLE).decode()
@@ -109,6 +115,8 @@ def main():
                 print("usage: " + l)
             for l in (notes or "").split("\n") if notes else []:
                 print("  " + l)
+            if more([p[0] for p in ps], verb):
+                print(more([p[0] for p in ps], verb))
             print()
         return 0
 
@@ -123,7 +131,9 @@ def main():
 
     bad, review = [], []
     vnames = [v for v, _ in vs]
-    pnames = [p[0] for p in ps]
+    allnames = [p[0] for p in ps]
+    pnames = [p for p in allnames if " " not in p]     # a verb's own page
+    subs = [p for p in allnames if " " in p]           # "body for", "body for ratio"
 
     for v in vnames:
         if v not in pnames and ALIASES.get(v) not in pnames:
@@ -131,9 +141,20 @@ def main():
     for p in pnames:
         if p not in vnames:
             bad.append("page `%s` has no verb in %s" % (p, CONSOLE))
-    for p in set(pnames):
-        if pnames.count(p) > 1:
-            bad.append("page `%s` is there %d times" % (p, pnames.count(p)))
+    for p in set(allnames):
+        if allnames.count(p) > 1:
+            bad.append("page `%s` is there %d times" % (p, allnames.count(p)))
+    # a sub page sits in its verb's run of rows, after the page one word above it
+    owner = None
+    for i, p in enumerate(allnames):
+        if " " not in p:
+            owner = p
+            continue
+        parent = p.rsplit(" ", 1)[0]
+        if p.split(" ")[0] != owner:
+            bad.append("sub page `%s` is not in `%s`'s rows: put it after that verb's page" % (p, p.split(" ")[0]))
+        elif parent not in allnames[:i]:
+            bad.append("sub page `%s` comes before `%s`, or that page is missing" % (p, parent))
     want = [v for v in vnames if v in pnames]
     have = [p for p in pnames if p in vnames]
     if want != have and sorted(want) == sorted(have):
@@ -148,12 +169,15 @@ def main():
             bad.append("page `%s`: no usage" % verb)
             continue
         lines = ["%s - %s" % (verb, summary)]
-        names = [verb] + [a for a, t in ALIASES.items() if t == verb]
+        top = verb.split(" ")[0]
+        names = [top] + [a for a, t in ALIASES.items() if t == top]
         for l in usage.split("\n"):
             if l.split(" ")[0] not in names:
                 bad.append("page `%s`: usage line does not start with the verb: %r" % (verb, l))
             lines.append("usage: " + l)
         lines += ["  " + l for l in (notes or "").split("\n")] if notes else []
+        if more(allnames, verb):
+            lines.append(more(allnames, verb))
         lines.append("who: root; not the intercom (Api.Allow), not a remote player (Net.ClientAllow)")
         for l in lines:
             if len(l) > MAX_LINE:
@@ -161,11 +185,12 @@ def main():
         size = sum(len(l) + 2 for l in lines)   # '\n' doubles when JSON-escaped
         if size > budget:
             bad.append("page `%s` is %d bytes, %d at most (NETCONMAN_BUDGET)" % (verb, size, budget))
-        if "CONV_FLOOR" in flags.get(verb, "") and "Root only" not in (notes or ""):
+        if "CONV_FLOOR" in flags.get(top, "") and "Root only" not in (notes or ""):
             bad.append("page `%s`: the verb is CONV_FLOOR, the notes must say `Root only`" % verb)
-        if "CONV_FLOOR" not in flags.get(verb, "CONV_FLOOR") and "Root only" in (notes or ""):
+        if "CONV_FLOOR" not in flags.get(top, "CONV_FLOOR") and "Root only" in (notes or ""):
             bad.append("page `%s` says `Root only` but the verb is not CONV_FLOOR" % verb)
-        index += max(len(verb), 10) + 1 + len(summary) + 2
+        if " " not in verb:
+            index += max(len(verb), 10) + 1 + len(summary) + 2
     if index > budget:
         bad.append("the index (`man` alone) is %d bytes, %d at most: shorten summaries" % (index, budget))
 
@@ -192,9 +217,9 @@ def main():
     if bad:
         return 1
     if review:
-        print("conman-check: %d verbs, %d pages, structure fine; review due (docs/console-man.md)" % (len(vnames), len(pnames)))
+        print("conman-check: %d verbs, %d pages, %d sub pages, structure fine; review due (docs/console-man.md)" % (len(vnames), len(pnames), len(subs)))
         return 2
-    print("conman-check: %d verbs, %d pages, in step" % (len(vnames), len(pnames)))
+    print("conman-check: %d verbs, %d pages, %d sub pages, in step" % (len(vnames), len(pnames), len(subs)))
     return 0
 
 
