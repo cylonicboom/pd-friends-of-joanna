@@ -758,6 +758,7 @@ void netConState(const char *arg);
 void netConList(const char *arg);
 void netConSquad(const char *arg);
 void netConTeleport(const char *arg);
+void netConPlace(const char *arg);
 void netConOrder(const char *arg);
 // the body verbs (netconbody.c)
 void netConBody(const char *arg);

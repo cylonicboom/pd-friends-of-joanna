@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# conworld-test: the console's teleport and place verbs against a toy world.
+#
+#   tools/nettest/conworld-test [build dir]     (default: build)
+#
+# The plan is tools/nettest/conworld-test-plan.md. Needs a configured build
+# dir for the engine's defines, include set and generated headers - nothing
+# else: no ROM, no window, no network. Exit 0 all passed, 1 a check failed,
+# 2 could not build the test.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+B=${1:-$ROOT/build}
+SRC=${CONWORLD_SRC:-$ROOT/port/src/net/netconworld.c}
+OUT=${CONWORLD_OUT:-${TMPDIR:-/tmp}/conworld-test.$$}
+FLAGS=$B/CMakeFiles/pd.dir/flags.make
+if ! [ -f "$FLAGS" ]; then
+	echo "conworld-test: $B is not a configured build dir (cmake -B $B first)" >&2; exit 2
+fi
+DEF=$(grep '^C_DEFINES' "$FLAGS" | cut -d= -f2-)
+INC=$(grep '^C_INCLUDES' "$FLAGS" | cut -d= -f2-)
+
+# the verb table is netconsole.c's, which this test does not link: place has
+# to be a floor verb there, or an allow-list could hand it to a client
+if ! grep -Eq '\{ *"place", *CONV_FLOOR *\}' "$ROOT/port/src/net/netconsole.c"; then
+	echo "FAIL R09: place is not a CONV_FLOOR verb in netconsole.c" >&2; exit 1
+fi
+
+# shellcheck disable=SC2086
+if ! ${CC:-cc} -std=c11 -g -O0 -funsigned-char -fwrapv -Wall -Wno-unused-function -Wno-missing-braces \
+		-Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion \
+		$DEF $INC -include versioninfo.h \
+		"$SRC" "$ROOT/tools/nettest/conworld_test.c" -lm -o "$OUT"; then
+	echo "conworld-test: the test did not build" >&2; exit 2
+fi
+rc=0
+"$OUT" || rc=$?
+rm -f "$OUT"
+exit $rc
