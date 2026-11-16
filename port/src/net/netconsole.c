@@ -98,7 +98,8 @@ static const struct netconverb s_conVerbs[] = {
 	{ "state",      0 },           // netconworld.c: who is where, paged
 	{ "list",       0 },           // rooms | pads | chrs | weapons, paged
 	{ "squad",      0 },           // the issuer's side: health, shield, guns
-	{ "teleport",   CONV_FORWARD }, // the issuer's own player to an anchor
+	{ "teleport",   CONV_FORWARD }, // a player to an anchor: the issuer's own, or `player <n>` / `players` for root
+	{ "place",      CONV_FLOOR },   // a chr to an anchor, now: no walking
 	{ "order",      CONV_FORWARD }, // a chr's queue: goto <anchor> | wait | release
 	{ "endmission", CONV_FLOOR },
 	{ "lua",        CONV_FLOOR },
@@ -302,6 +303,7 @@ static void netConHelp(void)
 	netConPrintf("mark <text>  - a marker in the --profdump trace and pd.log");
 	netConPrintf("state [from n] | squad | list rooms|pads|chrs|weapons [from n] | teleport <anchor>");
 	netConPrintf("order <chr> goto <anchor> | wait | release | order release all   (anchor: pad|chr|room <n>, pos <x> <y> <z>)");
+	netConPrintf("teleport player <n> <anchor> | teleport players <anchor> | place <chr> <anchor>");
 }
 
 // `standing list|reload|add|rm` - the two-source standing list (netcaptain.c).
@@ -802,6 +804,8 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 		netConSquad(arg);
 	} else if (strcmp(cmd, "teleport") == 0) {
 		netConTeleport(arg);
+	} else if (strcmp(cmd, "place") == 0) {
+		netConPlace(arg);
 	} else if (strcmp(cmd, "order") == 0) {
 		netConOrder(arg);
 	} else if (strcmp(cmd, "endmission") == 0) {

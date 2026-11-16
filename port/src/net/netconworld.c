@@ -5,6 +5,9 @@
  *   squad                          the issuer's side: health, shield, guns
  *   list rooms|pads|chrs [from N]  catalogs, paged
  *   teleport <anchor>              move the issuer's own player
+ *   teleport player <n> <anchor>   move player n (root)
+ *   teleport players <anchor>      move every seated player (root)
+ *   place <chr> <anchor>           put a chr there now, no walking (root)
  *   order <chr> goto <anchor>      queue a step for a chr (chrorder.c)
  *   order <chr> wait               ... and hold when the queue is done
  *   order <chr> release            drop its orders; its ailist resumes
@@ -13,6 +16,14 @@
  *
  * An anchor is the bar's spelling: `pad 0x..`, `chr 0x..`, `room 0x..`, or
  * `pos <x> <y> <z>`. Numbers take 0x or decimal.
+ *
+ * teleport and place never put a body inside another one. Each lands on the
+ * anchor when the spot is clear and otherwise on the nearest clear spot in
+ * the ring chrAdjustPosForSpawn walks - the test the game spawns players
+ * with, which sees chrs, players and objects. `players` moves one seat at a
+ * time, so each sees where the last one landed. No clear spot is a refusal:
+ * that body stays where it was. A spectating player is a camera and is moved
+ * without the test.
  *
  * Replies are lines, not JSON: the intercom wraps the whole reply in one
  * JSON string and the datagram is 4K, so a line format with no quoting
@@ -51,6 +62,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
 #ifndef _WIN32
 #include <strings.h>
 #endif
@@ -59,10 +71,14 @@
 #include "constants.h"
 #include "data.h"
 #include "bss.h"
+#include "game/atan2f.h"
 #include "game/chraction.h"
 #include "game/modspectate.h"
 #include "game/pad.h"
+#include "game/prop.h"
+#include "game/player.h"
 #include "game/playermgr.h"
+#include "lib/collision.h"
 #include "system.h"
 #include "net/net.h"
 #include "chrorder.h"
@@ -236,6 +252,7 @@ struct netconanchor {
 	s32 id;
 	struct coord pos;
 	struct prop *prop; // a chr anchor's prop, for landing beside it
+	s32 room;          // a pad's or a room's room; -1 for a chr and a pos
 };
 
 static s32 netConWorldAnchor(const char *arg, struct netconanchor *a)
@@ -243,6 +260,7 @@ static s32 netConWorldAnchor(const char *arg, struct netconanchor *a)
 	const char *p = arg;
 
 	memset(a, 0, sizeof(*a));
+	a->room = -1;
 
 	if (netConWorldEat(&p, "pad")) {
 		struct pad pad;
@@ -253,6 +271,7 @@ static s32 netConWorldAnchor(const char *arg, struct netconanchor *a)
 		padUnpack(a->id, PADFIELD_POS | PADFIELD_ROOM, &pad);
 		a->kind = CHRORDER_GOTO_PAD;
 		a->pos = pad.pos;
+		a->room = pad.room;
 		return 1;
 	}
 	if (netConWorldEat(&p, "chr")) {
@@ -273,11 +292,17 @@ static s32 netConWorldAnchor(const char *arg, struct netconanchor *a)
 		}
 		a->kind = CHRORDER_GOTO_POS;
 		a->pos = g_Rooms[a->id].centre;
+		a->room = a->id;
 		return 1;
 	}
 	if (netConWorldEat(&p, "pos")) {
 		if (!netConWorldFloat(&p, &a->pos.x) || !netConWorldFloat(&p, &a->pos.y) || !netConWorldFloat(&p, &a->pos.z)) {
 			netConWorldNo("pos wants three numbers");
+			return 0;
+		}
+		// strtof reads "nan" and "inf" as numbers; a body cannot stand there
+		if (!isfinite(a->pos.x) || !isfinite(a->pos.y) || !isfinite(a->pos.z)) {
+			netConWorldNo("pos wants three finite numbers");
 			return 0;
 		}
 		a->kind = CHRORDER_GOTO_POS;
@@ -522,37 +547,165 @@ void netConList(const char *arg)
 	}
 }
 
-/**
- * Move the issuer's own player: the same primitive the bar's `!` uses
- * (modSpectateTeleport / ...Near). On a host, a remote player is moved on
- * the host and force-snapped on its client the way a respawn is
- * (UCMD_FL_FORCE*, forcetick), so the client takes the host's position
- * instead of overwriting it with its own.
- */
-void netConTeleport(const char *arg)
+// a line from the terminal or the host's own chat line, not a client's or
+// the intercom's
+static s32 netConWorldIsRoot(void)
 {
-	struct netconanchor a;
+	const struct netconorigin *from = netConOrigin();
+	return !from || from->kind == NETCON_ROOT;
+}
 
-	if (!netConWorldInStage() || !netConWorldAnchor(arg, &a)) {
-		return;
+/**
+ * Is there room for a body at pos? chrAdjustPosForSpawn keeps the spot or
+ * walks its ring of eight for a clear one, then a floor probe turns down a
+ * spot over the void. pos and rooms come back as the spot.
+ */
+static s32 netConWorldFits(f32 radius, struct coord *pos, RoomNum *rooms, f32 angle)
+{
+	struct coord probe;
+	RoomNum proberooms[8];
+	f32 floory;
+	u16 floorcol;
+
+#if VERSION >= VERSION_NTSC_1_0
+	if (!chrAdjustPosForSpawn(radius, pos, rooms, angle, true, false, false)) {
+		return 0;
 	}
-	if (g_NetMode == NETMODE_CLIENT) {
-		netConWorldNo("teleport: the host moves players");
-		return;
+#else
+	if (!chrAdjustPosForSpawn(radius, pos, rooms, angle, true, false)) {
+		return 0;
+	}
+#endif
+	probe = *pos;
+	roomsCopy(rooms, proberooms);
+#if VERSION >= VERSION_NTSC_1_0
+	return cdFindFloorRoomYColourFlagsAtPos(&probe, proberooms, &floory, &floorcol, NULL) > 0;
+#else
+	return cdFindFloorRoomYColourFlagsAtPos(&probe, proberooms, &floory, &floorcol) > 0;
+#endif
+}
+
+/**
+ * Where a body may stand at an anchor. A pad, a room centre and a pos are
+ * the spot to try. A chr anchor is stood beside, not on: the two radii plus
+ * a margin out from it, first on the side the body is coming from and then
+ * round the chr an eighth of a turn at a time - a chr with its back to a
+ * wall has no room on that side and plenty on the others. The body's own
+ * perimeter is off for the test, or a body standing on the anchor would be
+ * the thing in its way.
+ *
+ * pos and rooms come back as the spot. 0 when there is none.
+ */
+static s32 netConWorldClearSpot(struct prop *self, f32 radius, const struct netconanchor *a,
+		struct coord *pos, RoomNum *rooms)
+{
+	s32 ok = 0;
+
+	propSetPerimEnabled(self, false);
+
+	if (a->prop) {
+		const f32 tradius = a->prop->chr ? a->prop->chr->radius : 50.0f;
+		const f32 dist = radius + tradius + 30.0f;
+		const f32 dx = self->pos.x - a->prop->pos.x;
+		const f32 dz = self->pos.z - a->prop->pos.z;
+		f32 angle = (dx * dx + dz * dz > 0.000001f) ? atan2f(dx, dz) : 0;
+
+		for (s32 i = 0; i < 8 && !ok; i++) {
+			*pos = a->prop->pos;
+			pos->x += sinf(angle) * dist;
+			pos->z += cosf(angle) * dist;
+			roomsCopy(a->prop->rooms, rooms);
+			ok = netConWorldFits(radius, pos, rooms, angle);
+			angle += 0.7852731347084f;
+			if (angle >= M_BADTAU) {
+				angle -= M_BADTAU;
+			}
+		}
+	} else {
+		*pos = a->pos;
+		if (a->room >= 0) {
+			rooms[0] = a->room;
+			rooms[1] = -1;
+		} else {
+			// a bare pos: the rooms it is in, by the portal walk from here
+			struct coord dst = *pos;
+			func0f065e74(&self->pos, self->rooms, &dst, rooms);
+		}
+		ok = netConWorldFits(radius, pos, rooms, 0);
 	}
 
-	const s32 pn = netConWorldPlayerNum();
-	if (pn < 0 || !netConWorldPlayerChr(pn)) {
-		netConWorldNo("teleport: no player of yours to move");
-		return;
+	propSetPerimEnabled(self, true);
+	return ok;
+}
+
+// what the anchor was, for a refusal line
+static const char *netConWorldAnchorName(const struct netconanchor *a, char *buf, size_t len)
+{
+	if (a->prop) {
+		snprintf(buf, len, "chr %d", a->id);
+	} else if (a->kind == CHRORDER_GOTO_PAD) {
+		snprintf(buf, len, "pad %d", a->id);
+	} else if (a->room >= 0) {
+		snprintf(buf, len, "room %d", a->id);
+	} else {
+		snprintf(buf, len, "(%d, %d, %d)", (s32)a->pos.x, (s32)a->pos.y, (s32)a->pos.z);
+	}
+	return buf;
+}
+
+/**
+ * Move one player to an anchor: the primitive the bar's `!` uses
+ * (modSpectateTeleport), after netConWorldClearSpot has found somewhere to
+ * stand. On a host, a remote player is moved on the host and force-snapped
+ * on its client the way a respawn is (UCMD_FL_FORCE*, forcetick), so the
+ * client takes the host's position instead of overwriting it with its own.
+ *
+ * 1 moved (or already there), 0 refused; either way it says so.
+ */
+static s32 netConWorldTeleportPlayer(s32 pn, const struct netconanchor *a)
+{
+	struct chrdata *chr = netConWorldPlayerChr(pn);
+	struct coord dst;
+	RoomNum rooms[8];
+	char where[48];
+	s32 eye;
+	const s32 camera = modSpectateIsOnForPlayer(pn);
+
+	if (!chr) {
+		netConWorldNo("teleport: no player %d", pn);
+		return 0;
+	}
+
+	struct prop *prop = g_Vars.players[pn]->prop;
+
+	if (a->prop == prop) {
+		netConPrintf("teleport: player %d is the anchor, stays", pn);
+		return 1;
+	}
+
+	if (camera) {
+		// a camera: nothing to stand, nothing to collide
+		dst = a->pos;
+		eye = a->prop != NULL;
+	} else if (netConWorldClearSpot(prop, chr->radius, a, &dst, rooms)) {
+		// a chr's prop pos is an eye; a pad, a room and a pos are floors
+		eye = a->prop != NULL;
+	} else {
+		netConWorldNo("teleport: no clear spot for player %d at %s", pn,
+				netConWorldAnchorName(a, where, sizeof(where)));
+		return 0;
 	}
 
 	const s32 oldpn = g_Vars.currentplayernum;
 	setCurrentPlayerNum(pn);
 
-	if (!(a.prop && modSpectateTeleportNear(a.prop))) {
-		// a room centre is in the air; a pad and a pos are on the floor
-		modSpectateTeleport(&a.pos, false);
+	modSpectateTeleport(&dst, eye);
+
+	// the cylinder other bodies collide with is a copy the player's own tick
+	// refreshes. Bring it along now, or the next seat in a `players` line
+	// is tested against where this one used to stand and lands inside it.
+	if (!camera) {
+		playerUpdatePerimInfo();
 	}
 
 #ifndef PLATFORM_N64
@@ -560,6 +713,15 @@ void netConTeleport(const char *arg)
 		struct player *pl = g_Vars.currentplayer;
 		pl->ucmd |= UCMD_FL_FORCEPOS | UCMD_FL_FORCEGROUND;
 		if (pl->isremote && pl->client) {
+			// a remote pawn stands where its client's snapshots say
+			// (bwalkUpdateRemote), and a jump past its drift limit reads
+			// as "snap back to the snapshot": the very next tick put it
+			// back where it came from and the force went out carrying the
+			// old spot. Until the client has taken the snap and acked it,
+			// the snapshots say what the host says.
+			for (s32 i = 0; i < NET_SNAPSHOT_COUNT; i++) {
+				pl->client->inmove[i].pos = pl->prop->pos;
+			}
 			pl->client->forcetick = g_NetTick;
 		}
 	}
@@ -569,6 +731,149 @@ void netConTeleport(const char *arg)
 	netConPrintf("teleported player %d to (%d, %d, %d) room %d", pn,
 			(s32)at->x, (s32)at->y, (s32)at->z, g_Vars.currentplayer->prop->rooms[0]);
 	setCurrentPlayerNum(oldpn);
+	return 1;
+}
+
+/**
+ * teleport <anchor>             the issuer's own player
+ * teleport player <n> <anchor>  player n; root only
+ * teleport players <anchor>     every seated player, seat order; root only
+ */
+void netConTeleport(const char *arg)
+{
+	struct netconanchor a;
+	const char *p = arg;
+	s32 pn = -1;
+	s32 all = 0;
+
+	if (!netConWorldInStage()) {
+		return;
+	}
+	if (g_NetMode == NETMODE_CLIENT) {
+		netConWorldNo("teleport: the host moves players");
+		return;
+	}
+
+	if (netConWorldEat(&p, "players")) {
+		all = 1;
+	} else if (netConWorldEat(&p, "player")) {
+		if (!netConWorldNum(&p, &pn) || (*p != '\0' && *p != ' ' && *p != '\t')) {
+			netConWorldNo("teleport player <n> <anchor>");
+			return;
+		}
+		if (pn < 0 || pn >= MAX_PLAYERS) {
+			netConWorldNo("teleport: no player %d", pn);
+			return;
+		}
+	}
+
+	if ((all || pn >= 0) && !netConWorldIsRoot()) {
+		netConWorldNo("teleport: moving someone else is the host's own call");
+		return;
+	}
+
+	if (!netConWorldAnchor(p, &a)) {
+		return;
+	}
+
+	if (all) {
+		s32 seated = 0;
+		s32 moved = 0;
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			if (netConWorldPlayerChr(i)) {
+				seated++;
+				moved += netConWorldTeleportPlayer(i, &a);
+			}
+		}
+		if (moved < seated) {
+			netConWorldNo("teleport: %d of %d players moved", moved, seated);
+		}
+		return;
+	}
+
+	if (pn < 0) {
+		pn = netConWorldPlayerNum();
+		if (pn < 0 || !netConWorldPlayerChr(pn)) {
+			netConWorldNo("teleport: no player of yours to move");
+			return;
+		}
+	}
+
+	netConWorldTeleportPlayer(pn, &a);
+}
+
+/**
+ * place <chr> <anchor>: put a chr at an anchor now. order ... goto walks it
+ * there; this does not. The move is chrMoveToPos, the one a setup's ailist
+ * warps a chr with, at a spot netConWorldClearSpot has already cleared - so
+ * the chr's own warp flags (off screen only, surrounding spots only) are
+ * lifted for the call and put back. Root only: the verb is a floor verb and
+ * this checks again.
+ */
+void netConPlace(const char *arg)
+{
+	const char *p = arg;
+	struct netconanchor a;
+	struct coord dst;
+	RoomNum rooms[8];
+	char where[48];
+	s32 chrnum;
+
+	if (!netConWorldInStage()) {
+		return;
+	}
+	if (g_NetMode == NETMODE_CLIENT) {
+		netConWorldNo("place: the host runs the chrs");
+		return;
+	}
+	if (!netConWorldIsRoot()) {
+		netConWorldNo("place: the host's own call");
+		return;
+	}
+
+	netConWorldEat(&p, "chr");
+	if (!netConWorldNum(&p, &chrnum) || (*p != '\0' && *p != ' ' && *p != '\t')) {
+		netConWorldNo("place <chr> <anchor>");
+		return;
+	}
+	struct chrdata *chr = netConWorldChr(chrnum);
+	if (!chr) {
+		netConWorldNo("place: no chr %d", chrnum);
+		return;
+	}
+	if (chr->prop->type != PROPTYPE_CHR) {
+		netConWorldNo("place: chr %d is a player (teleport player <n> moves one)", chrnum);
+		return;
+	}
+	if (chrIsDead(chr)) {
+		netConWorldNo("place: chr %d is dead", chrnum);
+		return;
+	}
+	if (!netConWorldAnchor(p, &a)) {
+		return;
+	}
+	if (a.prop == chr->prop) {
+		netConPrintf("place: chr %d is the anchor, stays", chrnum);
+		return;
+	}
+	if (!netConWorldClearSpot(chr->prop, chr->radius, &a, &dst, rooms)) {
+		netConWorldNo("place: no clear spot for chr %d at %s", chrnum,
+				netConWorldAnchorName(&a, where, sizeof(where)));
+		return;
+	}
+
+	const u32 warpflags = chr->hidden & (CHRHFLAG_WARPONSCREEN | CHRHFLAG_SPAWNONLYSURROUNDING);
+	chr->hidden = (chr->hidden & ~CHRHFLAG_SPAWNONLYSURROUNDING) | CHRHFLAG_WARPONSCREEN;
+	const s32 moved = chrMoveToPos(chr, &dst, rooms, chrGetInverseTheta(chr), false);
+	chr->hidden = (chr->hidden & ~(CHRHFLAG_WARPONSCREEN | CHRHFLAG_SPAWNONLYSURROUNDING)) | warpflags;
+
+	if (!moved) {
+		netConWorldNo("place: no clear spot for chr %d at %s", chrnum,
+				netConWorldAnchorName(&a, where, sizeof(where)));
+		return;
+	}
+	netConPrintf("placed chr %d at (%d, %d, %d) room %d", chrnum,
+			(s32)chr->prop->pos.x, (s32)chr->prop->pos.y, (s32)chr->prop->pos.z, chr->prop->rooms[0]);
 }
 
 static s32 netConWorldMayOrder(struct chrdata *chr)
