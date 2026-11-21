@@ -48,7 +48,8 @@ s32 g_LuaAiEnabled = 0;
 #define LUAAI_ERR      (-1)
 
 /* Run once per stage when present. Relative to the working directory. */
-#define LUAAI_INIT_SCRIPT "scripts/init.lua"
+#define LUAAI_SCRIPT_DIR  "scripts"
+#define LUAAI_INIT_SCRIPT LUAAI_SCRIPT_DIR "/init.lua"
 
 /* The opcode that ends an ailist (see commands.h: endlist). */
 #ifndef CMD_END
@@ -405,10 +406,14 @@ static unsigned int luaai_cmdlen(const unsigned char *list, unsigned int off)
 	return (unsigned int)chraiGetCommandLength((u8 *)list, off);
 }
 
-/* Protected: load and run init.lua, text only. */
-static int luaai_load_init_p(lua_State *L)
+/* Protected: load and run one script, text only. The path is a light
+ * userdata, because pushing a string allocates and this is where an
+ * allocation failure is allowed to happen. */
+static int luaai_load_file_p(lua_State *L)
 {
-	if (luaL_loadfilex(L, LUAAI_INIT_SCRIPT, "t") != LUA_OK) {
+	const char *path = (const char *)lua_touserdata(L, 1);
+
+	if (luaL_loadfilex(L, path, "t") != LUA_OK) {
 		return lua_error(L);
 	}
 
@@ -416,26 +421,46 @@ static int luaai_load_init_p(lua_State *L)
 	return 0;
 }
 
-static void luaai_load_external_scripts(lua_State *L)
+/* Run a script if it is there. Errors are logged and ignored so a broken
+ * script cannot crash the game. */
+static void luaai_run_script(lua_State *L, const char *path)
 {
-	/* Best-effort: if a scripts/init.lua exists in the working dir, run it. It
-	 * may require/dofile additional files and call pd.register_ailist. Errors
-	 * are logged and ignored so a broken mod cannot crash the game. The load
-	 * runs protected too, because luaL_loadfilex allocates before it gets to
-	 * its own protected parse. */
-	FILE *f = fopen(LUAAI_INIT_SCRIPT, "rb");
+	FILE *f = fopen(path, "rb");
 	if (!f) {
 		return;
 	}
 	fclose(f);
 
-	lua_pushcfunction(L, luaai_load_init_p);
+	lua_pushcfunction(L, luaai_load_file_p);
+	lua_pushlightuserdata(L, (void *)path);
 
-	if (luaai_pcall_budget(L, 0, 0, LUAAI_INIT_INSTRUCTION_BUDGET) != LUA_OK) {
-		sysLogPrintf(LOG_ERROR, "luaai: error loading %s: %s", LUAAI_INIT_SCRIPT, luaai_errstr(L, -1));
+	if (luaai_pcall_budget(L, 1, 0, LUAAI_INIT_INSTRUCTION_BUDGET) != LUA_OK) {
+		sysLogPrintf(LOG_ERROR, "luaai: error loading %s: %s", path, luaai_errstr(L, -1));
 		lua_pop(L, 1);
 	} else {
-		sysLogPrintf(LOG_NOTE, "luaai: loaded %s", LUAAI_INIT_SCRIPT);
+		sysLogPrintf(LOG_NOTE, "luaai: loaded %s", path);
+	}
+}
+
+static void luaai_load_external_scripts(lua_State *L)
+{
+	/* Best-effort: if a scripts/init.lua exists in the working dir, run it. It
+	 * may require/dofile additional files and call pd.register_ailist. The load
+	 * runs protected too, because luaL_loadfilex allocates before it gets to
+	 * its own protected parse. */
+	char setup[48];
+	static char path[80];
+
+	luaai_run_script(L, LUAAI_INIT_SCRIPT);
+
+	/* Then the stage's own: scripts/<setup>.lua, named for the setup file the
+	 * stage loads (scripts/setuppete.lua on Chicago, scripts/mp_setuppete.lua
+	 * on its Combat Simulator setup). It runs after init.lua, in the same
+	 * state, so it sees whatever init.lua defined; a stage with no such file
+	 * runs nothing. */
+	if (chraiLuaGetSetupName(setup, sizeof(setup))) {
+		snprintf(path, sizeof(path), LUAAI_SCRIPT_DIR "/%s.lua", setup);
+		luaai_run_script(L, path);
 	}
 }
 

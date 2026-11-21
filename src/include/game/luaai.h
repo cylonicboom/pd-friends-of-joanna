@@ -116,6 +116,17 @@ s32 chraiLuaGetListId(void *list);
 s32 chraiLuaGetStageNum(void);
 
 /**
+ * The name of the setup file this stage loads, without the rom's U..Z
+ * wrapper: "setuppete" for Chicago in solo and team missions, "mp_setuppete"
+ * in the Combat Simulator. This is what a stage's own script is named for,
+ * because it is what the script's chr and pad numbers belong to; a stage
+ * name will not do (a third of the stage table has none, and one stage has
+ * two setups). Returns 0 and an empty string when the stage has no setup
+ * (title, menus, credits) or the name is not safe to put in a path.
+ */
+s32 chraiLuaGetSetupName(char *dst, s32 len);
+
+/**
  * Non-zero when Lua ailist overrides may be applied. Returns false on a net
  * client so that AI stays server-authoritative: clients always run the
  * deterministic transpiled chunk regardless of any locally-registered
@@ -162,6 +173,12 @@ void luaaiConsoleCommand(const char *args);
 
 /** Per-frame tick (ensure state, age overlays). Call once per frame. */
 void luaTick(void);
+
+/* End of lvReset: the stage is loaded, its props are made and its players
+ * are set up, and nothing has ticked or drawn. Builds the Lua state now
+ * rather than on the first frame (so init.lua and the stage's own script
+ * run here) and fires "stageready". */
+void luaStageReady(void);
 
 /** Render the 2D scripting overlays. Call once per frame in the 2D pass. */
 Gfx *luaHudRender(Gfx *gdl);

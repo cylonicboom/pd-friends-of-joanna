@@ -28,6 +28,9 @@
 #include "game/weather.h"
 #include "lib/collision.h"
 #include "lib/music.h"
+#include <string.h>
+#include "romdata.h"
+#include "mod.h"
 #include "lib/rng.h"
 #include "lib/snd.h"
 #include "luaai_api_internal.h"
@@ -906,4 +909,59 @@ void chraiLuaRoomHighlightReset(void)
 		g_ChaosRoomHlSaved[i] = 0;
 	}
 	g_ChaosRoomHlOn = 0;
+}
+
+/* The setup file lvReset is loading for this stage, by name. The choice of
+ * file is setupLoadFiles' own (setup.c): the mp setup in the Combat
+ * Simulator, the solo one otherwise. A mod's file id carries its owner, and
+ * the name comes from that mod's slot. */
+s32 chraiLuaGetSetupName(char *dst, s32 len)
+{
+	const char *name;
+	s32 filenum;
+	s32 n;
+
+	if (!dst || len <= 0) {
+		return 0;
+	}
+	dst[0] = '\0';
+
+	if (g_Vars.stagenum >= STAGE_TITLE || g_StageIndex < 0) {
+		return 0;
+	}
+
+	filenum = g_Vars.normmplayerisrunning
+		? g_Stages[g_StageIndex].mpsetupfileid
+		: g_Stages[g_StageIndex].setupfileid;
+
+	if (MOD_FILEID_IS_TAGGED(filenum)) {
+		name = romdataFileGetSlotName((filenum >> MOD_FILEID_SHIFT) & MOD_FILEID_MOD_MASK, MOD_FILEID_RAW(filenum));
+	} else {
+		name = romdataFileGetName(filenum);
+	}
+	if (!name || !name[0]) {
+		return 0;
+	}
+
+	/* UsetuppeteZ -> setuppete */
+	n = (s32)strlen(name);
+	if (n > 2 && name[0] == 'U' && name[n - 1] == 'Z') {
+		name++;
+		n -= 2;
+	}
+	if (n >= len) {
+		return 0;
+	}
+
+	/* it becomes part of a path: letters, digits, _ and - only */
+	for (s32 i = 0; i < n; i++) {
+		const char c = name[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+			return 0;
+		}
+	}
+
+	memcpy(dst, name, n);
+	dst[n] = '\0';
+	return 1;
 }
