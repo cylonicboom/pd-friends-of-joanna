@@ -1099,6 +1099,24 @@ void imguiSkinMatchDrawPanel(struct chrdata *chr)
 				if (ImGui::SliderFloat("nudge dark L", &head->nudgedark, -20.0f, 20.0f, "%.0f")) skinmatchHeadRemeasure(head);
 				ImGui::SetNextItemWidth(140.0f);
 				if (ImGui::SliderFloat("nudge light L", &head->nudgelight, -20.0f, 20.0f, "%.0f")) skinmatchHeadRemeasure(head);
+				// tone: 0 remaps the body's shading range onto the tags' range,
+				// 1 keeps the body's shading and moves only its tone
+				if (head->ready) {
+					skinSwatch("tone", head->mid);
+				}
+				bool pinned = head->tone >= 0.0f;
+				if (ImGui::Checkbox("pin tone for this head", &pinned)) {
+					head->tone = pinned ? skinmatchHeadTone(head) : -1.0f;
+				}
+				if (pinned) {
+					ImGui::SetNextItemWidth(140.0f);
+					ImGui::SliderFloat("tone", &head->tone, 0.0f, 1.0f, "%.2f");
+				} else if (head->ready) {
+					ImGui::TextDisabled("tone %.2f, %s", skinmatchHeadTone(head),
+						g_SkinMatchTone >= 0 ? "from Video.SkinMatchTone" : "automatic from how dark the head is");
+				}
+				ImGui::SetNextItemWidth(140.0f);
+				ImGui::SliderInt("tone for unpinned heads, percent (-1 automatic)", &g_SkinMatchTone, -1, 100);
 				ImGui::TextDisabled("descriptor is re-sampled from the loaded head texture at these\npoints on every load; nudges are saved as offsets");
 			}
 		}
