@@ -220,12 +220,44 @@ static const struct netconpage s_conPages[] = {
 		"empty hand), a the rounds loaded, c the clip, `-` where pd does not track\n"
 		"them. health and shield are per mille. An anti sees the antis; anyone\n"
 		"else sees the operative, the coops and the buddies. Never paged." },
-	{ "teleport", "move your own player to an anchor",
-		"teleport <anchor>",
+	{ "teleport", "move a player to an anchor",
+		"teleport <anchor>\n"
+		"teleport player <n> <anchor>\n"
+		"teleport players <anchor>",
 		"anchor: pad <n> | chr <n> | room <n> | pos <x> <y> <z>. Numbers take 0x\n"
-		"or decimal. A chr anchor lands near the chr; a room is its centre.\n"
-		"Moves the issuer's own player and no one else's. Typed on a client the\n"
-		"line is sent to the host and answered from there." },
+		"or decimal; a pos must be finite. A chr anchor lands beside the chr; a\n"
+		"room is its centre. Alone, moves the issuer's own player.\n"
+		"Nobody lands inside anybody: a taken spot means the nearest clear one\n"
+		"around it, and none clear means `teleport: no clear spot for player <n>\n"
+		"at <anchor>` and that player stays. A spectating player is a camera and\n"
+		"goes to the point itself.\n"
+		"Replies `teleported player <n> to (<x>, <y>, <z>) room <r>`. Typed on a\n"
+		"client the line is sent to the host and answered from there." },
+	{ "teleport player", "move one named player to an anchor",
+		"teleport player <n> <anchor>",
+		"n is the seat, 0 up. The host's own call: from the terminal or the\n"
+		"host's chat line only, never a client's line or the intercom's, which\n"
+		"get `teleport: moving someone else is the host's own call`.\n"
+		"An empty seat: `teleport: no player <n>`. A player named as their own\n"
+		"chr anchor: `teleport: player <n> is the anchor, stays`." },
+	{ "teleport players", "move every seated player to an anchor",
+		"teleport players <anchor>",
+		"The host's own call, like teleport player. Seats are moved in order,\n"
+		"each seeing where the last one landed, so they fan out around the\n"
+		"anchor; empty seats are skipped without a word. One line per player,\n"
+		"then `teleport: <moved> of <seated> players moved` if anyone had no\n"
+		"clear spot. Those players stay where they were." },
+	{ "place", "put a chr at an anchor now, no walking",
+		"place <chr> <anchor>",
+		"anchor: pad <n> | chr <n> | room <n> | pos <x> <y> <z>.\n"
+		"order ... goto walks a chr there; this puts it there. It lands on the\n"
+		"anchor, or the nearest clear spot around it, or beside a chr anchor,\n"
+		"and keeps facing the way it faced. Its ailist or its orders carry on\n"
+		"from the new spot.\n"
+		"Replies `placed chr <n> at (<x>, <y>, <z>) room <r>`, or `place: no\n"
+		"clear spot for chr <n> at <anchor>` and the chr stays. A player is not\n"
+		"placed (teleport player <n> moves one), nor is a dead chr.\n"
+		"Root only. On a client: `place: the host runs the chrs`." },
 	{ "order", "queue steps for a chr in place of its ailist",
 		"order <chr>\n"
 		"order <chr> goto <anchor>\n"
