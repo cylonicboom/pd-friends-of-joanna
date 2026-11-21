@@ -18,7 +18,8 @@ enum MipmapFilteringMode { MIPMAP_DISABLED, MIPMAP_NEAREST, MIPMAP_LINEAR };
 // Skin match (SHADER_OPT_SKINMATCH): everything the fragment shader needs for
 // one bracket of body draws. Filled by gfx_pc from port/src/skinmatch.c, in
 // Oklab (body/head: dark xyz then light xyz) and linear RGB (gain/off, four
-// garment layers). mask_texture_id is the companion R=skin G=layer texture.
+// garment layers). skinmatchResolve fills body..mid as one run of
+// SKINMATCH_RESOLVE_FLOATS floats, so the order and sizes here are its layout. mask_texture_id is the companion R=skin G=layer texture.
 struct SkinMatchUniforms {
     uint32_t mask_texture_id;
     uint32_t cms, cmt;
@@ -26,7 +27,8 @@ struct SkinMatchUniforms {
     float head[6];
     float gain[12];
     float off[12];
-    float params[2]; // strength, detail
+    float params[3]; // strength, detail, tone
+    float mid[6];    // Oklab tone of the body, then of the head
 };
 
 struct GfxRenderingAPI {
