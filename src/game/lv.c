@@ -638,6 +638,12 @@ void lvReset(s32 stagenum)
 	schedResetArtifacts();
 	lvSetPaused(0);
 
+#ifndef PLATFORM_N64
+	// The stage is loaded and set up and nothing has ticked: scripts get
+	// their state and a "stageready" now, not on the first frame.
+	luaStageReady();
+#endif
+
 #if PIRACYCHECKS
 	{
 		u32 checksum = 0;

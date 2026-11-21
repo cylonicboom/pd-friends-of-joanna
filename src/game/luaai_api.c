@@ -10,6 +10,8 @@
  *                                  | "roomenter" | "missioncomplete" | "firingrange"
  *                                  | "weaponfound" | "weaponpickup" | "objective"
  *                                  | "cheatunlock" | "challengecomplete"
+ *                                  | "stageready" | "cutscenestart" | "cutsceneend"
+ *                                  | "control"
  *   pd.draw_box(x,y,w,h,color[,secs])
  *   pd.draw_text(x,y,text,color[,secs])
  *   pd.each_chr(fn)             -- fn(chrnum, ailistid, aioffset, alertness, islua)
@@ -106,6 +108,23 @@ static s32 g_LuaXrayCount = 0;
 /* Last-seen room of player 0, for synthesising the "roomenter" event in luaTick
  * (there is no single engine call site for it). -0x7fffffff = "unknown yet". */
 static s32 g_LuaLastPlayerRoom = -0x7fffffff;
+
+/* The stage's tick mode as luaTick last saw it, for "cutscenestart",
+ * "cutsceneend" and "control". -1: not looked yet this stage. */
+static s32 g_LuaLastTickMode = -1;
+static s32 g_LuaNormalTicks = 0;   /* frames in a row the players have had the stage */
+static s32 g_LuaNormalSince60 = 0; /* lvframe60 when that run of frames began */
+static s32 g_LuaInControl = 0;     /* "control" has fired for this stretch */
+static s32 g_LuaControlCount = 0;  /* times "control" has fired this stage */
+
+/* How long the stage must have been the players' before "control" fires:
+ * this many frames in a row and this many 60ths. A mission ticks as plain
+ * gameplay before its setup's intro list takes the camera away - Defection
+ * for two frames and 9/60 s on a slow machine, so more frames on a fast
+ * one - and that is not control. Both, because either alone is a guess
+ * about frame rate. */
+#define LUA_CONTROL_TICKS 4
+#define LUA_CONTROL_60THS 30
 
 /* registry table: event name -> array of handler functions */
 static const char *const KEY_EVENTS = "luaai.events";
@@ -1374,6 +1393,10 @@ void luaApiResetFrame(void)
 	g_LuaOverlayCount = 0;
 	g_LuaXrayCount = 0;
 	g_LuaLastPlayerRoom = -0x7fffffff; /* re-baseline room tracking on reset */
+	g_LuaLastTickMode = -1;
+	g_LuaNormalTicks = 0;
+	g_LuaInControl = 0;
+	g_LuaControlCount = 0;
 	luaApiResetFx();
 	luaApiResetMenus();
 	luaDirectorRebuild(); /* drop stale entries from the menu items array */
@@ -1544,6 +1567,76 @@ void luaEmitChallengeComplete(s32 challengeindex, s32 numplayers)
 }
 
 /* ------------------------------------------------------------------------- *
+ * Stage load events
+ * ------------------------------------------------------------------------- */
+
+/* "stageready" (stagenum): lvReset has finished. The setup is loaded, the
+ * props exist, the players are set up; nothing has ticked or drawn. The
+ * state is built here rather than on the first frame, so init.lua and the
+ * stage's own script have run and their handlers hear this. */
+void luaStageReady(void)
+{
+	lua_Integer a[1];
+
+	if (!g_LuaAiEnabled || luaaiIsSuspended()) {
+		return;
+	}
+	if (!luaaiEnsureState()) {
+		return;
+	}
+
+	a[0] = chraiLuaGetStageNum();
+	luaEventDispatchInts("stageready", 1, a);
+}
+
+/* "cutscenestart" / "cutsceneend": the stage went into or came out of a
+ * cutscene (the intro, the outro, one in the middle - all the same).
+ * "control" (first): the players have the stage, at the start if there is
+ * no intro and after every cutscene; first is 1 the first time in a stage.
+ *
+ * Watched from the frame loop rather than hooked: the mode changes in a
+ * dozen places in player.c and one read a frame sees them all. */
+static void luaStageWatchTickMode(void)
+{
+	const s32 mode = (g_Vars.stagenum < STAGE_TITLE) ? (s32)g_Vars.tickmode : -1;
+	lua_Integer a[1];
+
+	if (mode < 0) {
+		g_LuaLastTickMode = -1;
+		g_LuaNormalTicks = 0;
+		g_LuaInControl = 0;
+		return;
+	}
+
+	if (mode == TICKMODE_CUTSCENE && g_LuaLastTickMode != TICKMODE_CUTSCENE) {
+		luaEventDispatchInts("cutscenestart", 0, NULL);
+	} else if (mode != TICKMODE_CUTSCENE && g_LuaLastTickMode == TICKMODE_CUTSCENE) {
+		luaEventDispatchInts("cutsceneend", 0, NULL);
+	}
+	g_LuaLastTickMode = mode;
+
+	if (mode != TICKMODE_NORMAL) {
+		g_LuaNormalTicks = 0;
+		g_LuaInControl = 0;
+		return;
+	}
+
+	if (g_LuaNormalTicks == 0) {
+		g_LuaNormalSince60 = g_Vars.lvframe60;
+	}
+	if (g_LuaNormalTicks < LUA_CONTROL_TICKS) {
+		g_LuaNormalTicks++;
+	}
+	if (!g_LuaInControl && g_LuaNormalTicks >= LUA_CONTROL_TICKS
+			&& g_Vars.lvframe60 - g_LuaNormalSince60 >= LUA_CONTROL_60THS) {
+		g_LuaInControl = 1;
+		a[0] = g_LuaControlCount == 0;
+		g_LuaControlCount++;
+		luaEventDispatchInts("control", 1, a);
+	}
+}
+
+/* ------------------------------------------------------------------------- *
  * Per-frame tick + render (called from the port frame loop)
  * ------------------------------------------------------------------------- */
 
@@ -1563,6 +1656,8 @@ void luaTick(void)
 	/* Per-frame "tick" event -- fires everywhere (menus/loading too), unlike
 	 * "draw" which only fires while the HUD renders. */
 	luaEventDispatchInts("tick", 0, NULL);
+
+	luaStageWatchTickMode();
 
 	/* Synthesise the "roomenter" event by watching player 0's room each frame
 	 * (there is no single engine call site that means "player changed room").
