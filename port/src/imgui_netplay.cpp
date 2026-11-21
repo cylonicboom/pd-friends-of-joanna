@@ -15,7 +15,11 @@
 //  - the stage list is the Team Missions menu's, gated by the host's save
 //  - Start only when every seated client has a role
 //  - the mission's end returns everyone to this lobby, still connected
-//  - direct address joins; no browser, no master
+//  - direct address joins; no master
+//
+// And (Catherine, 2026-11-21): a Servers tab. It draws whatever is in the
+// servers file (net/netservers.h) - fojo-helper writes it, pd only reads
+// it. Refresh re-reads the file; nothing here fetches anything.
 //  - the window shows the server's mods and yours, side by side
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +36,7 @@ extern "C" {
 #include "net/net.h"
 #include "net/netmsg.h"
 #include "net/netmods.h"
+#include "net/netservers.h"
 }
 // types.h defines bool as s32 for the C side; ImGui wants the real thing
 #undef bool
@@ -315,6 +320,101 @@ static void imguiNetplayDrawLastSession(void)
 
 /* ------------------------------------------------------------ not joined --- */
 
+// join s_joinAddr with s_joinPassword; the Join tab and a Servers row both end here
+static void imguiNetplayJoin(void)
+{
+	strncpy(g_NetJoinPassword, s_joinPassword, NET_MAX_PASSWORD - 1);
+	g_NetJoinPassword[NET_MAX_PASSWORD - 1] = '\0';
+	netChatLogClear();
+	if (netStartClient(s_joinAddr) != 0) {
+		netChatLogPush("could not start the join - bad address?");
+	}
+}
+
+// The servers file as a table. A row whose server says it runs another
+// protocol is greyed and cannot be joined; one that does not say is let
+// through, and the handshake has the last word either way.
+static void imguiNetplayDrawServers(void)
+{
+	netServersPoll();
+
+	const s32 count = netServersCount();
+	const char *err = netServersError();
+
+	if (ImGui::Button("Refresh")) {
+		netServersReload();
+	}
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Reads the file again. It is also re-read by itself when it changes.");
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled("%s", netServersPath());
+
+	if (err[0]) {
+		// with rows still showing, they are the last list that read cleanly
+		ImGui::TextColored(count ? kModWarn : kModBad, count ? "Showing the last good list. The file: %s." : "No list: %s.", err);
+	}
+	if (!count) {
+		if (!err[0]) {
+			ImGui::TextDisabled("The list is empty.");
+		}
+		ImGui::TextDisabled("fojo-helper writes this file: fojo-helper servers --url <a servers.json> --out <the path above>");
+		return;
+	}
+
+	ImGui::SetNextItemWidth(200.0f);
+	ImGui::InputText("Password", s_joinPassword, sizeof(s_joinPassword), ImGuiInputTextFlags_Password);
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Sent to the server you join. Leave empty for an open one.");
+	}
+
+	if (ImGui::BeginTable("##netservers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+		ImGui::TableSetupColumn("Server", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableSetupColumn("Captain", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableHeadersRow();
+		for (s32 i = 0; i < count; i++) {
+			const struct netserverentry *e = netServersGet(i);
+			char addr[NET_MAX_ADDR + 1];
+			netServersAddr(e, addr, sizeof(addr));
+			const bool wrongproto = e->proto && e->proto != NET_PROTOCOL_VER;
+
+			ImGui::PushID(i);
+			ImGui::TableNextRow();
+			// said on the name and on the button, the two places a hand goes
+			const auto whynot = [&]() {
+				if (wrongproto && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+					ImGui::SetTooltip("Runs protocol %u; this build speaks %d. Mixed versions cannot join.", e->proto, NET_PROTOCOL_VER);
+				}
+			};
+			ImGui::BeginDisabled(wrongproto);
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(e->name);
+			whynot();
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(addr);
+			ImGui::TableNextColumn();
+			if (e->captain[0]) {
+				ImGui::TextUnformatted(e->captain);
+			} else if (e->standing) {
+				ImGui::TextDisabled("%d standing", (int)e->standing);
+			} else {
+				ImGui::TextDisabled("-");
+			}
+			ImGui::TableNextColumn();
+			if (ImGui::SmallButton("Join")) {
+				snprintf(s_joinAddr, sizeof(s_joinAddr), "%s", addr);
+				imguiNetplayJoin();
+			}
+			whynot();
+			ImGui::EndDisabled();
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+}
+
 static void imguiNetplayDrawOffline(void)
 {
 	if (!imguiNetplayInHub()) {
@@ -361,14 +461,13 @@ static void imguiNetplayDrawOffline(void)
 			ImGui::InputText("Password", s_joinPassword, sizeof(s_joinPassword), ImGuiInputTextFlags_Password);
 			go = ImGui::Button("Join") || go;
 			if (go && s_joinAddr[0]) {
-				strncpy(g_NetJoinPassword, s_joinPassword, NET_MAX_PASSWORD - 1);
-				g_NetJoinPassword[NET_MAX_PASSWORD - 1] = '\0';
-				netChatLogClear();
-				if (netStartClient(s_joinAddr) != 0) {
-					netChatLogPush("could not start the join - bad address?");
-				}
+				imguiNetplayJoin();
 			}
 			imguiNetplayDrawMods();
+			ImGui::EndTabItem();
+		}
+		if (ImGui::BeginTabItem("Servers")) {
+			imguiNetplayDrawServers();
 			ImGui::EndTabItem();
 		}
 		ImGui::EndTabBar();
