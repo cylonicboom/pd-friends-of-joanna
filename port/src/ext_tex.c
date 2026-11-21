@@ -1231,13 +1231,18 @@ static void extTexScanDir(const char *dirPath, s32 *maxModels)
 				// the tagged id from wt/anymod; when that lands this argument
 				// becomes MOD_FILEID_MOD(fileId) and it is the only line that
 				// has to change.
-				struct ModelTextures *modelTex = &modelTextures[numModels++];
-				readModelTextures(filepath, fileNum, (s8)g_ExtTexCurrentModIndex, NULL, modelTex);
-
-				if (numModels > *maxModels) {
+				// Grow before taking the slot. This used to grow after, on
+				// numModels > max, so the model that filled the array went in
+				// and the NEXT one was written one past the end before the
+				// array doubled. Nothing shipped more than 16 model
+				// directories until the skin match sidecars did.
+				if (numModels >= *maxModels) {
 					*maxModels *= 2;
 					modelTextures = sysMemRealloc(modelTextures, *maxModels * sizeof(struct ModelTextures));
 				}
+
+				struct ModelTextures *modelTex = &modelTextures[numModels++];
+				readModelTextures(filepath, fileNum, (s8)g_ExtTexCurrentModIndex, NULL, modelTex);
 			} else if (s == 'f') {
 				sysLogPrintf(LOG_NOTE, "extTexScanDir: font dir '%s'", name);
 				readFontTextures(filepath, name);

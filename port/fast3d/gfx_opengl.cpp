@@ -41,6 +41,7 @@ struct ShaderProgram {
     GLint skin_gain_location;
     GLint skin_off_location;
     GLint skin_params_location;
+    GLint skin_mid_location;
 };
 
 struct Framebuffer {
@@ -395,7 +396,8 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
         append_line(fs_buf, &fs_len, "uniform vec3 uSkinHead[2];");
         append_line(fs_buf, &fs_len, "uniform vec3 uSkinGain[4];");
         append_line(fs_buf, &fs_len, "uniform vec3 uSkinOff[4];");
-        append_line(fs_buf, &fs_len, "uniform vec2 uSkinParams;"); // x strength, y detail
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinParams;"); // x strength, y detail, z tone
+        append_line(fs_buf, &fs_len, "uniform vec3 uSkinMid[2];"); // Oklab tone of the body, of the head
         // The mask is stored nearest (G is a layer id and must not blend), so
         // the skin weight in R is filtered by hand: four fetches at texel
         // centres, bilinear on .r, .g from the nearest. Edges feather over a
@@ -443,7 +445,25 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
         append_line(fs_buf, &fs_len, "    float t = clamp((lab.x - uSkinBody[0].x) / span, -0.25, 1.25);");
         append_line(fs_buf, &fs_len, "    vec3 bl = mix(uSkinBody[0], uSkinBody[1], t);");
         append_line(fs_buf, &fs_len, "    vec3 hl = mix(uSkinHead[0], uSkinHead[1], t);");
-        append_line(fs_buf, &fs_len, "    vec3 nl = skinOklabToLin(hl + (lab - bl) * uSkinParams.y);"); // detail: how much of the texel's own deviation survives
+        append_line(fs_buf, &fs_len, "    vec3 ol = hl + (lab - bl) * uSkinParams.y;"); // detail: how much of the texel's own deviation survives
+        // tone transfer (see skinmatch.h; mirrored by tools/skinmatch/sim.py
+        // shade()): the body keeps its shading, only its tone moves
+        append_line(fs_buf, &fs_len, "    if (uSkinParams.z > 0.0) {");
+        append_line(fs_buf, &fs_len, "        float Lb = max(uSkinMid[0].x, 0.001);");
+        append_line(fs_buf, &fs_len, "        float Lh = clamp(uSkinMid[1].x, 0.001, 0.999);");
+        append_line(fs_buf, &fs_len, "        float k = lab.x / Lb;");
+        append_line(fs_buf, &fs_len, "        float Lt = k <= 1.0 ? Lh * k : Lh + (1.0 - Lh) * (1.0 - exp(-(k - 1.0) * Lh / (1.0 - Lh)));"); // highlights roll off toward white
+        append_line(fs_buf, &fs_len, "        float cb = max(length(uSkinMid[0].yz), 0.005);");
+        append_line(fs_buf, &fs_len, "        float ct = length(lab.yz);");
+        append_line(fs_buf, &fs_len, "        float rs = pow(clamp((ct / max(lab.x, 0.001)) / (cb / Lb), 0.25, 2.5), uSkinParams.y);"); // the texel's saturation against the body's
+        append_line(fs_buf, &fs_len, "        float ang = 0.0;");
+        append_line(fs_buf, &fs_len, "        if (ct > 0.005) ang = atan(uSkinMid[0].y * lab.z - uSkinMid[0].z * lab.y, uSkinMid[0].y * lab.y + uSkinMid[0].z * lab.z) * uSkinParams.y;"); // and its hue against the body's
+        append_line(fs_buf, &fs_len, "        float ca = cos(ang), sa = sin(ang);");
+        append_line(fs_buf, &fs_len, "        float sc = (Lt / Lh) * rs;");
+        append_line(fs_buf, &fs_len, "        vec3 tl = vec3(Lt, (uSkinMid[1].y * ca - uSkinMid[1].z * sa) * sc, (uSkinMid[1].y * sa + uSkinMid[1].z * ca) * sc);");
+        append_line(fs_buf, &fs_len, "        ol = mix(ol, tl, uSkinParams.z);");
+        append_line(fs_buf, &fs_len, "    }");
+        append_line(fs_buf, &fs_len, "    vec3 nl = skinOklabToLin(ol);");
         append_line(fs_buf, &fs_len, "    if (layer > 0) nl = nl * gain + off;"); // re-garment over the new skin
         append_line(fs_buf, &fs_len, "    return mix(srgb, skinLinToSrgb(nl), w * uSkinParams.x);");
         append_line(fs_buf, &fs_len, "}");
@@ -701,6 +721,7 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
     prg->skin_gain_location = -1;
     prg->skin_off_location = -1;
     prg->skin_params_location = -1;
+    prg->skin_mid_location = -1;
     if (skinmatch) {
         GLint sampler_location = glGetUniformLocation(shader_program, "uSkinMask");
         glUniform1i(sampler_location, 2);
@@ -709,6 +730,7 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
         prg->skin_gain_location = glGetUniformLocation(shader_program, "uSkinGain");
         prg->skin_off_location = glGetUniformLocation(shader_program, "uSkinOff");
         prg->skin_params_location = glGetUniformLocation(shader_program, "uSkinParams");
+        prg->skin_mid_location = glGetUniformLocation(shader_program, "uSkinMid");
     }
 
     gfx_opengl_load_shader(prg);
@@ -793,7 +815,8 @@ static void gfx_opengl_set_skinmatch(const struct SkinMatchUniforms* u) {
     glUniform3fv(prg->skin_head_location, 2, u->head);
     glUniform3fv(prg->skin_gain_location, 4, u->gain);
     glUniform3fv(prg->skin_off_location, 4, u->off);
-    glUniform2fv(prg->skin_params_location, 1, u->params);
+    glUniform3fv(prg->skin_params_location, 1, u->params);
+    glUniform3fv(prg->skin_mid_location, 2, u->mid);
 }
 
 static uint32_t gfx_cm_to_opengl(uint32_t val) {
