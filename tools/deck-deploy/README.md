@@ -24,6 +24,19 @@ Each deploy:
 
 It never launches anything on the Deck.
 
+## deck-push
+
+`deck-push PROFILE [ARCH] [HOST]` is the whole push in one command: it deploys
+`PROFILE`, then writes the launcher and Library entry of every profile that
+rides its install (same `SLUG`, its own `LAUNCH`), so the modlist entries never
+have to be looped by hand. `--no-payload` when the build is already on the
+Deck; `-n` lists the payload and the riders and touches nothing.
+
+```sh
+tools/deck-deploy/deck-push fn-fojo
+tools/deck-deploy/deck-push --no-payload fn-fojo
+```
+
 ## Profiles
 
 The script knows nothing about any one game. A profile in `profiles/` sets
