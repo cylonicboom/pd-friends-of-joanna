@@ -3,6 +3,8 @@
 that has none yet.
 
   gen.py bodies [--write]     masks (<tex>.skin.png) for untagged human bodies
+  gen.py bodies --fill        ... and, on hand-tagged bodies, for skin textures that
+                              have no sidecar yet (existing files are never touched)
   gen.py heads  [--write]     tag points (<tex>.skin.json) for untagged human heads
   gen.py sheets               review sheets of everything generated
   gen.py inventory            what the roster holds and what is tagged
@@ -183,7 +185,27 @@ def cmd_bodies(a):
         if not want_body(e):
             continue
         if hand_tagged(e):
-            report.append((e, "tagged", 0))
+            if not a.fill:
+                report.append((e, "tagged", 0))
+                continue
+            # --fill: a hand-tagged body keeps every file it has; it only GAINS
+            # masks for skin textures that have no sidecar at all. A body
+            # masked on one hand texture out of five matches on that one and
+            # stays its own colour on the other four.
+            masks = body_masks(a.cache, e)
+            d = S.sidecar_dir(e)
+            have = {f[:4] for f in S.existing_sidecars(e)}
+            add = {t: v for t, v in (masks or {}).items() if "%04x" % t not in have}
+            report.append((e, "filled" if add else "tagged", len(add)))
+            if add:
+                n += 1
+                nmask += len(add)
+            if a.write:
+                for texid, (rgb, m) in add.items():
+                    for name, put in (("%04x.skin.png" % texid, lambda p: write_mask(p, m)),
+                                      ("%04x.skin.json" % texid, lambda p: open(p, "w").write(BODY_JSON))):
+                        put(os.path.join(d, name))
+                        record(os.path.join(d, name))
             continue
         masks = body_masks(a.cache, e)
         if masks is None:
@@ -254,6 +276,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["bodies", "heads", "sheets", "inventory"])
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--fill", action="store_true",
+                    help="bodies: also add masks to hand-tagged bodies, only for skin textures with no sidecar")
     ap.add_argument("--cache", default=os.path.expanduser("~/.cache/fojo-skinmatch"))
     ap.add_argument("--pdt", default=None, help="path to docker-caroll's bin/pdt, for the first texture dump")
     ap.add_argument("--out", default=os.path.join(S.REPO, "_skinmatch_review"))
