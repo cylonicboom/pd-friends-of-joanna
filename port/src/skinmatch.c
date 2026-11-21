@@ -21,6 +21,7 @@
 // bracket, and the imgui panel edits the entries in place.
 
 s32 g_SkinMatchEnabled = 1;
+s32 g_SkinMatchTone = -1;
 
 struct skinmatchsidecar {
 	u8 type;
@@ -131,6 +132,7 @@ bool skinmatchHeadEligible(s32 headnum)
 void skinmatchInit(void)
 {
 	configRegisterInt("Video.SkinMatch", &g_SkinMatchEnabled, 0, 1);
+	configRegisterInt("Video.SkinMatchTone", &g_SkinMatchTone, -1, 100);
 }
 
 void skinmatchRegisterSidecar(u8 type, u16 id, s32 texnum, s8 ownerMod, const char *path, s32 kind)
@@ -409,6 +411,12 @@ void skinmatchBodyRemeasure(struct skinmatchbody *body)
 		if (k < 1) k = 1;
 		meanOklab(body, bare, 0, k, body->dark);
 		meanOklab(body, bare, nbare - k, k, body->light);
+
+		// the tone: the middle fifth by L, which no crease or highlight reaches
+		s32 ms = nbare * 2 / 5;
+		s32 me = nbare * 3 / 5;
+		if (me <= ms) me = ms + 1;
+		meanOklab(body, bare, ms, me - ms, body->mid);
 		body->ready = 1;
 	}
 
@@ -461,18 +469,27 @@ void skinmatchHeadRemeasure(struct skinmatchhead *head)
 		return;
 	}
 
-	f32 dark[3], light[3], s[3];
+	f32 dark[3], light[3], mid[3], s[3];
 	s32 i;
 
 	sampleTag(head, &head->tags[0], dark);
 	memcpy(light, dark, sizeof(light));
+	memcpy(mid, dark, sizeof(mid));
 
 	for (i = 1; i < head->ntags; i++) {
 		sampleTag(head, &head->tags[i], s);
 
 		if (s[0] < dark[0]) memcpy(dark, s, sizeof(dark));
 		if (s[0] > light[0]) memcpy(light, s, sizeof(light));
+
+		mid[0] += s[0];
+		mid[1] += s[1];
+		mid[2] += s[2];
 	}
+
+	mid[0] /= head->ntags;
+	mid[1] /= head->ntags;
+	mid[2] /= head->ntags;
 
 	if (head->ntags == 1) {
 		// one tap is the mid tone; give it a span to remap onto
@@ -482,9 +499,13 @@ void skinmatchHeadRemeasure(struct skinmatchhead *head)
 
 	dark[0] += head->nudgedark / 100.0f;
 	light[0] += head->nudgelight / 100.0f;
+	// the tone rides with the nudges: half of each, so nudging both ends the
+	// same way moves it by as much
+	mid[0] += (head->nudgedark + head->nudgelight) / 200.0f;
 
 	memcpy(head->dark, dark, sizeof(dark));
 	memcpy(head->light, light, sizeof(light));
+	memcpy(head->mid, mid, sizeof(mid));
 	head->ready = 1;
 }
 
@@ -549,6 +570,7 @@ static bool loadTagsJson(struct skinmatchhead *head, const char *path)
 
 	head->ntags = 0;
 	head->nudgedark = head->nudgelight = 0;
+	head->tone = -1.0f;
 
 	const char *p = buf;
 	while ((p = strstr(p, "\"x\"")) != NULL && head->ntags < SKINMATCH_MAX_TAGS) {
@@ -579,6 +601,14 @@ static bool loadTagsJson(struct skinmatchhead *head, const char *path)
 				head->nudgelight = strtof(end + 1, NULL);
 			}
 		}
+	}
+
+	// "tone":0.35 pins this head; absent (or negative) leaves it to the
+	// setting and the automatic rule
+	const char *pt = strstr(buf, "\"tone\"");
+	if (pt && strchr(pt, ':')) {
+		f32 tone = strtof(strchr(pt, ':') + 1, NULL);
+		head->tone = tone < 0.0f ? -1.0f : clampf(tone, 0.0f, 1.0f);
 	}
 
 	strncpy(head->path, path, FS_MAXPATH);
@@ -723,7 +753,11 @@ s32 skinmatchHeadSave(struct skinmatchhead *head, const char *dir)
 	for (i = 0; i < head->ntags; i++) {
 		fprintf(fp, "%s{\"x\":%d,\"y\":%d,\"r\":%d}", i ? "," : "", head->tags[i].x, head->tags[i].y, head->tags[i].r);
 	}
-	fprintf(fp, "],\"nudge\":[%g,%g]}\n", head->nudgedark, head->nudgelight);
+	fprintf(fp, "],\"nudge\":[%g,%g]", head->nudgedark, head->nudgelight);
+	if (head->tone >= 0.0f) {
+		fprintf(fp, ",\"tone\":%g", head->tone);
+	}
+	fprintf(fp, "}\n");
 	fclose(fp);
 
 	strncpy(head->path, path, FS_MAXPATH);
@@ -917,6 +951,7 @@ struct skinmatchhead *skinmatchHeadCreateBlank(u16 id, s32 texnum)
 	h->id = id;
 	h->texnum = texnum;
 	h->ownerMod = -1;
+	h->tone = -1.0f;
 	h->pending = 1;
 	return h;
 }
@@ -989,6 +1024,21 @@ void skinmatchOnTexturePixels(u8 type, u16 id, s32 texnum, const u8 *rgba, u32 w
 	}
 }
 
+f32 skinmatchHeadTone(const struct skinmatchhead *head)
+{
+	if (head->tone >= 0.0f) {
+		return head->tone;
+	}
+
+	if (g_SkinMatchTone >= 0) {
+		return g_SkinMatchTone / 100.0f;
+	}
+
+	// automatic: 1 for a dark head, 0 for a pale one, smoothstep between
+	f32 x = clampf((head->mid[0] - SKINMATCH_TONE_AUTO_DARK) / (SKINMATCH_TONE_AUTO_PALE - SKINMATCH_TONE_AUTO_DARK), 0.0f, 1.0f);
+	return 1.0f - x * x * (3.0f - 2.0f * x);
+}
+
 bool skinmatchResolve(const struct skinmatchbody *body, const struct skinmatchhead *head, f32 *out)
 {
 	if (!body || !head || !body->ready || !head->ready || body->denied) {
@@ -1019,6 +1069,9 @@ bool skinmatchResolve(const struct skinmatchbody *body, const struct skinmatchhe
 
 	out[36] = body->strength;
 	out[37] = body->detail;
+	out[38] = skinmatchHeadTone(head);
+	memcpy(out + 39, body->mid, 3 * sizeof(f32));
+	memcpy(out + 42, head->mid, 3 * sizeof(f32));
 
 	return true;
 }

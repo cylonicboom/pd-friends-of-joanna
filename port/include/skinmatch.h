@@ -24,13 +24,38 @@ extern "C" {
  * denylist below (robots, Skedar, Maians - both body and head side), then the
  * presence of a sidecar. Mod-added bodies are eligible by default; a mod that
  * ships a non-human body simply ships no mask for it.
+ *
+ * Two ways of moving a masked texel, blended by `tone` (0-1):
+ *
+ *   range (tone 0): the texel's place between the body's dark and light picks
+ *   the same place between the head's. The head's tags have to span as much
+ *   shading as the body's skin does; where they do not the body flattens, and
+ *   on a dark head what is left is one dark fill.
+ *
+ *   tone (tone 1): the body keeps its own shading and only its tone moves. A
+ *   texel k times as light as the body's tone (mid) comes out k times as light
+ *   as the head's, rolling off toward white above it; chroma is the head's.
+ *
+ * Tone is per head ("tone" in its tags file), else Video.SkinMatchTone, else
+ * automatic from how dark the head is: at or above SKINMATCH_TONE_AUTO_PALE
+ * (Oklab L of the head's tone) it is 0, so a pale head draws exactly as it did
+ * before tone existed; at or below SKINMATCH_TONE_AUTO_DARK it is 1.
+ *
+ * tools/skinmatch/sim.py is a numpy port of the measuring and of the shader;
+ * change them together.
  */
 
 #define SKINMATCH_MAX_LAYERS 4
 #define SKINMATCH_MAX_TAGS 16
-#define SKINMATCH_MAX_BODIES 64
-#define SKINMATCH_MAX_HEADS 64
-#define SKINMATCH_MAX_SIDECARS 512
+// One body entry per masked body TEXTURE in use, one head entry per tagged
+// head, one sidecar per .skin.* file found by the ext_tex scan. The shipped
+// set is about 1100 masks (each with a settings file) and 200 tag files.
+#define SKINMATCH_MAX_BODIES 512
+#define SKINMATCH_MAX_HEADS 256
+#define SKINMATCH_MAX_SIDECARS 4096
+
+#define SKINMATCH_TONE_AUTO_DARK 0.56f
+#define SKINMATCH_TONE_AUTO_PALE 0.70f
 
 #define SKINMATCH_SIDECAR_MASK 0
 #define SKINMATCH_SIDECAR_TAGS 1
@@ -64,6 +89,7 @@ struct skinmatchbody {
 	u8 denied;      // sidecar exists but the body is on the denylist (logged once)
 	f32 dark[3];
 	f32 light[3];
+	f32 mid[3];     // the body's tone: mean Oklab of the middle fifth of its bare skin by L
 	s32 nbare;
 	struct skinmatchgarment garment[SKINMATCH_MAX_LAYERS];
 	f32 nudge[SKINMATCH_MAX_LAYERS]; // opacity delta, percent
@@ -87,6 +113,7 @@ struct skinmatchhead {
 	s32 ntags;
 	f32 nudgedark;   // Oklab L offsets, in percent of L
 	f32 nudgelight;
+	f32 tone;        // 0-1 range remap vs tone transfer; negative = not set, see skinmatchHeadTone
 	u8 ready;
 	u8 pending;
 	u16 width;
@@ -94,10 +121,12 @@ struct skinmatchhead {
 	u8 *rgba;
 	f32 dark[3];
 	f32 light[3];
+	f32 mid[3];      // the head's tone: mean Oklab over all tags, nudged with them
 	char path[FS_MAXPATH + 1];
 };
 
 extern s32 g_SkinMatchEnabled;
+extern s32 g_SkinMatchTone; // Video.SkinMatchTone: -1 automatic, 0-100 percent for every head that sets none
 
 void skinmatchInit(void);
 void skinmatchOnTextureCacheClear(void);
@@ -120,8 +149,12 @@ struct skinmatchhead *skinmatchHeadFor(u16 fileid, bool create);
 struct skinmatchhead *skinmatchHeadForTex(u16 id, s32 texnum);
 bool skinmatchWantsPixels(u8 type, u16 id, s32 texnum);
 void skinmatchOnTexturePixels(u8 type, u16 id, s32 texnum, const u8 *rgba, u32 width, u32 height);
-// Fills body/head/gain/off/params (38 floats: 6 + 6 + 12 + 12 + 2). False
-// when either side is not ready.
+// Fills body/head/gain/off/params/mid (45 floats: 6 + 6 + 12 + 12 + 3 + 6;
+// params is strength, detail, tone; mid is the body's tone then the head's).
+// False when either side is not ready.
+#define SKINMATCH_RESOLVE_FLOATS 45
+// The tone this head draws with: its own, else the setting, else automatic.
+f32 skinmatchHeadTone(const struct skinmatchhead *head);
 bool skinmatchResolve(const struct skinmatchbody *body, const struct skinmatchhead *head, f32 *out);
 
 // Editor side (imgui panel).
