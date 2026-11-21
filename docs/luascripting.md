@@ -54,14 +54,30 @@ fired (`lua ai on: script detected`, `lua ai off: no script`,
 
 ```
 <working directory>/scripts/init.lua
+<working directory>/scripts/<setup>.lua     the stage's own, after init.lua
 ```
 
-`LUAAI_INIT_SCRIPT` in `luaai.c`. One file, CWD-relative, no mod awareness.
+`LUAAI_INIT_SCRIPT` in `luaai.c`. CWD-relative, no mod awareness.
 `init.lua` may `dofile` further files (text-only; see Containment). It runs
-**once per stage**, on the stage's first AI tick, and again after every stage
-load, because the whole Lua state is closed and rebuilt by `luaaiReset` from
-`lvReset`. Nothing a script registers survives a stage change; the script is
-expected to re-register.
+**once per stage**, at the end of the stage's load (`lvReset`; it used to be
+the first frame), and again after every stage load, because the whole Lua
+state is closed and rebuilt by `luaaiReset` from `lvReset`. Nothing a script
+registers survives a stage change; the script is expected to re-register.
+
+**The stage's own script.** After `init.lua`, in the same state, the stage's
+own file runs if it is there: `scripts/<setup>.lua`, named for the setup
+file the stage loads with the rom's `U...Z` taken off. Chicago is
+`scripts/setuppete.lua` in solo and team missions and
+`scripts/mp_setuppete.lua` in the Combat Simulator; `stagetable.txt` at the
+repo root lists every stage's two. It is named for the setup and not the
+stage because that is what a script's chr and pad numbers belong to, 22 of
+the 61 vanilla stage rows have no name, and one stage has two setups. A stage
+with no such file runs nothing and logs nothing. It sees whatever `init.lua`
+defined. A name with anything but letters, digits, `_` and `-` in it is not
+looked for.
+
+The stage's own script does not turn Lua on by itself: "detected" still
+means `init.lua` (an empty one will do), or `--lua-ai`.
 
 ### As a mod asset (ruled, not built)
 
@@ -79,6 +95,46 @@ Until that lands, `luaaiScriptDetected()` and `luaai_load_external_scripts()`
 are the two functions that change; callers, logging and the switch stay.
 `mod.c` has no parser for the block today, so writing it into a modconfig
 does nothing except (once unknown-block skipping lands) get skipped.
+
+## Stage load events
+
+A stage does not come up in one moment, and a script that wires a level up
+needs to say which moment it means. `pd.on(name, fn)`:
+
+| Event | Argument | Fires |
+|---|---|---|
+| `stageready` | stage number | at the end of `lvReset`: the setup is loaded, the props are made, the players are set up. Nothing has ticked or drawn. Once per load |
+| `cutscenestart` | none | the stage goes into a cutscene: the intro, the outro, one in the middle |
+| `cutsceneend` | none | it comes out of one |
+| `control` | `1` the first time in a stage, else `0` | the players have the stage: at the start if there is no intro, and after every cutscene |
+
+`stageready` is the place to set a scene nobody has seen yet. `control` is
+the place for anything the intro would undo, such as moving a player: a
+teleport before the intro is overwritten by it.
+
+```lua
+-- scripts/setuppete.lua
+pd.on("control", function(first)
+	if first == 1 then
+		pd.hud_message("the stage is yours")
+	end
+end)
+```
+
+**`control` waits.** A mission ticks as plain gameplay before its setup's
+intro list takes the camera: Defection for two frames and 9/60 s on the
+Linux VM, Chicago and the Institute not at all. `control` fires only once the
+stage has been the players' for `LUA_CONTROL_TICKS` frames (4) and
+`LUA_CONTROL_60THS` (30) in a row, so it comes half a second after the
+moment itself and never for those frames.
+
+The cutscene events and `control` are read off the tick mode once a frame
+(`luaStageWatchTickMode`, `luaai_api.c`), not hooked where it changes. On the
+title screen and in menus none of the three fire.
+
+Reloading scripts in the middle of a stage (the fojOS button) runs
+`init.lua` and the stage's own script again but does not fire `stageready`
+again: the stage did not load.
 
 ## Level scripting: overriding a list
 
@@ -256,6 +312,13 @@ It ends with `level smoke done N/M`. Headless on the Linux VM it needs
 `xvfb-run` and software GL; a stage takes about 100 s to load and then idles
 in its opening cutscene, so anything gated on `TICKMODE_NORMAL` is out of
 reach there. The stage-cycle check (#8) is a Mac check.
+
+`smoke/stage.lua` is the same for the stage load events and the stage's own
+script: run it as `scripts/init.lua`, put `smoke/stage_setup.lua` beside it
+as `scripts/<setup>.lua`, load a mission, `grep 'stage smoke' <log>`. It ends
+`stage smoke done 10/10` (9/9 and a SKIP line without the second file).
+Measured on Defection (`--boot-stage 0x30`, VM GCC build): 10/10, `control`
+at tick 1378 against the intro ending at 1361.
 
 ## Not built yet
 
