@@ -1,0 +1,4 @@
+# Friends of Joanna (fojo-net) with modlist "port4p+fojo-campaign" - see data/mods/modlists.txt.
+# Shares the fojo-net install; only the launcher and the Library entry are its own.
+. "$(dirname "${BASH_SOURCE[0]}")/fojo-net"
+NAME="Friends of Joanna [port4p+fojo-campaign]"; ARGS="$ARGS --modlist port4p+fojo-campaign"; LAUNCH="launch-port4p+fojo-campaign.sh"

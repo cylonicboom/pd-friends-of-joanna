@@ -1,0 +1,24 @@
+# Friends of Joanna from the fn-fojo worktree (comp/fojo). Same install and Library entries as
+# fojo / fojo-net, which it replaces; the fojo-net.<modlist> launchers ride it with --no-payload.
+# Binary: local/fn-fojo/$ARCH/pd.$ARCH. Data: fn-fojo's basedir/data, whose AIO files/ sequences/
+# textures/ are symlinks into the fojo-net checkout (tar -h follows them), plus the ROMs fn-fojo
+# does not carry - pd.jpn-final.z64 (Mikado) and gex.z64 (GEX cast) - from the fojo-net checkout.
+. "$(dirname "${BASH_SOURCE[0]}")/fojo"
+BIN=$STATE/fn-fojo/${ARCH:-x86_64}/pd.${ARCH:-x86_64}
+BASEDIR=${DECK_BASEDIR:-$(sibling fn-fojo)/basedir}
+ROMSRC=$(sibling fojo-net)/basedir/data
+EXTRA_ROMS="pd.jpn-final.z64 gex.z64"
+payload() {
+  [ -f "$BIN" ] || { echo "no binary at $BIN" >&2; return 1; }
+  local broken r t; broken=$(find -L "$BASEDIR/data" -type l 2>/dev/null | head -5)
+  [ -z "$broken" ] || { printf 'dangling links in %s/data (AIO content would be missing):\n%s\n' "$BASEDIR" "$broken" >&2; return 1; }
+  t=$(mktemp -d); cp "$BIN" "$t/$EXE"; mkdir "$t/data"
+  for r in $EXTRA_ROMS; do
+    [ -f "$BASEDIR/data/$r" ] && continue
+    [ -f "$ROMSRC/$r" ] || { echo "no $r in $BASEDIR/data or $ROMSRC" >&2; rm -rf "$t"; return 1; }
+    ln -s "$ROMSRC/$r" "$t/data/$r"
+  done
+  COPYFILE_DISABLE=1 tar --no-xattrs -chf - -C "$BASEDIR" --exclude='.DS_Store' --exclude='mods.bak' --exclude='_claude_scratch*' --exclude='saves-*' data \
+    -C "$t" "$EXE" $(cd "$t" && ls data/*.z64 2>/dev/null)
+  rm -rf "$t"
+}

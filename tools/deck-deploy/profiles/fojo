@@ -1,0 +1,11 @@
+# Friends of Joanna (pd-fojo). Binary: local/fojo/$ARCH/pd.$ARCH, data: pd-fojo-collab/pd-fojo/basedir/data.
+NAME="Friends of Joanna"; SLUG=friends-of-joanna; ARCHES="x86_64 i686"
+EXE=pd.${ARCH:-x86_64}; ARGS="--portable --log"; COLOR="18,16,22"
+BIN=${DECK_BIN:-$STATE/fojo/${ARCH:-x86_64}/pd.${ARCH:-x86_64}}; BASEDIR=${DECK_BASEDIR:-$(sibling pd-fojo-collab)/pd-fojo/basedir}
+payload() {
+  [ -f "$BIN" ] || { echo "no binary at $BIN" >&2; return 1; }
+  local t; t=$(mktemp -d); cp "$BIN" "$t/$EXE"
+  # -h: follow symlinks (roms may be links on the Mac)
+  COPYFILE_DISABLE=1 tar --no-xattrs -chf - -C "$BASEDIR" --exclude='.DS_Store' --exclude='mods.bak' --exclude='_claude_scratch*' --exclude='saves-*' data -C "$t" "$EXE"
+  rm -rf "$t"
+}

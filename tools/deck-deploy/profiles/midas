@@ -1,0 +1,11 @@
+# Project-Midas (GoldenEye PC port). Install dir is prebuilt in local/midas/$ARCH/:
+# ProjectMidas (RUNPATH $ORIGIN/lib), lib/libSDL2-2.0.so.0, Data/<your ROM>.
+# Do not ship libstdc++/libgcc_s: SteamOS's lib32 copies are newer and Mesa needs them.
+NAME="Project Midas"; SLUG=project-midas; ARCHES="i686 x86_64"
+EXE=ProjectMidas; ARGS=""; COLOR="22,18,10"
+# resolved on the second sourcing, once ARCH is known (no ${PKG:-}: that would keep the first pass's value)
+PKG=${DECK_PKG:-$STATE/midas/${ARCH:-i686}}
+payload() {
+  [ -x "$PKG/$EXE" ] || { echo "no build at $PKG/$EXE" >&2; return 1; }
+  COPYFILE_DISABLE=1 tar --no-xattrs -chf - -C "$PKG" --exclude='libstdc++.so*' --exclude='libgcc_s.so*' --exclude='*.ini' --exclude='*.log' --exclude='eeprom.bin' .
+}

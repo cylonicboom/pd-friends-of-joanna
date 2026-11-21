@@ -1,0 +1,4 @@
+# Friends of Joanna (fojo-net) with modlist "fojo" - see data/mods/modlists.txt.
+# Shares the fojo-net install; only the launcher and the Library entry are its own.
+. "$(dirname "${BASH_SOURCE[0]}")/fojo-net"
+NAME="Friends of Joanna [fojo]"; ARGS="$ARGS --modlist fojo"; LAUNCH="launch-fojo.sh"

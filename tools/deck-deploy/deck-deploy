@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# deck-deploy - push a PC-port build to a Steam Deck as a non-Steam Library app.
+#   deck-deploy [-n] [--no-shortcut] [--no-payload] [--keep-steam] PROFILE [ARCH] [HOST]
+# --no-payload: write only the launcher and shortcut, into an install already on the Deck
+# Steam keeps shortcuts.vdf in memory and writes it back (on a game launch, on exit), so a
+# write made while it runs is lost. The shortcut step stops Steam first (steam -shutdown);
+# game mode starts it again by itself. --keep-steam skips that and warns instead.
+#   deck-deploy --list
+# PROFILE is a file in profiles/ (fojo, fojo-net, midas, ...). The core knows nothing
+# about any one game; a profile sets:
+#   NAME        Library display name stem      ("Project Midas")
+#   SLUG        dir under ~/Games on the Deck  ("project-midas")
+#   ARCHES      arches it supports, first is the default ("i686 x86_64")
+#   EXE         binary filename inside the payload (may use $ARCH)
+#   ARGS        launch arguments baked into launch.sh
+#   COLOR       art background, "r,g,b" (optional)
+#   LAUNCH      launcher script name (optional, default launch.sh); profiles that share an
+#               install (same SLUG) give each launcher its own name, e.g. one per modlist
+#   payload()   writes a tar stream of the install dir contents to stdout
+# Local state lives in $STATE (pd-fojo-collab/tools/deck-deploy/local/, gitignored): .ssh/{id_ed25519,config},
+# grid/ art cache, and per-profile build dirs the profiles read from.
+# Remote layout: ~/Games/$SLUG/$ARCH/{$EXE, launch.sh, ...}. Files a run writes (ini, saves,
+# eeprom, logs) are never in a payload, so a redeploy never overwrites them.
+# Shortcut "$NAME ($ARCH)" -> launch.sh is added or updated in place (shortcuts.vdf is
+# backed up first) with text-only art; Steam must be restarted to see a new entry.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)                    # the checkout this copy lives in (fn-fojo, fojo-net, ...)
+# sibling checkouts: ../<name> beside this one on the Mac, ~/mnt/<name> in a session VM
+sibling() { for d in "$root/../$1" "$HOME/mnt/$1"; do [ -d "$d" ] && { (cd "$d" && pwd); return; }; done; echo "no checkout for $1" >&2; return 1; }
+# State is shared by every checkout and worktree, so it is not kept per copy: it stays where it has
+# always been, pd-fojo-collab/tools/deck-deploy/local, and only falls back to ./local without that checkout.
+STATE=${DECK_STATE:-$(d=$(sibling pd-fojo-collab 2>/dev/null) && [ -d "$d/tools/deck-deploy/local" ] && echo "$d/tools/deck-deploy/local" || echo "$here/local")}
+# local/.ssh/config is the Claude-session key; its paths go through ~/mnt, which only exists in a
+# session VM. Anywhere else (the Mac) plain ssh is used: your ~/.ssh/config, keys and agent.
+if [ -z "${DECK_SSH_CONFIG:-}" ] && [ -d "$HOME/mnt/pd-fojo-collab" ]; then DECK_SSH_CONFIG=$STATE/.ssh/config; fi
+[ -n "${DECK_SSH_CONFIG:-}" ] && [ -f "$DECK_SSH_CONFIG" ] && ssh() { command ssh -F "$DECK_SSH_CONFIG" "$@"; }
+DRY=0 SHORTCUT=1 PAYLOAD=1 KEEPSTEAM=0
+while [ $# -gt 0 ]; do case $1 in
+  -n) DRY=1; shift;; --no-shortcut) SHORTCUT=0; shift;; --no-payload) PAYLOAD=0; shift;; --keep-steam) KEEPSTEAM=1; shift;;
+  --list) for p in "$here"/profiles/*; do (set +e; . "$p" 2>/dev/null; printf '%-34s %-46s %s\n' "$(basename "$p")" "$NAME" "$ARCHES"); done; exit;;
+  -h|--help) sed -n '2,27p' "$0"; exit;; *) break;; esac; done
+PROFILE=${1:?usage: deck-deploy [-n] [--no-shortcut] PROFILE [ARCH] [HOST]  (--list for profiles)}
+pf=$here/profiles/$PROFILE; [ -f "$pf" ] || { echo "no profile $pf" >&2; exit 1; }
+COLOR="20,18,24"; LAUNCH=launch.sh; . "$pf"
+ARCH=${2:-${ARCHES%% *}}
+case " $ARCHES " in *" $ARCH "*) ;; *) echo "$PROFILE has no $ARCH build (has: $ARCHES)" >&2; exit 1;; esac
+. "$pf"                                            # re-source so EXE etc. see $ARCH
+HOST=${3:-${DECK_HOST:-deck@callisto}}
+DEST=Games/$SLUG/$ARCH
+TITLE="$NAME ($ARCH)"
+echo "deploy $PROFILE/$ARCH -> $HOST:~/$DEST  [$TITLE]"
+if [ $DRY = 1 ]; then payload | tar -tvf - | { head -30; echo ...; tail -3; }; exit; fi
+if [ $PAYLOAD = 1 ]; then
+  ssh "$HOST" "mkdir -p ~/$DEST"
+  payload | ssh "$HOST" "tar -C ~/$DEST -xf - && chmod +x ~/$DEST/$EXE"
+else
+  ssh "$HOST" "test -x ~/$DEST/$EXE" || { echo "--no-payload: no install at $HOST:~/$DEST" >&2; exit 1; }
+fi
+LOG=${LAUNCH%.sh}.log; [ "$LAUNCH" = launch.sh ] && LOG=last-run.log
+ssh "$HOST" "cat > ~/$DEST/$LAUNCH && chmod +x ~/$DEST/$LAUNCH" <<LAUNCHER
+#!/bin/sh
+cd "\$(dirname "\$0")"
+exec ./$EXE $ARGS "\$@" > $LOG 2>&1
+LAUNCHER
+ssh "$HOST" "cd ~/$DEST && sha256sum $EXE && du -sh . && ldd ./$EXE | grep 'not found' || true"
+[ $SHORTCUT = 1 ] || exit 0
+# Stop and write in ONE remote command: game mode respawns Steam within a
+# second or two, so wait on the pid we asked to stop, not on 'no steam at all'
+# (a respawn would make that wait forever). SIGTERM after 20s if -shutdown is ignored.
+# A Steam that starts before the write loads the old file
+# and later writes it back over ours.
+STOP=':'
+if [ $KEEPSTEAM = 1 ]; then
+  ssh "$HOST" "pgrep -x steam >/dev/null" && echo "WARNING: Steam is running and will overwrite this shortcut from memory; it is unlikely to stick." >&2
+else
+  STOP='old=$(pgrep -x steam | head -1); if [ -n "$old" ]; then echo "stopping Steam (pid $old) so it cannot overwrite shortcuts.vdf from memory" >&2; steam -shutdown >/dev/null 2>&1 & for i in $(seq 1 90); do kill -0 $old 2>/dev/null || break; [ $i = 40 ] && { echo "steam -shutdown ignored after 20s; sending SIGTERM to $old" >&2; kill -TERM $old 2>/dev/null; }; sleep 0.5; done; kill -0 $old 2>/dev/null && { echo "Steam (pid $old) did not stop: $(ps -o etime=,args= -p $old)" >&2; exit 1; }; new=$(pgrep -x steam | head -1); [ -n "$new" ] && echo "Steam already respawned as pid $new before the write; the entry may not stick" >&2; fi'
+fi
+exe="/home/deck/$DEST/$LAUNCH"
+out=$(ssh "$HOST" "$STOP; python3 - '$TITLE' '$exe' '/home/deck/$DEST'" < "$here/deck-shortcut.py")
+echo "shortcut: $out"
+while read -r uid key appid; do
+  mkdir -p "$STATE/grid"
+  ls "$STATE/grid/$appid"*.png >/dev/null 2>&1 || python3 "$here/deck-art.py" "$STATE/grid" "$appid" "$NAME" "$ARCH" "$COLOR"
+  for f in "$STATE/grid/$appid"*.png; do
+    ssh "$HOST" "mkdir -p ~/.local/share/Steam/userdata/$uid/config/grid && cat > ~/.local/share/Steam/userdata/$uid/config/grid/$(basename "$f")" < "$f"
+  done
+done <<< "$out"
+ssh "$HOST" "pgrep -x steam >/dev/null" && echo "Steam is running again; the entry should be in the Library." || echo "Steam is stopped: in game mode it comes back by itself; in desktop mode start it to see the entry."

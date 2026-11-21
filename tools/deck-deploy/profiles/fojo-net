@@ -1,0 +1,5 @@
+# Friends of Joanna, fojo-net branch. Same install and shortcut as fojo (it replaces it there);
+# binary from local/fojo-net/$ARCH/, data from the fojo-net checkout's basedir.
+. "$(dirname "${BASH_SOURCE[0]}")/fojo"
+BIN=$STATE/fojo-net/${ARCH:-x86_64}/pd.${ARCH:-x86_64}
+BASEDIR=$(sibling fojo-net)/basedir
