@@ -9,6 +9,7 @@ tools/deck-deploy/deck-deploy fojo x86_64
 tools/deck-deploy/deck-deploy -n fojo-net      # dry run: list the payload
 tools/deck-deploy/deck-deploy --no-shortcut midas i686 deck@other-deck
 tools/deck-deploy/deck-deploy --no-payload fojo-net.port4p   # launcher + entry only
+tools/deck-deploy/deck-deploy --art --no-payload fojo-net   # redraw the Library art
 ```
 
 Each deploy:
@@ -55,17 +56,15 @@ to stdout. A new port is one new profile.
 
 ## local/ (gitignored)
 
-State is shared by every checkout and worktree, so it is not kept beside this
-copy: it lives in `pd-fojo-collab/tools/deck-deploy/local/`, where it has
-always been. Without that checkout it falls back to `local/` here.
+State lives in the project: `tools/deck-deploy/local/` in the main checkout
+(the clone), and every worktree of it (`fn-fojo`, `fn-net`, ...) uses that one
+copy. `DECK_STATE=<dir>` points it elsewhere.
 
-- `.ssh/` — a long-lived key and ssh config. Its paths go through
-  `~/mnt/pd-fojo-collab/...`, so any Claude session's shell can use it; authorize
-  `id_ed25519.pub` on the Deck once. It is only used when `~/mnt/pd-fojo-collab`
-  exists (a session VM); on the Mac the script uses plain ssh with your own
-  config, keys and agent. `DECK_SSH_CONFIG=<file>` forces a specific config.
 - per-profile build dirs, and `grid/` art.
-- `DECK_STATE=<dir>` points the whole thing elsewhere.
+- `.ssh/` — only for Claude sessions: a long-lived key their VM uses, so
+  `id_ed25519.pub` is authorized on the Deck once. On the Mac the scripts use
+  plain ssh with your own config, keys and agent. `DECK_SSH_CONFIG=<file>`
+  forces a specific config.
 
 ## Libraries
 

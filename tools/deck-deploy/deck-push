@@ -11,10 +11,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 dd=$here/deck-deploy
-# what a profile expects to find when it is sourced (same as deck-deploy)
-root=$(cd "$here/../.." && pwd)
-sibling() { for d in "$root/../$1" "$HOME/mnt/$1"; do [ -d "$d" ] && { (cd "$d" && pwd); return; }; done; return 1; }
-STATE=${DECK_STATE:-$(d=$(sibling pd-fojo-collab 2>/dev/null) && [ -d "$d/tools/deck-deploy/local" ] && echo "$d/tools/deck-deploy/local" || echo "$here/local")}
+. "$here/lib.sh"                                   # what a profile expects to find when it is sourced
 DRY=0 PAYLOAD=1 PASS=()
 while [ $# -gt 0 ]; do case $1 in
   -n) DRY=1; shift;; --no-payload) PAYLOAD=0; shift;; --keep-steam) PASS+=("$1"); shift;;

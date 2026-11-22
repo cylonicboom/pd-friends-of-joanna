@@ -18,7 +18,7 @@
 #   LAUNCH      launcher script name (optional, default launch.sh); profiles that share an
 #               install (same SLUG) give each launcher its own name, e.g. one per modlist
 #   payload()   writes a tar stream of the install dir contents to stdout
-# Local state lives in $STATE (pd-fojo-collab/tools/deck-deploy/local/, gitignored): .ssh/{id_ed25519,config},
+# Local state lives in $STATE (tools/deck-deploy/local/ in the main checkout, gitignored): .ssh/id_ed25519,
 # grid/ art cache, and per-profile build dirs the profiles read from.
 # Remote layout: ~/Games/$SLUG/$ARCH/{$EXE, launch.sh, ...}. Files a run writes (ini, saves,
 # eeprom, logs) are never in a payload, so a redeploy never overwrites them.
@@ -26,16 +26,7 @@
 # backed up first) with text-only art; Steam must be restarted to see a new entry.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../.." && pwd)                    # the checkout this copy lives in (fn-fojo, fojo-net, ...)
-# sibling checkouts: ../<name> beside this one on the Mac, ~/mnt/<name> in a session VM
-sibling() { for d in "$root/../$1" "$HOME/mnt/$1"; do [ -d "$d" ] && { (cd "$d" && pwd); return; }; done; echo "no checkout for $1" >&2; return 1; }
-# State is shared by every checkout and worktree, so it is not kept per copy: it stays where it has
-# always been, pd-fojo-collab/tools/deck-deploy/local, and only falls back to ./local without that checkout.
-STATE=${DECK_STATE:-$(d=$(sibling pd-fojo-collab 2>/dev/null) && [ -d "$d/tools/deck-deploy/local" ] && echo "$d/tools/deck-deploy/local" || echo "$here/local")}
-# local/.ssh/config is the Claude-session key; its paths go through ~/mnt, which only exists in a
-# session VM. Anywhere else (the Mac) plain ssh is used: your ~/.ssh/config, keys and agent.
-if [ -z "${DECK_SSH_CONFIG:-}" ] && [ -d "$HOME/mnt/pd-fojo-collab" ]; then DECK_SSH_CONFIG=$STATE/.ssh/config; fi
-[ -n "${DECK_SSH_CONFIG:-}" ] && [ -f "$DECK_SSH_CONFIG" ] && ssh() { command ssh -F "$DECK_SSH_CONFIG" "$@"; }
+. "$here/lib.sh"                                   # root, sibling(), $STATE, ssh
 DRY=0 SHORTCUT=1 PAYLOAD=1 KEEPSTEAM=0 ART=0
 while [ $# -gt 0 ]; do case $1 in
   -n) DRY=1; shift;; --no-shortcut) SHORTCUT=0; shift;; --no-payload) PAYLOAD=0; shift;; --keep-steam) KEEPSTEAM=1; shift;; --art) ART=1; shift;;
