@@ -3170,6 +3170,14 @@ struct headorbody {
 	/*0x0c*/ struct modeldef *modeldef;
   /*0x10*/ u32 handfilenum;
   s32 yoffset;
+  // Head fit, modconfig only (see bodyGetHeadOffset): the top of the neck
+  // loop, on a head (rimy) or on a body (collary). These stay at the end:
+  // the vanilla table is initialised by position and leaves them zero, and a
+  // zero has* reads as "this entry carries no number".
+  s16 rimy;
+  s16 collary;
+  u8 hasrimy;
+  u8 hascollary;
 };
 
 struct stagetableentry {

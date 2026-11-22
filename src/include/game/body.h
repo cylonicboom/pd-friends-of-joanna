@@ -28,5 +28,7 @@ extern s32 g_HeadFitDebugHeadnum;
 extern s32 g_HeadFitDebugBodynum;
 extern s32 g_HeadFitDebugOffset;
 extern f32 g_HeadFitDebugScale;
+extern f32 g_HeadFitScaleGeOnPd;
+extern f32 g_HeadFitScalePdOnGe;
 
 #endif

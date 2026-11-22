@@ -707,6 +707,41 @@ static bool headFitDebugMatches(s32 headnum, s32 bodynum)
 		&& bodynum == g_HeadFitDebugBodynum;
 }
 
+/**
+ * Head fit.
+ *
+ * Types 6 and 7 are the GoldenEye families. A GE head is bigger than a PD
+ * one and its neck loop sits somewhere else entirely, so a pair with a GE
+ * entry in it gets a scale on the neck joint (bodyGetHeadScale) and an
+ * offset worked out from where the two neck loops are (bodyGetHeadOffset).
+ * The two are independent: the offset is the same at any scale.
+ *
+ * The pair scales are starting points and are meant to be tuned live.
+ * tools/headfit has the measurements behind the constants.
+ */
+f32 g_HeadFitScaleGeOnPd = 0.92f; // GE head on a PD body
+f32 g_HeadFitScalePdOnGe = 1.09f; // PD head on a GE body
+
+#define HEADFIT_NONE 0x7fff
+
+// The top of the neck loop for each type: where most of its heads (rim) and
+// bodies (collar) have it. An entry's own rimy / collary is read against
+// these. Mr Blonde's body is 30 rather than its measured 69: the vanilla
+// offsets for that type only make sense with the collar at his head's rim.
+// Maian models were not measured.
+static const s16 g_HeadFitRims[8] = { 69, 29, 73, HEADFIT_NONE, 54, 30, 2, -11 };
+static const s16 g_HeadFitCollars[8] = { 69, 29, 73, HEADFIT_NONE, 55, 30, 2, -11 };
+
+static bool headFitIsGe(s32 type)
+{
+	return type == HEADBODYTYPE_GEMALE || type == HEADBODYTYPE_GEFEMALE;
+}
+
+static bool headFitIsPd(s32 type)
+{
+	return !headFitIsGe(type) && type != HEADBODYTYPE_MAIAN;
+}
+
 void bodyHeadBakesReset(void)
 {
 	g_NumHeadBakes = 0;
@@ -757,7 +792,10 @@ static void headBakeRecord(struct modeldef *headmodeldef, s32 headnum, s32 offse
  * both ask here, so anything that scales a head is decided in one place.
  * bodynum is -1 where there is no body, as in the head-only menu preview.
  *
- * Returns 1 when the head entry carries no scale.
+ * That is the head entry's scale, times the pair scale when one of the two
+ * is a GE type and the other a PD type. Maians pair at 1.
+ *
+ * Returns 1 when there is nothing to apply.
  */
 f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
 {
@@ -768,6 +806,25 @@ f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
 
 		if (headscale > 0.0f) {
 			scale = headscale;
+		}
+	}
+
+	// headnum 0 is not a head, and a body with its own head has no pair
+	if (headnum > 0 && headnum < g_NumHeadsAndBodies
+			&& bodynum >= 0 && bodynum < g_NumHeadsAndBodies
+			&& !g_HeadsAndBodies[bodynum].unk00_01) {
+		s32 headtype = g_HeadsAndBodies[headnum].type;
+		s32 bodytype = g_HeadsAndBodies[bodynum].type;
+		f32 pairscale = 1.0f;
+
+		if (headFitIsGe(headtype) && headFitIsPd(bodytype)) {
+			pairscale = g_HeadFitScaleGeOnPd;
+		} else if (headFitIsPd(headtype) && headFitIsGe(bodytype)) {
+			pairscale = g_HeadFitScalePdOnGe;
+		}
+
+		if (pairscale > 0.0f) {
+			scale *= pairscale;
 		}
 	}
 
@@ -929,13 +986,78 @@ static s32 headVanillaOffset(s32 headnum, s32 bodynum)
 }
 
 /**
+ * The offset that puts the top of the head's neck loop level with the top of
+ * the body's, for a pair the vanilla table can't answer on its own: one with
+ * a GE type in it, or with an entry that carries its own rimy / collary.
+ *
+ *     N = F + (RIM[headtype] - rimy) + (collary - COL[bodytype])
+ *
+ * F is the vanilla table's number when both types are PD ones, and
+ * COL[bodytype] - RIM[headtype] when either is GE. An entry without a number
+ * of its own adds nothing for its bracket. The head entry's yoffset goes on
+ * top, as it always has.
+ *
+ * The head scale does not come into it. The body's collar is drawn on the
+ * neck joint too, so whatever scales the head scales the collar with it,
+ * about the same origin, and two loops that are level at one scale are level
+ * at every scale.
+ *
+ * Two GE entries of the same type still go through here: a head on its own
+ * body comes out at 0 because its rimy is that body's collary, and any other
+ * pair needs the difference.
+ */
+static s32 headFitOffset(s32 headnum, s32 bodynum)
+{
+	struct headorbody *head = &g_HeadsAndBodies[headnum];
+	struct headorbody *body = &g_HeadsAndBodies[bodynum];
+	s32 headtype = head->type;
+	s32 bodytype = body->type;
+	s32 rim = g_HeadFitRims[headtype];
+	s32 collar = g_HeadFitCollars[bodytype];
+	s32 offset;
+
+	if (headFitIsGe(headtype) || headFitIsGe(bodytype)) {
+		offset = collar - rim;
+	} else if (headtype == bodytype) {
+		offset = 0;
+	} else {
+		offset = headTypeOffset(headtype, bodytype, 0);
+	}
+
+	if (head->hasrimy && rim != HEADFIT_NONE) {
+		offset += rim - head->rimy;
+	}
+
+	if (body->hascollary && collar != HEADFIT_NONE) {
+		offset += body->collary - collar;
+	}
+
+	return offset + headJpnOffset(headnum, bodynum) + head->yoffset;
+}
+
+/**
  * The y offset this head should carry on this body, in head model units.
  *
  * Reads the tables only; touches no model.
+ *
+ * Two vanilla types with no rimy / collary on either entry get exactly the
+ * vanilla number. So does a GE type against a Maian, which has no constants:
+ * the vanilla table treats 6 and 7 as it always did, as nothing in particular.
  */
 s32 bodyGetHeadOffset(s32 headnum, s32 bodynum)
 {
-	s32 offset = headVanillaOffset(headnum, bodynum);
+	s32 headtype = g_HeadsAndBodies[headnum].type;
+	s32 bodytype = g_HeadsAndBodies[bodynum].type;
+	bool ge = headFitIsGe(headtype) || headFitIsGe(bodytype);
+	bool maian = headtype == HEADBODYTYPE_MAIAN || bodytype == HEADBODYTYPE_MAIAN;
+	bool fields = g_HeadsAndBodies[headnum].hasrimy || g_HeadsAndBodies[bodynum].hascollary;
+	s32 offset;
+
+	if ((ge && !maian) || (!ge && fields)) {
+		offset = headFitOffset(headnum, bodynum);
+	} else {
+		offset = headVanillaOffset(headnum, bodynum);
+	}
 
 	if (headFitDebugMatches(headnum, bodynum)) {
 		offset += g_HeadFitDebugOffset;
@@ -1050,7 +1172,7 @@ void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bod
  * Bring a baked head to the offset its pair asks for now.
  *
  * For when the answer has changed since the head was loaded: an entry's
- * yoffset or scale was edited, or the debug pair moved. Only the difference
+ * yoffset, rimy or collary was edited, or the debug pair moved. Only the difference
  * is applied.
  *
  * Does nothing to a head that bodyCalculateHeadOffset has not seen, or that
