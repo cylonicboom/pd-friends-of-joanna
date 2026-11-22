@@ -1905,7 +1905,8 @@ static void menuHandleJointPositionedForScale(s32 mtxindex, Mtxf *mtx)
 		(void)filenum;
 	}
 	if (hn >= 0 && hn < g_NumHeadsAndBodies) {
-		f32 headscale = g_HeadsAndBodies[hn].scale;
+		// bodynum is -1 in the head-only preview: there is no body to pair with
+		f32 headscale = bodyGetHeadScale(hn, g_CurMenuModelForScale->bodynum);
 		if (headscale > 0.0f && headscale != 1.0f) {
 			mtx00015f04(headscale, mtx);
 		}

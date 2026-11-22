@@ -656,6 +656,30 @@ void body0f02ddbf(void)
 }
 
 /**
+ * The total scale on the neck joint for this head on this body.
+ *
+ * The in-game joint hook (chrHandleJointPositioned) and the menu model hook
+ * both ask here, so anything that scales a head is decided in one place.
+ * bodynum is -1 where there is no body, as in the head-only menu preview.
+ *
+ * Returns 1 when the head entry carries no scale.
+ */
+f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
+{
+	f32 scale = 1.0f;
+
+	if (headnum >= 0 && headnum < g_NumHeadsAndBodies) {
+		f32 headscale = g_HeadsAndBodies[headnum].scale;
+
+		if (headscale > 0.0f) {
+			scale = headscale;
+		}
+	}
+
+	return scale;
+}
+
+/**
  * Tweak the head's Y offset to suit the body.
  *
  * By default, heads and their matching bodies align perfectly and don't need
