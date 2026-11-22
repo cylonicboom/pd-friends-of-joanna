@@ -25,6 +25,20 @@ Each deploy:
 
 It never launches anything on the Deck.
 
+## deck-stage
+
+`deck-stage PROFILE [ARCH] BUILD` puts a build where the profile reads it
+from. `BUILD` is the Linux binary (or its `.gz`) for the PD profiles, the
+install directory for `midas`, and may be `host:path` to fetch it with scp
+first. It refuses anything that is not a Linux ELF of the right width, keeps
+the build it replaces as `.prev`, and prints the sha256 that `deck-deploy`
+prints again from the Deck. `deck-stage --list` shows what is staged.
+
+```sh
+tools/deck-deploy/deck-stage fn-fojo ~/Downloads/pd.x86_64
+tools/deck-deploy/deck-push fn-fojo
+```
+
 ## deck-push
 
 `deck-push PROFILE [ARCH] [HOST]` is the whole push in one command: it deploys
@@ -60,7 +74,7 @@ State lives in the project: `tools/deck-deploy/local/` in the main checkout
 (the clone), and every worktree of it (`fn-fojo`, `fn-net`, ...) uses that one
 copy. `DECK_STATE=<dir>` points it elsewhere.
 
-- per-profile build dirs, and `grid/` art.
+- per-profile build dirs, filled by `deck-stage`, and `grid/` art.
 - `.ssh/` — only for Claude sessions: a long-lived key their VM uses, so
   `id_ed25519.pub` is authorized on the Deck once. On the Mac the scripts use
   plain ssh with your own config, keys and agent. `DECK_SSH_CONFIG=<file>`

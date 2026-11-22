@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# deck-stage - put a build where a profile's payload() reads it from, so deck-deploy can ship it.
+#   deck-stage PROFILE [ARCH] BUILD
+#   deck-stage --list                  what is staged, per profile and arch
+# BUILD is, for a profile that ships one binary (fojo, fojo-net, fn-fojo): the Linux binary,
+# or its .gz. For a profile that ships an install directory (midas): that directory; its files
+# are copied over the staged one, so a ROM already in Data/ stays.
+# BUILD may be remote, as scp spells it (host:path): it is fetched first.
+#   deck-stage fn-fojo ~/Downloads/pd.x86_64
+#   deck-stage fn-fojo buildbox:src/pd/fn-fojo/build/pd.x86_64
+#   deck-stage midas x86_64 ../Project-Midas/build-x86_64
+# A binary is checked to be a Linux ELF of ARCH's width before anything is replaced. The build
+# it replaces is kept once, as <name>.prev. Prints the sha256, which deck-deploy prints again
+# from the Deck after a deploy: the two should match.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
+sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+# sets ARCHES, and for $ARCH: BIN (one binary) or PKG (install dir), as the profile defines them
+load() { BIN= PKG= LAUNCH=launch.sh; ARCH=${2:-}; set +e; . "$here/profiles/$1" 2>/dev/null; [ -n "$ARCH" ] || ARCH=${ARCHES%% *}; . "$here/profiles/$1" 2>/dev/null; set -e; }
+case ${1:-} in
+  -h|--help|'') sed -n '2,14p' "$0"; exit;;
+  --list)
+    for p in "$here"/profiles/*; do
+      (load "$(basename "$p")"; [ "$LAUNCH" = launch.sh ] || exit 0          # riders stage nothing of their own
+       for a in $ARCHES; do (load "$(basename "$p")" "$a"; t=${PKG:+$PKG/$EXE}; t=${t:-$BIN}
+         if [ -f "$t" ]; then printf '%-10s %-7s %s  %s  %s\n' "$(basename "$p")" "$a" "$(sum "$t" | cut -c1-12)" "$(date -r "$t" '+%Y-%m-%d %H:%M')" "${t#$STATE/}"
+         else printf '%-10s %-7s %s\n' "$(basename "$p")" "$a" "nothing staged"; fi); done)
+    done; exit;;
+esac
+PROFILE=$1; [ -f "$here/profiles/$PROFILE" ] || { echo "no profile $here/profiles/$PROFILE" >&2; exit 1; }
+case $# in 2) A=; SRC=$2;; 3) A=$2; SRC=$3;; *) sed -n '2,4p' "$0" >&2; exit 1;; esac
+load "$PROFILE" "$A"
+case " $ARCHES " in *" $ARCH "*) ;; *) echo "$PROFILE has no $ARCH build (has: $ARCHES)" >&2; exit 1;; esac
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+if [ ! -e "$SRC" ] && [ "${SRC#*:}" != "$SRC" ]; then            # host:path
+  echo "fetching $SRC"; scp -q -r "$SRC" "$tmp/"; SRC=$tmp/$(basename "${SRC#*:}")
+fi
+[ -e "$SRC" ] || { echo "no build at $SRC" >&2; exit 1; }
+# is $1 a Linux ELF as wide as $ARCH? (byte 5: 1 = 32-bit, 2 = 64-bit)
+elf() { local want=2 got name=${2:-$1}; case $ARCH in i686|x86) want=1;; esac
+  got=$(od -An -tx1 -N5 "$1" | tr -d ' \n')
+  [ "${got%??}" = 7f454c46 ] || { echo "$name is not a Linux binary (no ELF header) - a Mac or Windows build?" >&2; return 1; }
+  [ "${got#????????}" = "0$want" ] || { echo "$name is not a $ARCH build (wrong word size)" >&2; return 1; }; }
+if [ -n "$PKG" ]; then
+  [ -d "$SRC" ] || { echo "$PROFILE ships an install directory; $SRC is not one" >&2; exit 1; }
+  [ -f "$SRC/$EXE" ] || { echo "no $EXE in $SRC" >&2; exit 1; }
+  elf "$SRC/$EXE"
+  mkdir -p "$PKG"; [ ! -f "$PKG/$EXE" ] || cp -p "$PKG/$EXE" "$PKG/$EXE.prev"
+  cp -R "$SRC/." "$PKG/"; chmod +x "$PKG/$EXE"; t=$PKG/$EXE
+else
+  [ -f "$SRC" ] || { echo "$PROFILE ships one binary; $SRC is not a file" >&2; exit 1; }
+  case $SRC in *.gz) gunzip -c "$SRC" > "$tmp/bin";; *) cp "$SRC" "$tmp/bin";; esac
+  elf "$tmp/bin" "$SRC"
+  mkdir -p "$(dirname "$BIN")"; [ ! -f "$BIN" ] || mv -f "$BIN" "$BIN.prev"
+  mv "$tmp/bin" "$BIN"; chmod +x "$BIN"; t=$BIN
+fi
+echo "staged $PROFILE/$ARCH: ${t#$STATE/}"
+echo "sha256 $(sum "$t")"
+echo "next: $here/deck-push $PROFILE $ARCH"
