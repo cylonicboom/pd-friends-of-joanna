@@ -1069,6 +1069,9 @@ static s32 g_NumHeadBakes = 0;
  * joint scale. The scale shows on the next frame by itself. The offset is
  * baked, so call bodyRebakeHead on each head copy that should move.
  *
+ * bodyHeadFitLatch and the functions after it (game/headfit.h) do all of
+ * that; set these directly only with a reason.
+ *
  * -1 / -1 latches nothing.
  */
 s32 g_HeadFitDebugHeadnum = -1;
@@ -1116,6 +1119,14 @@ static bool headFitIsGe(s32 type)
 static bool headFitIsPd(s32 type)
 {
 	return !headFitIsGe(type) && type != HEADBODYTYPE_MAIAN;
+}
+
+// headnum 0 is not a head, and a body with its own head has no pair
+static bool headFitIsPair(s32 headnum, s32 bodynum)
+{
+	return headnum > 0 && headnum < g_NumHeadsAndBodies
+		&& bodynum >= 0 && bodynum < g_NumHeadsAndBodies
+		&& !g_HeadsAndBodies[bodynum].unk00_01;
 }
 
 void bodyHeadBakesReset(void)
@@ -1172,43 +1183,59 @@ static void headBakeRecord(struct modeldef *headmodeldef, s32 headnum, s32 offse
  * is a GE type and the other a PD type. Maians pair at 1.
  *
  * Returns 1 when there is nothing to apply.
+ *
+ * The three factors are handed back as well, each 1 where it has nothing to
+ * say, for bodyGetHeadFitBreakdown.
  */
-f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
+static f32 headFitScale(s32 headnum, s32 bodynum, f32 *entryscale, f32 *pairscale, f32 *debugscale)
 {
 	f32 scale = 1.0f;
+
+	*entryscale = 1.0f;
+	*pairscale = 1.0f;
+	*debugscale = 1.0f;
 
 	if (headnum >= 0 && headnum < g_NumHeadsAndBodies) {
 		f32 headscale = g_HeadsAndBodies[headnum].scale;
 
 		if (headscale > 0.0f) {
+			*entryscale = headscale;
 			scale = headscale;
 		}
 	}
 
-	// headnum 0 is not a head, and a body with its own head has no pair
-	if (headnum > 0 && headnum < g_NumHeadsAndBodies
-			&& bodynum >= 0 && bodynum < g_NumHeadsAndBodies
-			&& !g_HeadsAndBodies[bodynum].unk00_01) {
+	if (headFitIsPair(headnum, bodynum)) {
 		s32 headtype = g_HeadsAndBodies[headnum].type;
 		s32 bodytype = g_HeadsAndBodies[bodynum].type;
-		f32 pairscale = 1.0f;
+		f32 familyscale = 1.0f;
 
 		if (headFitIsGe(headtype) && headFitIsPd(bodytype)) {
-			pairscale = g_HeadFitScaleGeOnPd;
+			familyscale = g_HeadFitScaleGeOnPd;
 		} else if (headFitIsPd(headtype) && headFitIsGe(bodytype)) {
-			pairscale = g_HeadFitScalePdOnGe;
+			familyscale = g_HeadFitScalePdOnGe;
 		}
 
-		if (pairscale > 0.0f) {
-			scale *= pairscale;
+		if (familyscale > 0.0f) {
+			*pairscale = familyscale;
+			scale *= familyscale;
 		}
 	}
 
 	if (headFitDebugMatches(headnum, bodynum) && g_HeadFitDebugScale > 0.0f) {
+		*debugscale = g_HeadFitDebugScale;
 		scale *= g_HeadFitDebugScale;
 	}
 
 	return scale;
+}
+
+f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
+{
+	f32 entryscale;
+	f32 pairscale;
+	f32 debugscale;
+
+	return headFitScale(headnum, bodynum, &entryscale, &pairscale, &debugscale);
 }
 
 /**
@@ -1382,7 +1409,7 @@ static s32 headVanillaOffset(s32 headnum, s32 bodynum)
  * body comes out at 0 because its rimy is that body's collary, and any other
  * pair needs the difference.
  */
-static s32 headFitOffset(s32 headnum, s32 bodynum)
+static s32 headFitOffset(s32 headnum, s32 bodynum, struct headfitbreakdown *fit)
 {
 	struct headorbody *head = &g_HeadsAndBodies[headnum];
 	struct headorbody *body = &g_HeadsAndBodies[bodynum];
@@ -1390,56 +1417,119 @@ static s32 headFitOffset(s32 headnum, s32 bodynum)
 	s32 bodytype = body->type;
 	s32 rim = g_HeadFitRims[headtype];
 	s32 collar = g_HeadFitCollars[bodytype];
-	s32 offset;
 
 	if (headFitIsGe(headtype) || headFitIsGe(bodytype)) {
-		offset = collar - rim;
+		fit->base = collar - rim;
 	} else if (headtype == bodytype) {
-		offset = 0;
+		fit->base = 0;
 	} else {
-		offset = headTypeOffset(headtype, bodytype, 0);
+		fit->base = headTypeOffset(headtype, bodytype, 0);
 	}
 
 	if (head->hasrimy && rim != HEADFIT_NONE) {
-		offset += rim - head->rimy;
+		fit->rimterm = rim - head->rimy;
 	}
 
 	if (body->hascollary && collar != HEADFIT_NONE) {
-		offset += body->collary - collar;
+		fit->collarterm = body->collary - collar;
 	}
 
-	return offset + headJpnOffset(headnum, bodynum) + head->yoffset;
+	return fit->base + fit->rimterm + fit->collarterm + fit->jpn + fit->yoffset;
+}
+
+/**
+ * The offset for a pair and what it is made of. Everything that decides a
+ * head's offset is decided here; bodyGetHeadOffset returns fit->offset.
+ *
+ * Two vanilla types with no rimy / collary on either entry get exactly the
+ * vanilla number. So does a GE type against a Maian, which has no constants:
+ * the vanilla table treats 6 and 7 as it always did, as nothing in particular.
+ *
+ * Fills the offset half of fit and leaves the scales alone.
+ */
+static void headFitFill(s32 headnum, s32 bodynum, struct headfitbreakdown *fit)
+{
+	struct headorbody *head = &g_HeadsAndBodies[headnum];
+	struct headorbody *body = &g_HeadsAndBodies[bodynum];
+	s32 headtype = head->type;
+	s32 bodytype = body->type;
+	s32 rim = g_HeadFitRims[headtype];
+	s32 collar = g_HeadFitCollars[bodytype];
+	bool ge = headFitIsGe(headtype) || headFitIsGe(bodytype);
+	bool maian = headtype == HEADBODYTYPE_MAIAN || bodytype == HEADBODYTYPE_MAIAN;
+	bool fields = head->hasrimy || body->hascollary;
+
+	fit->headtype = headtype;
+	fit->bodytype = bodytype;
+	fit->latched = headFitDebugMatches(headnum, bodynum);
+	fit->base = 0;
+	fit->rimterm = 0;
+	fit->collarterm = 0;
+	fit->jpn = headJpnOffset(headnum, bodynum);
+	fit->yoffset = head->yoffset;
+	fit->debugoffset = 0;
+
+	if ((ge && !maian) || (!ge && fields)) {
+		fit->path = ge ? HEADFITPATH_GE : HEADFITPATH_ENTRY;
+		fit->offset = headFitOffset(headnum, bodynum, fit);
+	} else {
+		fit->path = ge ? HEADFITPATH_MAIAN : HEADFITPATH_VANILLA;
+		fit->offset = headVanillaOffset(headnum, bodynum);
+
+		// the table's own number is what is left once the named terms are out
+		fit->base = fit->offset - fit->jpn - fit->yoffset;
+	}
+
+	if (fit->latched) {
+		fit->debugoffset = g_HeadFitDebugOffset;
+		fit->offset += g_HeadFitDebugOffset;
+	}
+
+	fit->hasrim = rim != HEADFIT_NONE;
+	fit->rimisentry = fit->hasrim && head->hasrimy;
+	fit->rim = fit->rimisentry ? head->rimy : (fit->hasrim ? rim : 0);
+
+	fit->hascollar = collar != HEADFIT_NONE;
+	fit->collarisentry = fit->hascollar && body->hascollary;
+	fit->collar = fit->collarisentry ? body->collary : (fit->hascollar ? collar : 0);
 }
 
 /**
  * The y offset this head should carry on this body, in head model units.
  *
  * Reads the tables only; touches no model.
- *
- * Two vanilla types with no rimy / collary on either entry get exactly the
- * vanilla number. So does a GE type against a Maian, which has no constants:
- * the vanilla table treats 6 and 7 as it always did, as nothing in particular.
  */
 s32 bodyGetHeadOffset(s32 headnum, s32 bodynum)
 {
-	s32 headtype = g_HeadsAndBodies[headnum].type;
-	s32 bodytype = g_HeadsAndBodies[bodynum].type;
-	bool ge = headFitIsGe(headtype) || headFitIsGe(bodytype);
-	bool maian = headtype == HEADBODYTYPE_MAIAN || bodytype == HEADBODYTYPE_MAIAN;
-	bool fields = g_HeadsAndBodies[headnum].hasrimy || g_HeadsAndBodies[bodynum].hascollary;
-	s32 offset;
+	struct headfitbreakdown fit;
 
-	if ((ge && !maian) || (!ge && fields)) {
-		offset = headFitOffset(headnum, bodynum);
-	} else {
-		offset = headVanillaOffset(headnum, bodynum);
+	headFitFill(headnum, bodynum, &fit);
+
+	return fit.offset;
+}
+
+/**
+ * bodyGetHeadOffset and bodyGetHeadScale for a pair, with their parts: for a
+ * panel or a console verb that shows where a number came from.
+ */
+s32 bodyGetHeadFitBreakdown(s32 headnum, s32 bodynum, struct headfitbreakdown *out)
+{
+	static const struct headfitbreakdown none = { 0 };
+
+	*out = none;
+	out->entryscale = 1.0f;
+	out->pairscale = 1.0f;
+	out->debugscale = 1.0f;
+	out->scale = 1.0f;
+
+	if (!headFitIsPair(headnum, bodynum)) {
+		return 0;
 	}
 
-	if (headFitDebugMatches(headnum, bodynum)) {
-		offset += g_HeadFitDebugOffset;
-	}
+	headFitFill(headnum, bodynum, out);
+	out->scale = headFitScale(headnum, bodynum, &out->entryscale, &out->pairscale, &out->debugscale);
 
-	return offset;
+	return 1;
 }
 
 /**
@@ -1578,6 +1668,235 @@ void bodyRebakeHead(struct modeldef *headmodeldef, s32 headnum, s32 bodynum)
 	if (headBakeApply(headmodeldef, offset - bake->offset)) {
 		bake->offset = offset;
 	}
+}
+
+/**
+ * The head a chr is wearing, through its body model's headspot. NULL for a
+ * chr with no model, or whose body carries its own head.
+ */
+static struct modeldef *headFitChrHead(struct chrdata *chr)
+{
+	struct model *model = chr->model;
+	struct modelnode *node;
+	union modelrwdata *rwdata;
+
+	if (model == NULL || model->definition == NULL || model->definition->skel != &g_SkelChr) {
+		return NULL;
+	}
+
+	node = modelGetPart(model->definition, MODELPART_CHR_HEADSPOT);
+
+	if (node == NULL || node->type != MODELNODETYPE_HEADSPOT) {
+		return NULL;
+	}
+
+	rwdata = modelGetNodeRwData(model, node);
+
+	return rwdata ? rwdata->headspot.headmodeldef : NULL;
+}
+
+/**
+ * A menu model that was dropped keeps its head pointer and its numbers. The
+ * buffer, the params and the body are what say it is still there.
+ */
+s32 bodyHeadFitMenuPair(s32 menuindex, s32 *headnum, s32 *bodynum)
+{
+	struct menumodel *menumodel;
+
+	if (menuindex < 0 || menuindex >= ARRAYCOUNT(g_Menus)) {
+		return 0;
+	}
+
+	menumodel = &g_Menus[menuindex].menumodel;
+
+	if (menumodel->allocstart == NULL
+			|| menumodel->curparams == 0
+			|| menumodel->bodymodeldef == NULL
+			|| menumodel->headmodeldef == NULL
+			|| !headFitIsPair(menumodel->headnum, menumodel->bodynum)) {
+		return 0;
+	}
+
+	*headnum = menumodel->headnum;
+	*bodynum = menumodel->bodynum;
+
+	return 1;
+}
+
+/**
+ * Bring every live copy of a pair's head to the offset the pair asks for now:
+ * each chr wearing it, and each menu model showing it.
+ *
+ * The copies are found from their owners. The bake table is not walked: its
+ * entries outlive the heads they describe.
+ */
+void bodyHeadFitRebakeLive(s32 headnum, s32 bodynum)
+{
+	s32 i;
+
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		struct chrdata *chr = chrslotGet(i);
+
+		if (chr->chrnum < 0 || chr->model == NULL || !headFitIsPair(chr->headnum, chr->bodynum)) {
+			continue;
+		}
+
+		if ((headnum >= 0 && chr->headnum != headnum) || (bodynum >= 0 && chr->bodynum != bodynum)) {
+			continue;
+		}
+
+		bodyRebakeHead(headFitChrHead(chr), chr->headnum, chr->bodynum);
+	}
+
+	for (i = 0; i < ARRAYCOUNT(g_Menus); i++) {
+		s32 menuhead;
+		s32 menubody;
+
+		if (!bodyHeadFitMenuPair(i, &menuhead, &menubody)) {
+			continue;
+		}
+
+		if ((headnum >= 0 && menuhead != headnum) || (bodynum >= 0 && menubody != bodynum)) {
+			continue;
+		}
+
+		bodyRebakeHead(g_Menus[i].menumodel.headmodeldef, menuhead, menubody);
+	}
+}
+
+void bodyHeadFitRelease(void)
+{
+	s32 headnum = g_HeadFitDebugHeadnum;
+	s32 bodynum = g_HeadFitDebugBodynum;
+
+	g_HeadFitDebugHeadnum = -1;
+	g_HeadFitDebugBodynum = -1;
+	g_HeadFitDebugOffset = 0;
+	g_HeadFitDebugScale = 1.0f;
+
+	if (headnum >= 0) {
+		bodyHeadFitRebakeLive(headnum, bodynum);
+	}
+}
+
+s32 bodyHeadFitLatch(s32 headnum, s32 bodynum)
+{
+	if (!headFitIsPair(headnum, bodynum)) {
+		return 0;
+	}
+
+	if (!headFitDebugMatches(headnum, bodynum)) {
+		bodyHeadFitRelease();
+
+		g_HeadFitDebugHeadnum = headnum;
+		g_HeadFitDebugBodynum = bodynum;
+	}
+
+	return 1;
+}
+
+s32 bodyHeadFitSetOffset(s32 offset)
+{
+	if (g_HeadFitDebugHeadnum < 0) {
+		return 0;
+	}
+
+	if (offset != g_HeadFitDebugOffset) {
+		g_HeadFitDebugOffset = offset;
+		bodyHeadFitRebakeLive(g_HeadFitDebugHeadnum, g_HeadFitDebugBodynum);
+	}
+
+	return 1;
+}
+
+s32 bodyHeadFitSetScale(f32 scale)
+{
+	if (g_HeadFitDebugHeadnum < 0 || !(scale > 0.0f)) {
+		return 0;
+	}
+
+	g_HeadFitDebugScale = scale;
+
+	return 1;
+}
+
+/**
+ * Move the latched offset into the head's rimy or the body's collary.
+ *
+ * The number written is the one that leaves this pair's total where it is
+ * with the adjustment back at 0. An entry that had no number gets one, which
+ * takes a pair of vanilla types off the vanilla table and onto the neck
+ * loops; the total is the same either way, since an entry sitting on its
+ * type's constant adds nothing.
+ *
+ * Every other pair the entry is part of moves with it, so those are re-baked.
+ *
+ * Refused for a Maian on either side (no constant to read a number against)
+ * and for a number modconfig would not take back.
+ */
+s32 bodyHeadFitApplyOffset(s32 side)
+{
+	s32 headnum = g_HeadFitDebugHeadnum;
+	s32 bodynum = g_HeadFitDebugBodynum;
+	struct headfitbreakdown fit;
+	s32 value;
+
+	if (!bodyGetHeadFitBreakdown(headnum, bodynum, &fit) || !fit.latched) {
+		return 0;
+	}
+
+	if (!fit.hasrim || !fit.hascollar) {
+		return 0;
+	}
+
+	if (side == HEADFITSIDE_HEAD) {
+		value = fit.rim - fit.debugoffset;
+	} else if (side == HEADFITSIDE_BODY) {
+		value = fit.collar + fit.debugoffset;
+	} else {
+		return 0;
+	}
+
+	if (value < -1000 || value > 1000) {
+		return 0;
+	}
+
+	if (side == HEADFITSIDE_HEAD) {
+		g_HeadsAndBodies[headnum].rimy = value;
+		g_HeadsAndBodies[headnum].hasrimy = 1;
+	} else {
+		g_HeadsAndBodies[bodynum].collary = value;
+		g_HeadsAndBodies[bodynum].hascollary = 1;
+	}
+
+	g_HeadFitDebugOffset = 0;
+
+	if (side == HEADFITSIDE_HEAD) {
+		bodyHeadFitRebakeLive(headnum, -1);
+	} else {
+		bodyHeadFitRebakeLive(-1, bodynum);
+	}
+
+	return 1;
+}
+
+/**
+ * Move the latched scale into the head entry's scale. That is the head on
+ * every body, not this pair.
+ */
+s32 bodyHeadFitApplyScale(void)
+{
+	s32 headnum = g_HeadFitDebugHeadnum;
+	struct headfitbreakdown fit;
+
+	if (!bodyGetHeadFitBreakdown(headnum, g_HeadFitDebugBodynum, &fit) || !fit.latched) {
+		return 0;
+	}
+
+	g_HeadsAndBodies[headnum].scale = fit.entryscale * fit.debugscale;
+	g_HeadFitDebugScale = 1.0f;
+
+	return 1;
 }
 
 #ifndef PLATFORM_N64

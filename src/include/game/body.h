@@ -3,6 +3,7 @@
 #include <ultra64.h>
 #include "data.h"
 #include "types.h"
+#include "game/headfit.h"
 
 void bodiesInit(void);
 

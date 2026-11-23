@@ -1,7 +1,17 @@
-// fojOS for the modloader: Assets, Textures, Skin Match, Import.
+// fojOS for the modloader: Assets, Textures, Skin Match, Head Fit, Import.
 // Registered through fojos.h; the shell is imgui_overlay.cpp.
 
 #include "fojos_internal.h"
+#include "game/headfit.h"
+
+// The head fit latch and the family scales, defined in src/game/body.c.
+// Declared by hand like the rest: game/body.h is not extern "C" wrapped.
+extern "C" s32 g_HeadFitDebugHeadnum;
+extern "C" s32 g_HeadFitDebugBodynum;
+extern "C" s32 g_HeadFitDebugOffset;
+extern "C" f32 g_HeadFitDebugScale;
+extern "C" f32 g_HeadFitScaleGeOnPd;
+extern "C" f32 g_HeadFitScalePdOnGe;
 
 static bool g_ImGuiOverlayShowAssets = false;
 static bool g_ImGuiOverlayShowTextures = false;
@@ -11,6 +21,20 @@ static bool g_ImGuiOverlayShowSkinMatch = false;
 // has scrolled to it - a panel reading it saw NULL on the very next frame.
 static struct chrdata *g_ImGuiOverlaySkinChr = NULL;
 static bool g_ImGuiOverlayShowImport = false;
+static bool g_ImGuiOverlayShowHeadFit = false;
+// Head Fit's own chr, for the same reason Skin Match has one. Session state.
+static struct chrdata *g_ImGuiHeadFitChr = NULL;
+static s32 g_ImGuiHeadFitChrnum = -1;
+static s32 g_ImGuiHeadFitSource = 0;       // 0 menu model, 1 chr, 2 typed numbers
+static s32 g_ImGuiHeadFitTypedHead = 1;
+static s32 g_ImGuiHeadFitTypedBody = 0;
+static s32 g_ImGuiHeadFitSide = HEADFITSIDE_HEAD;
+static char g_ImGuiHeadFitStatus[96] = "";
+// entry index -> what Apply wrote there: 1 rimy, 2 scale, 4 collary
+static std::map<s32, s32> g_ImGuiHeadFitTouched;
+// the family scales as the engine came up with them, for the reset buttons
+static f32 g_ImGuiHeadFitSeedGeOnPd = 1.0f;
+static f32 g_ImGuiHeadFitSeedPdOnGe = 1.0f;
 static s32 g_ImGuiOverlaySlotMod = -1;
 static s32 g_ImGuiOverlayTextureModelMod = -1;
 static s32 g_ImGuiOverlayTextureModelFileNum = -1;
@@ -2002,10 +2026,415 @@ static void imguiOverlayDrawSkinMatchPanel(void)
 	imguiSkinMatchDrawPanel(g_ImGuiOverlaySkinChr);
 }
 
+// ---------------------------------------------------------------------------
+// Head Fit. One head on one body: where its y offset and its neck scale come
+// from (bodyGetHeadFitBreakdown, so this can not disagree with the engine),
+// a live adjustment on top, and a way to fold the adjustment into the table
+// in memory and take it away as modconfig lines. The latch, the re-bake and
+// the fold are body.c's (game/headfit.h); the console's headfit verb drives
+// the same ones. Nothing here writes a file.
+
+static const char *const g_ImGuiHeadFitTypeNames[8] = {
+	"default", "female", "femaleguard", "maian", "cass", "mrblonde", "GE male", "GE female",
+};
+
+static const char *const g_ImGuiHeadFitPathNames[4] = {
+	"vanilla table", "GE pair: neck loops", "entry numbers: neck loops", "GE on Maian: vanilla table",
+};
+
+static bool imguiHeadFitIndexOk(s32 index)
+{
+	return index >= 0 && index < g_NumHeadsAndBodies;
+}
+
+static void imguiHeadFitDropChr(void)
+{
+	g_ImGuiHeadFitChr = NULL;
+	g_ImGuiHeadFitChrnum = -1;
+}
+
+// the chrnum is pinned for the reason the Proportions latch pins it: a slot
+// pointer outlives the chr that was in it
+static void imguiHeadFitTakeChr(struct chrdata *chr)
+{
+	if (chr && imguiOverlayChrIsCurrent(chr)) {
+		g_ImGuiHeadFitChr = chr;
+		g_ImGuiHeadFitChrnum = (s32)chr->chrnum;
+	}
+}
+
+static void imguiHeadFitEntryLine(const char *what, s32 index)
+{
+	const char *name = modGetNameForHeadBodyIndex(index);
+	const s32 type = g_HeadsAndBodies[index].type;
+
+	ImGui::Text("%s %d  %s  file 0x%x  type %d %s", what, index, name ? name : "(no name)",
+			(u32)g_HeadsAndBodies[index].filenum, type, g_ImGuiHeadFitTypeNames[type & 7]);
+}
+
+static void imguiHeadFitTouch(s32 index, s32 bit)
+{
+	g_ImGuiHeadFitTouched[index] |= bit;
+}
+
+// the lines for one entry: 1 rimy, 2 scale, 4 collary
+static void imguiHeadFitWriteEntry(std::string &out, s32 index, s32 bits)
+{
+	char line[192];
+	const char *name;
+
+	if (!imguiHeadFitIndexOk(index) || bits == 0) {
+		return;
+	}
+
+	name = modGetNameForHeadBodyIndex(index);
+
+	snprintf(line, sizeof(line), "# %s %d %s (file 0x%x)\n", (bits & 4) ? "body" : "head", index,
+			name ? name : "(no name)", (u32)g_HeadsAndBodies[index].filenum);
+	out += line;
+
+	if ((bits & 1) && g_HeadsAndBodies[index].hasrimy) {
+		snprintf(line, sizeof(line), "rimy %d\n", (s32)g_HeadsAndBodies[index].rimy);
+		out += line;
+	}
+
+	if (bits & 2) {
+		snprintf(line, sizeof(line), "scale %.4f\n", g_HeadsAndBodies[index].scale);
+		out += line;
+	}
+
+	if ((bits & 4) && g_HeadsAndBodies[index].hascollary) {
+		snprintf(line, sizeof(line), "collary %d\n", (s32)g_HeadsAndBodies[index].collary);
+		out += line;
+	}
+}
+
+static void imguiHeadFitDrawSeed(const char *label, f32 *seed, f32 def)
+{
+	ImGui::PushID(label);
+	ImGui::SetNextItemWidth(180.0f);
+	ImGui::SliderFloat(label, seed, 0.50f, 1.50f, "%.3f");
+	ImGui::SameLine();
+
+	if (ImGui::SmallButton("reset")) {
+		*seed = def;
+	}
+
+	ImGui::PopID();
+}
+
+static void imguiOverlayDrawHeadFitPanel(void)
+{
+	s32 headnum = -1;
+	s32 bodynum = -1;
+	struct headfitbreakdown fit;
+	bool pair = false;
+
+	if (g_ImGuiHeadFitChr && !(imguiOverlayChrIsCurrent(g_ImGuiHeadFitChr)
+			&& (s32)g_ImGuiHeadFitChr->chrnum == g_ImGuiHeadFitChrnum)) {
+		imguiHeadFitDropChr();
+	}
+
+	// ---- which pair
+	ImGui::RadioButton("Menu model", &g_ImGuiHeadFitSource, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton("Chr", &g_ImGuiHeadFitSource, 1);
+	ImGui::SameLine();
+	ImGui::RadioButton("Numbers", &g_ImGuiHeadFitSource, 2);
+
+	if (g_ImGuiHeadFitSource == 0) {
+		s32 menu = -1;
+
+		for (s32 i = 0; i < MAX_PLAYERS && menu < 0; i++) {
+			if (bodyHeadFitMenuPair(i, &headnum, &bodynum)) {
+				menu = i;
+			}
+		}
+
+		if (menu >= 0) {
+			ImGui::TextDisabled("player %d's menu model", menu + 1);
+		} else {
+			headnum = bodynum = -1;
+			ImGui::TextDisabled("no menu is showing a character");
+		}
+	} else if (g_ImGuiHeadFitSource == 1) {
+		struct chrdata *self = (g_Vars.currentplayer && g_Vars.currentplayer->prop)
+			? g_Vars.currentplayer->prop->chr
+			: NULL;
+		struct chrdata *chr = g_ImGuiHeadFitChr ? g_ImGuiHeadFitChr : self;
+
+		if (chr && imguiOverlayChrIsCurrent(chr)) {
+			headnum = (s32)chr->headnum;
+			bodynum = (s32)chr->bodynum;
+
+			if (g_ImGuiHeadFitChr) {
+				ImGui::TextDisabled("chr 0x%04x", (u32)(u16)chr->chrnum);
+				ImGui::SameLine();
+
+				if (ImGui::SmallButton("use me")) {
+					imguiHeadFitDropChr();
+				}
+			} else {
+				ImGui::TextDisabled("you (right-click a character in Entities for someone else)");
+			}
+		} else {
+			ImGui::TextDisabled("no live player");
+		}
+	} else {
+		ImGui::SetNextItemWidth(110.0f);
+		ImGui::InputInt("head", &g_ImGuiHeadFitTypedHead);
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(110.0f);
+		ImGui::InputInt("body", &g_ImGuiHeadFitTypedBody);
+
+		headnum = g_ImGuiHeadFitTypedHead;
+		bodynum = g_ImGuiHeadFitTypedBody;
+	}
+
+	if (imguiHeadFitIndexOk(headnum) && imguiHeadFitIndexOk(bodynum)) {
+		imguiHeadFitEntryLine("head", headnum);
+		imguiHeadFitEntryLine("body", bodynum);
+		pair = bodyGetHeadFitBreakdown(headnum, bodynum, &fit) != 0;
+
+		if (!pair) {
+			ImGui::TextDisabled("not a pair: head 0, or the body carries its own head");
+		}
+	} else if (headnum >= 0 || bodynum >= 0) {
+		ImGui::TextDisabled("head %d / body %d: out of range (0..%d)", headnum, bodynum, g_NumHeadsAndBodies - 1);
+	}
+
+	if (pair) {
+		const bool maian = !fit.hasrim || !fit.hascollar;
+
+		// ---- where the numbers come from
+		ImGui::SeparatorText("Breakdown");
+		ImGui::Text("path: %s", g_ImGuiHeadFitPathNames[fit.path & 3]);
+		ImGui::Text("offset %d = base %d + rim %d + collar %d + jpn %d + yoffset %d + debug %d",
+				fit.offset, fit.base, fit.rimterm, fit.collarterm, fit.jpn, fit.yoffset, fit.debugoffset);
+
+		if (maian) {
+			ImGui::TextDisabled("neck loops: a Maian has no constants");
+		} else {
+			ImGui::Text("rim %d (%s)  collar %d (%s)",
+					fit.rim, fit.rimisentry ? "rimy" : "type",
+					fit.collar, fit.collarisentry ? "collary" : "type");
+		}
+
+		ImGui::Text("scale %.4f = entry %.4f x pair %.4f x debug %.4f",
+				fit.scale, fit.entryscale, fit.pairscale, fit.debugscale);
+
+		// ---- the live adjustment
+		ImGui::SeparatorText("Adjust");
+
+		if (!fit.latched && g_HeadFitDebugHeadnum >= 0) {
+			ImGui::TextDisabled("latched: head %d on body %d. Moving a slider here puts that one back.",
+					g_HeadFitDebugHeadnum, g_HeadFitDebugBodynum);
+		}
+
+		s32 offset = fit.latched ? g_HeadFitDebugOffset : 0;
+		f32 scale = fit.latched ? g_HeadFitDebugScale : 1.0f;
+		bool offsetchanged = false;
+		bool scalechanged = false;
+
+		if (ImGui::Button("-##hfo")) {
+			offset--;
+			offsetchanged = true;
+		}
+
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(200.0f);
+
+		if (ImGui::SliderInt("##hfoffset", &offset, -200, 200)) {
+			offsetchanged = true;
+		}
+
+		ImGui::SameLine();
+
+		if (ImGui::Button("+##hfo")) {
+			offset++;
+			offsetchanged = true;
+		}
+
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Offset");
+
+		if (ImGui::Button("-##hfs")) {
+			scale -= 0.005f;
+			scalechanged = true;
+		}
+
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(200.0f);
+
+		if (ImGui::SliderFloat("##hfscale", &scale, 0.50f, 1.50f, "%.3f")) {
+			scalechanged = true;
+		}
+
+		ImGui::SameLine();
+
+		if (ImGui::Button("+##hfs")) {
+			scale += 0.005f;
+			scalechanged = true;
+		}
+
+		ImGui::SameLine();
+		ImGui::TextUnformatted("Scale");
+
+		// latching a different pair releases the old one and re-bakes it
+		if ((offsetchanged || scalechanged) && bodyHeadFitLatch(headnum, bodynum)) {
+			if (offsetchanged) {
+				bodyHeadFitSetOffset(offset);
+			}
+
+			if (scalechanged) {
+				bodyHeadFitSetScale(scale < 0.05f ? 0.05f : scale);
+			}
+
+			bodyGetHeadFitBreakdown(headnum, bodynum, &fit);
+		}
+
+		ImGui::BeginDisabled(g_HeadFitDebugHeadnum < 0);
+
+		if (ImGui::Button("Release")) {
+			bodyHeadFitRelease();
+			bodyGetHeadFitBreakdown(headnum, bodynum, &fit);
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("Drop the adjustment. The heads go back to what the table says.");
+		}
+
+		ImGui::EndDisabled();
+
+		// ---- fold it into the table in memory
+		ImGui::SeparatorText("Apply to entry (this session)");
+		ImGui::RadioButton("head rimy", &g_ImGuiHeadFitSide, HEADFITSIDE_HEAD);
+		ImGui::SameLine();
+		ImGui::RadioButton("body collary", &g_ImGuiHeadFitSide, HEADFITSIDE_BODY);
+		ImGui::SameLine();
+
+		const bool canoffset = fit.latched && fit.debugoffset != 0 && !maian;
+
+		ImGui::BeginDisabled(!canoffset);
+
+		if (ImGui::Button("Apply offset")) {
+			if (bodyHeadFitApplyOffset(g_ImGuiHeadFitSide)) {
+				if (g_ImGuiHeadFitSide == HEADFITSIDE_HEAD) {
+					imguiHeadFitTouch(headnum, 1);
+				} else {
+					imguiHeadFitTouch(bodynum, 4);
+				}
+
+				g_ImGuiHeadFitStatus[0] = '\0';
+			} else {
+				snprintf(g_ImGuiHeadFitStatus, sizeof(g_ImGuiHeadFitStatus),
+						"not applied: the number would leave -1000..1000");
+			}
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			if (maian) {
+				ImGui::SetTooltip("A Maian has no neck loop constant to read a number against.");
+			} else if (!canoffset) {
+				ImGui::SetTooltip("Nothing to apply: move Offset first.");
+			} else {
+				ImGui::SetTooltip("Writes %s in memory so this pair reads the same with Offset back at 0.\n"
+						"Every other pair this %s is in moves by the same amount.\n"
+						"An entry with no number gets one; the pair then reads the neck loops, not the vanilla table.",
+						g_ImGuiHeadFitSide == HEADFITSIDE_HEAD ? "the head's rimy" : "the body's collary",
+						g_ImGuiHeadFitSide == HEADFITSIDE_HEAD ? "head" : "body");
+			}
+		}
+
+		ImGui::EndDisabled();
+
+		const bool canscale = fit.latched && fit.debugscale != 1.0f;
+
+		ImGui::BeginDisabled(!canscale);
+
+		if (ImGui::Button("Apply scale to head (every body)")) {
+			if (bodyHeadFitApplyScale()) {
+				imguiHeadFitTouch(headnum, 2);
+			}
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("Multiplies the head entry's scale by the Scale slider, in memory.\n"
+					"That is this head on every body, not this pair.");
+		}
+
+		ImGui::EndDisabled();
+
+		if (g_ImGuiHeadFitStatus[0]) {
+			ImGui::TextDisabled("%s", g_ImGuiHeadFitStatus);
+		}
+
+		// ---- take it away
+		const s32 headbits = (g_HeadsAndBodies[headnum].hasrimy ? 1 : 0)
+			| (g_ImGuiHeadFitTouched.count(headnum) ? (g_ImGuiHeadFitTouched[headnum] & 2) : 0);
+		const s32 bodybits = g_HeadsAndBodies[bodynum].hascollary ? 4 : 0;
+
+		ImGui::BeginDisabled(headbits == 0 && bodybits == 0);
+
+		if (ImGui::Button("Copy as modconfig")) {
+			std::string out;
+
+			imguiHeadFitWriteEntry(out, headnum, headbits);
+			imguiHeadFitWriteEntry(out, bodynum, bodybits);
+			ImGui::SetClipboardText(out.c_str());
+		}
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			ImGui::SetTooltip("This pair's rimy / collary (and scale, if applied here) as lines for\n"
+					"the two HeadsAndBodies blocks. Nothing is saved until they are pasted in.");
+		}
+
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+	}
+
+	ImGui::BeginDisabled(g_ImGuiHeadFitTouched.empty());
+
+	char copyall[48];
+	snprintf(copyall, sizeof(copyall), "Copy all applied (%d)###hfcopyall", (s32)g_ImGuiHeadFitTouched.size());
+
+	if (ImGui::Button(copyall)) {
+		std::string out;
+
+		for (std::map<s32, s32>::const_iterator it = g_ImGuiHeadFitTouched.begin(); it != g_ImGuiHeadFitTouched.end(); ++it) {
+			imguiHeadFitWriteEntry(out, it->first, it->second & 3);
+			imguiHeadFitWriteEntry(out, it->first, it->second & 4);
+		}
+
+		ImGui::SetClipboardText(out.c_str());
+	}
+
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+		ImGui::SetTooltip("Every entry an Apply button here has written since the game started.");
+	}
+
+	ImGui::EndDisabled();
+
+	// ---- the family scales: every GE / PD pair at once
+	ImGui::SeparatorText("Family scale (all pairs)");
+	imguiHeadFitDrawSeed("GE head on PD body", &g_HeadFitScaleGeOnPd, g_ImGuiHeadFitSeedGeOnPd);
+	imguiHeadFitDrawSeed("PD head on GE body", &g_HeadFitScalePdOnGe, g_ImGuiHeadFitSeedPdOnGe);
+
+	if (ImGui::Button("Copy seeds")) {
+		char buf[192];
+
+		snprintf(buf, sizeof(buf), "# head fit family scales (no modconfig key yet)\n"
+				"# GE head on PD body: %.3f\n# PD head on GE body: %.3f\n",
+				g_HeadFitScaleGeOnPd, g_HeadFitScalePdOnGe);
+		ImGui::SetClipboardText(buf);
+	}
+}
+
 static const struct fojosWindow g_FojosModloaderWindows[] = {
 	{  40, "Assets",      "Fojo Assets",      &g_ImGuiOverlayShowAssets,      imguiOverlayDrawAssetsPanel,      620.0f, 560.0f, 0.5f, 0.20f, NULL, kFojoDev  },
 	{  50, "Textures",    "Fojo Textures",    &g_ImGuiOverlayShowTextures,    imguiOverlayDrawTexturesPanel,    520.0f, 620.0f, 1.0f, 0.25f, NULL, kFojoDev  },
 	{  60, "SkinMatch",   "Fojo Skin Match",  &g_ImGuiOverlayShowSkinMatch,   imguiOverlayDrawSkinMatchPanel,   760.0f, 640.0f, 1.0f, 0.50f, NULL, kFojoDev  },
+	{  65, "HeadFit",     "Fojo Head Fit",    &g_ImGuiOverlayShowHeadFit,     imguiOverlayDrawHeadFitPanel,     470.0f, 520.0f, 1.0f, 0.55f, NULL, kFojoDev  },
 	{ 220, "Import",      "Fojo Import",      &g_ImGuiOverlayShowImport,      imguiOverlayDrawImportPanel,      460.0f, 260.0f, 0.5f, 0.65f, NULL, kFojoDev  },
 };
 static void imguiOverlayCmdReloadStage(void) { g_ImGuiReloadStagePending = true; }
@@ -2051,6 +2480,14 @@ static void fojosModloaderSkinMatchChr(struct chrdata *chr)
 static void fojosModloaderChrFocused(struct chrdata *chr)
 {
 	g_ImGuiOverlaySkinChr = chr;
+	imguiHeadFitTakeChr(chr);
+}
+
+static void fojosModloaderHeadFitChr(struct chrdata *chr)
+{
+	imguiHeadFitTakeChr(chr);
+	g_ImGuiHeadFitSource = 1;
+	fojosOpenWindow("HeadFit", true);
 }
 
 // a file dropped on the game window lands in the Import panel
@@ -2251,6 +2688,9 @@ void fojosModloaderRegister(void)
 	fojosSetFileNamer(fojosModloaderFileName);
 	fojosRegisterSection("Runtime/stage", fojosModloaderRuntimeStage);
 	fojosRegisterChrAction("Skin match this chr", fojosModloaderSkinMatchChr);
+	fojosRegisterChrAction("Head fit this chr", fojosModloaderHeadFitChr);
+	g_ImGuiHeadFitSeedGeOnPd = g_HeadFitScaleGeOnPd;
+	g_ImGuiHeadFitSeedPdOnGe = g_HeadFitScalePdOnGe;
 	fojosRegisterChrFocus(fojosModloaderChrFocused);
 	fojosRegisterDropHandler(fojosModloaderTakeDrop);
 	fojosRegisterShutdown(fojosModloaderShutdown);
