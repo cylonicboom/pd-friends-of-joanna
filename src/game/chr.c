@@ -32,6 +32,7 @@
 #include "game/mplayer/setup.h"
 #include "game/bot.h"
 #include "game/botact.h"
+#include "game/body.h"
 #include "game/mplayer/mplayer.h"
 #include "game/pad.h"
 #include "game/propobj.h"
@@ -1748,6 +1749,17 @@ void chrHandleJointPositioned(s32 joint, Mtxf *mtx)
 				scale = 4.0f;
 			} else if (joint == lshoulderjoint || joint == rshoulderjoint) {
 				scale = 2.5f;
+			}
+		}
+
+		// Apply per-head scale from modconfig HeadsAndBodies entries.
+		// Multiplies the neck joint matrix, scaling the head only (same trick DK mode uses).
+		// A value of 1.0 leaves the head unchanged.
+		if (joint == neckjoint) {
+			f32 headscale = bodyGetHeadScale(g_CurModelChr->headnum, g_CurModelChr->bodynum);
+
+			if (headscale > 0.0f && headscale != 1.0f) {
+				scale *= headscale;
 			}
 		}
 
