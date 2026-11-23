@@ -28,6 +28,16 @@
  *                                length of its three axes, then its position
  *   view third|first
  *
+ * and `headfit`, one head on one body (game/headfit.h):
+ *
+ *   headfit [show]               the family scales, the latched pair, and
+ *                                what its offset and scale are made of
+ *   headfit latch <head> <body>  HeadsAndBodies numbers
+ *   headfit offset <n>           added to the pair's y offset; re-bakes
+ *   headfit scale <x>            times the pair's neck scale
+ *   headfit release              put the pair back
+ *   headfit seed ge-on-pd|pd-on-ge <x>
+ *
  * Groups are bodyshape.c's: head torso pelvis upperarms forearms hands thighs
  * shins feet. A paired group sets both sides.
  */
@@ -39,6 +49,7 @@
 #include "types.h"
 #include "data.h"
 #include "bss.h"
+#include "game/body.h"
 #include "game/chr.h"
 #include "game/bodyshape.h"
 #include "game/player.h"
@@ -609,4 +620,110 @@ void netConView(const char *arg)
 
 	netConPrintf("view wants %s, is %s", player->thirdperson ? "third" : "first",
 			playerIsThirdPerson(player) ? "third" : "first");
+}
+
+/**
+ * headfit: one head on one body, adjusted live. The latch, the re-bake and
+ * the breakdown are body.c's (game/headfit.h); the Head Fit window drives the
+ * same ones, so a pair latched here shows as latched there.
+ */
+static const char *const s_headFitPaths[4] = {
+	"vanilla table", "ge pair", "entry numbers", "ge on maian, vanilla table",
+};
+
+static const char *netConHeadFitName(s32 index)
+{
+	const char *name = modGetNameForHeadBodyIndex(index);
+
+	return name && name[0] ? name : "-";
+}
+
+static void netConHeadFitShow(void)
+{
+	struct headfitbreakdown fit;
+
+	netConPrintf("seed ge-on-pd %.3f pd-on-ge %.3f", g_HeadFitScaleGeOnPd, g_HeadFitScalePdOnGe);
+
+	if (!bodyGetHeadFitBreakdown(g_HeadFitDebugHeadnum, g_HeadFitDebugBodynum, &fit)) {
+		netConPrintf("nothing latched");
+		return;
+	}
+
+	netConPrintf("head %d %s type %d on body %d %s type %d: %s",
+			g_HeadFitDebugHeadnum, netConHeadFitName(g_HeadFitDebugHeadnum), fit.headtype,
+			g_HeadFitDebugBodynum, netConHeadFitName(g_HeadFitDebugBodynum), fit.bodytype,
+			s_headFitPaths[fit.path & 3]);
+	netConPrintf("offset %d = base %d + rim %d + collar %d + jpn %d + yoffset %d + debug %d",
+			fit.offset, fit.base, fit.rimterm, fit.collarterm, fit.jpn, fit.yoffset, fit.debugoffset);
+	netConPrintf("scale %.4f = entry %.4f x pair %.4f x debug %.4f",
+			fit.scale, fit.entryscale, fit.pairscale, fit.debugscale);
+}
+
+void netConHeadFit(const char *arg)
+{
+	char sub[16] = "";
+	char word[16] = "";
+	s32 headnum;
+	s32 bodynum;
+	s32 offset;
+	f32 scale;
+	s32 n = 0;
+
+	sscanf(arg ? arg : "", "%15s%n", sub, &n);
+	arg = arg ? arg + n : "";
+
+	if (!*sub || strcmp(sub, "show") == 0) {
+		// just the readout
+	} else if (strcmp(sub, "latch") == 0) {
+		if (sscanf(arg, "%d %d", &headnum, &bodynum) != 2) {
+			netConBodyNo("headfit latch <head> <body>");
+			return;
+		}
+
+		if (!bodyHeadFitLatch(headnum, bodynum)) {
+			netConBodyNo("not a pair: a head above 0 and a body that takes one, both in the table");
+			return;
+		}
+	} else if (strcmp(sub, "offset") == 0) {
+		if (sscanf(arg, "%d", &offset) != 1) {
+			netConBodyNo("headfit offset <n>");
+			return;
+		}
+
+		if (!bodyHeadFitSetOffset(offset)) {
+			netConBodyNo("nothing latched: headfit latch <head> <body>");
+			return;
+		}
+	} else if (strcmp(sub, "scale") == 0) {
+		if (sscanf(arg, "%f", &scale) != 1 || !(scale >= 0.05f && scale <= 4.0f)) {
+			netConBodyNo("headfit scale <x>, 0.05 to 4");
+			return;
+		}
+
+		if (!bodyHeadFitSetScale(scale)) {
+			netConBodyNo("nothing latched: headfit latch <head> <body>");
+			return;
+		}
+	} else if (strcmp(sub, "release") == 0) {
+		bodyHeadFitRelease();
+	} else if (strcmp(sub, "seed") == 0) {
+		if (sscanf(arg, "%15s %f", word, &scale) != 2 || !(scale >= 0.05f && scale <= 4.0f)) {
+			netConBodyNo("headfit seed ge-on-pd|pd-on-ge <x>, 0.05 to 4");
+			return;
+		}
+
+		if (strcmp(word, "ge-on-pd") == 0) {
+			g_HeadFitScaleGeOnPd = scale;
+		} else if (strcmp(word, "pd-on-ge") == 0) {
+			g_HeadFitScalePdOnGe = scale;
+		} else {
+			netConBodyNo("headfit seed ge-on-pd|pd-on-ge <x>, 0.05 to 4");
+			return;
+		}
+	} else {
+		netConBodyNo("headfit [show] | latch <head> <body> | offset <n> | scale <x> | release | seed ge-on-pd|pd-on-ge <x>");
+		return;
+	}
+
+	netConHeadFitShow();
 }

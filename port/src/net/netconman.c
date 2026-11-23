@@ -414,6 +414,30 @@ static const struct netconpage s_conPages[] = {
 		"view third|first",
 		"Replies `view wants <x>, is <y>`: what was asked for and what the camera\n"
 		"is doing this frame, which can differ for a moment." },
+	{ "headfit", "one head on one body: its offset and scale, live",
+		"headfit\n"
+		"headfit show\n"
+		"headfit latch <head> <body>\n"
+		"headfit offset <n>\n"
+		"headfit scale <x>\n"
+		"headfit release\n"
+		"headfit seed ge-on-pd|pd-on-ge <x>",
+		"<head> and <body> are HeadsAndBodies numbers. latch takes one pair; a\n"
+		"second latch puts the first pair back. offset is added to the pair's y\n"
+		"offset, in head model units, and every live copy of the head moves:\n"
+		"chrs wearing it and a menu model showing it. scale multiplies the pair's\n"
+		"neck scale, 0.05 to 4. release drops both and puts the heads back.\n"
+		"seed sets a family scale, 0.05 to 4: a GE head on a PD body, or a PD\n"
+		"head on a GE body. It is every such pair at once and needs no latch.\n"
+		"Nothing is saved: the adjustment and the seeds last until the game quits.\n"
+		"Every form ends with the readout `headfit` alone gives:\n"
+		"`seed ge-on-pd <f> pd-on-ge <f>`, then `nothing latched`, or\n"
+		"`head <n> <name> type <n> on body <n> <name> type <n>: <path>`,\n"
+		"`offset <n> = base <n> + rim <n> + collar <n> + jpn <n> + yoffset <n> + debug <n>`,\n"
+		"`scale <f> = entry <f> x pair <f> x debug <f>`.\n"
+		"<path> is which way the offset was worked out: `vanilla table`,\n"
+		"`ge pair`, `entry numbers`, or `ge on maian, vanilla table`.\n"
+		"The Head Fit window in the debugger drives the same latch." },
 	{ "endmission", "end the running mission",
 		"endmission",
 		"Root only: no allow-list opens it. The host ends the mission; in the hub\n"

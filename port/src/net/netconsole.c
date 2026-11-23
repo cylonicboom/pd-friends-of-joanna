@@ -109,6 +109,7 @@ static const struct netconverb s_conVerbs[] = {
 	{ "order",      CONV_FORWARD }, // a chr's queue: goto <anchor> | wait | release
 	{ "body",       0 },           // netconbody.c: the proportion editor's joint scales
 	{ "view",       0 },           // third | first, the issuer's own camera
+	{ "headfit",    0 },           // netconbody.c: one head on one body, adjusted live
 	{ "endmission", CONV_FLOOR },
 	{ "lua",        CONV_FLOOR },
 	{ "quit",       CONV_FLOOR },
@@ -321,6 +322,7 @@ static void netConHelp(void)
 	netConPrintf("body [map] | latch [chrnum] | set <group> <len> <width> <depth> | joint <mtx> <x> <y> <z> | isolate on|off | measure | reset | release | view third|first");
 	netConPrintf("body shape | for <body|any> [as <operative>] set <group> <len> <width> <depth> | clear | dump | body bake body|operative|outfit | body dump");
 	netConPrintf("body for <body|any> [as <operative>] ratio <parts>.<len|width|depth>:<parts>.<axis> <value> | ratio clear | height <cm>|free | heightirl <5'8\"|173cm>|free | body ruler [auto|engine cm per real cm] | body height|heightirl <h>|free (the latched chr)");
+	netConPrintf("headfit [show] | latch <head> <body> | offset <n> | scale <x> | release | seed ge-on-pd|pd-on-ge <x>");
 	netConPrintf("order <chr> goto <anchor> | wait | release | order release all   (anchor: pad|chr|room <n>, pos <x> <y> <z>)");
 	netConPrintf("teleport player <n> <anchor> | teleport players <anchor> | place <chr> <anchor>");
 }
@@ -880,6 +882,8 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 		netConBody(arg);
 	} else if (strcmp(cmd, "view") == 0) {
 		netConView(arg);
+	} else if (strcmp(cmd, "headfit") == 0) {
+		netConHeadFit(arg);
 	} else if (strcmp(cmd, "endmission") == 0) {
 		if (netConInHub()) {
 			netConPrintf("not in a mission");
