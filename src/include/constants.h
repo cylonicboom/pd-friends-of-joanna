@@ -1643,6 +1643,9 @@
 #define HEADBODYTYPE_MAIAN       3
 #define HEADBODYTYPE_CASS        4
 #define HEADBODYTYPE_MRBLONDE    5
+// Port, modconfig only: GoldenEye proportions. No vanilla entry has these.
+#define HEADBODYTYPE_GEMALE      6
+#define HEADBODYTYPE_GEFEMALE    7
 
 #define HEALTHSHOWMODE_HIDDEN   0 // health bar not visible
 #define HEALTHSHOWMODE_OPENING  1 // height expanding

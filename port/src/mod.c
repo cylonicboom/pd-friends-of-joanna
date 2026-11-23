@@ -1663,6 +1663,16 @@ static char *modConfigParseHeadOrBodyEntry(char *p, char *token, struct headorbo
 		} else if (!strcmp(token, "yoffset")) {
 			PARSE_INT("HeadsAndBodies", "yoffset", tmp, -1000, 1000, NULL);
 			item->yoffset = tmp;
+		} else if (!strcmp(token, "rimy")) {
+			// head: top of the neck loop. generated; 0 is a real value
+			PARSE_INT("HeadsAndBodies", "rimy", tmp, -1000, 1000, NULL);
+			item->rimy = tmp;
+			item->hasrimy = 1;
+		} else if (!strcmp(token, "collary")) {
+			// body: top of the collar loop. generated; 0 is a real value
+			PARSE_INT("HeadsAndBodies", "collary", tmp, -1000, 1000, NULL);
+			item->collary = tmp;
+			item->hascollary = 1;
 		} else if (!strcmp(token, "name")) {
 			p = strParseToken(p, token, NULL);
 			if (nameOut) {
