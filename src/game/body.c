@@ -996,27 +996,286 @@ void body0f02ddbf(void)
 }
 
 /**
- * Tweak the head's Y offset to suit the body.
+ * Head bakes.
  *
- * By default, heads and their matching bodies align perfectly and don't need
- * any tweaking. This function is used in multiplayer where players can put any
- * heads on any bodies.
+ * A head's y offset is baked into its vertices, so changing it later means
+ * knowing what a given copy already carries. This table remembers that, keyed
+ * by the head modeldef's address.
+ *
+ * Every bake records, a zero one included: the menu buffer and gun memory
+ * load new heads at addresses they have used before, and an entry left over
+ * from the last head there would be wrong.
+ *
+ * A head that was never baked (the shared perfect heads) is never in here,
+ * and bodyRebakeHead leaves those alone.
+ *
+ * Size: one private head copy per chr with a head, plus one per player and
+ * one per menu model. A stage's chr slots are its setup chrs + players + 10;
+ * entries for chrs that have since been freed stay until bodiesReset, so the
+ * table is a few times bigger than any vanilla stage needs.
  */
-void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bodynum)
-{
-	struct modelnode *node;
-	struct modelnode *prev;
-	Gfx *gdl;
+#define MAX_HEADBAKES 512
+
+struct headbake {
+	struct modeldef *modeldef;
+	s32 headnum;
 	s32 offset;
-	struct modelrodata_bbox *bbox;
+};
+
+static struct headbake g_HeadBakes[MAX_HEADBAKES];
+static s32 g_NumHeadBakes = 0;
+
+/**
+ * Live adjustment for one head on one body, for a debug panel.
+ *
+ * While headnum and bodynum match the latched pair, g_HeadFitDebugOffset is
+ * added to that pair's offset and g_HeadFitDebugScale multiplies its neck
+ * joint scale. The scale shows on the next frame by itself. The offset is
+ * baked, so call bodyRebakeHead on each head copy that should move.
+ *
+ * -1 / -1 latches nothing.
+ */
+s32 g_HeadFitDebugHeadnum = -1;
+s32 g_HeadFitDebugBodynum = -1;
+s32 g_HeadFitDebugOffset = 0;
+f32 g_HeadFitDebugScale = 1.0f;
+
+static bool headFitDebugMatches(s32 headnum, s32 bodynum)
+{
+	return g_HeadFitDebugHeadnum >= 0
+		&& headnum == g_HeadFitDebugHeadnum
+		&& bodynum == g_HeadFitDebugBodynum;
+}
+
+/**
+ * Head fit.
+ *
+ * Types 6 and 7 are the GoldenEye families. A GE head is bigger than a PD
+ * one and its neck loop sits somewhere else entirely, so a pair with a GE
+ * entry in it gets a scale on the neck joint (bodyGetHeadScale) and an
+ * offset worked out from where the two neck loops are (bodyGetHeadOffset).
+ * The two are independent: the offset is the same at any scale.
+ *
+ * The pair scales are starting points and are meant to be tuned live.
+ * tools/headfit has the measurements behind the constants.
+ */
+f32 g_HeadFitScaleGeOnPd = 0.92f; // GE head on a PD body
+f32 g_HeadFitScalePdOnGe = 1.09f; // PD head on a GE body
+
+#define HEADFIT_NONE 0x7fff
+
+// The top of the neck loop for each type: where most of its heads (rim) and
+// bodies (collar) have it. An entry's own rimy / collary is read against
+// these. Mr Blonde's body is 30 rather than its measured 69: the vanilla
+// offsets for that type only make sense with the collar at his head's rim.
+// Maian models were not measured.
+static const s16 g_HeadFitRims[8] = { 69, 29, 73, HEADFIT_NONE, 54, 30, 2, -11 };
+static const s16 g_HeadFitCollars[8] = { 69, 29, 73, HEADFIT_NONE, 55, 30, 2, -11 };
+
+static bool headFitIsGe(s32 type)
+{
+	return type == HEADBODYTYPE_GEMALE || type == HEADBODYTYPE_GEFEMALE;
+}
+
+static bool headFitIsPd(s32 type)
+{
+	return !headFitIsGe(type) && type != HEADBODYTYPE_MAIAN;
+}
+
+void bodyHeadBakesReset(void)
+{
+	g_NumHeadBakes = 0;
+}
+
+static struct headbake *headBakeFind(struct modeldef *headmodeldef)
+{
 	s32 i;
 
-	// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset ENTER headnum=%d bodynum=%d headtype=%d bodytype=%d yoffset=%d",
-	//	headnum, bodynum, g_HeadsAndBodies[headnum].type, g_HeadsAndBodies[bodynum].type, g_HeadsAndBodies[headnum].yoffset);
+	for (i = 0; i < g_NumHeadBakes; i++) {
+		if (g_HeadBakes[i].modeldef == headmodeldef) {
+			return &g_HeadBakes[i];
+		}
+	}
+
+	return NULL;
+}
+
+static void headBakeRecord(struct modeldef *headmodeldef, s32 headnum, s32 offset)
+{
+	struct headbake *bake = headBakeFind(headmodeldef);
+
+	if (bake == NULL) {
+		if (g_NumHeadBakes >= MAX_HEADBAKES) {
+#ifndef PLATFORM_N64
+			static bool warned = false;
+
+			if (!warned) {
+				warned = true;
+				sysLogPrintf(LOG_WARNING, "head bake table is full (%d); heads loaded from here on can't be re-baked until the next stage", MAX_HEADBAKES);
+			}
+#endif
+			return;
+		}
+
+		bake = &g_HeadBakes[g_NumHeadBakes++];
+		bake->modeldef = headmodeldef;
+	}
+
+	bake->headnum = headnum;
+	bake->offset = offset;
+}
+
+/**
+ * The total scale on the neck joint for this head on this body.
+ *
+ * The in-game joint hook (chrHandleJointPositioned) and the menu model hook
+ * both ask here, so anything that scales a head is decided in one place.
+ * bodynum is -1 where there is no body, as in the head-only menu preview.
+ *
+ * That is the head entry's scale, times the pair scale when one of the two
+ * is a GE type and the other a PD type. Maians pair at 1.
+ *
+ * Returns 1 when there is nothing to apply.
+ */
+f32 bodyGetHeadScale(s32 headnum, s32 bodynum)
+{
+	f32 scale = 1.0f;
+
+	if (headnum >= 0 && headnum < g_NumHeadsAndBodies) {
+		f32 headscale = g_HeadsAndBodies[headnum].scale;
+
+		if (headscale > 0.0f) {
+			scale = headscale;
+		}
+	}
+
+	// headnum 0 is not a head, and a body with its own head has no pair
+	if (headnum > 0 && headnum < g_NumHeadsAndBodies
+			&& bodynum >= 0 && bodynum < g_NumHeadsAndBodies
+			&& !g_HeadsAndBodies[bodynum].unk00_01) {
+		s32 headtype = g_HeadsAndBodies[headnum].type;
+		s32 bodytype = g_HeadsAndBodies[bodynum].type;
+		f32 pairscale = 1.0f;
+
+		if (headFitIsGe(headtype) && headFitIsPd(bodytype)) {
+			pairscale = g_HeadFitScaleGeOnPd;
+		} else if (headFitIsPd(headtype) && headFitIsGe(bodytype)) {
+			pairscale = g_HeadFitScalePdOnGe;
+		}
+
+		if (pairscale > 0.0f) {
+			scale *= pairscale;
+		}
+	}
+
+	if (headFitDebugMatches(headnum, bodynum) && g_HeadFitDebugScale > 0.0f) {
+		scale *= g_HeadFitDebugScale;
+	}
+
+	return scale;
+}
+
+/**
+ * The head type x body type part of the offset: the vanilla table.
+ *
+ * jpnoffset is the JPN head/body number term. JPN adds the head type's term
+ * to it; the other versions set the value and so discard it.
+ */
+static s32 headTypeOffset(s32 headtype, s32 bodytype, s32 jpnoffset)
+{
+	s32 offset = jpnoffset;
 
 #if VERSION >= VERSION_JPN_FINAL
-	offset = 0;
+	switch (headtype) {
+	default:
+	case HEADBODYTYPE_FEMALE:
+		offset += 0;
+		break;
+	case HEADBODYTYPE_MAIAN:
+		offset += 0;
+		break;
+	case HEADBODYTYPE_DEFAULT:
+		offset -= 35;
+		break;
+	case HEADBODYTYPE_MRBLONDE:
+		offset += 0;
+		break;
+	case HEADBODYTYPE_CASS:
+		offset -= 20;
+		break;
+	case HEADBODYTYPE_FEMALEGUARD:
+		offset -= 40;
+		break;
+	}
+#else
+	// Same as JPN, but sets the value rather than adjusts
+	switch (headtype) {
+	default:
+	case HEADBODYTYPE_FEMALE:
+		offset = 0;
+		break;
+	case HEADBODYTYPE_MAIAN:
+		offset = 0;
+		break;
+	case HEADBODYTYPE_DEFAULT:
+		offset = -35;
+		break;
+	case HEADBODYTYPE_MRBLONDE:
+		offset = 0;
+		break;
+	case HEADBODYTYPE_CASS:
+		offset = -20;
+		break;
+	case HEADBODYTYPE_FEMALEGUARD:
+		offset = -40;
+		break;
+	}
+#endif
 
+	switch (bodytype) {
+	case HEADBODYTYPE_FEMALE:
+		break;
+	case HEADBODYTYPE_MAIAN:
+		offset -= 30;
+		break;
+	case HEADBODYTYPE_DEFAULT:
+		offset += 35;
+		break;
+	case HEADBODYTYPE_MRBLONDE:
+		break;
+	case HEADBODYTYPE_CASS:
+		offset += 20;
+		break;
+	case HEADBODYTYPE_FEMALEGUARD:
+		offset += 40;
+		break;
+	}
+
+	if (bodytype == HEADBODYTYPE_FEMALE) {
+		if (headtype == HEADBODYTYPE_DEFAULT
+				|| headtype == HEADBODYTYPE_MRBLONDE) {
+			offset -= 10;
+		} else if (headtype == HEADBODYTYPE_CASS
+				|| headtype == HEADBODYTYPE_FEMALEGUARD) {
+			offset -= 5;
+		}
+	} else if (bodytype == HEADBODYTYPE_CASS
+			&& (headtype == HEADBODYTYPE_DEFAULT
+				|| headtype == HEADBODYTYPE_MRBLONDE)) {
+		offset -= 5;
+	}
+
+	return offset;
+}
+
+/**
+ * JPN only: Joanna's heads sit lower on anyone else's body.
+ */
+static s32 headJpnOffset(s32 headnum, s32 bodynum)
+{
+	s32 offset = 0;
+
+#if VERSION >= VERSION_JPN_FINAL
 	switch (headnum) {
 	case HEAD_DARK_COMBAT:
 	case HEAD_DARK_FROCK:
@@ -1043,128 +1302,245 @@ void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bod
 	}
 #endif
 
-	if ((s16)(*(s32 *)&headmodeldef->skel) == SKEL_HEAD) {
-#if VERSION >= VERSION_JPN_FINAL
-		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type && offset == 0 && g_HeadsAndBodies[headnum].yoffset == 0) {
-			// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset EARLY RETURN (JPN) same type & offset=0 & yoffset=0");
-			return;
-		}
-#else
-		if (g_HeadsAndBodies[headnum].type == g_HeadsAndBodies[bodynum].type && g_HeadsAndBodies[headnum].yoffset == 0) {
-			// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset EARLY RETURN same type & yoffset=0");
-			return;
-		}
+	return offset;
+}
+
+/**
+ * The offset the vanilla game gives this pair, the entry's yoffset included.
+ *
+ * Same type and nothing else to add is 0 without consulting the table. That
+ * is not the same as the table's answer: a Maian head on a Maian body would
+ * come out at -30.
+ */
+static s32 headVanillaOffset(s32 headnum, s32 bodynum)
+{
+	s32 headtype = g_HeadsAndBodies[headnum].type;
+	s32 bodytype = g_HeadsAndBodies[bodynum].type;
+	s32 jpnoffset = headJpnOffset(headnum, bodynum);
+
+	if (headtype == bodytype && jpnoffset == 0 && g_HeadsAndBodies[headnum].yoffset == 0) {
+		return 0;
+	}
+
+	return headTypeOffset(headtype, bodytype, jpnoffset) + g_HeadsAndBodies[headnum].yoffset;
+}
+
+/**
+ * The offset that puts the top of the head's neck loop level with the top of
+ * the body's, for a pair the vanilla table can't answer on its own: one with
+ * a GE type in it, or with an entry that carries its own rimy / collary.
+ *
+ *     N = F + (RIM[headtype] - rimy) + (collary - COL[bodytype])
+ *
+ * F is the vanilla table's number when both types are PD ones, and
+ * COL[bodytype] - RIM[headtype] when either is GE. An entry without a number
+ * of its own adds nothing for its bracket. The head entry's yoffset goes on
+ * top, as it always has.
+ *
+ * The head scale does not come into it. The body's collar is drawn on the
+ * neck joint too, so whatever scales the head scales the collar with it,
+ * about the same origin, and two loops that are level at one scale are level
+ * at every scale.
+ *
+ * Two GE entries of the same type still go through here: a head on its own
+ * body comes out at 0 because its rimy is that body's collary, and any other
+ * pair needs the difference.
+ */
+static s32 headFitOffset(s32 headnum, s32 bodynum)
+{
+	struct headorbody *head = &g_HeadsAndBodies[headnum];
+	struct headorbody *body = &g_HeadsAndBodies[bodynum];
+	s32 headtype = head->type;
+	s32 bodytype = body->type;
+	s32 rim = g_HeadFitRims[headtype];
+	s32 collar = g_HeadFitCollars[bodytype];
+	s32 offset;
+
+	if (headFitIsGe(headtype) || headFitIsGe(bodytype)) {
+		offset = collar - rim;
+	} else if (headtype == bodytype) {
+		offset = 0;
+	} else {
+		offset = headTypeOffset(headtype, bodytype, 0);
+	}
+
+	if (head->hasrimy && rim != HEADFIT_NONE) {
+		offset += rim - head->rimy;
+	}
+
+	if (body->hascollary && collar != HEADFIT_NONE) {
+		offset += body->collary - collar;
+	}
+
+	return offset + headJpnOffset(headnum, bodynum) + head->yoffset;
+}
+
+/**
+ * The y offset this head should carry on this body, in head model units.
+ *
+ * Reads the tables only; touches no model.
+ *
+ * Two vanilla types with no rimy / collary on either entry get exactly the
+ * vanilla number. So does a GE type against a Maian, which has no constants:
+ * the vanilla table treats 6 and 7 as it always did, as nothing in particular.
+ */
+s32 bodyGetHeadOffset(s32 headnum, s32 bodynum)
+{
+	s32 headtype = g_HeadsAndBodies[headnum].type;
+	s32 bodytype = g_HeadsAndBodies[bodynum].type;
+	bool ge = headFitIsGe(headtype) || headFitIsGe(bodytype);
+	bool maian = headtype == HEADBODYTYPE_MAIAN || bodytype == HEADBODYTYPE_MAIAN;
+	bool fields = g_HeadsAndBodies[headnum].hasrimy || g_HeadsAndBodies[bodynum].hascollary;
+	s32 offset;
+
+	if ((ge && !maian) || (!ge && fields)) {
+		offset = headFitOffset(headnum, bodynum);
+	} else {
+		offset = headVanillaOffset(headnum, bodynum);
+	}
+
+	if (headFitDebugMatches(headnum, bodynum)) {
+		offset += g_HeadFitDebugOffset;
+	}
+
+	return offset;
+}
+
+/**
+ * Move a head's vertices and bbox by delta.
+ *
+ * Vertices are s16. If any of them would leave that range nothing is moved
+ * and false is returned, so the recorded offset stays true.
+ */
+static bool headBakeApply(struct modeldef *headmodeldef, s32 delta)
+{
+	struct modelnode *node;
+	struct modelnode *prev;
+	struct modelrodata_bbox *bbox;
+	Gfx *gdl;
+	s32 i;
+
+	if (delta == 0) {
+		return true;
+	}
+
+	node = NULL;
+
+	do {
+		prev = node;
+
+		modelIterateDisplayLists(headmodeldef, &node, &gdl);
+
+		if (node && node != prev && node->type == MODELNODETYPE_DL) {
+			struct modelrodata_dl *rodata = &node->rodata->dl;
+
+			for (i = 0; i < rodata->numvertices; i++) {
+				s32 y = rodata->vertices[i].y + delta;
+
+				if (y < -32768 || y > 32767) {
+#ifndef PLATFORM_N64
+					sysLogPrintf(LOG_WARNING, "head offset %d would take a vertex out of range (y %d); head left where it was", delta, y);
 #endif
-
-#if VERSION >= VERSION_JPN_FINAL
-		switch (g_HeadsAndBodies[headnum].type) {
-		default:
-		case HEADBODYTYPE_FEMALE:
-			offset += 0;
-			break;
-		case HEADBODYTYPE_MAIAN:
-			offset += 0;
-			break;
-		case HEADBODYTYPE_DEFAULT:
-			offset -= 35;
-			break;
-		case HEADBODYTYPE_MRBLONDE:
-			offset += 0;
-			break;
-		case HEADBODYTYPE_CASS:
-			offset -= 20;
-			break;
-		case HEADBODYTYPE_FEMALEGUARD:
-			offset -= 40;
-			break;
-		}
-#else
-		// Same as JPN, but sets the value rather than adjusts
-		switch (g_HeadsAndBodies[headnum].type) {
-		default:
-		case HEADBODYTYPE_FEMALE:
-			offset = 0;
-			break;
-		case HEADBODYTYPE_MAIAN:
-			offset = 0;
-			break;
-		case HEADBODYTYPE_DEFAULT:
-			offset = -35;
-			break;
-		case HEADBODYTYPE_MRBLONDE:
-			offset = 0;
-			break;
-		case HEADBODYTYPE_CASS:
-			offset = -20;
-			break;
-		case HEADBODYTYPE_FEMALEGUARD:
-			offset = -40;
-			break;
-		}
-#endif
-
-		switch (g_HeadsAndBodies[bodynum].type) {
-		case HEADBODYTYPE_FEMALE:
-			break;
-		case HEADBODYTYPE_MAIAN:
-			offset -= 30;
-			break;
-		case HEADBODYTYPE_DEFAULT:
-			offset += 35;
-			break;
-		case HEADBODYTYPE_MRBLONDE:
-			break;
-		case HEADBODYTYPE_CASS:
-			offset += 20;
-			break;
-		case HEADBODYTYPE_FEMALEGUARD:
-			offset += 40;
-			break;
-		}
-
-		if (g_HeadsAndBodies[bodynum].type == HEADBODYTYPE_FEMALE) {
-			if (g_HeadsAndBodies[headnum].type == HEADBODYTYPE_DEFAULT
-					|| g_HeadsAndBodies[headnum].type == HEADBODYTYPE_MRBLONDE) {
-				offset -= 10;
-			} else if (g_HeadsAndBodies[headnum].type == HEADBODYTYPE_CASS
-					|| g_HeadsAndBodies[headnum].type == HEADBODYTYPE_FEMALEGUARD) {
-				offset -= 5;
+					return false;
+				}
 			}
-		} else if (g_HeadsAndBodies[bodynum].type == HEADBODYTYPE_CASS
-				&& (g_HeadsAndBodies[headnum].type == HEADBODYTYPE_DEFAULT
-					|| g_HeadsAndBodies[headnum].type == HEADBODYTYPE_MRBLONDE)) {
-			offset -= 5;
 		}
+	} while (node);
 
-		offset += g_HeadsAndBodies[headnum].yoffset;
+	node = NULL;
+
+	do {
+		prev = node;
+
+		modelIterateDisplayLists(headmodeldef, &node, &gdl);
+
+		if (node && node != prev && node->type == MODELNODETYPE_DL) {
+			struct modelrodata_dl *rodata = &node->rodata->dl;
+
+			for (i = 0; i < rodata->numvertices; i++) {
+				rodata->vertices[i].y += delta;
+			}
+		}
+	} while (node);
+
+	bbox = modeldefFindBboxRodata(headmodeldef);
+
+	if (bbox != NULL) {
+		bbox->ymin += delta;
+		bbox->ymax += delta;
+	}
+
+	return true;
+}
+
+static bool headIsBakeable(struct modeldef *headmodeldef)
+{
+	return (s16)(*(s32 *)&headmodeldef->skel) == SKEL_HEAD;
+}
+
+/**
+ * Tweak the head's Y offset to suit the body.
+ *
+ * By default, heads and their matching bodies align perfectly and don't need
+ * any tweaking. This function is used in multiplayer where players can put any
+ * heads on any bodies.
+ *
+ * Call this once, on a freshly loaded head. To change the offset of a head
+ * that has been through here, use bodyRebakeHead.
+ */
+void bodyCalculateHeadOffset(struct modeldef *headmodeldef, s32 headnum, s32 bodynum)
+{
+	s32 offset = 0;
+
+	// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset ENTER headnum=%d bodynum=%d headtype=%d bodytype=%d yoffset=%d",
+	//	headnum, bodynum, g_HeadsAndBodies[headnum].type, g_HeadsAndBodies[bodynum].type, g_HeadsAndBodies[headnum].yoffset);
+
+	if (headIsBakeable(headmodeldef)) {
+		offset = bodyGetHeadOffset(headnum, bodynum);
 
 		// sysLogPrintf(LOG_NOTE, "DEBUG bodyCalculateHeadOffset final offset=%d (yoffset=%d)", offset, g_HeadsAndBodies[headnum].yoffset);
 
-		// Apply the offset
-		if (offset != 0) {
-			node = NULL;
-
-			do {
-				prev = node;
-
-				modelIterateDisplayLists(headmodeldef, &node, &gdl);
-
-				if (node && node != prev && node->type == MODELNODETYPE_DL) {
-					struct modelrodata_dl *rodata = &node->rodata->dl;
-
-					for (i = 0; i < rodata->numvertices; i++) {
-						rodata->vertices[i].y += offset;
-					}
-				}
-			} while (node);
-
-			bbox = modeldefFindBboxRodata(headmodeldef);
-
-			if (bbox != NULL) {
-				bbox->ymin += offset;
-				bbox->ymax += offset;
-			}
+		if (!headBakeApply(headmodeldef, offset)) {
+			offset = 0;
 		}
+	}
+
+	headBakeRecord(headmodeldef, headnum, offset);
+}
+
+/**
+ * Bring a baked head to the offset its pair asks for now.
+ *
+ * For when the answer has changed since the head was loaded: an entry's
+ * yoffset, rimy or collary was edited, or the debug pair moved. Only the difference
+ * is applied.
+ *
+ * Does nothing to a head that bodyCalculateHeadOffset has not seen, or that
+ * it saw as a different head. That keeps the shared perfect heads, which are
+ * never baked, out of reach, and covers an address a different head has
+ * since been loaded at without a bake.
+ *
+ * bodynum may differ from the one the head was baked for.
+ */
+void bodyRebakeHead(struct modeldef *headmodeldef, s32 headnum, s32 bodynum)
+{
+	struct headbake *bake;
+	s32 offset;
+
+	if (headmodeldef == NULL) {
+		return;
+	}
+
+	bake = headBakeFind(headmodeldef);
+
+	if (bake == NULL || bake->headnum != headnum || !headIsBakeable(headmodeldef)) {
+		return;
+	}
+
+	offset = bodyGetHeadOffset(headnum, bodynum);
+
+	if (headBakeApply(headmodeldef, offset - bake->offset)) {
+		bake->offset = offset;
 	}
 }
 

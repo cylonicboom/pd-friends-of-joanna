@@ -22,6 +22,9 @@ void bodiesReset(s32 stagenum)
 	s32 whichteamlist = 1;
 	s32 index;
 
+	// every head copy from the last stage is gone
+	bodyHeadBakesReset();
+
 	for (i = 0; g_HeadsAndBodies[i].filenum != 0; i++) {
 		g_HeadsAndBodies[i].modeldef = NULL;
 	}
