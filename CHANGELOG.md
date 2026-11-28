@@ -10,7 +10,7 @@ The netplay layer, the determinism harness and the Lua pieces under them come fr
 
 - Your own `pd.ntsc-final.z64` in `data/` (or `data/roms/`). Friends of Joanna doesn't ship anyone else's assets.
 - Optional: `pd.jpn-final.z64`, `gex.z64` for the GoldenEye X cast, and the All In One 6.0 drop laid out with `tools/aio/layout.py` (see 0.3.9.2).
-- Builds: Windows and Linux (x86_64 and i686), macOS (x86_64 and arm64). NTSC only.
+- Builds: Windows and Linux (x86_64), macOS (x86_64 and arm64). NTSC only. The 32-bit builds and the flatpak are out of CI.
 - For a net game: everyone on this build, with the same mods at the same versions.
 
 ### Where it stands
