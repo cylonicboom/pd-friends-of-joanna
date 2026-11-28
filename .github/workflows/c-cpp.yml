@@ -40,9 +40,15 @@ jobs:
           # every dll the exe actually loads out of the toolchain, asked of the
           # exe itself. a hand-kept list shipped zlib1.dll to an exe that
           # wanted libz-1.dll
-          dlls=$(ldd build/pd.x86_64.exe | awk '$3 ~ /^\/mingw64\// {print $3}' | sort -u)
+          deps() { ldd "$1" | awk '$3 ~ /^\/mingw64\// {print $3}'; }
+          dlls=$(deps build/pd.x86_64.exe)
           [ -n "$dlls" ] || { echo "ldd found no toolchain dlls for pd.x86_64.exe"; exit 1; }
-          cp $dlls bin/
+          # msys2's SDL2.dll is sdl2-compat now: it opens SDL3.dll at run time,
+          # where ldd cannot see it. without it: "Failed loading SDL3 library."
+          if [ -f /mingw64/bin/SDL3.dll ]; then
+            dlls="$dlls /mingw64/bin/SDL3.dll $(deps /mingw64/bin/SDL3.dll)"
+          fi
+          cp $(printf '%s\n' $dlls | sort -u) bin/
           ls -l bin/*.dll
           # the mod itself: basedir/data is the shipped data dir, and a checkout
           # holds only its tracked files, so this is the sanitized set by construction
