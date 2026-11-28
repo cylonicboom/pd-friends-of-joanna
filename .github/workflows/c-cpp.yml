@@ -37,7 +37,13 @@ jobs:
         run: |
           mkdir -p bin
           cp build/pd.x86_64.exe bin/
-          cp /mingw64/bin/{SDL2.dll,zlib1.dll,libwinpthread-1.dll,libgcc_s_seh-1.dll} bin/
+          # every dll the exe actually loads out of the toolchain, asked of the
+          # exe itself. a hand-kept list shipped zlib1.dll to an exe that
+          # wanted libz-1.dll
+          dlls=$(ldd build/pd.x86_64.exe | awk '$3 ~ /^\/mingw64\// {print $3}' | sort -u)
+          [ -n "$dlls" ] || { echo "ldd found no toolchain dlls for pd.x86_64.exe"; exit 1; }
+          cp $dlls bin/
+          ls -l bin/*.dll
           # the mod itself: basedir/data is the shipped data dir, and a checkout
           # holds only its tracked files, so this is the sanitized set by construction
           cp -R basedir/data bin/data
