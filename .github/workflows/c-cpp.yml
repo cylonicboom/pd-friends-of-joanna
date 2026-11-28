@@ -7,72 +7,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-i686-windows:
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - name: Install MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW32
-          update: true
-          install: >-
-            git
-            make
-            mingw-w64-i686-toolchain
-            mingw-w64-i686-SDL2
-            mingw-w64-i686-zlib
-            mingw-w64-i686-cmake
-            mingw-w64-i686-python3
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Build pd.i686.exe
-        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
-      - name: Prepare artifact for packaging
-        run: |
-          mkdir -p bin
-          cp build/pd.i686.exe bin/
-          cp /mingw32/bin/{SDL2.dll,zlib1.dll,libgcc_s_dw2-1.dll,libwinpthread-1.dll} bin/
-          # the mod itself: basedir/data is the shipped data dir, and a checkout
-          # holds only its tracked files, so this is the sanitized set by construction
-          cp -R basedir/data bin/data
-          cp basedir/readme.md basedir/CHANGELOG bin/
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: foj-i686-windows
-          path: bin/
-          retention-days: 0
-
-  build-i686-linux:
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Install dependencies
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo apt-get install git gcc g++ gcc-multilib g++-multilib make libsdl2-dev zlib1g-dev libsdl2-dev:i386 zlib1g-dev:i386 cmake
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Build pd.i686
-        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_C_FLAGS=-m32 -DCMAKE_CXX_FLAGS=-m32 . && cmake --build build -j
-      - name: Prepare artifact for packaging
-        run: |
-          mkdir -p bin
-          cp build/pd.i686 bin/
-          # the mod itself: basedir/data is the shipped data dir, and a checkout
-          # holds only its tracked files, so this is the sanitized set by construction
-          cp -R basedir/data bin/data
-          cp basedir/readme.md basedir/CHANGELOG bin/
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: foj-i686-linux
-          path: bin/
-          retention-days: 0
-
   build-x86_64-windows:
     runs-on: windows-latest
     defaults:
@@ -83,6 +17,9 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
+          # msys2 wants UCRT64 instead. that is a different C runtime under the
+          # exe, so it is a change to make on purpose, not in passing
+          suppress-deprecation-warnings: msystem-mingw64
           update: true
           install: >-
             git
@@ -93,7 +30,7 @@ jobs:
             mingw-w64-x86_64-zlib
             mingw-w64-x86_64-cmake
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build pd.x86_64.exe
         run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
       - name: Prepare artifact for packaging
@@ -106,7 +43,7 @@ jobs:
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foj-x86_64-windows
           path: bin/
@@ -131,7 +68,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install gcc make zlib1g-dev python3
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build mkfiletable and slugmod
         run: make -C tools/mkfiletable all
       - name: Build modsetcheck
@@ -150,7 +87,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install git gcc g++ gcc-multilib g++-multilib make libsdl2-dev zlib1g-dev libsdl2-2.0-0 cmake
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build pd.x86_64
         run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
       - name: Prepare artifact for packaging
@@ -162,14 +99,14 @@ jobs:
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foj-x86_64-linux
           path: bin/
           retention-days: 0
 
   build-x86_64-osx:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Install dependencies
         run: |
@@ -178,7 +115,7 @@ jobs:
           hdiutil mount SDL2.dmg
           sudo cp -vr /Volumes/SDL2/SDL2.framework /Library/Frameworks
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build pd.x86_64
         run: |
           cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=x86_64 .
@@ -193,14 +130,14 @@ jobs:
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foj-x86_64-osx
           path: bin/
           retention-days: 0
 
   build-arm64-osx:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Install dependencies
         run: |
@@ -209,7 +146,7 @@ jobs:
           hdiutil mount SDL2.dmg
           sudo cp -vr /Volumes/SDL2/SDL2.framework /Library/Frameworks
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build pd.arm64
         run: |
           cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=arm64 .
@@ -224,7 +161,7 @@ jobs:
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foj-arm64-osx
           path: bin/
@@ -241,7 +178,7 @@ jobs:
       - name: Install devkitA64 docker image
         run: sudo docker pull devkitpro/devkita64:latest
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
       - name: Build pd.arm64.nro
         run: sudo docker run --name pd --rm -v `pwd`:`pwd` -w `pwd` devkitpro/devkita64:latest bash ./tools/buildscripts/nswitch_docker.sh build
       - name: Prepare artifact for packaging
@@ -250,50 +187,21 @@ jobs:
           cp build/pd.arm64.nro bin/perfectdark/
           for d in perfectdark; do rm -rf bin/$d/data && cp -R basedir/data bin/$d/data; done
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foj-arm64-nswitch
           path: bin/
           retention-days: 0
 
-  build-flatpak-bundle:
-    name: "Build flatpak bundle"
-    runs-on: ubuntu-latest
-    needs: [build-x86_64-linux]
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
-      options: --privileged
-    steps:
-    - uses: actions/checkout@v4
-    - uses: actions/download-artifact@v4
-      with:
-        name: foj-x86_64-linux
-        path: dist/linux/bin/
-
-    - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-      with:
-        bundle: io.github.perfect_dark_pc_port.perfect_dark.flatpak
-        manifest-path: dist/linux/io.github.perfect_dark_pc_port.perfect_dark.yaml
-        cache-key: flatpak-builder-${{ github.sha }}
-        upload-artifact: false
-
-    - name: Upload artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: io.github.perfect_dark_pc_port.perfect_dark.flatpak
-        path: io.github.perfect_dark_pc_port.perfect_dark.flatpak
-        retention-days: 0
-
-
   publish-latest-build:
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/port'
-    needs: [build-i686-windows, build-i686-linux, build-x86_64-windows, build-x86_64-linux, build-arm64-nswitch, build-x86_64-osx, build-arm64-osx, build-flatpak-bundle]
+    needs: [build-x86_64-windows, build-x86_64-linux, build-arm64-nswitch, build-x86_64-osx, build-arm64-osx]
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
         with:
           path: ci-artifacts
       # The version is the tag in tools/release.config.json, nothing else:
