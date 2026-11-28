@@ -1,5 +1,93 @@
 # Changelog
 
+## [friends-of-joanna-v0.3.9.5] - 2026-11-28
+
+Pre-release, still the public test, and a test build more than the last four were. Everything since 0.3.9.4 (October 20). The headline is that Team Missions go over the wire.
+
+The netplay layer, the determinism harness and the Lua pieces under them come from Murk's [Perfect Dark Kai](https://github.com/murkantor/Perfect-Dark-Kai). The live spawns in the editor come from fireflamesniper's sandbox mode. This build also catches up to the upstream port (44 commits): thank you TartanSpartan, AL2009man, joshuarwood, fgsfds, jonaeru, Raf, ZenithMDC, blaiz, fpiesche, Alex-LeTux and johnmcollier. The All In One map authors are now named in the arena list.
+
+### What you need
+
+- Your own `pd.ntsc-final.z64` in `data/` (or `data/roms/`). Friends of Joanna doesn't ship anyone else's assets.
+- Optional: `pd.jpn-final.z64`, `gex.z64` for the GoldenEye X cast, and the All In One 6.0 drop laid out with `tools/aio/layout.py` (see 0.3.9.2).
+- Builds: Windows and Linux (x86_64 and i686), macOS (x86_64 and arm64). NTSC only.
+- For a net game: everyone on this build, with the same mods at the same versions.
+
+### Where it stands
+
+- **Netplay is new.** Team Missions only. A session holds four people; the seats past them, up to six, are Perfect Buddies. A mission in progress refuses late joins.
+- **The new editor pieces are not fully working.** Live spawns, source crosshairs, the body shape rules and the head fit panel are in the build so they can be tried, not because they are done.
+- **The new skin masks and face tags have not been evaluated.** Every human body got a generated mask and every face a tag in this build; nobody has been through them yet. Expect wrong tones and seams.
+
+### Coming from 0.3.9.4
+
+- **`mod_fojo` is four mods now** (`mod_fojo-stages-port4p`, `mod_fojo-stages-fojo`, `mod_fojo-characters-port4p`, `mod_fojo-characters-fojo`), and rosters are named in `data/mods/modlists.txt`. Pick one with `--modlist NAME` or `ModList=` under `[Game]` in `pd.ini`; it starts as `fojo+aio`. `--moddir` still wins. A launch line that says `--moddir mod_fojo` names a folder that is gone.
+- **E no longer accepts in menus.** The keyboard defaults stopped binding UI accept and cancel, so E is only B and backs out.
+- **Camera tilt is off by default.**
+
+### Netplay
+
+- **Team Missions over the wire** — A Fojo Netplay window in fojOS: Host (port, password), Join (address, password), then the seat table with name, role and ping. The host gives each seat a role, picks from the stage list its own save has unlocked, and sets the difficulty. Everyone readies up, the host counts three and starts; after the mission everyone goes back to the lobby. There's chat. `--host` / `--connect` boot straight in, and `--team`, `--team-roles` and `--team-wait` arm a mission from the command line. (Thank you Murk)
+- **The door checks your mods** — A joining client sends every mounted mod as folder name, version and content hash. The set has to match, order ignored; a different hash only warns. On a mismatch the server sends its own list before the kick, and the window shows mod | server | you so you can see which one it was. Other refusals (a mission in progress, for one) are shown to the player who was refused.
+- **Heads, bodies and stages travel by name** — Mod slots are handed out per boot and per machine, so a bare slot number meant a different face on every peer.
+- **Dedicated server** — `--dedicated` with `--console` for a console on stdin; the host's chat line feeds the same console on a `/` line. The operative can sit in any seat, the server's own seat is not a player, and a server left alone mid-mission goes back to the lobby. It writes its own `pd.log` and never deletes an old one (`--log-keep`, `--log-max-mb`, `--no-log`).
+- **Cutscenes are the host's** — A client's scripts wait on the host's scene and shot, and a client's button doesn't skip it. The host's press still skips for everyone.
+- **Players walk through each other** in a team mission.
+- **The Servers tab** draws whatever is in the servers file (`Net.ServersFile`). pd fetches nothing itself.
+- **The console knows who's asking** — root (the terminal, the host's own chat line), a remote player, or the intercom, and one verb table says who may run what. `state`, `list`, `squad`, `teleport`, `place` and `order` answer on the console, and a client's `order` or `teleport` runs on the host under `Net.ClientAllow`. `man <verb>` prints a page for any of them, sub-commands included.
+- **Intercom** — A local-only UDP command port for a sidecar: console grammar in, JSON out. Off unless `--api-port N` or `Net.Api.Port`.
+- **Captain keys and the standing list** — One ed25519 keypair per pak (`Pak.<serial>.CaptainKey` in `pd.ini`, `captain key new` rotates it), proved by challenge-response on join. `Captain.Standing` in `pd.ini` and `Captain.StandingFile` are read in union. `pd --captain-key <pak>` prints the `pk:` string a standing list takes.
+
+### New Features
+
+- **Team Missions seat six, and the Perfect Buddies are back** — A seat is a person's, a buddy's or nobody's. People stop at four; every other seat with a role is a buddy, picked from the Team Missions roster on an "as" row under the seat, or rolled at random if nobody picked.
+- **Buddy orders pick who first** — The active menu's buddy screen is a picker: a button for every buddy and one per roster operative with a buddy standing, each in her colour. An order given to an operative goes to every buddy playing her. A buddy's radar dot is her colour too.
+- **The Team Missions roster comes from modconfig** — `Operative` blocks name who is offered: head, name, shortname, colour, wardrobe, designation, plus `weapon`, `offhand` and `rapidfire` for what she carries as a buddy. An operative is listed only while her head is mounted.
+- **Mods ship their own bios** — A `ChrBio` block in a modconfig gives a head its bio. Fojo's moved out of `training.c` into `mod_fojo-characters-fojo`.
+- **The fojo heads are Combat Simulator characters**, in `mod_fojo-characters-port4p`.
+- **The arena list credits its authors** — `modauthor` at the top of a modconfig, `author` in a stage block; the marquee under the list follows the highlight.
+- **Players walk in with their own pak** — `--player <path.mpk>[:<name>|:<index>]` seats a profile from a pak file outside the pool; `--player-ro` never writes it back. The profiles window gets a pak column, a move between paks, and "+ new page".
+- **`mod_fojo_campaign` and fojo-test-area** — Area 51 with every door, lift and object from its three stages, plus Maian SOS's, and no characters. Not in the default roster; the `+fojo-campaign` modlists mount it.
+- **Guards mind their pronouns** — A guard's she/her quips are filtered when the speaker's target has a male head, falling back to another line in the same voice.
+- **GoldenEye heads and bodies, first pass at the fit** — Body types 6 and 7 mean GE male and GE female, `HeadsAndBodies` takes `rimy` and `collary` for the neck loop, and a GE head on a PD body (and the other way round) gets a scale. This is the cross-game alignment 0.3.9.2 said was pending. The seeds are untuned.
+- **Lua hears the stage come up** — `stageready`, `cutscenestart`, `cutsceneend` and `control` events, and the Lua state is built at stage reset instead of on the first frame. `pd.pad(padnum, {...})` lets a script drive a controller.
+- **The frame gets a stopwatch** — A zone profiler keyed by zone and seat, with a table on the fojOS Profiler panel. `--profdump <path>` streams a fuchsia trace (`.fxt`) that ui.perfetto.dev opens as is, `Prof.OnNet=1` gives every net session its own, and `mark <text>` from chat or the console puts a note on the frame. `tools/prof/profread.py` reads the file without perfetto.
+- **A fojOS Console window** — the console with somewhere to type, history on up and down.
+- **Diagnostics** — `--watchdog N` gives a stall a backtrace. `pd --save-dump <pak|eeprom.bin>` prints a save as it is on disk without mounting it. `--detrec` / `--detplay` record and replay input against a state hash.
+- **From upstream** — Mousewheel scrolling in scrollable menus, glare brightness settings that scale with FOV, the All Guns cheat in multiplayer, the HUD acknowledging a weapon an NPC hands you, no gadget notifications in cutscenes, three-point filtering no longer stacked with bilinear and mipmaps, and fixes for menu character and weapon texture corruption, lights through shields and in CamSpy mode, vertical camera wrapping, and keys swallowed on some Wayland systems.
+
+### Work in progress
+
+Tryable, not finished. See "Where it stands".
+
+- **Live spawns from the bar** — `spawn chr / ally / prop / glass / weapon / gadget / ammo`: what, then where, with `undo spawn` and `clear spawns`. Live only; a spawn is gone after a reload, and they stay out of netplay. (Thank you fireflamesniper)
+- **Perfect Dark Source Crosshairs** — The target cross drawn in the world where the aim line meets the surface. A row in Extended Game options (`Editor.SourceCrosshairs`), and a Fojo Crosshair window to tune it.
+- **Body shape** — `BodyShape` blocks in a modconfig give a body, an operative or the pair a length / width / depth per part group, ratios between parts, and a height to hold. The Proportions panel and `body` on the console edit the same rules. Feet stay on the floor, a step is as long as her legs, and a shape can't stand her over the collision cap.
+- **Fojo Head Fit panel** and the `headfit` console verb — pick a head and body pair, see what its offset and scale are made of, slide both live, copy the modconfig lines.
+- **Skin match moves a body's tone**, and every human body has a skin mask and a tagged face. Generated, not yet evaluated.
+
+### Bug Fixes
+
+- **A profile could be eaten on close** — On a net client the remote player in seat 0 sat in the slot your file lives in and kept its save id, so a mission end or a disconnect saved their empty name and options into your pak. A remote never carries your save now.
+- **Closing the window could commit a half-written pak record** — The window close, `SDL_QUIT` and SIGINT/SIGTERM only ask now; the frame loop exits after the save queue has ticked.
+- **"Load player" crashed on a name with a byte >= 0x80** — A non-JPN build walked into a JPN glyph cache that isn't there. It draws `?` and logs the string.
+- **A mod texture larger than 5 KB smashed the stack** — GoldenEye X's Frost Valley aborted on the Steam Deck. The decode scratch is 64 KB on the port.
+- **A stage missing its own files loaded someone else's** — An AIO checkout without its bytes loaded Area 51 for Submarine, or crashed. A stage block naming a file nobody ships is refused whole, and a head whose files aren't installed stays off the roster.
+- **A setup with no ailists read past its terminator.**
+- **Booting with no mods mounted died at the Rare logo.**
+- **Team Missions menu labels stacked on top of each other** — a string with no newline measured zero lines tall.
+- **fojOS text fields stopped taking text** after the upstream Wayland fix; fojOS asks for text input when a field wants it.
+- **A segfault at a stage's intro with the Proportions panel open**, and the panel's mirror wrote the pelvis row to an arm.
+
+### Refactors and Cleanup
+
+- **Fojo is a stack of component branches** — ext-ini, modloader, weapon flags, port4p, kai-lua, net, movement, weighty aim, and fojo on top, ordered in `components.toml` and merged by `tools/bin/fojo-assemble`. Every layer sits on upstream port `a4b58e6dd`.
+- **fojOS is a shell and one file per layer** — windows, bar commands and after-render jobs register themselves, so a layer brings its own panels.
+- **Setups mark fojo's own hunks** — `-D FOJO_FANFIC` (via `mksetups -D`) builds `mod_fojo-stages-fojo`; the plain build is what four players need. `tools/mergesetups` unions setups that share a bg.
+- **Chr slots go through `chrslotGet`.**
+- **`conman-check` keeps the console's man pages honest** — every verb has a page, every page a verb.
+- **`tools/deploy` and the deck-deploy scripts** live in this repo.
+
 ## [friends-of-joanna-v0.3.9.0] - 2026-10-03
 
 Pre-release. This is what was going to be 0.4.0, put out as a public test first, and it covers everything since 0.3.1.

@@ -31,3 +31,13 @@
   - mipmaps and anisotropic filtering
   - save folder is now perfectdark-friends-of-joanna-v0.4
   - launchers removed; run the exe next to data/
+0.3.9.5 - Public test (pre-release of 0.4)
+  - team missions over the wire: lobby window, dedicated server, mod check on join (netplay from Perfect Dark Kai, thank you Murk)
+  - team missions seat six; perfect buddies fill the empty seats and take orders by operative
+  - mod_fojo is four mods; rosters live in data/mods/modlists.txt (--modlist, or ModList in pd.ini)
+  - players can bring their own pak (--player)
+  - caught up to the upstream port (mousewheel menus, glare settings, filtering fixes)
+  - first pass at goldeneye head/body fit
+  - work in progress, not fully working: live spawns (thank you fireflamesniper), source crosshairs, body shape, head fit panel
+  - new skin masks and face tags are generated and not yet evaluated
+  - e backs out of menus instead of accepting; camera tilt off by default
