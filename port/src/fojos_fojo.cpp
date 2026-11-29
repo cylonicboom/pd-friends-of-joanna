@@ -2673,6 +2673,10 @@ static const struct fojosCommand g_FojosFojoCommands[] = {
 	{ 340, "Spawn weapon",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_WEAPON },
 	{ 350, "Spawn gadget",             imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GADGET },
 	{ 360, "Spawn ammo",               imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_AMMO },
+	{ 362, "Spawn vehicle",            imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_VEHICLE },
+	// who gets it is the anchor: the crosshair is you, jo is that player
+	{ 364, "Give weapon",              imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GIVE_WEAPON },
+	{ 366, "Give gadget",              imguiOverlayCmdSpawn, kFojoArgPick, imguiOverlayVerbSpawn, EDITSPAWN_GIVE_GADGET },
 	{ 370, "Undo spawn",               imguiOverlayCmdUndoSpawn },
 	{ 380, "Clear spawns",             imguiOverlayCmdClearSpawns },
 	{ 390, "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
@@ -2773,6 +2777,10 @@ static void fojosFojoSpawnDetail(s32 kind, s32 index, char *out, u32 len)
 	case EDITSPAWN_PROP:
 	case EDITSPAWN_GLASS:
 		snprintf(out, len, "model 0x%03x", editspawnCatalogModel(kind, index));
+		break;
+	case EDITSPAWN_GIVE_WEAPON:
+	case EDITSPAWN_GIVE_GADGET:
+		snprintf(out, len, "give");
 		break;
 	default:
 		snprintf(out, len, "spawn");

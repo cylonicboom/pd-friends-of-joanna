@@ -24,6 +24,11 @@ enum editspawnkind {
 	EDITSPAWN_WEAPON,
 	EDITSPAWN_GADGET,
 	EDITSPAWN_AMMO,
+	EDITSPAWN_VEHICLE,
+	// not spawns: these put the pick in a player's inventory. They go
+	// through editspawnSpawn like the rest so the bar needs nothing new.
+	EDITSPAWN_GIVE_WEAPON,
+	EDITSPAWN_GIVE_GADGET,
 	EDITSPAWN_NUMKINDS
 };
 
@@ -41,6 +46,9 @@ struct editspawnaim {
 	RoomNum eyerooms[8];
 	struct coord dir;
 	f32 hitdist;            // eye to the surface the ray stopped on
+	// anchor only: the prop anchored on, if it was one. A give reads this to
+	// find who it is for; pos has been stepped off the prop by then.
+	struct prop *anchor;
 };
 
 // the "perfect dark source crosshairs" option: a crosshair spawn is pushed

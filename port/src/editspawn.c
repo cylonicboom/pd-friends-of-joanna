@@ -15,6 +15,9 @@
 #include "game/setuputils.h"
 #include "game/bondgun.h"
 #include "game/playerreset.h"
+#include "game/playermgr.h"
+#include "game/inv.h"
+#include "game/setup.h"
 #include "lib/ailist.h"
 #include "lib/collision.h"
 #include "lib/lib_17ce0.h"
@@ -29,9 +32,14 @@
 #include "editspawn.h"
 
 /**
- * Editor spawns: chrs, props, glass, weapons, gadgets and ammo placed live at
- * an anchor from the fojOS bar - the crosshair, jo, a register, a pad, a chr,
- * a prop or a room.
+ * Editor spawns: chrs, props, glass, weapons, gadgets, ammo and vehicles
+ * placed live at an anchor from the fojOS bar - the crosshair, jo, a
+ * register, a pad, a chr, a prop or a room.
+ *
+ * And gives: a weapon or a gadget put straight into a player's inventory,
+ * with a full load of what it fires. The anchor says who gets it: the
+ * crosshair is whoever asked, and otherwise it has to be a player. A give
+ * makes no prop, so it is outside the budget and undo.
  *
  * Live only. Nothing here mints a pad or writes the edits journal: a spawn has
  * pad -1 and is gone after a reload. Minting is its own verb (#307), because
@@ -245,6 +253,12 @@ static const struct editspawnentry s_GadgetEntries[] = {
 	{ "Shield",          -1,          MODEL_CHRSHIELD },
 };
 
+// A real hoverbike, the object type that hovers and can be ridden. "Spawn
+// prop" will also place the bike's model, as furniture.
+static const struct editspawnentry s_VehicleEntries[] = {
+	{ "Hoverbike",       MODEL_HOVBIKE, MODEL_HOVBIKE },
+};
+
 // id -1 fills every slot
 static const struct editspawnentry s_AmmoEntries[] = {
 	{ "Pistol Ammo",         AMMOTYPE_PISTOL,      -1 },
@@ -410,9 +424,12 @@ s32 editspawnCatalogCount(s32 kind)
 	switch (kind) {
 	case EDITSPAWN_CHR:
 	case EDITSPAWN_ALLY:   return ARRAYCOUNT(s_ChrEntries);
+	case EDITSPAWN_GIVE_WEAPON:
 	case EDITSPAWN_WEAPON: return ARRAYCOUNT(s_WeaponEntries);
+	case EDITSPAWN_GIVE_GADGET:
 	case EDITSPAWN_GADGET: return ARRAYCOUNT(s_GadgetEntries);
 	case EDITSPAWN_AMMO:   return ARRAYCOUNT(s_AmmoEntries);
+	case EDITSPAWN_VEHICLE: return ARRAYCOUNT(s_VehicleEntries);
 	case EDITSPAWN_PROP:   editspawnBuildCatalog(); return s_NumPropEntries;
 	case EDITSPAWN_GLASS:  editspawnBuildCatalog(); return s_NumGlassEntries;
 	}
@@ -429,9 +446,12 @@ static const struct editspawnentry *editspawnGetEntry(s32 kind, s32 index)
 	switch (kind) {
 	case EDITSPAWN_CHR:
 	case EDITSPAWN_ALLY:   return &s_ChrEntries[index];
+	case EDITSPAWN_GIVE_WEAPON:
 	case EDITSPAWN_WEAPON: return &s_WeaponEntries[index];
+	case EDITSPAWN_GIVE_GADGET:
 	case EDITSPAWN_GADGET: return &s_GadgetEntries[index];
 	case EDITSPAWN_AMMO:   return &s_AmmoEntries[index];
+	case EDITSPAWN_VEHICLE: return &s_VehicleEntries[index];
 	case EDITSPAWN_PROP:   return &s_PropEntries[index];
 	case EDITSPAWN_GLASS:  return &s_GlassEntries[index];
 	}
@@ -545,6 +565,7 @@ bool editspawnAimAt(struct editspawnaim *aim, const struct coord *pos, struct pr
 	struct coord target = *pos;
 
 	memset(aim, 0, sizeof(*aim));
+	aim->anchor = anchorprop;
 
 	if (!player || !player->prop) {
 		editspawnSay("no player to anchor from", NULL);
@@ -1117,6 +1138,110 @@ static struct prop *editspawnProp(s32 modelnum, bool asglass, struct editspawnai
 	return editspawnPlaceObj(obj, aim);
 }
 
+// The stage loader's recipe (setup.c, OBJTYPE_HOVERBIKE) with the flags the
+// bikes in Area 51 and the Carrington Institute carry: the object, then its
+// hover state, with every speed at rest.
+static struct prop *editspawnHoverbike(s32 modelnum, struct editspawnaim *aim)
+{
+	struct hoverbikeobj *bike = mempAlloc(ALIGN16(sizeof(struct hoverbikeobj)), MEMPOOL_STAGE);
+	struct prop *prop;
+
+	if (!bike) {
+		return NULL;
+	}
+
+	memset(bike, 0, sizeof(*bike));
+	editspawnInitObj(&bike->base, OBJTYPE_HOVERBIKE, modelnum);
+	bike->base.flags = OBJFLAG_FALL | OBJFLAG_00000100 | OBJFLAG_INVINCIBLE | OBJFLAG_UNCOLLECTABLE
+		| OBJFLAG_01000000 | OBJFLAG_AISEETHROUGH;
+	bike->base.flags2 = OBJFLAG2_NOFALL | OBJFLAG2_FALLWITHOUTROTATION | OBJFLAG2_IMMUNETOGUNFIRE
+		| OBJFLAG2_BULLETPROOF | OBJFLAG2_IMMUNETOEXPLOSIONS;
+	bike->base.flags3 = OBJFLAG3_PUSHABLE | OBJFLAG3_GRABBABLE | OBJFLAG3_GEOCYL;
+	bike->hov.type = HOVTYPE_BIKE;
+	bike->hov.flags = HOVFLAG_FIRSTTICK;
+
+	prop = editspawnPlaceObj(&bike->base, aim);
+
+	if (prop) {
+		setupCreateHov(&bike->base, &bike->hov);
+	}
+
+	return prop;
+}
+
+// Who a give goes to. The crosshair is whoever asked. Any other anchor has to
+// be a player - "jo", or a register holding one - and that player gets it. A
+// pad, a room or a bare position is nobody.
+static s32 editspawnGiveRecipient(const struct editspawnaim *aim)
+{
+	if (aim->crosshair) {
+		return g_Vars.currentplayernum;
+	}
+
+	if (aim->anchor && aim->anchor->type == PROPTYPE_PLAYER) {
+		return playermgrGetPlayerNumByProp(aim->anchor);
+	}
+
+	return -1;
+}
+
+/**
+ * Put a weapon or a gadget in a player's inventory with a full load of what
+ * each of its functions fires. Not equipped: it is there to be drawn.
+ *
+ * The item goes in the way invGiveSingleWeapon puts it in, less that
+ * function's first line: frSetWeaponFound marks the weapon as found for the
+ * firing range, which is progress in the player's save file, and an editor
+ * give has no business writing that.
+ */
+static void editspawnGive(const struct editspawnentry *entry, const char *name, const struct editspawnaim *aim)
+{
+	s32 playernum = editspawnGiveRecipient(aim);
+	s32 prevplayernum = g_Vars.currentplayernum;
+	s32 weaponnum = entry->id;
+
+	if (weaponnum < 0) {
+		// the shield is its own object, not an inventory item
+		editspawnSay("%s cannot be given: spawn it and walk into it", name);
+		return;
+	}
+
+	if (playernum < 0) {
+		editspawnSay("give %s to whom? pick the crosshair for yourself, or a player", name);
+		return;
+	}
+
+	setCurrentPlayerNum(playernum);
+
+	if (!invHasSingleWeaponExcAllGuns(weaponnum)) {
+		struct invitem *item = invFindUnusedSlot();
+
+		if (!item) {
+			setCurrentPlayerNum(prevplayernum);
+			editspawnSay("inventory full: could not give %s", name);
+			return;
+		}
+
+		item->type = INVITEMTYPE_WEAP;
+		item->type_weap.weapon1 = weaponnum;
+		item->type_weap.pickuppad = -1;
+		invInsertItem(item);
+	}
+
+	for (s32 func = 0; func < 2; func++) {
+		s32 ammotype = bgunGetAmmoTypeForWeapon(weaponnum, func);
+
+		if (ammotype > 0) {
+			bgunSetAmmoQuantity(ammotype, bgunGetCapacityByAmmotype(ammotype));
+		}
+	}
+
+	setCurrentPlayerNum(prevplayernum);
+
+	snprintf(s_Message, sizeof(s_Message), "gave %s to player %d", name, playernum + 1);
+	sysLogPrintf(LOG_NOTE, "editspawn: %s", s_Message);
+}
+
 // Unarmed: what a spawned chr carries is the inspector's business, not a
 // third stage in the bar.
 static struct prop *editspawnChr(s32 bodynum, bool ally, struct editspawnaim *aim)
@@ -1207,7 +1332,17 @@ struct prop *editspawnSpawn(s32 kind, s32 index, struct editspawnaim *aim)
 	snprintf(name, sizeof(name), "%s", editspawnCatalogName(kind, index));
 
 	if (g_NetMode != NETMODE_NONE) {
-		editspawnSay("spawning is off in netplay (%s)", name);
+		editspawnSay("spawning and giving are off in netplay (%s)", name);
+		return NULL;
+	}
+
+	if (kind == EDITSPAWN_GIVE_WEAPON || kind == EDITSPAWN_GIVE_GADGET) {
+		if (!aim || !aim->valid) {
+			editspawnSay("no anchor for %s", name);
+		} else {
+			editspawnGive(entry, name, aim);
+		}
+
 		return NULL;
 	}
 
@@ -1238,6 +1373,9 @@ struct prop *editspawnSpawn(s32 kind, s32 index, struct editspawnaim *aim)
 		break;
 	case EDITSPAWN_AMMO:
 		prop = editspawnAmmo(entry->id, aim);
+		break;
+	case EDITSPAWN_VEHICLE:
+		prop = editspawnHoverbike(entry->model, aim);
 		break;
 	case EDITSPAWN_PROP:
 		prop = editspawnProp(entry->model, false, aim);
