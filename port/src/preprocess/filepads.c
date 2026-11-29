@@ -43,15 +43,28 @@ struct n64_waygroup {
 	s32 step;
 };
 
+/**
+ * A pads file's offset table is u16, which puts every pad in the file's
+ * first 64 KiB. A file with more pads than that holds (tools/mkterrain's
+ * scatter on a big map) starts its table with 0xffff, 0x0000, and u32
+ * offsets follow. No real u16 table starts 0xffff: its first pad would be
+ * at the very end of the 64 KiB.
+ *
+ * The host table is u32 either way (struct padsfileheader).
+ */
+#define PADS_WIDE_MARK 0xffff
+
 static u32 convertPads(u8 *dst, u32 dstpos, u8 *src, u32 srcpos, int num_pads)
 {
 	u16 *src_offsets = (u16 *) &src[srcpos];
-	u16 *dst_offsets = (u16 *) &dst[dstpos];
+	u32 *src_offsets32 = (u32 *) &src[srcpos + 4];
+	u32 *dst_offsets = (u32 *) &dst[dstpos];
+	bool wide = num_pads > 0 && PD_BE16(src_offsets[0]) == PADS_WIDE_MARK;
 
-	dstpos += num_pads * sizeof(u16);
+	dstpos += num_pads * sizeof(u32);
 
 	for (int i = 0; i < num_pads; i++) {
-		srcpos = PD_BE16(src_offsets[i]);
+		srcpos = wide ? PD_BE32(src_offsets32[i]) : PD_BE16(src_offsets[i]);
 
 		dst_offsets[i] = (dstpos);
 

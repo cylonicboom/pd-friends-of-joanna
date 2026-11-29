@@ -191,7 +191,11 @@ extern struct fileguid g_GameFileGuid;
 extern u8 g_AltTitleUnlocked;
 extern u8 g_AltTitleEnabled;
 extern struct padsfileheader *g_PadsFile;
+#ifdef PLATFORM_N64
 extern u16 *g_PadOffsets;
+#else
+extern u32 *g_PadOffsets; // see struct padsfileheader
+#endif
 extern u16 *g_CoverFlags;
 extern s32 *g_CoverRooms;
 extern struct covercandidate *g_CoverCandidates;

@@ -3186,7 +3186,13 @@ struct padsfileheader {
 	uintptr_t waypointsoffset;
 	uintptr_t waygroupsoffset;
 	uintptr_t coversoffset;
+#ifdef PLATFORM_N64
 	u16 padoffsets[1];
+#else
+	// the port's pads converter writes these as u32, whatever the file had:
+	// a u16 put every pad inside the file's first 64 KiB, about 3,600 pads
+	u32 padoffsets[1];
+#endif
 };
 
 struct stagesetup {

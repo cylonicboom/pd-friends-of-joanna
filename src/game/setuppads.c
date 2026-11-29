@@ -49,10 +49,10 @@ void setupPreparePads(void)
 	s32 numWaygroups = 0;
 
 	g_PadsFile = (struct padsfileheader *)g_StageSetup.padfiledata;
-#ifdef PLATFORM_64BIT
-	g_PadOffsets = (u16 *)(g_StageSetup.padfiledata + 0x20);
-#else
+#ifdef PLATFORM_N64
 	g_PadOffsets = (u16 *)(g_StageSetup.padfiledata + 0x14);
+#else
+	g_PadOffsets = g_PadsFile->padoffsets;
 #endif
 	padnum = 0;
 	numpads = g_PadsFile->numpads;

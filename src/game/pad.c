@@ -9,7 +9,11 @@
 #endif
 
 struct padsfileheader *g_PadsFile;
+#ifdef PLATFORM_N64
 u16 *g_PadOffsets;
+#else
+u32 *g_PadOffsets;
+#endif
 u32 var800a2358;
 u32 var800a235c;
 u16 *g_CoverFlags;

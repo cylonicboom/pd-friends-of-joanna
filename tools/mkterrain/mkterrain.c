@@ -738,7 +738,10 @@ static void makegrid(struct buf *file, const struct config *c)
 //
 // The same image, sidecar and seed always give the same pads.
 
-#define SCATTER_MAXFILE 65535 // a pad's offset in the pads file is a u16
+// A pad number is an s16 in the engine. Past 64 KiB of pads the file's offset
+// table is written wide (see makepads), which needs this port's converter.
+#define SCATTER_MAXPADS 32000
+#define PADS_NARROWMAX  65535
 
 struct scatterpad {
 	double x, y, z;
@@ -948,10 +951,10 @@ static void shoot(const struct config *c, int node, int rays, int only, int only
 		if (tooclose(c, x, z)) {
 			continue;
 		}
-		if (g_PadBytes + padsize(x, z) > budget) {
+		if (g_NumPads >= SCATTER_MAXPADS || g_PadBytes + padsize(x, z) > budget) {
 			// only a chunk under its minimum may push another pad out
 			if ((only < 0 && onlyblock < 0) || (only >= 0 && g_ChunkPads[ch] >= c->sc.cmin) || !makeroom(c)
-					|| g_PadBytes + padsize(x, z) > budget) {
+					|| g_NumPads >= SCATTER_MAXPADS || g_PadBytes + padsize(x, z) > budget) {
 				g_Full = 1;
 				continue;
 			}
@@ -1100,8 +1103,8 @@ static void scatter(const struct config *c, size_t budget)
 				c->sc.bsize, c->sc.bsize, c->sc.bmin, shortblocks, nblocks);
 	}
 	if (g_Full) {
-		printf("  scatter: the pads file filled up (%d bytes is all a pad's offset reaches); %d pads were taken out of crowded chunks to make room for short ones\n",
-				SCATTER_MAXFILE, g_Thinned);
+		printf("  scatter: reached the most pads a stage can have (%d); %d pads were taken out of crowded chunks to make room for short ones\n",
+				SCATTER_MAXPADS, g_Thinned);
 	}
 }
 
@@ -1205,7 +1208,29 @@ static void makepads(struct buf *file, const struct config *c)
 	// under it, the player gets no ground and is dropped to the death plane.
 	int y = (int) ceil(groundat(c, c->spawnx, c->spawnz)) + SPAWN_CLEARANCE;
 	int npads = 1 + g_NumPads;
+	struct buf body = { 0 };
+	uint32_t *rel = malloc(sizeof(uint32_t) * npads);
+	uint32_t narrowtable = 20 + ((npads * 2 + 3) & ~3u);
+	uint32_t table;
+	int wide;
 	int i;
+
+	// the pads themselves first, so the table's width can be chosen
+	for (i = 0; i < npads; i++) {
+		rel[i] = (uint32_t) body.len;
+
+		if (i == 0) {
+			putpad(&body, c, c->spawnx, y, c->spawnz);
+		} else {
+			putpad(&body, c, g_Pads[i - 1].x, g_Pads[i - 1].y, g_Pads[i - 1].z);
+		}
+	}
+
+	// A pad's offset is a u16 in the game's own format. When the last pad
+	// starts past what that reaches, the table is written wide: 0xffff,
+	// 0x0000, then u32 offsets. The port's pads converter reads both.
+	wide = narrowtable + rel[npads - 1] > PADS_NARROWMAX;
+	table = wide ? 20 + 4 + npads * 4 : narrowtable;
 
 	b32(&raw, npads); // pads
 	b32(&raw, 0); // covers
@@ -1213,24 +1238,22 @@ static void makepads(struct buf *file, const struct config *c)
 	b32(&raw, 0); // waygroups
 	b32(&raw, 0); // cover
 
-	for (i = 0; i < npads; i++) {
-		b16(&raw, 0); // each pad's offset, patched below
-	}
-	balign(&raw, 4);
-
-	for (i = 0; i < npads; i++) {
-		if (raw.len > SCATTER_MAXFILE) {
-			die("pads file is past 64 KiB, where a pad's offset stops%s", "");
+	if (wide) {
+		b16(&raw, 0xffff);
+		b16(&raw, 0);
+		for (i = 0; i < npads; i++) {
+			b32(&raw, table + rel[i]);
 		}
-		raw.p[20 + i * 2] = raw.len >> 8;
-		raw.p[21 + i * 2] = raw.len;
-
-		if (i == 0) {
-			putpad(&raw, c, c->spawnx, y, c->spawnz);
-		} else {
-			putpad(&raw, c, g_Pads[i - 1].x, g_Pads[i - 1].y, g_Pads[i - 1].z);
+	} else {
+		for (i = 0; i < npads; i++) {
+			b16(&raw, table + rel[i]);
 		}
+		balign(&raw, 4);
 	}
+
+	bput(&raw, body.p, body.len);
+	free(body.p);
+	free(rel);
 
 	bpatch32(&raw, 8, raw.len);
 	b32(&raw, 0xffffffff); // no waypoints: the terminator alone
@@ -1246,8 +1269,9 @@ static void makepads(struct buf *file, const struct config *c)
 	printf("  spawn pad 0 at (%d, %d, %d) in room %d\n",
 			(int) lround(c->spawnx), y, (int) lround(c->spawnz), 1 + chunkof(c, c->spawnx, c->spawnz));
 	if (g_NumPads) {
-		printf("  pads 1 to %d from scatter; pads file is %d of %d bytes before packing\n",
-				g_NumPads, (int) raw.len, SCATTER_MAXFILE);
+		printf("  pads 1 to %d from scatter; pads file is %d bytes before packing, %s\n",
+				g_NumPads, (int) raw.len,
+				wide ? "past 64 KiB, so its offset table is written wide" : "with the game's own 16-bit offset table");
 	}
 	free(raw.p);
 }
@@ -1310,9 +1334,7 @@ int main(int argc, char **argv)
 	sampleimage(image, &c);
 
 	if (c.sc.on) {
-		// what is left of the 64 KiB once the header, the spawn pad and the
-		// empty waypoint tables are in
-		scatter(&c, SCATTER_MAXFILE - 128);
+		scatter(&c, (size_t) SCATTER_MAXPADS * 32);
 	}
 
 	if (grid) {
