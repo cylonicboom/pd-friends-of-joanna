@@ -117,12 +117,16 @@ static f32 tilesRenderShade(const f32 *v0, const f32 *v1, const f32 *v2)
  * A Vtx holds s16 positions. A tiles file's rooms are inside that range, so
  * their meshes are in world units and share one matrix. A terrain room can be
  * anywhere on a map kilometres wide, so its mesh is relative to an origin
- * inside the room and is drawn through a matrix of its own. */
+ * inside the room and is drawn through a matrix of its own. If something in
+ * the room still reaches further from that origin than an s16 holds (a box
+ * baked into the terrain can be taller than that), the whole mesh is stored
+ * at a half, a quarter and so on, and the matrix scales it back up. */
 struct tilesrenderroom {
 	Gfx *gdl;
 	bool built;
 	bool rebased;
 	struct coord origin;
+	f32 scale;
 };
 
 static struct tilesrenderroom *g_TilesRenderRooms = NULL;
@@ -289,9 +293,28 @@ static void tilesRenderPoly(struct tilesrenderbatch *b, struct tilesrenderout *o
 	}
 }
 
-/* Walk one room's tiles into out: counting when out->gdl is NULL. */
-static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const struct coord *origin)
+/* On a terrain stage, something baked into the ground is in the geometry of
+ * every room it stands in, so that collision finds it from any of them. It
+ * is drawn by one: the room its middle is over. Drawn by each, the copies
+ * sit in the same place in different colours and flicker through each other. */
+static bool tilesRenderIsRoomsToDraw(s32 room, f32 midx, f32 midz)
 {
+	s32 home;
+
+	if (!terrainIsActive()) {
+		return true;
+	}
+
+	home = terrainFindRoom(midx, midz);
+
+	return home == 0 || home == room;
+}
+
+/* Walk one room's tiles into out: counting when out->gdl is NULL. A vertex
+ * goes in as (position - origin) / scale. */
+static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const struct coord *origin, f32 scale)
+{
+	f32 inv = 1.0f / scale;
 	u8 *first;
 	u8 *last;
 	struct geo *geo;
@@ -315,9 +338,9 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 			s32 n = geo->numvertices > 64 ? 64 : geo->numvertices;
 
 			for (i = 0; i < n; i++) {
-				verts[i][0] = tile->vertices[i][0] - origin->x;
-				verts[i][1] = tile->vertices[i][1] - origin->y;
-				verts[i][2] = tile->vertices[i][2] - origin->z;
+				verts[i][0] = (tile->vertices[i][0] - origin->x) * inv;
+				verts[i][1] = (tile->vertices[i][1] - origin->y) * inv;
+				verts[i][2] = (tile->vertices[i][2] - origin->z) * inv;
 			}
 
 			tilesRenderPoly(&b, out, room, verts, n);
@@ -325,16 +348,57 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 		} else if (geo->type == GEOTYPE_TILE_F) {
 			struct geotilef *tile = (struct geotilef *)geo;
 			s32 n = geo->numvertices > 64 ? 64 : geo->numvertices;
+			f32 midx = 0.0f;
+			f32 midz = 0.0f;
 
 			for (i = 0; i < n; i++) {
-				verts[i][0] = tile->vertices[i].x - origin->x;
-				verts[i][1] = tile->vertices[i].y - origin->y;
-				verts[i][2] = tile->vertices[i].z - origin->z;
+				verts[i][0] = (tile->vertices[i].x - origin->x) * inv;
+				verts[i][1] = (tile->vertices[i].y - origin->y) * inv;
+				verts[i][2] = (tile->vertices[i].z - origin->z) * inv;
+				midx += tile->vertices[i].x;
+				midz += tile->vertices[i].z;
 			}
 
-			tilesRenderPoly(&b, out, room, verts, n);
+			if (n > 0 && tilesRenderIsRoomsToDraw(room, midx / n, midz / n)) {
+				tilesRenderPoly(&b, out, room, verts, n);
+			}
 			geo = (struct geo *)((u8 *)geo + 0x10 + geo->numvertices * 12);
 		} else if (geo->type == GEOTYPE_BLOCK) {
+			/* a block is an outline and two heights: its sides, one quad
+			 * an edge. Whatever stands on it brings its own top. */
+			struct geoblock *block = (struct geoblock *)geo;
+			s32 n = geo->numvertices > 8 ? 8 : geo->numvertices;
+			f32 midx = 0.0f;
+			f32 midz = 0.0f;
+
+			for (i = 0; i < n; i++) {
+				midx += block->vertices[i][0];
+				midz += block->vertices[i][1];
+			}
+
+			if (n > 0 && !tilesRenderIsRoomsToDraw(room, midx / n, midz / n)) {
+				n = 0;
+			}
+
+			for (i = 0; i < n; i++) {
+				s32 next = (i + 1) % n;
+
+				verts[0][0] = (block->vertices[i][0] - origin->x) * inv;
+				verts[0][1] = (block->ymin - origin->y) * inv;
+				verts[0][2] = (block->vertices[i][1] - origin->z) * inv;
+				verts[1][0] = (block->vertices[next][0] - origin->x) * inv;
+				verts[1][1] = verts[0][1];
+				verts[1][2] = (block->vertices[next][1] - origin->z) * inv;
+				verts[2][0] = verts[1][0];
+				verts[2][1] = (block->ymax - origin->y) * inv;
+				verts[2][2] = verts[1][2];
+				verts[3][0] = verts[0][0];
+				verts[3][1] = verts[2][1];
+				verts[3][2] = verts[0][2];
+
+				tilesRenderPoly(&b, out, room, verts, 4);
+			}
+
 			geo = (struct geo *)((u8 *)geo + sizeof(struct geoblock));
 		} else if (geo->type == GEOTYPE_CYL) {
 			geo = (struct geo *)((u8 *)geo + sizeof(struct geocyl));
@@ -346,9 +410,63 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 	tilesRenderFlush(&b, out);
 }
 
+/* The furthest anything in a room reaches from a point, along any one axis. */
+static f32 tilesRenderRoomReach(s32 room, const struct coord *origin)
+{
+	u8 *first;
+	u8 *last;
+	struct geo *geo;
+	struct geo *end;
+	f32 reach = 0.0f;
+	s32 i;
+
+#define TILESRENDER_REACH(v, o) do { f32 d_ = (v) - (o); if (d_ < 0.0f) d_ = -d_; if (d_ > reach) reach = d_; } while (0)
+
+	cdGetRoomTiles(room, &first, &last);
+	geo = (struct geo *) first;
+	end = (struct geo *) last;
+
+	while (geo < end) {
+		if (geo->type == GEOTYPE_TILE_I) {
+			geo = (struct geo *)((u8 *)geo + 0x0e + geo->numvertices * 6);
+		} else if (geo->type == GEOTYPE_TILE_F) {
+			struct geotilef *tile = (struct geotilef *)geo;
+
+			for (i = 0; i < geo->numvertices; i++) {
+				TILESRENDER_REACH(tile->vertices[i].x, origin->x);
+				TILESRENDER_REACH(tile->vertices[i].y, origin->y);
+				TILESRENDER_REACH(tile->vertices[i].z, origin->z);
+			}
+
+			geo = (struct geo *)((u8 *)geo + 0x10 + geo->numvertices * 12);
+		} else if (geo->type == GEOTYPE_BLOCK) {
+			struct geoblock *block = (struct geoblock *)geo;
+
+			for (i = 0; i < geo->numvertices && i < 8; i++) {
+				TILESRENDER_REACH(block->vertices[i][0], origin->x);
+				TILESRENDER_REACH(block->vertices[i][1], origin->z);
+			}
+
+			TILESRENDER_REACH(block->ymin, origin->y);
+			TILESRENDER_REACH(block->ymax, origin->y);
+
+			geo = (struct geo *)((u8 *)geo + sizeof(struct geoblock));
+		} else if (geo->type == GEOTYPE_CYL) {
+			geo = (struct geo *)((u8 *)geo + sizeof(struct geocyl));
+		} else {
+			break;
+		}
+	}
+
+#undef TILESRENDER_REACH
+
+	return reach;
+}
+
 #define TILESRENDER_ALIGN16(x) (((x) + 15) & ~(uintptr_t)15)
 #define TILESRENDER_GFXMARGIN 4096    /* master list commands left for what draws after us */
 #define TILESRENDER_MAXDIST   30000.0f /* a room's distance from the camera, per axis */
+#define TILESRENDER_MAXVTX    32000.0f /* what a Vtx position is kept under */
 
 /**
  * Drop the prebuilt meshes. tilesReset calls this when a tiles file loads,
@@ -405,8 +523,9 @@ static void tilesRenderBuild(void)
 
 /**
  * Where a room's mesh is measured from. On a terrain stage it is the room's
- * first tile vertex: every vertex of a chunk is within the chunk's width of
- * it, and within the relief the grid can hold.
+ * first tile vertex: every vertex of a chunk's ground is within the chunk's
+ * width of it, and within the relief the grid can hold. What has been baked
+ * into the room may not be, which is what the scale is for.
  */
 static void tilesRenderRoomOrigin(s32 room, struct tilesrenderroom *r)
 {
@@ -414,6 +533,7 @@ static void tilesRenderRoomOrigin(s32 room, struct tilesrenderroom *r)
 	u8 *last;
 
 	r->rebased = false;
+	r->scale = 1.0f;
 	r->origin.x = 0.0f;
 	r->origin.y = 0.0f;
 	r->origin.z = 0.0f;
@@ -431,6 +551,10 @@ static void tilesRenderRoomOrigin(s32 room, struct tilesrenderroom *r)
 		r->origin.y = (f32)(s32)tile->vertices[0].y;
 		r->origin.z = (f32)(s32)tile->vertices[0].z;
 		r->rebased = true;
+
+		while (tilesRenderRoomReach(room, &r->origin) > TILESRENDER_MAXVTX * r->scale) {
+			r->scale *= 2.0f;
+		}
 	}
 }
 
@@ -445,7 +569,7 @@ static void tilesRenderBuildRoom(s32 room)
 	r->gdl = NULL;
 
 	tilesRenderRoomOrigin(room, r);
-	tilesRenderWalkRoom(room, &out, &r->origin);
+	tilesRenderWalkRoom(room, &out, &r->origin, r->scale);
 
 	if (out.ngfx == 0) {
 		return;
@@ -469,7 +593,7 @@ static void tilesRenderBuildRoom(s32 room)
 	out.ncol = 0;
 
 	r->gdl = (Gfx *)mem;
-	tilesRenderWalkRoom(room, &out, &r->origin);
+	tilesRenderWalkRoom(room, &out, &r->origin, r->scale);
 	gSPEndDisplayList(out.gdl++);
 
 	g_TilesRenderMeshes++;
@@ -543,10 +667,12 @@ Gfx *tilesRender(Gfx *gdl)
 			/* A matrix is s15.16, so a room further from the camera than
 			 * that holds cannot be drawn, and is past the far plane
 			 * anyway. Tested before the room is built, so showing every
-			 * room does not build the whole map. */
+			 * room does not build the whole map, and against the ground in
+			 * the middle of the room, which is where its mesh will be. */
 			struct coord centre;
 
 			terrainGetRoomCentre(room, &centre);
+			terrainGetGroundAt(centre.x, centre.z, &centre.y);
 			mtx4LoadTranslation(&centre, &roomtoscreen);
 			mtx00015be0(camGetWorldToScreenMtxf(), &roomtoscreen);
 
@@ -583,6 +709,9 @@ Gfx *tilesRender(Gfx *gdl)
 			}
 
 			mtx4LoadTranslation(&r->origin, &roomtoscreen);
+			roomtoscreen.m[0][0] = r->scale;
+			roomtoscreen.m[1][1] = r->scale;
+			roomtoscreen.m[2][2] = r->scale;
 			mtx00015be0(camGetWorldToScreenMtxf(), &roomtoscreen);
 			mtxF2L(&roomtoscreen, roommtx);
 			gSPMatrix(gdl++, osVirtualToPhysical(roommtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);

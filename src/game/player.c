@@ -689,6 +689,9 @@ void playerStartNewLife(void)
 				case INTROCMD_PADOBJECTSIZES:
 					cmd += 8;
 					break;
+				case INTROCMD_PADOBJECTSBAKED:
+					cmd += 1;
+					break;
 #endif
 				case INTROCMD_WEAPON:
 					if (cmd[3] == 0) {

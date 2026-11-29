@@ -877,6 +877,9 @@ void scenarioReset(void)
 			case INTROCMD_PADOBJECTSIZES:
 				cmd += 8;
 				break;
+			case INTROCMD_PADOBJECTSBAKED:
+				cmd += 1;
+				break;
 #endif
 			case INTROCMD_WEAPON:
 				cmd += 4;

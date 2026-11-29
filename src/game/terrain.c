@@ -30,8 +30,12 @@
  *   reader.
  * - tiles: a chunk's collision tiles, made the first time something asks
  *   for that room's tiles through cdGetRoomTiles and kept until the stage
- *   ends. Nothing is freed during a stage, so a tile pointer a collision
- *   query handed out stays good for as long as the stage does.
+ *   ends. Nothing is freed once the stage is running, so a tile pointer a
+ *   collision query handed out stays good for as long as the stage does.
+ * - baked boxes: scenery that is collision and nothing else. A box baked
+ *   during stage setup (terrainBakeBox) is appended to the geometry of every
+ *   room it stands in: a GEOTYPE_BLOCK for its sides, the shape an object's
+ *   collision box already is, and a four-cornered float tile for its top.
  *
  * The tiles are float-vertex tiles (GEOTYPE_TILE_F), the type lifts and
  * hovercrates already put through every collision walk. That is what lets a
@@ -51,6 +55,18 @@
 #define TERRAIN_HEADER  0x28
 
 #define TERRAIN_TILESIZE (offsetof(struct geotilef, vertices) + 3 * sizeof(struct coord))
+#define TERRAIN_TOPSIZE  (offsetof(struct geotilef, vertices) + 4 * sizeof(struct coord))
+#define TERRAIN_BAKESIZE (sizeof(struct geoblock) + TERRAIN_TOPSIZE)
+
+struct terrainbake {
+	f32 xz[4][2];  // footprint, in order round the box
+	f32 ymin;
+	f32 ymax;
+	s32 cx0;       // the rooms it stands in, as columns and rows of the map
+	s32 cx1;
+	s32 cz0;
+	s32 cz1;
+};
 
 struct terrain {
 	bool active;
@@ -67,8 +83,13 @@ struct terrain {
 	u16 floorcol;
 	s16 *heights;   // (cells + 1) squared, row by row
 	u8 **roomtiles; // by room number; NULL until first asked for
+	u32 *roomsizes; // by room number: bytes at roomtiles[room]
 	u32 tilebytes;  // made so far
 	s32 roomsmade;
+	struct terrainbake *bakes;
+	s32 numbakes;
+	s32 maxbakes;
+	s32 bakesabove; // how many reach above ymax
 };
 
 static struct terrain g_Terrain;
@@ -107,6 +128,14 @@ static void terrainFree(void)
 		}
 
 		sysMemFree(g_Terrain.roomtiles);
+	}
+
+	if (g_Terrain.roomsizes) {
+		sysMemFree(g_Terrain.roomsizes);
+	}
+
+	if (g_Terrain.bakes) {
+		sysMemFree(g_Terrain.bakes);
 	}
 
 	if (g_Terrain.heights) {
@@ -196,11 +225,13 @@ void terrainReset(s32 stagenum)
 
 	t.heights = sysMemAlloc(sizeof(s16) * n);
 	t.roomtiles = sysMemZeroAlloc(sizeof(u8 *) * (t.nc * t.nc + 1));
+	t.roomsizes = sysMemZeroAlloc(sizeof(u32) * (t.nc * t.nc + 1));
 
-	if (!t.heights || !t.roomtiles) {
+	if (!t.heights || !t.roomtiles || !t.roomsizes) {
 		sysLogPrintf(LOG_ERROR, "terrain: stage 0x%02x: out of memory for a %dx%d grid", stagenum, t.cells + 1, t.cells + 1);
 		if (t.heights) sysMemFree(t.heights);
 		if (t.roomtiles) sysMemFree(t.roomtiles);
+		if (t.roomsizes) sysMemFree(t.roomsizes);
 		mempRealloc(data, 0, MEMPOOL_STAGE);
 		return;
 	}
@@ -249,6 +280,8 @@ void terrainGetReport(struct terrainreport *report)
 	report->portals = terrainGetNumPortals();
 	report->roomswithtiles = g_Terrain.roomsmade;
 	report->tilebytes = g_Terrain.tilebytes;
+	report->baked = g_Terrain.numbakes;
+	report->bakedabove = g_Terrain.bakesabove;
 	tilesRenderGetStats(&report->meshes, &report->meshbytes);
 
 	if (g_Rooms) {
@@ -548,6 +581,71 @@ static void terrainPutTri(struct geotilef *tile, s32 v[3][3])
 	}
 }
 
+/**
+ * One baked box, as the two shapes the collision walks know: a block for
+ * the sides, which is what stops a walker, a shot and a line of sight, and
+ * a flat float tile for the top, because a block is never ground.
+ */
+static u8 *terrainPutBake(u8 *ptr, struct terrainbake *bake)
+{
+	struct geoblock *block = (struct geoblock *) ptr;
+	struct geotilef *top = (struct geotilef *) (ptr + sizeof(struct geoblock));
+	f64 windy = 0;
+	s32 mn[2] = { 0, 0 };
+	s32 mx[2] = { 0, 0 };
+	s32 k;
+
+	block->header.type = GEOTYPE_BLOCK;
+	block->header.numvertices = 4;
+	block->header.flags = GEOFLAG_WALL | GEOFLAG_BLOCK_SIGHT | GEOFLAG_BLOCK_SHOOT;
+	block->ymin = bake->ymin;
+	block->ymax = bake->ymax;
+
+	for (k = 0; k < 4; k++) {
+		f32 *p = bake->xz[k];
+		f32 *q = bake->xz[(k + 1) % 4];
+
+		block->vertices[k][0] = p[0];
+		block->vertices[k][1] = p[1];
+		windy += (f64) (p[1] - q[1]) * (p[0] + q[0]);
+	}
+
+	// the top goes round the same way terrainPutTri's tiles do
+	for (k = 0; k < 4; k++) {
+		f32 *p = bake->xz[windy < 0 ? (4 - k) % 4 : k];
+
+		top->vertices[k].x = p[0];
+		top->vertices[k].y = bake->ymax;
+		top->vertices[k].z = p[1];
+	}
+
+	for (k = 1; k < 4; k++) {
+		if (top->vertices[k].x < top->vertices[mn[0]].x) mn[0] = k;
+		if (top->vertices[k].x > top->vertices[mx[0]].x) mx[0] = k;
+		if (top->vertices[k].z < top->vertices[mn[1]].z) mn[1] = k;
+		if (top->vertices[k].z > top->vertices[mx[1]].z) mx[1] = k;
+	}
+
+	top->header.type = GEOTYPE_TILE_F;
+	top->header.numvertices = 4;
+	top->header.flags = GEOFLAG_FLOOR1 | GEOFLAG_FLOOR2 | GEOFLAG_BLOCK_SIGHT | GEOFLAG_BLOCK_SHOOT;
+	top->floortype = g_Terrain.floortype;
+	top->xmin = mn[0];
+	top->ymin = 0;
+	top->zmin = mn[1];
+	top->xmax = mx[0];
+	top->ymax = 0;
+	top->zmax = mx[1];
+	top->floorcol = g_Terrain.floorcol;
+
+	return ptr + TERRAIN_BAKESIZE;
+}
+
+static bool terrainBakeIsInRoom(struct terrainbake *bake, s32 cx, s32 cz)
+{
+	return cx >= bake->cx0 && cx <= bake->cx1 && cz >= bake->cz0 && cz <= bake->cz1;
+}
+
 static u8 *terrainMakeRoomTiles(s32 room)
 {
 	s32 per = g_Terrain.per;
@@ -555,10 +653,19 @@ static u8 *terrainMakeRoomTiles(s32 room)
 	s32 cz = (room - 1) / g_Terrain.nc;
 	s32 half = g_Terrain.width / 2;
 	u32 size = per * per * 2 * TERRAIN_TILESIZE;
-	u8 *tiles = sysMemZeroAlloc(size);
-	u8 *ptr = tiles;
+	u8 *tiles;
+	u8 *ptr;
 	s32 i;
 	s32 j;
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		if (terrainBakeIsInRoom(&g_Terrain.bakes[i], cx, cz)) {
+			size += TERRAIN_BAKESIZE;
+		}
+	}
+
+	tiles = sysMemZeroAlloc(size);
+	ptr = tiles;
 
 	if (!tiles) {
 		return NULL;
@@ -586,10 +693,104 @@ static u8 *terrainMakeRoomTiles(s32 room)
 		}
 	}
 
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		if (terrainBakeIsInRoom(&g_Terrain.bakes[i], cx, cz)) {
+			ptr = terrainPutBake(ptr, &g_Terrain.bakes[i]);
+		}
+	}
+
+	g_Terrain.roomsizes[room] = size;
 	g_Terrain.tilebytes += size;
 	g_Terrain.roomsmade++;
 
 	return tiles;
+}
+
+bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
+{
+	struct terrainbake *bake;
+	f32 half = g_Terrain.width / 2.0f;
+	f32 xmin = xz[0][0];
+	f32 xmax = xz[0][0];
+	f32 zmin = xz[0][1];
+	f32 zmax = xz[0][1];
+	s32 cx;
+	s32 cz;
+	s32 k;
+
+	if (!g_Terrain.active || ymax <= ymin) {
+		return false;
+	}
+
+	for (k = 1; k < 4; k++) {
+		if (xz[k][0] < xmin) xmin = xz[k][0];
+		if (xz[k][0] > xmax) xmax = xz[k][0];
+		if (xz[k][1] < zmin) zmin = xz[k][1];
+		if (xz[k][1] > zmax) zmax = xz[k][1];
+	}
+
+	if (xmax < -half || xmin > half || zmax < -half || zmin > half) {
+		return false; // not on the map at all
+	}
+
+	if (g_Terrain.numbakes >= g_Terrain.maxbakes) {
+		s32 max = g_Terrain.maxbakes ? g_Terrain.maxbakes * 2 : 256;
+		struct terrainbake *bakes = sysMemRealloc(g_Terrain.bakes, sizeof(struct terrainbake) * max);
+
+		if (!bakes) {
+			return false;
+		}
+
+		g_Terrain.bakes = bakes;
+		g_Terrain.maxbakes = max;
+	}
+
+	bake = &g_Terrain.bakes[g_Terrain.numbakes++];
+
+	for (k = 0; k < 4; k++) {
+		bake->xz[k][0] = xz[k][0];
+		bake->xz[k][1] = xz[k][1];
+	}
+
+	bake->ymin = ymin;
+	bake->ymax = ymax;
+	bake->cx0 = (s32) floorf((xmin + half) / g_Terrain.chunk);
+	bake->cx1 = (s32) floorf((xmax + half) / g_Terrain.chunk);
+	bake->cz0 = (s32) floorf((zmin + half) / g_Terrain.chunk);
+	bake->cz1 = (s32) floorf((zmax + half) / g_Terrain.chunk);
+
+	if (bake->cx0 < 0) bake->cx0 = 0;
+	if (bake->cz0 < 0) bake->cz0 = 0;
+	if (bake->cx1 > g_Terrain.nc - 1) bake->cx1 = g_Terrain.nc - 1;
+	if (bake->cz1 > g_Terrain.nc - 1) bake->cz1 = g_Terrain.nc - 1;
+
+	if (ymax > g_Terrain.ymax) {
+		g_Terrain.bakesabove++;
+	}
+
+	// rooms it stands in that were made without it are made again when asked for
+	for (cz = bake->cz0; cz <= bake->cz1; cz++) {
+		for (cx = bake->cx0; cx <= bake->cx1; cx++) {
+			s32 room = 1 + cz * g_Terrain.nc + cx;
+
+			if (g_Terrain.roomtiles[room]) {
+				sysMemFree(g_Terrain.roomtiles[room]);
+				g_Terrain.roomtiles[room] = NULL;
+				g_Terrain.tilebytes -= g_Terrain.roomsizes[room];
+				g_Terrain.roomsizes[room] = 0;
+				g_Terrain.roomsmade--;
+			}
+		}
+	}
+
+	tilesRenderInvalidate();
+
+	return true;
+}
+
+s32 terrainGetNumBaked(void)
+{
+	return g_Terrain.numbakes;
 }
 
 void terrainGetRoomTiles(s32 room, u8 **start, u8 **end)
@@ -610,7 +811,7 @@ void terrainGetRoomTiles(s32 room, u8 **start, u8 **end)
 	}
 
 	*start = g_Terrain.roomtiles[room];
-	*end = *start + g_Terrain.per * g_Terrain.per * 2 * TERRAIN_TILESIZE;
+	*end = *start + g_Terrain.roomsizes[room];
 }
 
 #endif

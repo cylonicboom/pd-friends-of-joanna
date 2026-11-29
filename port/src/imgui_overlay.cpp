@@ -1313,6 +1313,12 @@ static void imguiOverlayDrawStagePanel(void)
 			}
 
 			ImGui::Text("Tiles made: %d rooms, %.1f MB", tr.roomswithtiles, tr.tilebytes / 1048576.0f);
+
+			if (tr.bakedabove > 0) {
+				ImGui::TextColored(warn, "Baked boxes: %d, %d taller than the rooms", tr.baked, tr.bakedabove);
+			} else if (tr.baked > 0) {
+				ImGui::Text("Baked boxes: %d", tr.baked);
+			}
 			ImGui::Text("Tile view meshes: %d rooms, %.1f MB", tr.meshes, tr.meshbytes / 1048576.0f);
 		}
 	}

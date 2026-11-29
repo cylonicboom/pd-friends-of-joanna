@@ -68,6 +68,24 @@
 	heightmin, \
 	heightmax,
 
+/**
+ * Port only, terrain stages only. Bake the next pad_objects command's objects
+ * into the terrain as the stage starts: each becomes a box in the collision
+ * geometry of the rooms it stands in, with walls and a floor on top, and no
+ * object is made. Nothing can move, hold or destroy a baked box, it takes no
+ * prop and no model, and it costs nothing while nobody is near it. For
+ * scenery that only has to be solid.
+ *
+ * A baked box has no model, so it shows in the tile view and nowhere else.
+ * The model and flags of the pad_objects are not used.
+ *
+ * Needs a pad_object_sizes for the same pad_objects, which is where the boxes
+ * get their sizes; without one the objects are made the ordinary way. Applies
+ * to the one pad_objects that follows it.
+ */
+#define pad_objects_baked \
+	0x0f,
+
 #define pad_objects(model, firstpad, flags, flags2, flags3) \
 	0x0d, \
 	model, \

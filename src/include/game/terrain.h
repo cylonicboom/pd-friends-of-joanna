@@ -27,8 +27,20 @@ s32 terrainGetNumPortals(void);
 void terrainGetPortal(s32 portalnum, s32 *room1, s32 *room2, struct coord vertices[4]);
 s32 terrainGetRoomPortals(s32 room, s16 portalnums[4]);
 
-// A room's collision tiles, made from the grid the first time they are asked for.
+// A room's collision geometry, made the first time it is asked for: its
+// tiles from the grid, then whatever has been baked into it.
 void terrainGetRoomTiles(s32 room, u8 **start, u8 **end);
+
+// Bake an upright box into the terrain: from then on it is part of the
+// collision geometry of every room it stands in, as walls with a floor on
+// top, and is nothing else: no prop, no model, nothing to push or shoot
+// apart. xz is the footprint, four corners in order round the box.
+//
+// For stage setup, before anything is moving. A room whose geometry was
+// already made is thrown away and made again when next asked for, so a
+// pointer into it that something still held would be left dangling.
+bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax);
+s32 terrainGetNumBaked(void);
 
 // What a terrain stage is holding and how close it sits to the engine's fixed
 // sizes, for the log and the fojOS Stage window. Counts are since stage load.
@@ -40,6 +52,8 @@ struct terrainreport {
 	s32 portals;
 	s32 roomswithtiles;  // rooms whose collision tiles have been made
 	u32 tilebytes;
+	s32 baked;           // boxes baked into the terrain
+	s32 bakedabove;      // of those, how many reach above the room boxes
 	s32 meshes;          // rooms whose tile view mesh has been built
 	u32 meshbytes;
 	s32 roomsonscreen;   // this frame

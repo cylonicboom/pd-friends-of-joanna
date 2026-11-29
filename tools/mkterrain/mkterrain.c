@@ -303,8 +303,11 @@ static void readconfig(const char *path, struct config *c)
 	if (!c->grid && c->width / 2 > 32767) {
 		die("width does not fit s16 tile vertices (65534 at most); use --grid%s", "");
 	}
-	if (c->high < c->low || c->low - c->below < -32768 || c->high + c->above > 32767) {
-		die("low/high (with room_below/room_above) must be ordered and fit s16%s", "");
+	// a grid's room boxes are 32-bit, so room_above can make room for things
+	// taller than the ground can be; the heights themselves are s16 either way
+	if (c->high < c->low || c->low - c->below < -32768 || c->high > 32767
+			|| (!c->grid && c->high + c->above > 32767)) {
+		die("low/high (with room_below, and room_above unless --grid) must be ordered and fit s16%s", "");
 	}
 	if (!c->grid && (c->width / c->chunk) * (c->width / c->chunk) > 511) {
 		die("more than 511 rooms: a pad's room field is ten bits, signed; use --grid%s", "");

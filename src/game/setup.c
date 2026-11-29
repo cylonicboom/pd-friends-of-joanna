@@ -1308,23 +1308,43 @@ void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing 
  *
  * Returns the next pad_objects command at or after cmd, or NULL. Every intro
  * command has a fixed length, in words. If a pad_object_sizes command comes
- * before it, *sizes is that command, else NULL.
+ * before it, *sizes is that command, else NULL. *baked is whether its
+ * objects are to be baked into the terrain: a pad_objects_baked came before
+ * it, there are sizes to make boxes from, and the stage is a terrain stage.
  */
-static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes)
+static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8 };
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1 };
+	s32 *mysizes = NULL;
+	bool askedbaked = false;
 
 	if (sizes) {
 		*sizes = NULL;
 	}
 
+	if (baked) {
+		*baked = false;
+	}
+
 	while (cmd && *cmd != INTROCMD_END) {
 		if (*cmd == INTROCMD_PADOBJECTS) {
+			if (sizes) {
+				*sizes = mysizes;
+			}
+
+			if (baked) {
+				*baked = askedbaked && mysizes && terrainIsActive();
+			}
+
 			return cmd;
 		}
 
-		if (*cmd == INTROCMD_PADOBJECTSIZES && sizes) {
-			*sizes = cmd;
+		if (*cmd == INTROCMD_PADOBJECTSIZES) {
+			mysizes = cmd;
+		}
+
+		if (*cmd == INTROCMD_PADOBJECTSBAKED) {
+			askedbaked = true;
 		}
 
 		if (*cmd < 0 || *cmd >= ARRAYCOUNT(lengths)) {
@@ -1340,19 +1360,20 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes)
 /**
  * How many objects the stage's pad_objects commands will make, so the model
  * and prop pools are sized for them. numpads is passed in because this runs
- * before the pads are prepared.
+ * before the pads are prepared. Baked ones are not objects.
  */
 static s32 setupCountPadObjects(s32 numpads)
 {
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL);
+	bool baked;
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL, &baked);
 	s32 count = 0;
 
 	while (cmd) {
-		if (cmd[2] >= 0 && cmd[2] < numpads) {
+		if (!baked && cmd[2] >= 0 && cmd[2] < numpads) {
 			count += numpads - cmd[2];
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, NULL);
+		cmd = setupFindPadObjects(cmd + 6, NULL, &baked);
 	}
 
 	return count;
@@ -1489,10 +1510,65 @@ static void setupCreateSizedPadObject(struct defaultobj *obj, f32 width, f32 hei
 	propEnable(prop);
 }
 
+/**
+ * pad_objects_baked: what setupCreateSizedPadObject would have made, as a
+ * box in the terrain and nothing else. Same footprint, turned the way the
+ * pad faces, standing on the lowest ground under it.
+ */
+static bool setupBakePadObject(s32 padnum, f32 width, f32 height, f32 length)
+{
+	struct pad pad;
+	f32 xz[4][2];
+	f32 fx;
+	f32 fz;
+	f32 len;
+	f32 base;
+	f32 ground;
+	s32 i;
+
+	padUnpack(padnum, PADFIELD_POS | PADFIELD_LOOK, &pad);
+
+	// the pad's look, flat: length runs along it and width across it
+	fx = pad.look.x;
+	fz = pad.look.z;
+	len = sqrtf(fx * fx + fz * fz);
+
+	if (len < 0.001f) {
+		fx = 0.0f;
+		fz = 1.0f;
+	} else {
+		fx /= len;
+		fz /= len;
+	}
+
+	for (i = 0; i < 4; i++) {
+		f32 w = (i == 0 || i == 3 ? -width : width) * 0.5f;
+		f32 l = (i < 2 ? -length : length) * 0.5f;
+
+		xz[i][0] = pad.pos.x + w * fz + l * fx;
+		xz[i][1] = pad.pos.z - w * fx + l * fz;
+	}
+
+	base = pad.pos.y;
+
+	if (terrainGetGroundAt(pad.pos.x, pad.pos.z, &ground)) {
+		base = ground;
+
+		for (i = 0; i < 4; i++) {
+			if (terrainGetGroundAt(xz[i][0], xz[i][1], &ground) && ground < base) {
+				base = ground;
+			}
+		}
+	}
+
+	return terrainBakeBox(xz, base, base + height);
+}
+
 static void setupCreatePadObjects(void)
 {
 	s32 *sizes;
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes);
+	bool baked;
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes, &baked);
 	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
 
 	while (cmd) {
@@ -1548,30 +1624,35 @@ static void setupCreatePadObjects(void)
 
 		if (count > 0) {
 			// one allocation for the lot: these live as long as the stage
-			struct defaultobj *objs = mempAlloc(ALIGN16(sizeof(struct defaultobj) * count), MEMPOOL_STAGE);
+			struct defaultobj *objs = baked ? NULL : mempAlloc(ALIGN16(sizeof(struct defaultobj) * count), MEMPOOL_STAGE);
 
-			if (objs) {
-				memset(objs, 0, sizeof(struct defaultobj) * count);
+			if (objs || baked) {
+				if (objs) {
+					memset(objs, 0, sizeof(struct defaultobj) * count);
+				}
 
 				for (i = 0; i < count; i++) {
-					struct defaultobj *obj = &objs[i];
+					struct defaultobj *obj = objs ? &objs[i] : NULL;
+					s32 padnum = firstpad + i;
 
-					// what a stdobject in the props list starts out as
-					obj->extrascale = 0x100;
-					obj->type = OBJTYPE_BASIC;
-					obj->modelnum = modelnum;
-					obj->pad = firstpad + i;
-					obj->flags = cmd[3];
-					obj->flags2 = cmd[4];
-					obj->flags3 = cmd[5];
-					obj->maxdamage = 1000;
-					obj->floorcol = 0xfff;
+					if (obj) {
+						// what a stdobject in the props list starts out as
+						obj->extrascale = 0x100;
+						obj->type = OBJTYPE_BASIC;
+						obj->modelnum = modelnum;
+						obj->pad = padnum;
+						obj->flags = cmd[3];
+						obj->flags2 = cmd[4];
+						obj->flags3 = cmd[5];
+						obj->maxdamage = 1000;
+						obj->floorcol = 0xfff;
+					}
 
 					if (sizes) {
 						u32 seed = sizes[1];
-						f32 width = sizes[2] + setupPadObjectFrac(seed, obj->pad, 0) * (sizes[3] - sizes[2]);
-						f32 length = sizes[4] + setupPadObjectFrac(seed, obj->pad, 1) * (sizes[5] - sizes[4]);
-						f32 height = sizes[6] + setupPadObjectFrac(seed, obj->pad, 2) * (sizes[7] - sizes[6]);
+						f32 width = sizes[2] + setupPadObjectFrac(seed, padnum, 0) * (sizes[3] - sizes[2]);
+						f32 length = sizes[4] + setupPadObjectFrac(seed, padnum, 1) * (sizes[5] - sizes[4]);
+						f32 height = sizes[6] + setupPadObjectFrac(seed, padnum, 2) * (sizes[7] - sizes[6]);
 
 						if (room) {
 							if (width > room[i]) width = room[i];
@@ -1588,12 +1669,18 @@ static void setupCreatePadObjects(void)
 						if (width > widest) widest = width;
 						if (length > widest) widest = length;
 
-						setupCreateSizedPadObject(obj, width, height, length);
+						if (baked) {
+							if (setupBakePadObject(padnum, width, height, length)) {
+								placed++;
+							}
+						} else {
+							setupCreateSizedPadObject(obj, width, height, length);
+						}
 					} else {
 						setupCreateObject(obj, 0);
 					}
 
-					if (obj->prop) {
+					if (obj && obj->prop) {
 						placed++;
 					}
 				}
@@ -1604,15 +1691,31 @@ static void setupCreatePadObjects(void)
 			sysMemFree(room);
 		}
 
-		sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d: %d of %d placed",
-				modelnum, firstpad, numpads - 1, placed, count);
+		if (baked) {
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d: %d of %d baked into the terrain as boxes",
+					firstpad, numpads - 1, placed, count);
+		} else {
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d: %d of %d placed",
+					modelnum, firstpad, numpads - 1, placed, count);
+		}
 
 		if (sizes) {
 			sysLogPrintf(LOG_NOTE, "setup: pad_object_sizes: seed %d, tallest %.0f, widest side %.0f",
 					sizes[1], tallest, widest);
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, &sizes);
+		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked);
+	}
+
+	if (terrainGetNumBaked() > 0) {
+		struct terrainreport report;
+
+		terrainGetReport(&report);
+
+		if (report.bakedabove > 0) {
+			sysLogPrintf(LOG_WARNING, "setup: %d of %d baked boxes reach above the stage's room boxes; raise the terrain's room_above",
+					report.bakedabove, report.baked);
+		}
 	}
 }
 #endif
