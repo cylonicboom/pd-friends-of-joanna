@@ -597,6 +597,24 @@ static bool g_ModConfigsCached = false;
 
 s32 g_ModStageNums[NUM_STAGENUMS];
 
+/*
+ * A stage's terrainfile: the grid of heights a terrain stage is made from
+ * (src/game/terrain.c), as a file id carrying its owning mod like the other
+ * stage files. 0 for a stage that names none, which is every stage that has
+ * a bg file and a tiles file to load. Kept beside the stage table and not in
+ * it: stagetableentry mirrors the ROM's layout and has no room for a sixth.
+ */
+static s32 g_ModStageTerrainFileIds[NUM_STAGENUMS];
+
+s32 modStageGetTerrainFileId(s32 stagenum)
+{
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS) {
+		return 0;
+	}
+
+	return g_ModStageTerrainFileIds[stagenum];
+}
+
 static bool g_DebugModStage = false;
 #define MODSTAGE(...) if (g_DebugModStage) { sysLogPrintf(LOG_NOTE, "MODSTAGE " __VA_ARGS__); }
 
@@ -3543,7 +3561,7 @@ void modStageBindingReport(void)
  */
 static bool modConfigStageFilesMissing(char *p, char *token, s32 stagenum, s32 modnum)
 {
-	static const char *const keys[] = { "bgfile", "tilesfile", "padsfile", "setupfile", "setupFile", "mpsetupfile" };
+	static const char *const keys[] = { "bgfile", "tilesfile", "padsfile", "setupfile", "setupFile", "mpsetupfile", "terrainfile" };
 	const char *own = modStageSlotName(stagenum);
 	const char *label = own ? own : (stageGetName(stagenum) ? stageGetName(stagenum) : "?");
 	bool missing = false;
@@ -3791,6 +3809,16 @@ static char *modConfigParseStage(char *p, char *token, s32 modnum)
 			SET_STAGE_FILEID(stab->mpsetupfileid, "mpsetupfile", tmp);
 			gavempsetup = true;
 			modStageBindingRecord(stagenum, modnum, MODSTAGE_MPSETUP, tmp);
+		} else if (!strcmp(token, "terrainfile")) {
+			// terrainfile FILE_NAME_OR_NUM
+			// The stage is a terrain stage: its rooms, portals and tiles
+			// are made from this grid, and its bgfile and tilesfile, if it
+			// still names any, are not loaded.
+			PARSE_STAGE_FILENAME("", "terrainfile", tmp);
+			if (stagenum >= 0 && stagenum < NUM_STAGENUMS) {
+				g_ModStageTerrainFileIds[stagenum] = tmp;
+			}
+			sysLogPrintf(LOG_NOTE, "modconfig: stage 0x%02x: terrainfile id 0x%08x", stagenum, (s32) tmp);
 		} else if (!strcmp(token, "alarm")) {
 			PARSE_STAGE_INT("", "alarm", tmp, 1, 0xFFFF);
 			stab->alarm = tmp;

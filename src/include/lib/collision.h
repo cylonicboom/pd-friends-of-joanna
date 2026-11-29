@@ -19,6 +19,7 @@ u32 cdGetGeoFlags(void);
 void cdSetSavedPos(struct coord *pos1, struct coord *pos2);
 bool cdGetSavedPos(struct coord *arg0, struct coord *arg1);
 void cdGetGeoNormal(struct geo *geo, struct coord *normal);
+void cdGetRoomTiles(s32 roomnum, u8 **start, u8 **end);
 void cdGetFloorCol(struct geo *tile, u16 *floorcol);
 void cdGetFloorType(struct geo *tile, u8 *floortype);
 bool cd000266a4(f32 x, f32 z, struct geo *tile);

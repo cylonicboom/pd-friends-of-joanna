@@ -10,6 +10,7 @@
 #include "game/camera.h"
 #include "game/player.h"
 #include "game/smoke.h"
+#include "game/terrain.h"
 #include "game/sparks.h"
 #include "game/bg.h"
 #include "game/file.h"
@@ -587,8 +588,87 @@ void roomSetLightBroken(s32 roomnum, s32 lightnum)
 
 void lightsReset(void)
 {
-	if (var80061444) {
+	// The portal distance table is portals x portals. A terrain stage has
+	// thousands of portals and no walls between them, so it goes without the
+	// table and func0f0056f4 measures in a straight line.
+	if (var80061444 && !terrainIsActive()) {
 		func0f004c6c();
+	}
+}
+
+/**
+ * Write one room's row of the light transfer table for a terrain stage:
+ * the room lights itself fully and no other room. The format is the zero-run
+ * list func0f177c8c reads. Runs are split at 254 so no length byte is 255,
+ * which that reader treats as "more length follows".
+ *
+ * Pass NULL to get the length only.
+ */
+static s32 lightsTerrainWriteRow(u8 *dst, s32 roomnum)
+{
+	s32 len = 0;
+	s32 run = roomnum;
+
+	while (run > 0) {
+		s32 step = run > 254 ? 254 : run;
+
+		if (dst) {
+			dst[len] = 0;
+			dst[len + 1] = step;
+		}
+
+		len += 2;
+		run -= step;
+	}
+
+	if (dst) {
+		dst[len] = 255;
+		dst[len + 1] = 0;
+		dst[len + 2] = 0;
+	}
+
+	return len + 3;
+}
+
+/**
+ * The vanilla build below makes a rooms x rooms table in the z-buffer, which
+ * holds a few hundred rooms at most. Terrain stages have thousands, all
+ * outdoors, so each room gets a one entry row and light does not spread
+ * between rooms.
+ */
+static void lightsBuildTerrainTransfer(void)
+{
+	s32 i;
+	s32 total = 0;
+	u8 *ptr;
+
+	var80061420 = mempAlloc(align16(g_Vars.roomcount * sizeof(struct var80061420)), MEMPOOL_STAGE);
+
+	for (i = 1; i < g_Vars.roomcount; i++) {
+		total += align4(lightsTerrainWriteRow(NULL, i));
+	}
+
+	ptr = mempAlloc(align16(total), MEMPOOL_STAGE);
+
+	var80061420[0].unk00 = NULL;
+	var80061420[0].unk04 = NULL;
+
+	for (i = 1; i < g_Vars.roomcount; i++) {
+		// The table is the identity, so the row and the column are the same list
+		var80061420[i].unk00 = ptr;
+		var80061420[i].unk04 = ptr;
+
+		ptr += align4(lightsTerrainWriteRow(ptr, i));
+	}
+
+	for (i = 1; i < g_Vars.roomcount; i++) {
+		g_Rooms[i].flags |= ROOMFLAG_ONSCREEN;
+	}
+
+	lightingTick();
+
+	for (i = 1; i < g_Vars.roomcount; i++) {
+		g_Rooms[i].flags &= ~ROOMFLAG_ONSCREEN;
 	}
 }
 
@@ -620,6 +700,11 @@ void func0f001c0c(void)
 		g_NumPortals, g_BgPortals, g_BgPortals[0].verticesoffset, g_Vars.roomcount);
 
 	if (g_NumPortals == 0) {
+		return;
+	}
+
+	if (terrainIsActive()) {
+		lightsBuildTerrainTransfer();
 		return;
 	}
 
@@ -2029,6 +2114,7 @@ void func0f0056f4(s32 roomnum1, struct coord *pos1, s32 roomnum2, struct coord *
 	f32 dist;
 
 	if (!var80061444
+			|| terrainIsActive()
 			|| PLAYERCOUNT() >= 3
 			|| roomnum1 == roomnum2
 			|| roomnum1 == -1

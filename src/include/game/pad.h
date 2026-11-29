@@ -5,6 +5,10 @@
 #include "types.h"
 
 void padUnpack(s32 padnum, u32 fields, struct pad *pad);
+#ifndef PLATFORM_N64
+void padRoomsReset(s32 numpads);
+void padSetRoom(s32 padnum, s32 room);
+#endif
 bool padHasBboxData(s32 padnum);
 void padGetCentre(s32 padnum, struct coord *coord);
 void padRotateForDoor(s32 padnum);

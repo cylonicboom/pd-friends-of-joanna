@@ -5,6 +5,7 @@
 #include "game/bg.h"
 #include "game/pad.h"
 #include "game/setup.h"
+#include "game/terrain.h"
 #include "bss.h"
 #include "lib/collision.h"
 #include "lib/mtx.h"
@@ -37,6 +38,7 @@ void setupPreparePads(void)
 	s32 padnum;
 	s32 numpads;
 	s32 roomnum;
+	s32 fullroom;
 	struct pad pad;
 	struct waypoint *waypoint;
 	struct waygroup *waygroup;
@@ -55,12 +57,31 @@ void setupPreparePads(void)
 	padnum = 0;
 	numpads = g_PadsFile->numpads;
 
+#ifndef PLATFORM_N64
+	padRoomsReset(numpads);
+#endif
+
 	for (; padnum < numpads; padnum++) {
 		offset = g_PadOffsets[padnum];
 		packedpad = (struct packedpad *) &g_StageSetup.padfiledata[offset];
 		padUnpack(padnum, PADFIELD_POS | PADFIELD_BBOX, &pad);
 
+		fullroom = packedpad->room;
+
 		// If room is negative (ie. not specified)
+#ifndef PLATFORM_N64
+		if (packedpad->room < 0 && terrainIsActive()) {
+			// On terrain the room a pad stands over is arithmetic. The box
+			// test below would hand a pad on a chunk edge or corner to
+			// whichever of the touching rooms it tried first.
+			roomnum = terrainFindRoom(pad.pos.x, pad.pos.z);
+
+			if (roomnum > 0) {
+				packedpad->room = roomnum;
+				fullroom = roomnum;
+			}
+		} else
+#endif
 		if (packedpad->room < 0) {
 			roomsptr = NULL;
 			bgFindRoomsByPos(&pad.pos, inrooms, aboverooms, 20, NULL);
@@ -74,13 +95,21 @@ void setupPreparePads(void)
 			if (roomsptr != NULL) {
 				roomnum = cdFindFloorRoomAtPos(&pad.pos, roomsptr);
 
-				if (roomnum > 0) {
-					packedpad->room = roomnum;
-				} else {
-					packedpad->room = roomsptr[0];
+				if (roomnum <= 0) {
+					roomnum = roomsptr[0];
 				}
+
+				// The packed field is ten bits, signed, so this truncates
+				// past room 511. The full number goes in the pad room table
+				// below, which is what padUnpack reads.
+				packedpad->room = roomnum;
+				fullroom = roomnum;
 			}
 		}
+
+#ifndef PLATFORM_N64
+		padSetRoom(padnum, fullroom);
+#endif
 
 		// Scale the bbox by 1 and save it back into the packed pad data.
 		// Yeah, this is effectively doing nothing.

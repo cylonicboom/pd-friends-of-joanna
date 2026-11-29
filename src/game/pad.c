@@ -4,6 +4,9 @@
 #include "bss.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "system.h"
+#endif
 
 struct padsfileheader *g_PadsFile;
 u16 *g_PadOffsets;
@@ -14,6 +17,45 @@ s32 *g_CoverRooms;
 struct covercandidate *g_CoverCandidates;
 u16 g_NumSpecialCovers;
 u16 *g_SpecialCoverNums;
+
+#ifndef PLATFORM_N64
+/**
+ * One room number per pad, full width.
+ *
+ * A packed pad keeps its room in ten signed bits of its header, which holds
+ * a room up to 511 and no further. setupPreparePads fills this table from
+ * those bits, or from the room it finds for a pad that names none, and
+ * padUnpack reads it. The pads file is left as it is. For a stage with fewer
+ * than 512 rooms the two agree; past that only the table is right.
+ */
+static s32 *g_PadRooms = NULL;
+static s32 g_PadRoomsCount = 0;
+
+void padRoomsReset(s32 numpads)
+{
+	if (g_PadRooms) {
+		sysMemFree(g_PadRooms);
+		g_PadRooms = NULL;
+	}
+
+	g_PadRoomsCount = 0;
+
+	if (numpads > 0) {
+		g_PadRooms = sysMemZeroAlloc(sizeof(s32) * numpads);
+
+		if (g_PadRooms) {
+			g_PadRoomsCount = numpads;
+		}
+	}
+}
+
+void padSetRoom(s32 padnum, s32 room)
+{
+	if (padnum >= 0 && padnum < g_PadRoomsCount) {
+		g_PadRooms[padnum] = room;
+	}
+}
+#endif
 
 void padUnpack(s32 padnum, u32 fields, struct pad *pad)
 {
@@ -34,6 +76,12 @@ void padUnpack(s32 padnum, u32 fields, struct pad *pad)
 
 	if (fields & PADFIELD_ROOM) {
 		pad->room = (s32)(*header << 18) >> 22;
+
+#ifndef PLATFORM_N64
+		if (padnum >= 0 && padnum < g_PadRoomsCount) {
+			pad->room = g_PadRooms[padnum];
+		}
+#endif
 	}
 
 	if (fields & PADFIELD_LIFT) {

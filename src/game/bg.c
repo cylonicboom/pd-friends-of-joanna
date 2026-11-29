@@ -31,6 +31,7 @@
 #include "game/modspectate.h"
 #include "game/texdecompress.h"
 #include "game/wallhit.h"
+#include "game/terrain.h"
 #include "bss.h"
 #include "lib/crash.h"
 #include "lib/dma.h"
@@ -1562,6 +1563,119 @@ static s32 bgTextureOwner(void)
 }
 #endif
 
+#ifndef PLATFORM_N64
+/**
+ * bgReset for a terrain stage (game/terrain.c): there is no bg file. What
+ * bgReset would have inflated out of one - the room table, the portal table
+ * and the portals' vertices - is built here from the grid's rooms, in the
+ * shapes the file's would have been in once loaded.
+ *
+ * No bgcmds, no lights, no textures to preload: the rooms are empty.
+ *
+ * A portal's verticesoffset is written in its final form, a byte offset from
+ * the start of the portal table, which is what bgBuildTables turns a file's
+ * indexes into.
+ */
+static void bgResetTerrain(void)
+{
+	s32 nrooms = terrainGetNumRooms();
+	s32 numportals = terrainGetNumPortals();
+	u32 roomssize = ALIGN16(sizeof(struct bgroom) * (nrooms + 3));
+	u32 portalssize = sizeof(struct bgportal) * (numportals + 1);
+	u32 vtxsize = (4 + 4 * sizeof(struct coord)) * numportals + 4;
+	u32 total = ALIGN16(roomssize + portalssize + vtxsize);
+	u32 offset;
+	u32 u;
+	s32 i;
+	s32 j;
+
+	g_BgPrimaryData = mempAlloc(total, MEMPOOL_STAGE);
+
+	for (u = 0; u < total; u++) {
+		g_BgPrimaryData[u] = 0;
+	}
+
+	g_BgPrimaryData2 = (uintptr_t *) g_BgPrimaryData;
+	var800a4920 = 0;
+
+	// Room 0, rooms 1..n, and an entry past the last whose address is where
+	// a file's last block would stop. Nothing is read through the addresses;
+	// they only have to be non-zero and different.
+	g_BgRooms = (struct bgroom *) g_BgPrimaryData;
+
+	for (i = 1; i <= nrooms + 1; i++) {
+		g_BgRooms[i].unk00 = 0x0f000000 + i * 0x20;
+
+		if (i <= nrooms) {
+			terrainGetRoomCentre(i, &g_BgRooms[i].pos);
+			g_BgRooms[i].br_light_min = 0x80;
+			g_BgRooms[i].br_light_max = 0xff;
+		}
+	}
+
+	g_Vars.roomcount = nrooms + 1;
+
+	g_BgPortals = (struct bgportal *) (g_BgPrimaryData + roomssize);
+	offset = portalssize;
+
+	for (i = 0; i < numportals; i++) {
+		struct portalvertices *pvertices = (struct portalvertices *) ((uintptr_t) g_BgPortals + offset);
+		struct coord vertices[4];
+		s32 room1;
+		s32 room2;
+
+		terrainGetPortal(i, &room1, &room2, vertices);
+
+		g_BgPortals[i].verticesoffset = offset;
+		g_BgPortals[i].roomnum1 = room1;
+		g_BgPortals[i].roomnum2 = room2;
+		g_BgPortals[i].flags = 0;
+
+		pvertices->count = 4;
+
+		for (j = 0; j < 4; j++) {
+			pvertices->vertices[j] = vertices[j];
+		}
+
+		offset += 4 + 4 * sizeof(struct coord);
+	}
+
+	g_BgCommands = NULL;
+	g_BgLightsFileData = NULL;
+	g_BgStanThings = NULL;
+
+	g_BgRoomsLoaded = 0;
+	g_BgRoomsRefused = 0;
+	sysLogPrintf(LOG_NOTE, "bgLoad: %d rooms, %d portals, from the terrain grid", g_Vars.roomcount, numportals);
+}
+
+/**
+ * The part of bgBuildTables that reads section 3 of a bg file, for a terrain
+ * stage: each room's box, the size of its block, and its lights (none).
+ */
+static void bgBuildTerrainRooms(void)
+{
+	s32 r;
+
+	for (r = 1; r < g_Vars.roomcount; r++) {
+		terrainGetRoomBox(r, g_Rooms[r].bbmin, g_Rooms[r].bbmax);
+
+		g_Rooms[r].centre.x = (g_Rooms[r].bbmin[0] + g_Rooms[r].bbmax[0]) / 2.0f;
+		g_Rooms[r].centre.y = (g_Rooms[r].bbmin[1] + g_Rooms[r].bbmax[1]) / 2.0f;
+		g_Rooms[r].centre.z = (g_Rooms[r].bbmin[2] + g_Rooms[r].bbmax[2]) / 2.0f;
+
+		g_Rooms[r].radius = sqrtf((g_Rooms[r].bbmin[0] - g_Rooms[r].bbmax[0]) * (g_Rooms[r].bbmin[0] - g_Rooms[r].bbmax[0])
+				+ (g_Rooms[r].bbmin[1] - g_Rooms[r].bbmax[1]) * (g_Rooms[r].bbmin[1] - g_Rooms[r].bbmax[1])
+				+ (g_Rooms[r].bbmin[2] - g_Rooms[r].bbmax[2]) * (g_Rooms[r].bbmin[2] - g_Rooms[r].bbmax[2])) / 2.0f;
+
+		// what an empty room carries in a bg file: 2 units of 0x10, plus 0x100
+		g_Rooms[r].gfxdatalen = ALIGN16(2 * 0x10 + 0x100);
+		g_Rooms[r].numlights = 0;
+		g_Rooms[r].lightindex = -1;
+	}
+}
+#endif
+
 void bgReset(s32 stagenum)
 {
 	u8 *header;
@@ -1604,6 +1718,13 @@ void bgReset(s32 stagenum)
 	if (g_StageIndex < 0) {
 		g_StageIndex = 0;
 	}
+
+#ifndef PLATFORM_N64
+	if (terrainIsActive()) {
+		bgResetTerrain();
+		return;
+	}
+#endif
 
 	// Copy section 1 header to stack and parse into variables
 	header = (u8 *)ALIGN16((uintptr_t)headerbuffer);
@@ -1859,6 +1980,10 @@ void bgBuildTables(s32 stagenum)
 		// be iterated in order and have their offset calculated. The vertice
 		// data has to be iterated in storage order, then iterate all portals to
 		// see if any refer to this index.
+#ifndef PLATFORM_N64
+		// (A terrain stage's portals were written with their offsets final.)
+		if (!terrainIsActive())
+#endif
 		for (i = 1; true; i++) {
 			for (j = 0; j < numportals; j++) {
 				if (g_BgPortals[j].verticesoffset == i) {
@@ -1888,6 +2013,28 @@ void bgBuildTables(s32 stagenum)
 			numportalsthisroom = 0;
 
 			g_Rooms[i].roomportallistoffset = index;
+
+#ifndef PLATFORM_N64
+			// A terrain room's portals are its neighbours: no need to look
+			// through every portal for the ones that name it.
+			if (terrainIsActive()) {
+				s16 tportals[4];
+				s32 tnum = (i >= 1 && i <= terrainGetNumRooms() && numportals > 0) ? terrainGetRoomPortals(i, tportals) : 0;
+
+				for (j = 0; j < tnum; j++) {
+					g_RoomPortals[index] = tportals[j];
+					index++;
+				}
+
+				g_Rooms[i].numportals = tnum;
+
+				if (tnum > g_Vars.roomportalrecursionlimit) {
+					g_Vars.roomportalrecursionlimit = tnum;
+				}
+
+				continue;
+			}
+#endif
 
 			for (j = 0; j < numportals; j++) {
 				if (i == g_BgPortals[j].roomnum1) {
@@ -2046,6 +2193,12 @@ void bgBuildTables(s32 stagenum)
 		// section 3 is loaded and inflated. Data is read out of section 3, then
 		// the section 3 allocation is resized to 0, effectively freeing it.
 
+#ifndef PLATFORM_N64
+		if (terrainIsActive()) {
+			bgBuildTerrainRooms();
+		} else
+#endif
+		{
 		// Load and read the header
 		header = (u8 *)ALIGN16((uintptr_t)headerbuffer);
 		bgLoadFile(header, g_BgSection3, 0x40);
@@ -2132,6 +2285,7 @@ void bgBuildTables(s32 stagenum)
 
 		// Free the section 3 allocation
 		mempRealloc(section3, 0, MEMPOOL_STAGE);
+		}
 
 		for (i = 1; i < g_Vars.roomcount; i++) {
 			roomInitLights(i);
@@ -2981,6 +3135,20 @@ void bgLoadRoom(s32 roomnum)
 	if (allocation != NULL) {
 		dyntexSetCurrentRoom(roomnum);
 
+#ifndef PLATFORM_N64
+		if (terrainIsActive()) {
+			// A terrain room has no block to read. Leave what
+			// preprocessBgRoom leaves of an empty one: a gfxdata header
+			// with every pointer null, and nothing after it.
+			for (i = 0; i < alloclen; i++) {
+				allocation[i] = 0;
+			}
+
+			((struct roomgfxdata *) allocation)->lightsindex = -1;
+			inflatedlen = ALIGN8(sizeof(struct roomgfxdata) - sizeof(struct roomblock));
+		} else
+#endif
+		{
 		// Calculate the file offset and read length
 		// of the compressed room data in the BG file
 		readlen = ((g_BgRooms[roomnum + 1].unk00 - g_BgRooms[roomnum].unk00) + 0xf) & ~0xf;
@@ -3019,6 +3187,7 @@ void bgLoadRoom(s32 roomnum)
 #ifndef PLATFORM_N64
 		inflatedlen = preprocessBgRoom(allocation, inflatedlen, g_BgRooms[roomnum].unk00);
 #endif
+		}
 
 		g_Rooms[roomnum].gfxdata = (struct roomgfxdata *)allocation;
 
@@ -5165,6 +5334,47 @@ void bgFindRoomsByPos(struct coord *posarg, RoomNum *inrooms, RoomNum *aboveroom
 	pos.y = posarg->y;
 	pos.z = posarg->z;
 
+#ifndef PLATFORM_N64
+	if (terrainIsActive()) {
+		// The room a position stands over is arithmetic. Its eight
+		// neighbours are tested too, with the same box test as below, so a
+		// position on an edge or a corner gets every room it touches.
+		s32 nc = terrainGetRoomsPerSide();
+		s32 home = terrainFindRoom(pos.x, pos.z);
+		s32 dx;
+		s32 dz;
+
+		if (home > 0) {
+			s32 cx = (home - 1) % nc;
+			s32 cz = (home - 1) / nc;
+
+			for (dz = -1; dz <= 1; dz++) {
+				for (dx = -1; dx <= 1; dx++) {
+					if (cx + dx < 0 || cx + dx >= nc || cz + dz < 0 || cz + dz >= nc) {
+						continue;
+					}
+
+					i = 1 + (cz + dz) * nc + (cx + dx);
+
+					if (pos.x >= g_Rooms[i].bbmin[0] && pos.x <= g_Rooms[i].bbmax[0]
+							&& pos.z >= g_Rooms[i].bbmin[2] && pos.z <= g_Rooms[i].bbmax[2]
+							&& pos.y >= g_Rooms[i].bbmin[1]) {
+						if (pos.y <= g_Rooms[i].bbmax[1]) {
+							if (inlen < max) {
+								inrooms[inlen] = i;
+								inlen++;
+							}
+						} else if (abovelen < max) {
+							aboverooms[abovelen] = i;
+							abovelen++;
+						}
+					}
+				}
+			}
+		}
+	} else
+#endif
+	{
 	// Try rooms which have portals
 	for (i = 1; i < g_Vars.roomcount; i++) {
 		if (g_Rooms[i].numportals > 0
@@ -5209,6 +5419,8 @@ void bgFindRoomsByPos(struct coord *posarg, RoomNum *inrooms, RoomNum *aboveroom
 				}
 			}
 		}
+	}
+
 	}
 
 	inrooms[inlen] = -1;

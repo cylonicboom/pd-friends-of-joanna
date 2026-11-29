@@ -10,6 +10,7 @@
 #include "lib/lib_17ce0.h"
 #include "lib/anim.h"
 #include "lib/collision.h"
+#include "game/terrain.h"
 #include "lib/lib_2f490.h"
 #include "lib/libc/ll.h"
 #include "data.h"
@@ -39,6 +40,28 @@ u32 *g_TileRooms;
 #else
 #define ROOM_IN_RANGE(roomnum) ((roomnum) < g_TileNumRooms)
 #endif
+
+/**
+ * A room's tiles: the first and one past the last, to walk as a geo list.
+ *
+ * Every walk over bg tiles goes through here, and so does the editor's tile
+ * view (tilesrender.c), so that where a room's tiles come from is decided in
+ * one place: the stage's tiles file, sliced by its room offset table, or for
+ * a terrain stage the room's tiles made from the grid (game/terrain.c). The
+ * caller has checked roomnum with ROOM_IN_RANGE.
+ */
+void cdGetRoomTiles(s32 roomnum, u8 **start, u8 **end)
+{
+#ifndef PLATFORM_N64
+	if (terrainIsActive()) {
+		terrainGetRoomTiles(roomnum, start, end);
+		return;
+	}
+#endif
+
+	*start = g_TileFileData.u8 + g_TileRooms[roomnum];
+	*end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+}
 s32 var8009a8ac;
 f32 var8009a8b0;
 s32 var8009a8b4;
@@ -999,8 +1022,7 @@ void cdFindClosestVertical(struct coord *pos, RoomNum *rooms, u16 geoflags, stru
 
 	while (roomnum != -1) {
 		if (ROOM_IN_RANGE(roomnum)) {
-			start = g_TileFileData.u8 + g_TileRooms[roomnum];
-			end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+			cdGetRoomTiles(roomnum, &start, &end);
 
 			cd00026a04(pos, start, end, geoflags, roomnum, &geo, &room, &closesty, ceiling);
 		}
@@ -1292,8 +1314,7 @@ void cdCollectGeoForCyl(struct coord *pos, f32 radius, RoomNum *rooms, u32 types
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				start = g_TileFileData.u8 + g_TileRooms[roomnum];
-				end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				cdCollectGeoForCylFromList(pos, radius, start, end, geoflags, checkvertical, ymax, ymin, NULL, collisions, maxcollisions, &numcollisions, roomnum);
 
@@ -1620,8 +1641,7 @@ void cdCollectGeoForCylMove(struct coord *pos, f32 width, RoomNum *rooms, u32 ty
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				start = g_TileFileData.u8 + g_TileRooms[roomnum];
-				end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				cdCollectGeoForCylMoveFromList(start, end, pos, width, geoflags, checkvertical, ymax, ymin, NULL, collisions, maxcollisions, &numcollisions);
 			}
@@ -3370,8 +3390,7 @@ bool cdTestAToB(struct coord *pos, struct coord *coord2, RoomNum *rooms, u32 typ
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				start = g_TileFileData.u8 + g_TileRooms[roomnum];
-				end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				if (cdTestAToBGeolist(start, end, pos, coord2, &sp27c, geoflags, checkvertical, arg6, ymax, ymin) == 0) {
 					cdSetObstacleProp(NULL);
@@ -3430,9 +3449,7 @@ s32 cdExamAToB(struct coord *arg0, struct coord *arg1, RoomNum *rooms, s32 types
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				u32 *ptr = &g_TileRooms[roomnum];
-				start = g_TileFileData.u8 + ptr[0];
-				end = g_TileFileData.u8 + ptr[1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				if (!cdExamAToBGeolist(start, end, arg0, arg1, &sp2c4, geoflags, checkvertical, arg6, ymax, ymin, &sp298, &sp2b4, &sp2a8, &sp29c, &sp294, roomnum)) {
 					sp2c0 = true;
@@ -3841,8 +3858,7 @@ s32 cdTestBlockOverlapsAnyProp(struct geoblock *geo, RoomNum *rooms, u32 types)
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				start = g_TileFileData.u8 + g_TileRooms[roomnum];
-				end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				result = cdTestBlockOverlapsGeolist(start, end, geo, GEOFLAG_WALL);
 
@@ -4111,8 +4127,7 @@ bool cd0002f02c(struct geoblock *block, RoomNum *rooms, s32 types)
 
 		while (roomnum != -1) {
 			if (ROOM_IN_RANGE(roomnum)) {
-				start = g_TileFileData.u8 + g_TileRooms[roomnum];
-				end = g_TileFileData.u8 + g_TileRooms[roomnum + 1];
+				cdGetRoomTiles(roomnum, &start, &end);
 
 				result = cd0002ed30(start, end, block, numvertices, verts, diffs, GEOFLAG_WALL, NULL);
 

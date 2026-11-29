@@ -254,6 +254,7 @@ void modLoadTextureSurfaceType(void);
 void modUnloadTextureSurfaceType(void);
 void modSwitch(s32 modnum, s32 stagenum);
 s32 modNumFromStage(s32 stagenum);
+s32 modStageGetTerrainFileId(s32 stagenum);
 s32 modLookupHeadByName(const char *name);
 
 // ChrBio blocks: a character bio supplied by a mod, keyed by the head it

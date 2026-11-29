@@ -78,6 +78,7 @@
 #include "game/tex.h"
 #include "game/texdecompress.h"
 #include "game/tiles.h"
+#include "game/terrain.h"
 #include "game/title.h"
 #include "game/training.h"
 #include "game/utils.h"
@@ -425,6 +426,13 @@ void lvReset(s32 stagenum)
 #endif
 	textReset();
 	hudmsgsReset();
+
+#ifndef PLATFORM_N64
+	// Before tilesReset and bgReset below, which both ask whether this is a
+	// terrain stage; and for the menu stages too, which load neither, so a
+	// terrain stage's grid does not outlive it.
+	terrainReset(stagenum);
+#endif
 
 	if (stagenum == STAGE_TEST_OLD) {
 		titleReset();

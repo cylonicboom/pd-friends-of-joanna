@@ -7,6 +7,8 @@
 #include "game/gfxmemory.h"
 #include "gbiex.h"
 #include "game/player.h"
+#include "lib/collision.h"
+#include "game/terrain.h"
 #include "lib/mtx.h"
 #include "system.h"
 #include "bss.h"
@@ -109,9 +111,18 @@ static f32 tilesRenderShade(const f32 *v0, const f32 *v1, const f32 *v2)
 	return 0.35f + 0.65f * d;
 }
 
-/* One room's prebuilt mesh: gdl, vertices and colours in one allocation. */
+/* One room's mesh: gdl, vertices and colours in one allocation, made the
+ * first time the room is drawn.
+ *
+ * A Vtx holds s16 positions. A tiles file's rooms are inside that range, so
+ * their meshes are in world units and share one matrix. A terrain room can be
+ * anywhere on a map kilometres wide, so its mesh is relative to an origin
+ * inside the room and is drawn through a matrix of its own. */
 struct tilesrenderroom {
 	Gfx *gdl;
+	bool built;
+	bool rebased;
+	struct coord origin;
 };
 
 static struct tilesrenderroom *g_TilesRenderRooms = NULL;
@@ -277,12 +288,18 @@ static void tilesRenderPoly(struct tilesrenderbatch *b, struct tilesrenderout *o
 }
 
 /* Walk one room's tiles into out: counting when out->gdl is NULL. */
-static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out)
+static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const struct coord *origin)
 {
-	struct geo *geo = (struct geo *)(g_TileFileData.u8 + g_TileRooms[room]);
-	struct geo *end = (struct geo *)(g_TileFileData.u8 + g_TileRooms[room + 1]);
+	u8 *first;
+	u8 *last;
+	struct geo *geo;
+	struct geo *end;
 	struct tilesrenderbatch b;
 	f32 verts[64][3];
+
+	cdGetRoomTiles(room, &first, &last);
+	geo = (struct geo *) first;
+	end = (struct geo *) last;
 
 	b.nv = 0;
 	b.nc = 0;
@@ -296,9 +313,9 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out)
 			s32 n = geo->numvertices > 64 ? 64 : geo->numvertices;
 
 			for (i = 0; i < n; i++) {
-				verts[i][0] = tile->vertices[i][0];
-				verts[i][1] = tile->vertices[i][1];
-				verts[i][2] = tile->vertices[i][2];
+				verts[i][0] = tile->vertices[i][0] - origin->x;
+				verts[i][1] = tile->vertices[i][1] - origin->y;
+				verts[i][2] = tile->vertices[i][2] - origin->z;
 			}
 
 			tilesRenderPoly(&b, out, room, verts, n);
@@ -308,9 +325,9 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out)
 			s32 n = geo->numvertices > 64 ? 64 : geo->numvertices;
 
 			for (i = 0; i < n; i++) {
-				verts[i][0] = tile->vertices[i].x;
-				verts[i][1] = tile->vertices[i].y;
-				verts[i][2] = tile->vertices[i].z;
+				verts[i][0] = tile->vertices[i].x - origin->x;
+				verts[i][1] = tile->vertices[i].y - origin->y;
+				verts[i][2] = tile->vertices[i].z - origin->z;
 			}
 
 			tilesRenderPoly(&b, out, room, verts, n);
@@ -328,6 +345,8 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out)
 }
 
 #define TILESRENDER_ALIGN16(x) (((x) + 15) & ~(uintptr_t)15)
+#define TILESRENDER_GFXMARGIN 4096    /* master list commands left for what draws after us */
+#define TILESRENDER_MAXDIST   30000.0f /* a room's distance from the camera, per axis */
 
 /**
  * Drop the prebuilt meshes. tilesReset calls this when a tiles file loads,
@@ -354,11 +373,12 @@ void tilesRenderInvalidate(void)
 	g_TilesRenderLoggedBudget = false;
 }
 
+/**
+ * Start over with no room built. Rooms are built as they are drawn, so a
+ * stage with thousands of rooms only pays for the ones looked at.
+ */
 static void tilesRenderBuild(void)
 {
-	s32 room;
-	u32 total = 0;
-
 	tilesRenderInvalidate();
 
 	g_TilesRenderRooms = sysMemZeroAlloc(sizeof(struct tilesrenderroom) * g_TileNumRooms);
@@ -370,43 +390,76 @@ static void tilesRenderBuild(void)
 	g_TilesRenderNumRooms = g_TileNumRooms;
 	g_TilesRenderBuiltFrom = g_TileFileData.u8;
 	g_TilesRenderBuiltMode = g_TilesRenderMode;
+}
 
-	for (room = 0; room < g_TileNumRooms; room++) {
-		struct tilesrenderout out = { NULL, NULL, NULL, 0, 0, 0 };
-		uintptr_t gfxsize, vtxsize, colsize;
-		u8 *mem;
+/**
+ * Where a room's mesh is measured from. On a terrain stage it is the room's
+ * first tile vertex: every vertex of a chunk is within the chunk's width of
+ * it, and within the relief the grid can hold.
+ */
+static void tilesRenderRoomOrigin(s32 room, struct tilesrenderroom *r)
+{
+	u8 *first;
+	u8 *last;
 
-		tilesRenderWalkRoom(room, &out);
+	r->rebased = false;
+	r->origin.x = 0.0f;
+	r->origin.y = 0.0f;
+	r->origin.z = 0.0f;
 
-		if (out.ngfx == 0) {
-			continue;
-		}
-
-		gfxsize = TILESRENDER_ALIGN16((out.ngfx + 1) * sizeof(Gfx));
-		vtxsize = TILESRENDER_ALIGN16(out.nvtx * sizeof(Vtx));
-		colsize = TILESRENDER_ALIGN16(out.ncol * sizeof(Col));
-
-		mem = sysMemAlloc(gfxsize + vtxsize + colsize);
-
-		if (!mem) {
-			continue;
-		}
-
-		out.gdl = (Gfx *)mem;
-		out.vtx = (Vtx *)(mem + gfxsize);
-		out.col = (Col *)(mem + gfxsize + vtxsize);
-		out.ngfx = 0;
-		out.nvtx = 0;
-		out.ncol = 0;
-
-		g_TilesRenderRooms[room].gdl = (Gfx *)mem;
-		tilesRenderWalkRoom(room, &out);
-		gSPEndDisplayList(out.gdl++);
-
-		total += gfxsize + vtxsize + colsize;
+	if (!terrainIsActive()) {
+		return;
 	}
 
-	sysLogPrintf(LOG_NOTE, "tiles: built %d rooms of tile mesh, %u KiB", g_TileNumRooms, total / 1024);
+	cdGetRoomTiles(room, &first, &last);
+
+	if (first && first < last && ((struct geo *) first)->type == GEOTYPE_TILE_F) {
+		struct geotilef *tile = (struct geotilef *) first;
+
+		r->origin.x = (f32)(s32)tile->vertices[0].x;
+		r->origin.y = (f32)(s32)tile->vertices[0].y;
+		r->origin.z = (f32)(s32)tile->vertices[0].z;
+		r->rebased = true;
+	}
+}
+
+static void tilesRenderBuildRoom(s32 room)
+{
+	struct tilesrenderroom *r = &g_TilesRenderRooms[room];
+	struct tilesrenderout out = { NULL, NULL, NULL, 0, 0, 0 };
+	uintptr_t gfxsize, vtxsize, colsize;
+	u8 *mem;
+
+	r->built = true;
+	r->gdl = NULL;
+
+	tilesRenderRoomOrigin(room, r);
+	tilesRenderWalkRoom(room, &out, &r->origin);
+
+	if (out.ngfx == 0) {
+		return;
+	}
+
+	gfxsize = TILESRENDER_ALIGN16((out.ngfx + 1) * sizeof(Gfx));
+	vtxsize = TILESRENDER_ALIGN16(out.nvtx * sizeof(Vtx));
+	colsize = TILESRENDER_ALIGN16(out.ncol * sizeof(Col));
+
+	mem = sysMemAlloc(gfxsize + vtxsize + colsize);
+
+	if (!mem) {
+		return;
+	}
+
+	out.gdl = (Gfx *)mem;
+	out.vtx = (Vtx *)(mem + gfxsize);
+	out.col = (Col *)(mem + gfxsize + vtxsize);
+	out.ngfx = 0;
+	out.nvtx = 0;
+	out.ncol = 0;
+
+	r->gdl = (Gfx *)mem;
+	tilesRenderWalkRoom(room, &out, &r->origin);
+	gSPEndDisplayList(out.gdl++);
 }
 
 Gfx *tilesRender(Gfx *gdl)
@@ -414,8 +467,10 @@ Gfx *tilesRender(Gfx *gdl)
 	Mtxf *mtx;
 	Mtxf worldtoscreen;
 	s32 room;
+	bool basemtxloaded = true;
 
-	if (g_TilesRenderMode == 0 || !g_TileFileData.u8 || !g_TileRooms || g_TileNumRooms <= 0) {
+	if (g_TilesRenderMode == 0 || g_TileNumRooms <= 0
+			|| (!terrainIsActive() && (!g_TileFileData.u8 || !g_TileRooms))) {
 		return gdl;
 	}
 
@@ -430,9 +485,10 @@ Gfx *tilesRender(Gfx *gdl)
 		}
 	}
 
-	/* one command per room plus the setup, and a wide margin for the HUD
-	 * and menus that draw after us: the master list has no bounds check */
-	if (gfxGetFreeGfx(gdl) < g_TileNumRooms + 32 + 4096) {
+	/* the setup, and a wide margin for the HUD and menus that draw after
+	 * us: the master list has no bounds check. The rooms are checked one
+	 * by one below. */
+	if (gfxGetFreeGfx(gdl) < 32 + TILESRENDER_GFXMARGIN) {
 		if (!g_TilesRenderLoggedBudget) {
 			g_TilesRenderLoggedBudget = true;
 			sysLogPrintf(LOG_WARNING, "tiles: master display list nearly full (%d free), tiles skipped",
@@ -465,9 +521,64 @@ Gfx *tilesRender(Gfx *gdl)
 			continue;
 		}
 
-		if (g_TilesRenderRooms[room].gdl) {
-			gSPDisplayList(gdl++, g_TilesRenderRooms[room].gdl);
+		struct tilesrenderroom *r = &g_TilesRenderRooms[room];
+		Mtxf roomtoscreen;
+		bool rebased = terrainIsActive() && room > 0;
+
+		if (rebased) {
+			/* A matrix is s15.16, so a room further from the camera than
+			 * that holds cannot be drawn, and is past the far plane
+			 * anyway. Tested before the room is built, so showing every
+			 * room does not build the whole map. */
+			struct coord centre;
+
+			terrainGetRoomCentre(room, &centre);
+			mtx4LoadTranslation(&centre, &roomtoscreen);
+			mtx00015be0(camGetWorldToScreenMtxf(), &roomtoscreen);
+
+			if (roomtoscreen.m[3][0] > TILESRENDER_MAXDIST || roomtoscreen.m[3][0] < -TILESRENDER_MAXDIST
+					|| roomtoscreen.m[3][1] > TILESRENDER_MAXDIST || roomtoscreen.m[3][1] < -TILESRENDER_MAXDIST
+					|| roomtoscreen.m[3][2] > TILESRENDER_MAXDIST || roomtoscreen.m[3][2] < -TILESRENDER_MAXDIST) {
+				continue;
+			}
 		}
+
+		if (!r->built) {
+			tilesRenderBuildRoom(room);
+		}
+
+		if (!r->gdl) {
+			continue;
+		}
+
+		if (gfxGetFreeGfx(gdl) < 4 + TILESRENDER_GFXMARGIN) {
+			if (!g_TilesRenderLoggedBudget) {
+				g_TilesRenderLoggedBudget = true;
+				sysLogPrintf(LOG_WARNING, "tiles: master display list nearly full (%d free), stopped at room %d",
+						gfxGetFreeGfx(gdl), room);
+			}
+
+			break;
+		}
+
+		if (r->rebased) {
+			Mtxf *roommtx = gfxAllocateMatrix();
+
+			if (!roommtx) {
+				break;
+			}
+
+			mtx4LoadTranslation(&r->origin, &roomtoscreen);
+			mtx00015be0(camGetWorldToScreenMtxf(), &roomtoscreen);
+			mtxF2L(&roomtoscreen, roommtx);
+			gSPMatrix(gdl++, osVirtualToPhysical(roommtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+			basemtxloaded = false;
+		} else if (!basemtxloaded) {
+			gSPMatrix(gdl++, osVirtualToPhysical(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+			basemtxloaded = true;
+		}
+
+		gSPDisplayList(gdl++, r->gdl);
 	}
 
 	gDPPipeSync(gdl++);

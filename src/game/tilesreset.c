@@ -3,6 +3,7 @@
 #include "game/tiles.h"
 #include "game/bg.h"
 #include "game/file.h"
+#include "game/terrain.h"
 #include "bss.h"
 #include "data.h"
 #include "types.h"
@@ -16,6 +17,19 @@ void tilesReset(void)
 	if (index < 0) {
 		index = 0;
 	}
+
+#ifndef PLATFORM_N64
+	// A terrain stage has no tiles file. Its rooms' tiles are made from the
+	// grid as they are asked for (cdGetRoomTiles); all that is needed here is
+	// the room count the collision walks range-check against, and room 0.
+	if (terrainIsActive()) {
+		g_TileFileData.u8 = NULL;
+		g_TileRooms = NULL;
+		g_TileNumRooms = terrainGetNumRooms() + 1;
+		tilesRenderInvalidate();
+		return;
+	}
+#endif
 
 	g_LoadType = LOADTYPE_TILES;
 	g_TileFileData.u8 = fileLoadToNew(g_Stages[index].tilefileid, FILELOADMETHOD_DEFAULT, LOADTYPE_TILES);
