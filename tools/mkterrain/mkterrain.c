@@ -84,7 +84,9 @@ struct config {
 		double maxslope;    // steepest ground a pad may sit on, degrees
 		int cmin, cmax;     // pads per chunk, at least and at most
 		double target;      // pads per chunk, averaged over the map; may be a fraction
-		int attempts;       // rounds of filling chunks that are short
+		int attempts;       // rounds of filling chunks or blocks that are short
+		int bsize;          // a block is bsize x bsize chunks
+		int bmin;           // least pads in any block; 0 for no rule
 	} sc;
 };
 
@@ -254,6 +256,15 @@ static void readconfig(const char *path, struct config *c)
 		c->sc.cmin = (int) num(per, "min", 0);
 		c->sc.cmax = (int) num(per, "max", 3);
 		c->sc.attempts = (int) num(so, "attempts", 8);
+		{
+			// "per_block": a floor over a bigger square than one chunk, so the
+			// map has no empty stretches but pads can still clump inside it.
+			// By default half of what an even spread would put there.
+			JSON_Object *pb = so ? json_object_get_object(so, "per_block") : NULL;
+			c->sc.bsize = (int) num(pb, "chunks", 4);
+			if (c->sc.bsize < 1) c->sc.bsize = 1;
+			c->sc.bmin = (int) num(pb, "min", floor(target * c->sc.bsize * c->sc.bsize / 2));
+		}
 		c->sc.target = target;
 
 		if (placed) {
@@ -746,6 +757,7 @@ static struct scatternode *g_Nodes;
 static int g_NumNodes, g_CapNodes;
 static int *g_ChunkPads;     // pads per chunk
 static int *g_ChunkSteep;    // candidates per chunk turned down for slope
+static int *g_BlockPads;     // pads per block
 static size_t g_PadBytes;    // what the pads cost in the file so far
 static uint64_t g_Rng;
 static int g_Thinned;         // pads taken back out to make room
@@ -772,6 +784,14 @@ static int chunkof(const struct config *c, double x, double z)
 	if (cz >= nc) cz = nc - 1;
 
 	return cz * nc + cx;
+}
+
+static int blockofchunk(const struct config *c, int ch)
+{
+	int nc = c->width / c->chunk;
+	int nb = (nc + c->sc.bsize - 1) / c->sc.bsize;
+
+	return (ch / nc / c->sc.bsize) * nb + (ch % nc) / c->sc.bsize;
 }
 
 static size_t padsize(double x, double z)
@@ -871,7 +891,9 @@ static int makeroom(const struct config *c)
 	int nc = c->width / c->chunk, nchunks = nc * nc, best = -1, ch, i;
 
 	for (ch = 0; ch < nchunks; ch++) {
-		if (g_ChunkPads[ch] > c->sc.cmin && g_ChunkPads[ch] > 1 && (best < 0 || g_ChunkPads[ch] > g_ChunkPads[best])) {
+		if (g_ChunkPads[ch] > c->sc.cmin && g_ChunkPads[ch] > 1
+				&& g_BlockPads[blockofchunk(c, ch)] > c->sc.bmin
+				&& (best < 0 || g_ChunkPads[ch] > g_ChunkPads[best])) {
 			best = ch;
 		}
 	}
@@ -886,6 +908,7 @@ static int makeroom(const struct config *c)
 			memmove(&g_Pads[i], &g_Pads[i + 1], sizeof(*g_Pads) * (g_NumPads - i - 1));
 			g_NumPads--;
 			g_ChunkPads[best]--;
+			g_BlockPads[blockofchunk(c, best)]--;
 			g_Thinned++;
 			return 1;
 		}
@@ -894,9 +917,10 @@ static int makeroom(const struct config *c)
 	return 0;
 }
 
-// Fire `rays` rays from a node. only >= 0 keeps hits in that chunk alone.
-// No chunk is taken past `upto` pads.
-static void shoot(const struct config *c, int node, int rays, int only, int upto, size_t budget)
+// Fire `rays` rays from a node. only >= 0 keeps hits in that chunk alone;
+// onlyblock >= 0 keeps hits in that block alone and stops once the block has
+// its minimum. No chunk is taken past `upto` pads.
+static void shoot(const struct config *c, int node, int rays, int only, int onlyblock, int upto, size_t budget)
 {
 	int r;
 
@@ -910,7 +934,11 @@ static void shoot(const struct config *c, int node, int rays, int only, int upto
 
 		ch = chunkof(c, x, z);
 
-		if ((only >= 0 && ch != only) || g_ChunkPads[ch] >= upto) {
+		if (onlyblock >= 0 && g_BlockPads[onlyblock] >= c->sc.bmin) {
+			break;
+		}
+		if ((only >= 0 && ch != only) || (onlyblock >= 0 && blockofchunk(c, ch) != onlyblock)
+				|| g_ChunkPads[ch] >= upto) {
 			continue;
 		}
 		if (slopeat(c, x, z) > c->sc.maxslope) {
@@ -922,7 +950,7 @@ static void shoot(const struct config *c, int node, int rays, int only, int upto
 		}
 		if (g_PadBytes + padsize(x, z) > budget) {
 			// only a chunk under its minimum may push another pad out
-			if (only < 0 || g_ChunkPads[ch] >= c->sc.cmin || !makeroom(c)
+			if ((only < 0 && onlyblock < 0) || (only >= 0 && g_ChunkPads[ch] >= c->sc.cmin) || !makeroom(c)
 					|| g_PadBytes + padsize(x, z) > budget) {
 				g_Full = 1;
 				continue;
@@ -940,6 +968,7 @@ static void shoot(const struct config *c, int node, int rays, int only, int upto
 		g_Pads[g_NumPads].node = node;
 		g_NumPads++;
 		g_ChunkPads[ch]++;
+		g_BlockPads[blockofchunk(c, ch)]++;
 		g_PadBytes += padsize(x, z);
 	}
 }
@@ -948,6 +977,7 @@ static void scatter(const struct config *c, size_t budget)
 {
 	int nc = c->width / c->chunk;
 	int nchunks = nc * nc;
+	int nb = (nc + c->sc.bsize - 1) / c->sc.bsize, nblocks = nb * nb, shortblocks = 0, blk;
 	double half = c->sc.cone * M_PI / 180.0;
 	int first, attempt, round, i, ch, shortnow = 0, steep = 0, lo = 1 << 30, hi = 0;
 
@@ -955,6 +985,7 @@ static void scatter(const struct config *c, size_t budget)
 	if (!g_Rng) g_Rng = 1;
 	g_ChunkPads = calloc(nchunks, sizeof(int));
 	g_ChunkSteep = calloc(nchunks, sizeof(int));
+	g_BlockPads = calloc(nblocks, sizeof(int));
 
 	if (c->sc.numplaced > 0) {
 		for (i = 0; i < c->sc.numplaced; i++) {
@@ -987,7 +1018,7 @@ static void scatter(const struct config *c, size_t budget)
 	// and the pads file before the last ones fired.
 	for (round = 0; round < 8 && g_NumPads < nchunks * c->sc.target; round++) {
 		for (i = 0; i < first && g_NumPads < nchunks * c->sc.target; i++) {
-			shoot(c, i, (c->sc.rays + 7) / 8, -1, c->sc.cmax, budget);
+			shoot(c, i, (c->sc.rays + 7) / 8, -1, -1, c->sc.cmax, budget);
 		}
 	}
 
@@ -1008,12 +1039,43 @@ static void scatter(const struct config *c, size_t budget)
 			z = -c->width / 2.0 + (ch / nc + 0.25 + rnd() * 0.5) * c->chunk;
 			h = c->chunk; // as high as the chunk is wide: a 45 degree cone covers it
 			addnode(x, groundat(c, x, z) + h, z, M_PI / 4, 1);
-			shoot(c, g_NumNodes - 1, c->sc.cmin * 24, ch, c->sc.cmin, budget);
+			shoot(c, g_NumNodes - 1, c->sc.cmin * 24, ch, -1, c->sc.cmin, budget);
 		}
 
 		if (!any) {
 			break;
 		}
+	}
+
+	// blocks still under their floor get a node over them, as high as the
+	// block is wide, and rays until the floor is met
+	for (attempt = 0; c->sc.bmin > 0 && attempt < c->sc.attempts; attempt++) {
+		int any = 0;
+
+		for (blk = 0; blk < nblocks; blk++) {
+			double side = (double) c->sc.bsize * c->chunk;
+			double x, z;
+
+			if (g_BlockPads[blk] >= c->sc.bmin) {
+				continue;
+			}
+
+			any = 1;
+			x = -c->width / 2.0 + (blk % nb + 0.25 + rnd() * 0.5) * side;
+			z = -c->width / 2.0 + (blk / nb + 0.25 + rnd() * 0.5) * side;
+			if (x > c->width / 2.0 - 2) x = c->width / 2.0 - 2;
+			if (z > c->width / 2.0 - 2) z = c->width / 2.0 - 2;
+			addnode(x, groundat(c, x, z) + side, z, M_PI / 4, 1);
+			shoot(c, g_NumNodes - 1, c->sc.bmin * 24, -1, blk, c->sc.cmax, budget);
+		}
+
+		if (!any) {
+			break;
+		}
+	}
+
+	for (blk = 0; blk < nblocks; blk++) {
+		if (g_BlockPads[blk] < c->sc.bmin) shortblocks++;
 	}
 
 	for (ch = 0; ch < nchunks; ch++) {
@@ -1025,13 +1087,17 @@ static void scatter(const struct config *c, size_t budget)
 		}
 	}
 
-	printf("  scatter: seed %d, %d node%s (%d added to fill short chunks), %d pads\n",
+	printf("  scatter: seed %d, %d node%s (%d added to fill short chunks and blocks), %d pads\n",
 			c->sc.seed, g_NumNodes, g_NumNodes == 1 ? "" : "s", g_NumNodes - first, g_NumPads);
 	printf("  scatter: per chunk %d to %d, %.2f on average (asked for %d to %d, %g on average)\n",
 			lo, hi, (double) g_NumPads / nchunks, c->sc.cmin, c->sc.cmax, c->sc.target);
 	if (shortnow) {
 		printf("  scatter: %d of %d chunks are under the minimum; %d of those had candidates turned down as steeper than %g degrees\n",
 				shortnow, nchunks, steep, c->sc.maxslope);
+	}
+	if (c->sc.bmin > 0) {
+		printf("  scatter: every %dx%d chunks asked for at least %d; %d of %d blocks are under that\n",
+				c->sc.bsize, c->sc.bsize, c->sc.bmin, shortblocks, nblocks);
 	}
 	if (g_Full) {
 		printf("  scatter: the pads file filled up (%d bytes is all a pad's offset reaches); %d pads were taken out of crowded chunks to make room for short ones\n",
@@ -1040,7 +1106,7 @@ static void scatter(const struct config *c, size_t budget)
 }
 
 // The heightmap with what scatter did drawn on it: grey ground, chunks under
-// their minimum tinted red, pads green, first nodes yellow, fill nodes orange,
+// their minimum, or in a block under its floor, tinted red, pads green, first nodes yellow, fill nodes orange,
 // the spawn magenta.
 static void scatterimage(const char *path, const struct config *c)
 {
@@ -1059,7 +1125,7 @@ static void scatterimage(const char *path, const struct config *c)
 			int v = 40 + (int) (g * 180), ch = chunkof(c, x, z);
 			int edge = px % (side / nc ? side / nc : 1) == 0 || pz % (side / nc ? side / nc : 1) == 0;
 
-			if (c->sc.on && g_ChunkPads[ch] < c->sc.cmin) {
+			if (c->sc.on && (g_ChunkPads[ch] < c->sc.cmin || g_BlockPads[blockofchunk(c, ch)] < c->sc.bmin)) {
 				PUT(px, pz, v + 35 > 255 ? 255 : v + 35, v * 2 / 3, v * 2 / 3);
 			} else {
 				PUT(px, pz, v, v, v);
