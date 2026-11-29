@@ -20,6 +20,7 @@ s32 terrainGetRoomsPerSide(void);
 void terrainGetRoomCentre(s32 room, struct coord *centre);
 void terrainGetRoomBox(s32 room, f32 bbmin[3], f32 bbmax[3]);
 s32 terrainFindRoom(f32 x, f32 z);
+bool terrainGetGroundAt(f32 x, f32 z, f32 *y);
 
 // One upright quad on every edge two rooms share.
 s32 terrainGetNumPortals(void);

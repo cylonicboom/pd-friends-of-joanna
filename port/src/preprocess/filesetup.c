@@ -1021,6 +1021,7 @@ static uintptr_t convertIntro(u8 *dst, u8 *src)
 		2, // INTROCMD_HILL
 		1, // the INTROCMD_END constant itself
 		6, // INTROCMD_PADOBJECTS
+		8, // INTROCMD_PADOBJECTSIZES
 	};
 
 	s32* dstintro = (s32*)dst;

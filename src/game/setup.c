@@ -43,6 +43,7 @@
 #ifndef PLATFORM_N64
 #include <string.h>
 #include "system.h"
+#include "game/terrain.h"
 #endif
 
 s32 g_SetupCurMpLocation;
@@ -1306,15 +1307,24 @@ void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing 
  * a first pad to the stage's last.
  *
  * Returns the next pad_objects command at or after cmd, or NULL. Every intro
- * command has a fixed length, in words.
+ * command has a fixed length, in words. If a pad_object_sizes command comes
+ * before it, *sizes is that command, else NULL.
  */
-static s32 *setupFindPadObjects(s32 *cmd)
+static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6 };
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8 };
+
+	if (sizes) {
+		*sizes = NULL;
+	}
 
 	while (cmd && *cmd != INTROCMD_END) {
 		if (*cmd == INTROCMD_PADOBJECTS) {
 			return cmd;
+		}
+
+		if (*cmd == INTROCMD_PADOBJECTSIZES && sizes) {
+			*sizes = cmd;
 		}
 
 		if (*cmd < 0 || *cmd >= ARRAYCOUNT(lengths)) {
@@ -1334,7 +1344,7 @@ static s32 *setupFindPadObjects(s32 *cmd)
  */
 static s32 setupCountPadObjects(s32 numpads)
 {
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro);
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL);
 	s32 count = 0;
 
 	while (cmd) {
@@ -1342,15 +1352,147 @@ static s32 setupCountPadObjects(s32 numpads)
 			count += numpads - cmd[2];
 		}
 
-		cmd = setupFindPadObjects(cmd + 6);
+		cmd = setupFindPadObjects(cmd + 6, NULL);
 	}
 
 	return count;
 }
 
+/**
+ * pad_object_sizes: a number from 0 up to 1 that depends only on the seed,
+ * the pad and which of the three sizes is being picked. Not the game's rng:
+ * that would give every machine in a net game different sizes.
+ */
+static f32 setupPadObjectFrac(u32 seed, u32 padnum, u32 which)
+{
+	u32 h = (seed * 0x9e3779b1u) ^ ((padnum + 0x7f4a7c15u) * 0x85ebca6bu) ^ ((which + 1) * 0xc2b2ae35u);
+
+	h ^= h >> 16;
+	h *= 0x7feb352du;
+	h ^= h >> 15;
+	h *= 0x846ca68bu;
+	h ^= h >> 16;
+
+	return (h >> 8) / 16777216.0f;
+}
+
+/**
+ * Make one pad object at a given size. setupCreateObject can only stretch a
+ * model to a box the pad itself carries, so this is the part of it that
+ * does that, with the box coming from the command.
+ */
+static void setupCreateSizedPadObject(struct defaultobj *obj, f32 width, f32 height, f32 length)
+{
+	struct modelrodata_bbox *bbox;
+	struct prop *prop;
+	struct pad pad;
+	struct coord pos;
+	struct coord centre;
+	RoomNum rooms[2];
+	Mtxf mtx;
+	f32 xscale = 1.0f;
+	f32 yscale = 1.0f;
+	f32 zscale = 1.0f;
+	f32 maxscale;
+	f32 base;
+	f32 ground;
+	u32 fall;
+	s32 i;
+
+	setupLoadModeldef(obj->modelnum);
+	padUnpack(obj->pad, PADFIELD_POS | PADFIELD_LOOK | PADFIELD_UP | PADFIELD_ROOM, &pad);
+
+	if (pad.room <= 0) {
+		return;
+	}
+
+	prop = objInitWithAutoModel(obj);
+
+	if (!prop || !obj->model) {
+		return;
+	}
+
+	mtx00016d58(&mtx, 0, 0, 0, -pad.look.x, -pad.look.y, -pad.look.z, pad.up.x, pad.up.y, pad.up.z);
+
+	bbox = objFindBboxRodata(obj);
+
+	if (bbox && bbox->xmin < bbox->xmax && bbox->ymin < bbox->ymax && bbox->zmin < bbox->zmax) {
+		xscale = width / ((bbox->xmax - bbox->xmin) * obj->model->scale);
+		yscale = height / ((bbox->ymax - bbox->ymin) * obj->model->scale);
+		zscale = length / ((bbox->zmax - bbox->zmin) * obj->model->scale);
+	}
+
+	maxscale = xscale;
+
+	if (yscale > maxscale) {
+		maxscale = yscale;
+	}
+
+	if (zscale > maxscale) {
+		maxscale = zscale;
+	}
+
+	if (maxscale > 0.000001f) {
+		xscale /= maxscale;
+		yscale /= maxscale;
+		zscale /= maxscale;
+	}
+
+	if (xscale <= 0.000001f || yscale <= 0.000001f || zscale <= 0.000001f) {
+		xscale = yscale = zscale = 1;
+		maxscale = 1;
+	}
+
+	mtx00015e24(xscale, &mtx);
+	mtx00015e80(yscale, &mtx);
+	mtx00015edc(zscale, &mtx);
+
+	modelSetScale(obj->model, obj->model->scale * maxscale);
+	mtx00015f04(obj->model->scale, &mtx);
+
+	// stand it on the lowest ground under its footprint
+	base = pad.pos.y;
+
+	if (terrainGetGroundAt(pad.pos.x, pad.pos.z, &ground)) {
+		base = ground;
+
+		for (i = 0; i < 4; i++) {
+			f32 x = pad.pos.x + ((i & 1) ? width : -width) * 0.5f;
+			f32 z = pad.pos.z + ((i & 2) ? length : -length) * 0.5f;
+
+			if (terrainGetGroundAt(x, z, &ground) && ground < base) {
+				base = ground;
+			}
+		}
+	}
+
+	pos.x = pad.pos.x;
+	pos.y = pad.pos.y;
+	pos.z = pad.pos.z;
+
+	centre.x = pad.pos.x;
+	centre.y = base;
+	centre.z = pad.pos.z;
+
+	rooms[0] = pad.room;
+	rooms[1] = -1;
+
+	// OBJFLAG_FALL would drop it onto the ground under its middle, which
+	// leaves a wide one hanging over a slope. It is put back afterwards for
+	// whatever else reads it.
+	fall = obj->flags & OBJFLAG_FALL;
+	obj->flags &= ~OBJFLAG_FALL;
+	func0f06a730(obj, &pos, &mtx, rooms, &centre);
+	obj->flags |= fall;
+
+	propActivate(prop);
+	propEnable(prop);
+}
+
 static void setupCreatePadObjects(void)
 {
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro);
+	s32 *sizes;
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes);
 	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
 
 	while (cmd) {
@@ -1358,7 +1500,51 @@ static void setupCreatePadObjects(void)
 		s32 firstpad = cmd[2];
 		s32 count = firstpad >= 0 && firstpad < numpads ? numpads - firstpad : 0;
 		s32 placed = 0;
+		f32 *room = NULL; // per pad: how far a side may reach before the nearest other pad
+		f32 tallest = 0;
+		f32 widest = 0;
 		s32 i;
+		s32 j;
+
+		if (count > 0 && sizes) {
+			// positions once, then every pair: a few thousand pads at most
+			struct coord *at = sysMemAlloc(sizeof(struct coord) * count);
+
+			room = sysMemAlloc(sizeof(f32) * count);
+
+			if (at && room) {
+				for (i = 0; i < count; i++) {
+					struct pad pad;
+					padUnpack(firstpad + i, PADFIELD_POS, &pad);
+					at[i] = pad.pos;
+					room[i] = 1e12f;
+				}
+
+				for (i = 0; i < count; i++) {
+					for (j = i + 1; j < count; j++) {
+						f32 dx = at[i].x - at[j].x;
+						f32 dz = at[i].z - at[j].z;
+						f32 d2 = dx * dx + dz * dz;
+
+						if (d2 < room[i]) room[i] = d2;
+						if (d2 < room[j]) room[j] = d2;
+					}
+				}
+
+				for (i = 0; i < count; i++) {
+					// two squares this wide, the worst way round, with a
+					// metre between them
+					room[i] = sqrtf(room[i]) * 0.70710678f - 100.0f;
+				}
+			} else if (room) {
+				sysMemFree(room);
+				room = NULL;
+			}
+
+			if (at) {
+				sysMemFree(at);
+			}
+		}
 
 		if (count > 0) {
 			// one allocation for the lot: these live as long as the stage
@@ -1381,7 +1567,31 @@ static void setupCreatePadObjects(void)
 					obj->maxdamage = 1000;
 					obj->floorcol = 0xfff;
 
-					setupCreateObject(obj, 0);
+					if (sizes) {
+						u32 seed = sizes[1];
+						f32 width = sizes[2] + setupPadObjectFrac(seed, obj->pad, 0) * (sizes[3] - sizes[2]);
+						f32 length = sizes[4] + setupPadObjectFrac(seed, obj->pad, 1) * (sizes[5] - sizes[4]);
+						f32 height = sizes[6] + setupPadObjectFrac(seed, obj->pad, 2) * (sizes[7] - sizes[6]);
+
+						if (room) {
+							if (width > room[i]) width = room[i];
+							if (length > room[i]) length = room[i];
+						}
+
+						if (width < sizes[2]) width = sizes[2];
+						if (length < sizes[4]) length = sizes[4];
+						if (width < 1.0f) width = 1.0f;
+						if (length < 1.0f) length = 1.0f;
+						if (height < 1.0f) height = 1.0f;
+
+						if (height > tallest) tallest = height;
+						if (width > widest) widest = width;
+						if (length > widest) widest = length;
+
+						setupCreateSizedPadObject(obj, width, height, length);
+					} else {
+						setupCreateObject(obj, 0);
+					}
 
 					if (obj->prop) {
 						placed++;
@@ -1390,10 +1600,19 @@ static void setupCreatePadObjects(void)
 			}
 		}
 
+		if (room) {
+			sysMemFree(room);
+		}
+
 		sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d: %d of %d placed",
 				modelnum, firstpad, numpads - 1, placed, count);
 
-		cmd = setupFindPadObjects(cmd + 6);
+		if (sizes) {
+			sysLogPrintf(LOG_NOTE, "setup: pad_object_sizes: seed %d, tallest %.0f, widest side %.0f",
+					sizes[1], tallest, widest);
+		}
+
+		cmd = setupFindPadObjects(cmd + 6, &sizes);
 	}
 }
 #endif

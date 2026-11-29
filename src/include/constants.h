@@ -1750,6 +1750,7 @@
 #define INTROCMD_HILL         11
 #define INTROCMD_END          12
 #define INTROCMD_PADOBJECTS   13 // port: an object on every pad from a first pad on; see intro.h
+#define INTROCMD_PADOBJECTSIZES 14 // port: sizes for the next pad_objects; see intro.h
 
 #define INVENTORYFUNCTYPE_NONE             0x0000
 #define INVENTORYFUNCTYPE_SHOOT            0x0001

@@ -45,6 +45,29 @@
  * The objects are not in the props list, so nothing can refer to them by
  * command index, and netplay does not know about them.
  */
+/**
+ * Port only. Give the next pad_objects command's objects a size each: width
+ * (x), length (z) and height (y), in units, picked between the given limits
+ * from `seed` and the pad's number, so a stage comes out the same every time
+ * and on every machine. The model is stretched to fit, each axis on its own.
+ *
+ * An object stands on the lowest ground under its footprint, so none of it
+ * hangs in the air on a slope. Width and length are held under what would
+ * reach the nearest other pad, so neighbours do not start inside each other;
+ * the low limit wins if the two disagree.
+ *
+ * Applies to the one pad_objects that follows it.
+ */
+#define pad_object_sizes(seed, widthmin, widthmax, lengthmin, lengthmax, heightmin, heightmax) \
+	0x0e, \
+	seed, \
+	widthmin, \
+	widthmax, \
+	lengthmin, \
+	lengthmax, \
+	heightmin, \
+	heightmax,
+
 #define pad_objects(model, firstpad, flags, flags2, flags3) \
 	0x0d, \
 	model, \

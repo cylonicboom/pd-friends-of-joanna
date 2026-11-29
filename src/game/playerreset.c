@@ -220,6 +220,9 @@ void playerReset(void)
 				// setupCreateProps acts on it; here it is only stepped over
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 24);
 				break;
+			case INTROCMD_PADOBJECTSIZES:
+				cmd = (struct cmd32 *)((uintptr_t)cmd + 32);
+				break;
 #endif
 			case INTROCMD_WEAPON:
 				if (cmd->param3 == 0 && g_Vars.currentplayer != g_Vars.anti) {

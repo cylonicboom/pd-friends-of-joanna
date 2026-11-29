@@ -429,6 +429,50 @@ static s32 terrainHeightAt(s32 i, s32 j)
 }
 
 /**
+ * Height of the ground at a position, straight from the grid: no tiles are
+ * made. Each cell is split along the diagonal from its low-x low-z corner,
+ * as the tiles are, so this is the surface collision stands on. false off
+ * the map or with no terrain.
+ */
+bool terrainGetGroundAt(f32 x, f32 z, f32 *y)
+{
+	f32 half = g_Terrain.width / 2.0f;
+	f32 gx;
+	f32 gz;
+	f32 fx;
+	f32 fz;
+	f32 a;
+	f32 b;
+	f32 c;
+	f32 d;
+	s32 i;
+	s32 j;
+
+	if (!g_Terrain.active || x < -half || x > half || z < -half || z > half) {
+		return false;
+	}
+
+	gx = (x + half) / g_Terrain.cell;
+	gz = (z + half) / g_Terrain.cell;
+	i = (s32) gx;
+	j = (s32) gz;
+
+	if (i >= g_Terrain.cells) i = g_Terrain.cells - 1;
+	if (j >= g_Terrain.cells) j = g_Terrain.cells - 1;
+
+	fx = gx - i;
+	fz = gz - j;
+	a = terrainHeightAt(i, j);
+	b = terrainHeightAt(i + 1, j);
+	c = terrainHeightAt(i + 1, j + 1);
+	d = terrainHeightAt(i, j + 1);
+
+	*y = fx >= fz ? a + fx * (b - a) + fz * (c - b) : a + fz * (d - a) + fx * (c - d);
+
+	return true;
+}
+
+/**
  * One triangle, written the way mkterrain's puttri writes it and in the form
  * a float tile has once loaded: min and max are indexes of the vertex
  * holding each extreme.
