@@ -4730,7 +4730,13 @@ struct scenariodata {
 };
 
 struct bgportal {
-	u16 verticesoffset;
+	// Where this portal's vertices are, as a byte offset from the start of the
+	// portal table (bgBuildTables turns the file's index into that). A u32,
+	// not the u16 the ROM used: sixteen bits put the table and every portal's
+	// vertices inside 64 KiB, which is about 1,090 four-cornered portals, and
+	// a terrain stage (game/terrain.c) has one per pair of neighbouring rooms.
+	// The file's own layout is struct n64_bgportal in preprocess/filebg.c.
+	u32 verticesoffset;
 	s16 roomnum1;
 	s16 roomnum2;
 	u8 flags;

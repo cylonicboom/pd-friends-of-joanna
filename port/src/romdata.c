@@ -3748,7 +3748,10 @@ u32 romdataFileGetEstimatedSize(const u32 size, const u32 loadtype)
 {
 #ifdef PLATFORM_64BIT
 	switch (loadtype) {
-	case LOADTYPE_BG:	   return (u32)(size * 1.1f);
+	// bg primary data grows by 4 bytes a room (a pointer) and 4 a portal (the
+	// wider verticesoffset). On a file that is nearly all rooms and portals
+	// that is about a tenth, so 1.1 would be the edge, not the margin.
+	case LOADTYPE_BG:	   return (u32)(size * 1.25f);
 	case LOADTYPE_TILES: return (u32)(size * 1.1f);
 	case LOADTYPE_LANG:  return (u32)(size * 1.3f);
 	case LOADTYPE_SETUP: return (u32)(size * 1.5f);

@@ -77,6 +77,15 @@ struct n64_bgroom {
 	u8 br_light_max;
 };
 
+// A portal as the bg file has it. The engine's struct bgportal has a wider
+// verticesoffset, so it is no longer the file's layout.
+struct n64_bgportal {
+	u16 verticesoffset;
+	s16 roomnum1;
+	s16 roomnum2;
+	u8 flags;
+};
+
 struct n64_roomblock {
 	u8 type;
 	u32 ptr_next;
@@ -129,7 +138,7 @@ static void convertPrimaryRooms(u8 *dst, u32 *dstpos, u8 *src, u32 *srcpos)
 
 static void convertPrimaryPortals(u8 *dst, u32 *dstpos, u8 *src, u32 *srcpos, u32 *src_portalvtxs, u32 *dst_portalvtxs)
 {
-	struct bgportal *n64_portals = (struct bgportal *) &src[*srcpos];
+	struct n64_bgportal *n64_portals = (struct n64_bgportal *) &src[*srcpos];
 	struct bgportal *host_portals = (struct bgportal *) &dst[*dstpos];
 
 	// Count portals
