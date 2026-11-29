@@ -518,9 +518,13 @@ endif()
 # Two stage mods build from the same sources: mod_fojo-stages-port4p is the
 # default build, mod_fojo-stages-fojo adds -D FOJO_FANFIC. mksetups writes
 # build/<romid> in place, so the second run is chained after the first.
-set(FOJO_STAGE_MODS mod_fojo-stages-port4p mod_fojo-stages-fojo)
+# mod_fojo_campaign rides the same rule for its own setups (the test area's).
+# Those are new setups, not changed vanilla ones: mksetups finds the vanilla
+# setup each is a patch of in the mod's manifest row.
+set(FOJO_STAGE_MODS mod_fojo-stages-port4p mod_fojo-stages-fojo mod_fojo_campaign)
 set(FOJO_STAGE_DEFINES_mod_fojo-stages-port4p "")
 set(FOJO_STAGE_DEFINES_mod_fojo-stages-fojo -D FOJO_FANFIC)
+set(FOJO_STAGE_DEFINES_mod_fojo_campaign "")
 set(FOJO_MODS_DIR "${CMAKE_SOURCE_DIR}/basedir/data/mods")
 set(FOJO_ANY_SETUP_PATCHES "")
 foreach(mod ${FOJO_STAGE_MODS})

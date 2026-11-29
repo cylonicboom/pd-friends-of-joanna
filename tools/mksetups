@@ -383,13 +383,29 @@ def write_patches(args, built):
     patches_dir = os.path.join(mod_dir, 'patches')
     os.makedirs(patches_dir, exist_ok=True)
     rows = []
+    # A new setup's manifest row already says which vanilla setup it is a
+    # patch of (its source alias), so a rebuild does not need --patch-against
+    # again. That is what lets a build rebuild a mod's new setups by name.
+    known_alias = {}
+    known_manifest = os.path.join(mod_dir, '%s_filetable.json' % mod_name)
+    if os.path.isfile(known_manifest):
+        with open(known_manifest) as fd:
+            for e in json.load(fd).get('files', []):
+                src = e.get('source') if isinstance(e, dict) else None
+                if isinstance(src, dict) and src.get('alias') and e.get('patch'):
+                    known_alias[e.get('name')] = src['alias']
     with tempfile.TemporaryDirectory() as tmp:
         for name, binp in built:
             romname = 'U%sZ' % name
             # a new setup (no file of that name in the rom) is diffed against
             # the vanilla setup it was made from, and ships as that file plus
             # the patch under its own name
-            basename = 'U%sZ' % args.patch_against if args.patch_against else romname
+            if args.patch_against:
+                basename = 'U%sZ' % args.patch_against
+            elif romname not in vanilla and romname in known_alias:
+                basename = known_alias[romname]
+            else:
+                basename = romname
             if basename not in vanilla:
                 sys.exit('mksetups: %s is not a file in %s%s' % (basename, os.path.basename(rom_path),
                          '' if args.patch_against else '; a new setup needs --patch-against <vanilla setup>'))

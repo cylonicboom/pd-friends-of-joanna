@@ -19,7 +19,8 @@ modversion "0.1.0"
 #
 # The setup is src/setups/setupfojoterrain.c: a spawn on pad 0 and nothing
 # else. It ships as patches/UsetupfojoterrainZ.xdelta over the player's own
-# UsetuplueZ:
+# UsetuplueZ. The build rebuilds the patch when the setup changes (pd_setups in
+# CMakeLists.txt). By hand, or for a setup this mod does not ship yet:
 #   python3 tools/mksetups --patches --patch-against setuplue \
 #       --mod-dir basedir/data/mods/mod_fojo_campaign setupfojoterrain
 #   build/mkfiletable basedir/data/mods/mod_fojo_campaign --rom-dir basedir/data
