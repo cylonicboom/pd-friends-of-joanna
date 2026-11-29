@@ -100,6 +100,7 @@ extern s32 g_ActiveMaleHeads[8];
 extern s32 g_ActiveFemaleHeads[8];
 extern s16 *g_RoomPropListChunkIndexes;
 extern struct roomproplistchunk *g_RoomPropListChunks;
+extern s32 g_NumRoomPropListChunks; // port: how many of them this stage has
 extern struct prop *g_InteractProp;
 extern s32 var8009cdac;
 extern s32 var8009cdb0;

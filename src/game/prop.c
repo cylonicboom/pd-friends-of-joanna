@@ -3981,8 +3981,14 @@ s32 roomAllocatePropListChunk(s32 room, s32 prevchunkindex)
 {
 	s32 i;
 	s32 j;
+#ifndef PLATFORM_N64
+	static s32 warnedstage = -1;
+	const s32 numchunks = g_NumRoomPropListChunks;
+#else
+	const s32 numchunks = MAX_ROOMPROPLISTCHUNKS;
+#endif
 
-	for (i = 0; i < MAX_ROOMPROPLISTCHUNKS; i++) {
+	for (i = 0; i < numchunks; i++) {
 		if (g_RoomPropListChunks[i].propnums[0] == -2) {
 			for (j = 0; j < ARRAYCOUNT(g_RoomPropListChunks[i].propnums); j++) {
 				g_RoomPropListChunks[i].propnums[j] = -1;
@@ -3997,6 +4003,15 @@ s32 roomAllocatePropListChunk(s32 room, s32 prevchunkindex)
 			return i;
 		}
 	}
+
+#ifndef PLATFORM_N64
+	// the prop that asked is now in no room's list: say so, once a stage
+	if (warnedstage != g_Vars.stagenum) {
+		warnedstage = g_Vars.stagenum;
+		sysLogPrintf(LOG_WARNING, "props: all %d room prop list chunks are in use (room %d); props in rooms with no list will not be drawn",
+				numchunks, room);
+	}
+#endif
 
 	return -1;
 }

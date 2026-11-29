@@ -69,19 +69,43 @@ void varsReset(void)
 	}
 }
 
+#ifndef PLATFORM_N64
+s32 g_NumRoomPropListChunks = MAX_ROOMPROPLISTCHUNKS;
+#endif
+
 void varsResetRoomProps(void)
 {
 	s32 i;
 	s32 j;
+	s32 numchunks = MAX_ROOMPROPLISTCHUNKS;
+
+#ifndef PLATFORM_N64
+	// A room with any prop in it holds at least one chunk, and vanilla has
+	// 256 of them for the whole stage. A stage with more props than that
+	// spread one to a room (pad_objects on a terrain stage) runs out, and a
+	// prop that cannot be listed in its room is never drawn or collided with.
+	// Two per prop covers every prop alone in its room and straddling a
+	// second. setupLoadFiles has set maxprops by now.
+	if (g_Vars.maxprops * 2 > numchunks) {
+		numchunks = g_Vars.maxprops * 2;
+	}
+
+	// a chunk's index is kept in an s16
+	if (numchunks > 32767) {
+		numchunks = 32767;
+	}
+
+	g_NumRoomPropListChunks = numchunks;
+#endif
 
 	g_RoomPropListChunkIndexes = mempAlloc(ALIGN16(g_Vars.roomcount * sizeof(s16)), MEMPOOL_STAGE);
-	g_RoomPropListChunks = mempAlloc(MAX_ROOMPROPLISTCHUNKS * sizeof(struct roomproplistchunk), MEMPOOL_STAGE);
+	g_RoomPropListChunks = mempAlloc(ALIGN16(numchunks * sizeof(struct roomproplistchunk)), MEMPOOL_STAGE);
 
 	for (i = 0; i < g_Vars.roomcount; i++) {
 		g_RoomPropListChunkIndexes[i] = -1;
 	}
 
-	for (i = 0; i < MAX_ROOMPROPLISTCHUNKS; i++) {
+	for (i = 0; i < numchunks; i++) {
 		g_RoomPropListChunks[i].propnums[0] = -2;
 
 		for (j = 1; j < ARRAYCOUNT(g_RoomPropListChunks[i].propnums); j++) {
