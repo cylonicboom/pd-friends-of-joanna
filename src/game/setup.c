@@ -40,6 +40,10 @@
 #endif
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include <string.h>
+#include "system.h"
+#endif
 
 s32 g_SetupCurMpLocation;
 
@@ -1296,6 +1300,104 @@ void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing 
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * intro: pad_objects (INTROCMD_PADOBJECTS). One plain object on every pad from
+ * a first pad to the stage's last.
+ *
+ * Returns the next pad_objects command at or after cmd, or NULL. Every intro
+ * command has a fixed length, in words.
+ */
+static s32 *setupFindPadObjects(s32 *cmd)
+{
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6 };
+
+	while (cmd && *cmd != INTROCMD_END) {
+		if (*cmd == INTROCMD_PADOBJECTS) {
+			return cmd;
+		}
+
+		if (*cmd < 0 || *cmd >= ARRAYCOUNT(lengths)) {
+			return NULL; // not a command this build knows: stop, do not guess
+		}
+
+		cmd += lengths[*cmd];
+	}
+
+	return NULL;
+}
+
+/**
+ * How many objects the stage's pad_objects commands will make, so the model
+ * and prop pools are sized for them. numpads is passed in because this runs
+ * before the pads are prepared.
+ */
+static s32 setupCountPadObjects(s32 numpads)
+{
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro);
+	s32 count = 0;
+
+	while (cmd) {
+		if (cmd[2] >= 0 && cmd[2] < numpads) {
+			count += numpads - cmd[2];
+		}
+
+		cmd = setupFindPadObjects(cmd + 6);
+	}
+
+	return count;
+}
+
+static void setupCreatePadObjects(void)
+{
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro);
+	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
+
+	while (cmd) {
+		s32 modelnum = cmd[1];
+		s32 firstpad = cmd[2];
+		s32 count = firstpad >= 0 && firstpad < numpads ? numpads - firstpad : 0;
+		s32 placed = 0;
+		s32 i;
+
+		if (count > 0) {
+			// one allocation for the lot: these live as long as the stage
+			struct defaultobj *objs = mempAlloc(ALIGN16(sizeof(struct defaultobj) * count), MEMPOOL_STAGE);
+
+			if (objs) {
+				memset(objs, 0, sizeof(struct defaultobj) * count);
+
+				for (i = 0; i < count; i++) {
+					struct defaultobj *obj = &objs[i];
+
+					// what a stdobject in the props list starts out as
+					obj->extrascale = 0x100;
+					obj->type = OBJTYPE_BASIC;
+					obj->modelnum = modelnum;
+					obj->pad = firstpad + i;
+					obj->flags = cmd[3];
+					obj->flags2 = cmd[4];
+					obj->flags3 = cmd[5];
+					obj->maxdamage = 1000;
+					obj->floorcol = 0xfff;
+
+					setupCreateObject(obj, 0);
+
+					if (obj->prop) {
+						placed++;
+					}
+				}
+			}
+		}
+
+		sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d: %d of %d placed",
+				modelnum, firstpad, numpads - 1, placed, count);
+
+		cmd = setupFindPadObjects(cmd + 6);
+	}
+}
+#endif
+
 void setupLoadFiles(s32 stagenum)
 {
 	s32 i;
@@ -1425,6 +1527,11 @@ void setupLoadFiles(s32 stagenum)
 		numobjs += setupCountCommandType(OBJTYPE_MULTIMONITOR);
 		numobjs += setupCountCommandType(OBJTYPE_SHIELD);
 		numobjs += setupCountCommandType(OBJTYPE_BASIC);
+#ifndef PLATFORM_N64
+		if (g_StageSetup.padfiledata) {
+			numobjs += setupCountPadObjects(((struct padsfileheader *) g_StageSetup.padfiledata)->numpads);
+		}
+#endif
 		numobjs += setupCountCommandType(OBJTYPE_DEBRIS);
 		numobjs += setupCountCommandType(OBJTYPE_GLASS);
 		numobjs += setupCountCommandType(OBJTYPE_TINTEDGLASS);
@@ -2336,6 +2443,12 @@ void setupCreateProps(s32 stagenum)
 				index++;
 			}
 		}
+
+#ifndef PLATFORM_N64
+		if (g_StageSetup.padfiledata) {
+			setupCreatePadObjects();
+		}
+#endif
 	} else {
 		chrmgrConfigure(0);
 	}

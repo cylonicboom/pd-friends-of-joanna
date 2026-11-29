@@ -682,6 +682,11 @@ void playerStartNewLife(void)
 				case INTROCMD_HILL:
 					cmd += 2;
 					break;
+#ifndef PLATFORM_N64
+				case INTROCMD_PADOBJECTS:
+					cmd += 6;
+					break;
+#endif
 				case INTROCMD_WEAPON:
 					if (cmd[3] == 0) {
 						if (cmd[2] >= 0) {

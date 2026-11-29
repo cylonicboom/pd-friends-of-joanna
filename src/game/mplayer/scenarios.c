@@ -870,6 +870,11 @@ void scenarioReset(void)
 				}
 				cmd += 2;
 				break;
+#ifndef PLATFORM_N64
+			case INTROCMD_PADOBJECTS:
+				cmd += 6;
+				break;
+#endif
 			case INTROCMD_WEAPON:
 				cmd += 4;
 				break;

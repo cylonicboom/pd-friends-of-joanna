@@ -35,3 +35,20 @@
 
 #define endintro \
 	0x0c,
+
+/**
+ * Port only. Put one plain object of `model` on every pad from `firstpad` to
+ * the stage's last pad, as if the props list had a stdobject for each. For
+ * stages whose pads are made by a tool (tools/mkterrain's scatter), where the
+ * pads are not known when the setup is written.
+ *
+ * The objects are not in the props list, so nothing can refer to them by
+ * command index, and netplay does not know about them.
+ */
+#define pad_objects(model, firstpad, flags, flags2, flags3) \
+	0x0d, \
+	model, \
+	firstpad, \
+	flags, \
+	flags2, \
+	flags3,

@@ -215,6 +215,12 @@ void playerReset(void)
 			case INTROCMD_HILL:
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 8);
 				break;
+#ifndef PLATFORM_N64
+			case INTROCMD_PADOBJECTS:
+				// setupCreateProps acts on it; here it is only stepped over
+				cmd = (struct cmd32 *)((uintptr_t)cmd + 24);
+				break;
+#endif
 			case INTROCMD_WEAPON:
 				if (cmd->param3 == 0 && g_Vars.currentplayer != g_Vars.anti) {
 					modelmgrLoadProjectileModeldefs(cmd->param1);
