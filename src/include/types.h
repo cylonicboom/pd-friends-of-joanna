@@ -3976,7 +3976,15 @@ struct room {
 	/*0x09*/ u8 numwaypoints; // note: excludes waypoints with PADFLAG_AIDROP
 	/*0x0a*/ u16 lightindex; // index of start of this room's lights in data file
 	/*0x0c*/ u16 firstwaypoint; // offset into g_Vars.waypoints
+#ifdef PLATFORM_N64
 	/*0x0e*/ s16 roomportallistoffset;
+#else
+	// Where this room's portal numbers start in g_RoomPortals. That array
+	// holds every portal twice, once for each room it joins, so an s16 here
+	// stops a stage at 16,383 portals. A terrain stage (game/terrain.c) 5 km
+	// across has 19,800. Neither struct is read from a file.
+	s32 roomportallistoffset;
+#endif
 	/*0x10*/ s16 roommtxindex;
 	/*0x14*/ struct roomgfxdata *gfxdata;
 	/*0x18*/ f32 bbmin[3];
@@ -5496,7 +5504,11 @@ struct bgsnakeitem {
 	/*0x02*/ RoomNum fromroomnums[5];
 	/*0x0c*/ u8 depth;
 	/*0x0d*/ u8 numportals;
+#ifdef PLATFORM_N64
 	/*0x0e*/ s16 roomportallistoffset;
+#else
+	s32 roomportallistoffset; // as wide as struct room's
+#endif
 	/*0x10*/ struct screenbox screenbox;
 };
 
