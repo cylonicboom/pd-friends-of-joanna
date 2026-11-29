@@ -1,7 +1,8 @@
 //
-// setupfojoterrain: fojo-test-area on the mkterrain hill. A spawn and nothing
-// else. The pads file has one pad, pad 0, written by tools/mkterrain at the
-// sidecar's spawn position.
+// setupfojoterrain: fojo-test-area on the mkterrain hill. A spawn, and a crate
+// on every pad the scatter made. tools/mkterrain writes the pads file: pad 0 at
+// the sidecar's spawn position, then the scatter's pads from 1 on, however
+// many the sidecar's "scatter" block gives.
 //
 
 #include "stagesetup.h"
@@ -27,6 +28,7 @@ s32 intro[] = {
 	intro_weapon(0x00000002, 0xffffffff)
 	ammo(AMMOTYPE_PISTOL, 100)
 	outfit(OUTFIT_DEFAULT)
+	pad_objects(MODEL_BORG_CRATE, 1, OBJFLAG_FALL, 0, OBJFLAG3_PUSHABLE)
 	endintro
 };
 
