@@ -32,6 +32,9 @@ stage "fojo-test-area" {
     padsfile "bgdata/bg_fojoterrain_padsZ"
     setupfile "UsetupfojoterrainZ"
     kind solo
+    # furniture unleashed: what can be pushed or grabbed is not leashed to its
+    # pad, and a carried object follows the carrier's height
+    unleashfurniture 1
     # no text of its own yet; LUE is what the stage had before
     langbank LUE
     allocation "-ml0 -me0 -mgfx110 -mgfxtra80 -mvtx100 -ma500"
