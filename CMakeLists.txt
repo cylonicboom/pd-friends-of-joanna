@@ -563,6 +563,44 @@ if(ZLIB_FOUND)
   # build has to say so too, or a parallel fresh build (CI, -j) can compile
   # it before the header exists.
   add_dependencies(mkfiletable versioninfo)
+
+  # mkterrain as a host tool: a greyscale heightmap and its json sidecar in,
+  # a collision-only stage out (stub bg, tiles, one spawn pad). stb_image for
+  # the png, parson for the sidecar, zlib for the 1173 segments.
+  add_executable(mkterrain
+    "${CMAKE_SOURCE_DIR}/tools/mkterrain/mkterrain.c"
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/vendor/parson/parson.c")
+  target_include_directories(mkterrain PRIVATE
+    "${CMAKE_SOURCE_DIR}/tools/mkfiletable/vendor/parson"
+    "${CMAKE_SOURCE_DIR}/port/include/external")
+  target_compile_options(mkterrain PRIVATE -std=c99 -Wall)
+  target_compile_definitions(mkterrain PRIVATE _DEFAULT_SOURCE)
+  target_link_libraries(mkterrain PRIVATE ZLIB::ZLIB m)
+  set_target_properties(mkterrain PROPERTIES EXCLUDE_FROM_ALL FALSE)
+  add_dependencies(mkterrain versioninfo)
+
+  # fojo-test-area's terrain. Rebuilt when the heightmap, its sidecar or the
+  # tool changes, and written straight into the mod, the same arrangement as
+  # the setup patches below: the committed copies are the shipped ones.
+  set(FOJO_TERRAIN_MOD "${CMAKE_SOURCE_DIR}/basedir/data/mods/mod_fojo_campaign")
+  if(EXISTS "${FOJO_TERRAIN_MOD}/terrain/fojoterrain.png")
+    set(FOJO_TERRAIN_OUTPUTS
+      "${FOJO_TERRAIN_MOD}/files/bgdata/bg_fojoterrain_terrainZ"
+      "${FOJO_TERRAIN_MOD}/files/bgdata/bg_fojoterrain_padsZ")
+    # --grid: the heights themselves, for the stage's terrainfile. Without it
+    # mkterrain writes a tiles file and a stub bg instead, which is the same
+    # ground with no engine support needed, up to 655 m across.
+    add_custom_command(
+      OUTPUT ${FOJO_TERRAIN_OUTPUTS}
+      COMMAND mkterrain "${FOJO_TERRAIN_MOD}/terrain/fojoterrain.png"
+              -o "${FOJO_TERRAIN_MOD}/files/bgdata" --grid
+      DEPENDS mkterrain
+              "${FOJO_TERRAIN_MOD}/terrain/fojoterrain.png"
+              "${FOJO_TERRAIN_MOD}/terrain/fojoterrain.json"
+      COMMENT "mkterrain: fojo-test-area"
+      VERBATIM)
+    add_custom_target(pd_terrain ALL DEPENDS ${FOJO_TERRAIN_OUTPUTS})
+  endif()
 endif()
 
 if(PYTHON3_EXECUTABLE AND FOJO_CLANG AND FOJO_LLD AND FOJO_OBJCOPY AND FOJO_XDELTA3
@@ -627,6 +665,9 @@ if(PYTHON3_EXECUTABLE)
 endif()
 if(TARGET pd_setups)
   add_dependencies(pd pd_setups)
+endif()
+if(TARGET pd_terrain)
+  add_dependencies(pd pd_terrain)
 endif()
 # Vendored Lua 5.4 (MIT, lua.org/PUC-Rio), carried for the KAI script layer.
 # Nothing calls it yet - this builds and links it so the intake that does can
