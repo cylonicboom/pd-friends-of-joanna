@@ -205,6 +205,36 @@ void skyChooseWaterVtxColour(struct skyvtx3d *arg0, f32 arg1)
 	arg0->a = 0xff;
 }
 
+#ifndef PLATFORM_N64
+/**
+ * The sky and water quads are built in world units (times scale) and drawn
+ * through world-to-screen. That matrix carries the camera's distance from
+ * the world origin, and mtxF2L stores it as s15.16: past 32767 units out it
+ * wraps and the quad lands somewhere else. Vanilla stages stay inside that;
+ * a terrain stage does not.
+ *
+ * So the quad is drawn relative to the camera instead. origin is what to
+ * subtract from each vertex, and mtx is world-to-screen with the camera's
+ * position folded in, which leaves it with next to no translation.
+ */
+static void skyLoadCameraRelativeMtx(Mtxf *mtx, struct coord *origin, f32 scale)
+{
+	struct coord *campos = &g_Vars.currentplayer->cam_pos;
+	Mtxf translate;
+	Mtxf tmp;
+
+	origin->x = (f32)(s32)(campos->x * scale);
+	origin->y = (f32)(s32)(campos->y * scale);
+	origin->z = (f32)(s32)(campos->z * scale);
+
+	// vertex = origin + offset, in scaled units, so the translation goes
+	// inside the scale: world-to-screen * scale-up * translate(origin)
+	mtx4LoadTranslation(origin, &translate);
+	mtx4MultMtx4(&g_SkyMtx, &translate, &tmp);
+	mtx4MultMtx4(camGetWorldToScreenMtxf(), &tmp, mtx);
+}
+#endif
+
 Gfx *skyRender(Gfx *gdl)
 {
 	struct coord tl3dpos;
@@ -860,7 +890,8 @@ Gfx *skyRender(Gfx *gdl)
 			Vtx *verts = gfxAllocateVertices(numvertices);
 			Col *cols = gfxAllocateColours(numvertices);
 			Mtxf *mtx = gfxAllocateMatrix();
-			mtx4MultMtx4(camGetWorldToScreenMtxf(), &g_SkyMtx, mtx);
+			struct coord skyorigin;
+			skyLoadCameraRelativeMtx(mtx, &skyorigin, scale);
 			mtxF2L(mtx, mtx);
 
 			gSPSetExtraGeometryModeEXT(gdl++, G_NO_CLIPPING_EXT);
@@ -869,9 +900,9 @@ Gfx *skyRender(Gfx *gdl)
 			gSPVertex(gdl++, osVirtualToPhysical(verts), numvertices, 0);
 
 			for (s32 i = 0; i < numvertices; ++i) {
-				verts[i].x = watervertices3d[i].x;
-				verts[i].y = watervertices3d[i].y;
-				verts[i].z = watervertices3d[i].z;
+				verts[i].x = watervertices3d[i].x - skyorigin.x;
+				verts[i].y = watervertices3d[i].y - skyorigin.y;
+				verts[i].z = watervertices3d[i].z - skyorigin.z;
 				verts[i].s = skyClamp(watervertices3d[i].s * 0.1f + g_SkyCloudOffset, -32768.f, 32767.f);
 				verts[i].t = skyClamp((watervertices3d[i].t  - g_SkyCloudOffset) * 0.1f + g_SkyCloudOffset, -32768.f, 32767.f);
 				verts[i].colour = i * 4;
@@ -1343,7 +1374,8 @@ Gfx *skyRender(Gfx *gdl)
 		Vtx *verts = gfxAllocateVertices(numvertices);
 		Col *cols = gfxAllocateColours(numvertices);
 		Mtxf *mtx = gfxAllocateMatrix();
-		mtx4MultMtx4(camGetWorldToScreenMtxf(), &g_SkyMtx, mtx);
+		struct coord skyorigin;
+		skyLoadCameraRelativeMtx(mtx, &skyorigin, scale);
 		mtxF2L(mtx, mtx);
 
 		gSPSetExtraGeometryModeEXT(gdl++, G_NO_CLIPPING_EXT);
@@ -1352,9 +1384,9 @@ Gfx *skyRender(Gfx *gdl)
 		gSPVertex(gdl++, osVirtualToPhysical(verts), numvertices, 0);
 
 		for (s32 i = 0; i < numvertices; ++i) {
-			verts[i].x = skyvertices3d[i].x;
-			verts[i].y = skyvertices3d[i].y;
-			verts[i].z = skyvertices3d[i].z;
+			verts[i].x = skyvertices3d[i].x - skyorigin.x;
+			verts[i].y = skyvertices3d[i].y - skyorigin.y;
+			verts[i].z = skyvertices3d[i].z - skyorigin.z;
 			verts[i].s = skyClamp(skyvertices3d[i].s, -32768.f, 32767.f);
 			verts[i].t = skyClamp(skyvertices3d[i].t, -32768.f, 32767.f);
 			verts[i].colour = i * 4;
