@@ -615,6 +615,26 @@ s32 modStageGetTerrainFileId(s32 stagenum)
 	return g_ModStageTerrainFileIds[stagenum];
 }
 
+/*
+ * A stage's `unleashfurniture`: furniture unleashed, from the experiment of
+ * that name. On such a stage an object that can be pushed or grabbed
+ * (OBJFLAG3_PUSHABLE, OBJFLAG3_GRABBABLE) is not leashed to its pad: vanilla
+ * makes a pushable object harder to push the further it is from the pad it
+ * started on. And an object being carried follows the height of whoever
+ * carries it. Which objects can be grabbed is unchanged: only
+ * OBJFLAG3_GRABBABLE ones.
+ */
+static u8 g_ModStageUnleashFurniture[NUM_STAGENUMS];
+
+s32 modStageFurnitureUnleashed(s32 stagenum)
+{
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS) {
+		return false;
+	}
+
+	return g_ModStageUnleashFurniture[stagenum] != 0;
+}
+
 static bool g_DebugModStage = false;
 #define MODSTAGE(...) if (g_DebugModStage) { sysLogPrintf(LOG_NOTE, "MODSTAGE " __VA_ARGS__); }
 
@@ -3819,6 +3839,13 @@ static char *modConfigParseStage(char *p, char *token, s32 modnum)
 				g_ModStageTerrainFileIds[stagenum] = tmp;
 			}
 			sysLogPrintf(LOG_NOTE, "modconfig: stage 0x%02x: terrainfile id 0x%08x", stagenum, (s32) tmp);
+		} else if (!strcmp(token, "unleashfurniture")) {
+			// unleashfurniture 0|1: see modStageFurnitureUnleashed. Absolute,
+			// like alarm: a modconfig is parsed more than once.
+			PARSE_STAGE_INT("", "unleashfurniture", tmp, 0, 1);
+			if (stagenum >= 0 && stagenum < NUM_STAGENUMS) {
+				g_ModStageUnleashFurniture[stagenum] = tmp;
+			}
 		} else if (!strcmp(token, "alarm")) {
 			PARSE_STAGE_INT("", "alarm", tmp, 1, 0xFFFF);
 			stab->alarm = tmp;

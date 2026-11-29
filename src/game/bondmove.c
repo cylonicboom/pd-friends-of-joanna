@@ -636,6 +636,16 @@ void bmoveGrabProp(struct prop *prop)
 {
 	struct defaultobj *obj = prop->obj;
 
+#ifndef PLATFORM_N64
+	// bgrabInit tests the object's collision box against the player, so an
+	// object with none cannot be held. Every vanilla grabbable has one; a
+	// setup that marks something grabbable without OBJFLAG_00000100 or a
+	// model with its own box would crash here.
+	if (obj->unkgeo == NULL) {
+		return;
+	}
+#endif
+
 	if ((obj->hidden & OBJHFLAG_MOUNTED) == 0 && (obj->hidden & OBJHFLAG_GRABBED) == 0) {
 		g_Vars.currentplayer->grabbedprop = prop;
 		bgrabInit();

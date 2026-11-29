@@ -17,6 +17,9 @@
 #include "lib/collision.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "mod.h"
+#endif
 
 struct prop *var8009de70;
 u32 var8009de74;
@@ -1158,6 +1161,37 @@ void bgrab0f0ce924(void)
 	}
 }
 
+/**
+ * Give the object the current player is holding a shove: moveamount is a
+ * distance covered this frame and rotateamount a turn made this frame, in
+ * radians. Both become speeds, which is what objApplyMomentum takes.
+ *
+ * From the furniture unleashed experiment, where it took the turn as an s32
+ * (so any turn under a radian was no turn) and handed objApplyMomentum the
+ * address of its own pointer. Nothing calls it yet.
+ */
+void objPush(struct coord *moveamount, f32 rotateamount)
+{
+	struct prop *prop = g_Vars.currentplayer->grabbedprop;
+	struct coord speed;
+
+	if (!prop || !prop->obj || !moveamount || g_Vars.lvupdate60freal <= 0.0f) {
+		return;
+	}
+
+	if (rotateamount < -M_PI) {
+		rotateamount += M_BADTAU;
+	} else if (rotateamount >= M_PI) {
+		rotateamount -= M_BADTAU;
+	}
+
+	speed.x = moveamount->x / g_Vars.lvupdate60freal;
+	speed.y = moveamount->y / g_Vars.lvupdate60freal;
+	speed.z = moveamount->z / g_Vars.lvupdate60freal;
+
+	objApplyMomentum(prop->obj, &speed, rotateamount / g_Vars.lvupdate60freal, false, false);
+}
+
 void bgrabTick(void)
 {
 	bgrabUpdatePrevPos();
@@ -1214,6 +1248,56 @@ void bgrabTick(void)
 
 			propSetPerimEnabled(g_Vars.currentplayer->prop, false);
 			propSetPerimEnabled(grabbedprop, false);
+
+#ifndef PLATFORM_N64
+			// furniture unleashed: what is carried keeps the height above the
+			// ground it had when it was picked up. Vanilla leaves a grabbed
+			// object's height alone, which is right on a flat floor and puts
+			// it inside the hill, or over a drop, on sloping ground. The
+			// experiment eased it toward 60 units under the carrier, which
+			// follows the carrier's ground and not the object's. Hover props
+			// keep their own height.
+			//
+			// Both perimeters are off here, so the ground found is not the
+			// object itself.
+			if (modStageFurnitureUnleashed(g_Vars.stagenum)
+					&& grabbedprop->obj && grabbedprop->obj->type != OBJTYPE_HOVERPROP) {
+				static struct prop *heldprop[MAX_PLAYERS];
+				static s32 heldframe[MAX_PLAYERS];
+				static f32 heldabove[MAX_PLAYERS];
+				static bool heldknown[MAX_PLAYERS];
+				s32 pn = g_Vars.currentplayernum;
+				struct coord probe = grabbedprop->pos;
+				f32 ground;
+
+				// from a little above, so ground the object has sunk into
+				// still counts as under it
+				probe.y += 300.0f;
+				ground = cdFindGroundAtCyl(&probe, 5.0f, grabbedprop->rooms, NULL, NULL);
+
+				if (pn >= 0 && pn < MAX_PLAYERS) {
+					if (heldprop[pn] != grabbedprop || heldframe[pn] != g_Vars.lvframenum - 1) {
+						// first tick of this grab
+						heldprop[pn] = grabbedprop;
+						heldknown[pn] = ground > -30000.0f;
+						heldabove[pn] = grabbedprop->pos.y - ground;
+					}
+
+					heldframe[pn] = g_Vars.lvframenum;
+
+					if (heldknown[pn] && ground > -30000.0f) {
+						f32 frac = g_Vars.diffframe240f / 30.0f;
+
+						if (frac > 1.0f) {
+							frac = 1.0f;
+						}
+
+						grabbedprop->pos.y = (1.0f - frac) * grabbedprop->pos.y
+							+ frac * (ground + heldabove[pn]);
+					}
+				}
+			}
+#endif
 
 			if (g_Vars.currentplayer->vv_ground <= -30000
 					|| ydiff < -100 || ydiff > 100

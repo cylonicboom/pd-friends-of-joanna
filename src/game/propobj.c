@@ -81,6 +81,9 @@
 #include "textures.h"
 #include "types.h"
 #ifndef PLATFORM_N64
+#include "mod.h"
+#endif
+#ifndef PLATFORM_N64
 #include "net/net.h"
 #include "net/netmsg.h"
 #include "net/netprop.h"
@@ -6606,6 +6609,15 @@ s32 projectileTick(struct defaultobj *obj, bool *embedded)
 				// Objects become more difficult to push
 				// as you push them away from their pad
 				haslimitedarea = obj->pad >= 0 && (obj->flags3 & (OBJFLAG3_GRABBABLE | OBJFLAG3_PUSHFREELY)) == 0;
+
+#ifndef PLATFORM_N64
+				// furniture unleashed: on a stage that says so, what can be
+				// pushed or grabbed is not leashed
+				if ((obj->flags3 & (OBJFLAG3_PUSHABLE | OBJFLAG3_GRABBABLE))
+						&& modStageFurnitureUnleashed(g_Vars.stagenum)) {
+					haslimitedarea = false;
+				}
+#endif
 
 				if (haslimitedarea) {
 					padUnpack(obj->pad, PADFIELD_POS, &pad);

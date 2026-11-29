@@ -25,6 +25,7 @@ void bgrabUpdateSpeedForwards(f32 target, f32 speed);
 void bgrabApplyMoveData(struct movedata *data);
 void bgrabUpdateSpeedTheta(void);
 void bgrab0f0ce924(void);
+void objPush(struct coord *moveamount, f32 rotateamount);
 void bgrabTick(void);
 
 #endif
