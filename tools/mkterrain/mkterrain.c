@@ -44,6 +44,8 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #include "stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 #include "parson.h"
 
 #define BG_BASE 0x0f000000u
@@ -67,6 +69,23 @@ struct config {
 	double spawnx, spawnz;
 	int below, above;       // how far a room box reaches under low and over high
 	int grid;               // --grid: write the heights, not tiles and a bg
+
+	// the sidecar's "scatter" block; see scatter() for what each one does
+	struct {
+		int on;
+		int seed;
+		int block;          // one node per block x block chunks
+		double *placed;     // or nodes at these x,z pairs
+		int numplaced;
+		double height;      // a node's height above the ground under it
+		double cone;        // half angle of its cone, degrees from straight down
+		int rays;           // rays per node
+		double spacing;     // least distance between two pads
+		double maxslope;    // steepest ground a pad may sit on, degrees
+		int cmin, cmax;     // pads per chunk, at least and at most
+		double target;      // pads per chunk, averaged over the map; may be a fraction
+		int attempts;       // rounds of filling chunks that are short
+	} sc;
 };
 
 static void die(const char *fmt, const char *arg)
@@ -213,6 +232,58 @@ static void readconfig(const char *path, struct config *c)
 	if (spawn && json_array_get_count(spawn) == 2) {
 		c->spawnx = json_array_get_number(spawn, 0);
 		c->spawnz = json_array_get_number(spawn, 1);
+	}
+
+	// "scatter": present turns it on. Every key in it has a default.
+	{
+		JSON_Object *so = o ? json_object_get_object(o, "scatter") : NULL;
+		JSON_Object *per = so ? json_object_get_object(so, "per_chunk") : NULL;
+		JSON_Array *placed = so ? json_object_get_array(so, "nodes") : NULL;
+		double target = num(per, "target", 1);
+		int nc = c->chunk > 0 ? c->width / c->chunk : 1;
+		size_t k;
+
+		memset(&c->sc, 0, sizeof(c->sc));
+		c->sc.on = so != NULL;
+		c->sc.seed = (int) num(so, "seed", 1);
+		c->sc.block = 8;
+		c->sc.height = num(so, "node_height", 30000);
+		c->sc.cone = num(so, "cone_degrees", 45);
+		c->sc.spacing = num(so, "min_spacing", 1200);
+		c->sc.maxslope = num(so, "max_slope_degrees", 30);
+		c->sc.cmin = (int) num(per, "min", 0);
+		c->sc.cmax = (int) num(per, "max", 3);
+		c->sc.attempts = (int) num(so, "attempts", 8);
+		c->sc.target = target;
+
+		if (placed) {
+			// "nodes": [[x, z], ...] puts them by hand
+			c->sc.numplaced = (int) json_array_get_count(placed);
+			c->sc.placed = malloc(sizeof(double) * 2 * (c->sc.numplaced + 1));
+			for (k = 0; k < (size_t) c->sc.numplaced; k++) {
+				JSON_Array *xz = json_array_get_array(placed, k);
+				if (!xz || json_array_get_count(xz) != 2) die("scatter: each node is [x, z]%s", "");
+				c->sc.placed[k * 2] = json_array_get_number(xz, 0);
+				c->sc.placed[k * 2 + 1] = json_array_get_number(xz, 1);
+				if (fabs(c->sc.placed[k * 2]) >= c->width / 2 || fabs(c->sc.placed[k * 2 + 1]) >= c->width / 2) {
+					die("scatter: a node is off the map%s", "");
+				}
+			}
+		} else if (so && json_object_has_value_of_type(so, "nodes", JSONNumber)) {
+			// "nodes": N spreads about N of them, one to a block of chunks
+			double n = json_object_get_number(so, "nodes");
+			c->sc.block = n >= 1 ? (int) ceil(nc / sqrt(n)) : nc;
+		}
+
+		if (c->sc.block < 1) c->sc.block = 1;
+		// enough rays that a node's share of the map reaches the target with
+		// room for the ones the rules turn down
+		c->sc.rays = (int) num(so, "rays_per_node", ceil(target * c->sc.block * c->sc.block * 4));
+
+		if (c->sc.on && (c->sc.cone <= 0 || c->sc.cone >= 89 || c->sc.height <= 0 || c->sc.spacing < 0
+				|| c->sc.cmin < 0 || c->sc.cmax < c->sc.cmin || c->sc.cmax < 1 || target < c->sc.cmin || target > c->sc.cmax)) {
+			die("scatter: cone_degrees is 0 to 89, node_height above 0, and per_chunk min <= target <= max%s", "");
+		}
 	}
 
 	if (c->cell <= 0 || c->chunk % c->cell || c->width % c->chunk) {
@@ -641,49 +712,458 @@ static void makegrid(struct buf *file, const struct config *c)
 }
 
 // ---------------------------------------------------------------------------
+// scatter: pads placed by casting rays down at the ground
+//
+// A node is a point above the map. Each node fires rays in a cone pointing
+// straight down; where a ray meets the ground is a candidate pad. Rays spread
+// as they travel, so pads are densest under a node and thin out toward the
+// edge of its cone, and ground a ridge hides from the node gets none.
+//
+// A candidate becomes a pad if the ground there is not too steep, no pad is
+// closer than min_spacing, and its chunk is not already full. Then any chunk
+// still under its minimum gets a low node of its own and more rays, up to
+// `attempts` times. What is still short after that is reported, not hidden:
+// a chunk of cliff cannot be filled by trying harder.
+//
+// The same image, sidecar and seed always give the same pads.
+
+#define SCATTER_MAXFILE 65535 // a pad's offset in the pads file is a u16
+
+struct scatterpad {
+	double x, y, z;
+	int node;
+};
+
+struct scatternode {
+	double x, y, z;
+	double half; // half angle of the cone, radians
+	int extra;   // added to fill a chunk that was short
+};
+
+static struct scatterpad *g_Pads;
+static int g_NumPads, g_CapPads;
+static struct scatternode *g_Nodes;
+static int g_NumNodes, g_CapNodes;
+static int *g_ChunkPads;     // pads per chunk
+static int *g_ChunkSteep;    // candidates per chunk turned down for slope
+static size_t g_PadBytes;    // what the pads cost in the file so far
+static uint64_t g_Rng;
+static int g_Thinned;         // pads taken back out to make room
+static int g_Full;            // the pads file filled up at some point
+
+static double rnd(void)
+{
+	// xorshift64*: small, and the same on every machine
+	g_Rng ^= g_Rng >> 12;
+	g_Rng ^= g_Rng << 25;
+	g_Rng ^= g_Rng >> 27;
+	return (double) ((g_Rng * 2685821657736338717ULL) >> 11) / 9007199254740992.0;
+}
+
+static int chunkof(const struct config *c, double x, double z)
+{
+	int nc = c->width / c->chunk;
+	int cx = (int) ((x + c->width / 2.0) / c->chunk);
+	int cz = (int) ((z + c->width / 2.0) / c->chunk);
+
+	if (cx < 0) cx = 0;
+	if (cz < 0) cz = 0;
+	if (cx >= nc) cx = nc - 1;
+	if (cz >= nc) cz = nc - 1;
+
+	return cz * nc + cx;
+}
+
+static size_t padsize(double x, double z)
+{
+	// offset table entry, header, then s16 or f32 position
+	return 2 + 4 + (fabs(x) <= 32767 && fabs(z) <= 32767 ? 8 : 12);
+}
+
+static double slopeat(const struct config *c, double x, double z)
+{
+	double half = c->width / 2.0 - 2;
+	double x0 = x > half - 1 ? x - 1 : x, z0 = z > half - 1 ? z - 1 : z;
+	double h = groundat(c, x0, z0);
+	double dx = groundat(c, x0 + 1, z0) - h;
+	double dz = groundat(c, x0, z0 + 1) - h;
+
+	return atan(sqrt(dx * dx + dz * dz)) * 180.0 / M_PI;
+}
+
+static void addnode(double x, double y, double z, double half, int extra)
+{
+	if (g_NumNodes == g_CapNodes) {
+		g_CapNodes = g_CapNodes * 2 + 64;
+		g_Nodes = realloc(g_Nodes, sizeof(*g_Nodes) * g_CapNodes);
+		if (!g_Nodes) die("out of memory%s", "");
+	}
+	g_Nodes[g_NumNodes].x = x;
+	g_Nodes[g_NumNodes].y = y;
+	g_Nodes[g_NumNodes].z = z;
+	g_Nodes[g_NumNodes].half = half;
+	g_Nodes[g_NumNodes].extra = extra;
+	g_NumNodes++;
+}
+
+// Where a ray from a node meets the ground. 0 if it leaves the map first.
+static int castray(const struct config *c, const struct scatternode *n, double *hx, double *hz)
+{
+	// uniform over the cone's solid angle
+	double cosmin = cos(n->half);
+	double cosa = 1 - rnd() * (1 - cosmin);
+	double sina = sqrt(1 - cosa * cosa);
+	double phi = rnd() * 2 * M_PI;
+	double dx = sina * cos(phi), dy = -cosa, dz = sina * sin(phi);
+	double half = c->width / 2.0 - 1;
+	double step = c->cell / 2.0;
+	double t0 = 0, t1 = 0;
+	int k;
+
+	for (;;) {
+		double x = n->x + dx * t1, y = n->y + dy * t1, z = n->z + dz * t1;
+
+		if (fabs(x) > half || fabs(z) > half || y < c->low - 1) {
+			return 0;
+		}
+		if (y <= groundat(c, x, z)) {
+			break;
+		}
+		t0 = t1;
+		t1 += step;
+	}
+
+	for (k = 0; k < 12; k++) {
+		double t = (t0 + t1) / 2;
+
+		if (n->y + dy * t <= groundat(c, n->x + dx * t, n->z + dz * t)) {
+			t1 = t;
+		} else {
+			t0 = t;
+		}
+	}
+
+	*hx = n->x + dx * t1;
+	*hz = n->z + dz * t1;
+	return 1;
+}
+
+static int tooclose(const struct config *c, double x, double z)
+{
+	// pads are few enough that a walk over them all is fine for a build tool
+	double min2 = c->sc.spacing * c->sc.spacing;
+	int i;
+
+	for (i = 0; i < g_NumPads; i++) {
+		double dx = g_Pads[i].x - x, dz = g_Pads[i].z - z;
+
+		if (dx * dx + dz * dz < min2) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// The pads file is full and a short chunk still needs a pad: take the newest
+// pad out of the most crowded chunk. 0 if no chunk has one to spare.
+static int makeroom(const struct config *c)
+{
+	int nc = c->width / c->chunk, nchunks = nc * nc, best = -1, ch, i;
+
+	for (ch = 0; ch < nchunks; ch++) {
+		if (g_ChunkPads[ch] > c->sc.cmin && g_ChunkPads[ch] > 1 && (best < 0 || g_ChunkPads[ch] > g_ChunkPads[best])) {
+			best = ch;
+		}
+	}
+
+	if (best < 0) {
+		return 0;
+	}
+
+	for (i = g_NumPads - 1; i >= 0; i--) {
+		if (chunkof(c, g_Pads[i].x, g_Pads[i].z) == best) {
+			g_PadBytes -= padsize(g_Pads[i].x, g_Pads[i].z);
+			memmove(&g_Pads[i], &g_Pads[i + 1], sizeof(*g_Pads) * (g_NumPads - i - 1));
+			g_NumPads--;
+			g_ChunkPads[best]--;
+			g_Thinned++;
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+// Fire `rays` rays from a node. only >= 0 keeps hits in that chunk alone.
+// No chunk is taken past `upto` pads.
+static void shoot(const struct config *c, int node, int rays, int only, int upto, size_t budget)
+{
+	int r;
+
+	for (r = 0; r < rays; r++) {
+		double x, z;
+		int ch;
+
+		if (!castray(c, &g_Nodes[node], &x, &z)) {
+			continue;
+		}
+
+		ch = chunkof(c, x, z);
+
+		if ((only >= 0 && ch != only) || g_ChunkPads[ch] >= upto) {
+			continue;
+		}
+		if (slopeat(c, x, z) > c->sc.maxslope) {
+			g_ChunkSteep[ch]++;
+			continue;
+		}
+		if (tooclose(c, x, z)) {
+			continue;
+		}
+		if (g_PadBytes + padsize(x, z) > budget) {
+			// only a chunk under its minimum may push another pad out
+			if (only < 0 || g_ChunkPads[ch] >= c->sc.cmin || !makeroom(c)
+					|| g_PadBytes + padsize(x, z) > budget) {
+				g_Full = 1;
+				continue;
+			}
+		}
+
+		if (g_NumPads == g_CapPads) {
+			g_CapPads = g_CapPads * 2 + 256;
+			g_Pads = realloc(g_Pads, sizeof(*g_Pads) * g_CapPads);
+			if (!g_Pads) die("out of memory%s", "");
+		}
+		g_Pads[g_NumPads].x = x;
+		g_Pads[g_NumPads].z = z;
+		g_Pads[g_NumPads].y = ceil(groundat(c, x, z)) + SPAWN_CLEARANCE;
+		g_Pads[g_NumPads].node = node;
+		g_NumPads++;
+		g_ChunkPads[ch]++;
+		g_PadBytes += padsize(x, z);
+	}
+}
+
+static void scatter(const struct config *c, size_t budget)
+{
+	int nc = c->width / c->chunk;
+	int nchunks = nc * nc;
+	double half = c->sc.cone * M_PI / 180.0;
+	int first, attempt, round, i, ch, shortnow = 0, steep = 0, lo = 1 << 30, hi = 0;
+
+	g_Rng = 0x9e3779b97f4a7c15ULL ^ ((uint64_t) c->sc.seed * 0xbf58476d1ce4e5b9ULL);
+	if (!g_Rng) g_Rng = 1;
+	g_ChunkPads = calloc(nchunks, sizeof(int));
+	g_ChunkSteep = calloc(nchunks, sizeof(int));
+
+	if (c->sc.numplaced > 0) {
+		for (i = 0; i < c->sc.numplaced; i++) {
+			double x = c->sc.placed[i * 2], z = c->sc.placed[i * 2 + 1];
+			addnode(x, groundat(c, x, z) + c->sc.height, z, half, 0);
+		}
+	} else {
+		// one node somewhere in each block of `block` x `block` chunks, so the
+		// map is covered without the nodes lining up
+		int block = c->sc.block, bx, bz;
+
+		for (bz = 0; bz < nc; bz += block) {
+			for (bx = 0; bx < nc; bx += block) {
+				int w = bx + block <= nc ? block : nc - bx;
+				int d = bz + block <= nc ? block : nc - bz;
+				double x = -c->width / 2.0 + (bx + rnd() * w) * c->chunk;
+				double z = -c->width / 2.0 + (bz + rnd() * d) * c->chunk;
+
+				if (fabs(x) > c->width / 2.0 - 2) x = x < 0 ? x + 2 : x - 2;
+				if (fabs(z) > c->width / 2.0 - 2) z = z < 0 ? z + 2 : z - 2;
+				addnode(x, groundat(c, x, z) + c->sc.height, z, half, 0);
+			}
+		}
+	}
+
+	first = g_NumNodes;
+
+	// The nodes take turns, a few rays each, until the map as a whole has its
+	// target. One node at a time would let the first ones use up the target
+	// and the pads file before the last ones fired.
+	for (round = 0; round < 8 && g_NumPads < nchunks * c->sc.target; round++) {
+		for (i = 0; i < first && g_NumPads < nchunks * c->sc.target; i++) {
+			shoot(c, i, (c->sc.rays + 7) / 8, -1, c->sc.cmax, budget);
+		}
+	}
+
+	// chunks still under their minimum get a low node of their own, aimed to
+	// cover the chunk and little else
+	for (attempt = 0; attempt < c->sc.attempts; attempt++) {
+		int any = 0;
+
+		for (ch = 0; ch < nchunks; ch++) {
+			double x, z, h;
+
+			if (g_ChunkPads[ch] >= c->sc.cmin) {
+				continue;
+			}
+
+			any = 1;
+			x = -c->width / 2.0 + (ch % nc + 0.25 + rnd() * 0.5) * c->chunk;
+			z = -c->width / 2.0 + (ch / nc + 0.25 + rnd() * 0.5) * c->chunk;
+			h = c->chunk; // as high as the chunk is wide: a 45 degree cone covers it
+			addnode(x, groundat(c, x, z) + h, z, M_PI / 4, 1);
+			shoot(c, g_NumNodes - 1, c->sc.cmin * 24, ch, c->sc.cmin, budget);
+		}
+
+		if (!any) {
+			break;
+		}
+	}
+
+	for (ch = 0; ch < nchunks; ch++) {
+		if (g_ChunkPads[ch] < lo) lo = g_ChunkPads[ch];
+		if (g_ChunkPads[ch] > hi) hi = g_ChunkPads[ch];
+		if (g_ChunkPads[ch] < c->sc.cmin) {
+			shortnow++;
+			if (g_ChunkSteep[ch] > 0) steep++;
+		}
+	}
+
+	printf("  scatter: seed %d, %d node%s (%d added to fill short chunks), %d pads\n",
+			c->sc.seed, g_NumNodes, g_NumNodes == 1 ? "" : "s", g_NumNodes - first, g_NumPads);
+	printf("  scatter: per chunk %d to %d, %.2f on average (asked for %d to %d, %g on average)\n",
+			lo, hi, (double) g_NumPads / nchunks, c->sc.cmin, c->sc.cmax, c->sc.target);
+	if (shortnow) {
+		printf("  scatter: %d of %d chunks are under the minimum; %d of those had candidates turned down as steeper than %g degrees\n",
+				shortnow, nchunks, steep, c->sc.maxslope);
+	}
+	if (g_Full) {
+		printf("  scatter: the pads file filled up (%d bytes is all a pad's offset reaches); %d pads were taken out of crowded chunks to make room for short ones\n",
+				SCATTER_MAXFILE, g_Thinned);
+	}
+}
+
+// The heightmap with what scatter did drawn on it: grey ground, chunks under
+// their minimum tinted red, pads green, first nodes yellow, fill nodes orange,
+// the spawn magenta.
+static void scatterimage(const char *path, const struct config *c)
+{
+	int side = 1024, nc = c->width / c->chunk, px, pz, i;
+	uint8_t *img = malloc(side * side * 3);
+	double upp = (double) c->width / side; // units per pixel
+
+	#define PUT(X, Z, R, G, B) do { int x_ = (X), z_ = (Z); if (x_ >= 0 && z_ >= 0 && x_ < side && z_ < side) { \
+		uint8_t *p_ = img + (z_ * side + x_) * 3; p_[0] = (R); p_[1] = (G); p_[2] = (B); } } while (0)
+	#define TOPX(V) ((int) (((V) + c->width / 2.0) / upp))
+
+	for (pz = 0; pz < side; pz++) {
+		for (px = 0; px < side; px++) {
+			double x = -c->width / 2.0 + (px + 0.5) * upp, z = -c->width / 2.0 + (pz + 0.5) * upp;
+			double g = c->high > c->low ? (groundat(c, x, z) - c->low) / (c->high - c->low) : 0;
+			int v = 40 + (int) (g * 180), ch = chunkof(c, x, z);
+			int edge = px % (side / nc ? side / nc : 1) == 0 || pz % (side / nc ? side / nc : 1) == 0;
+
+			if (c->sc.on && g_ChunkPads[ch] < c->sc.cmin) {
+				PUT(px, pz, v + 35 > 255 ? 255 : v + 35, v * 2 / 3, v * 2 / 3);
+			} else {
+				PUT(px, pz, v, v, v);
+			}
+			if (edge && nc <= side / 4) {
+				uint8_t *p = img + (pz * side + px) * 3;
+				p[0] = p[0] * 7 / 8; p[1] = p[1] * 7 / 8; p[2] = p[2] * 7 / 8;
+			}
+		}
+	}
+
+	for (i = 0; i < g_NumPads; i++) {
+		int x = TOPX(g_Pads[i].x), z = TOPX(g_Pads[i].z), a, b;
+		for (a = -1; a <= 1; a++) for (b = -1; b <= 1; b++) PUT(x + a, z + b, 40, 230, 70);
+	}
+	for (i = 0; i < g_NumNodes; i++) {
+		int x = TOPX(g_Nodes[i].x), z = TOPX(g_Nodes[i].z), a;
+		if (g_Nodes[i].extra) {
+			for (a = -2; a <= 2; a++) { PUT(x + a, z, 255, 140, 0); PUT(x, z + a, 255, 140, 0); }
+		} else {
+			for (a = -5; a <= 5; a++) { PUT(x + a, z, 255, 235, 0); PUT(x, z + a, 255, 235, 0); }
+		}
+	}
+	{
+		int x = TOPX(c->spawnx), z = TOPX(c->spawnz), a, b;
+		for (a = -3; a <= 3; a++) for (b = -3; b <= 3; b++) PUT(x + a, z + b, 255, 0, 255);
+	}
+
+	#undef PUT
+	#undef TOPX
+
+	if (!stbi_write_png(path, side, side, 3, img, side * 3)) {
+		die("cannot write %s", path);
+	}
+	printf("  %-28s %dx%d, %.0f units to a pixel\n", path, side, side, upp);
+	free(img);
+}
+
+// ---------------------------------------------------------------------------
 // pads
 
-static void makepads(struct buf *file, const struct config *c)
+static void putpad(struct buf *raw, const struct config *c, double x, double y, double z)
 {
-	struct buf raw = { 0 };
 	int nc = c->width / c->chunk;
-	int half = c->width / 2;
-	int cx = (int) ((c->spawnx + half) / c->chunk);
-	int cz = (int) ((c->spawnz + half) / c->chunk);
-	int room = 1 + cz * nc + cx;
-	// The engine looks for ground strictly below a spawn pad, so the pad sits
-	// a little above the surface. On the surface, or rounded down to a hair
-	// under it, the player gets no ground and is dropped to the death plane.
-	int y = (int) ceil(groundat(c, c->spawnx, c->spawnz)) + SPAWN_CLEARANCE;
+	int room = 1 + chunkof(c, x, z);
 	uint32_t flags = PADFLAG_UPALIGNTOY | PADFLAG_LOOKALIGNTOZ;
-	int intpos = fabs(c->spawnx) <= 32767 && fabs(c->spawnz) <= 32767;
+	int intpos = fabs(x) <= 32767 && fabs(z) <= 32767;
 	int packedroom = room <= 511 ? room : 0x3ff; // -1: the engine finds it at load
+
+	(void) nc;
 
 	if (intpos) {
 		flags |= PADFLAG_INTPOS;
 	}
 
-	b32(&raw, 1); // pads
+	b32(raw, flags << 14 | packedroom << 4);
+
+	if (intpos) {
+		b16(raw, (int) lround(x));
+		b16(raw, (int) lround(y));
+		b16(raw, (int) lround(z));
+		b16(raw, 0);
+	} else {
+		bf32(raw, (float) x);
+		bf32(raw, (float) y);
+		bf32(raw, (float) z);
+	}
+}
+
+// Pad 0 is the spawn. The scatter's pads, if any, follow in the order they
+// were made.
+static void makepads(struct buf *file, const struct config *c)
+{
+	struct buf raw = { 0 };
+	// The engine looks for ground strictly below a spawn pad, so the pad sits
+	// a little above the surface. On the surface, or rounded down to a hair
+	// under it, the player gets no ground and is dropped to the death plane.
+	int y = (int) ceil(groundat(c, c->spawnx, c->spawnz)) + SPAWN_CLEARANCE;
+	int npads = 1 + g_NumPads;
+	int i;
+
+	b32(&raw, npads); // pads
 	b32(&raw, 0); // covers
 	b32(&raw, 0); // waypoints, patched below
 	b32(&raw, 0); // waygroups
 	b32(&raw, 0); // cover
-	b16(&raw, 0); // pad 0's offset, patched below
+
+	for (i = 0; i < npads; i++) {
+		b16(&raw, 0); // each pad's offset, patched below
+	}
 	balign(&raw, 4);
 
-	raw.p[20] = raw.len >> 8;
-	raw.p[21] = raw.len;
-	b32(&raw, flags << 14 | packedroom << 4);
+	for (i = 0; i < npads; i++) {
+		if (raw.len > SCATTER_MAXFILE) {
+			die("pads file is past 64 KiB, where a pad's offset stops%s", "");
+		}
+		raw.p[20 + i * 2] = raw.len >> 8;
+		raw.p[21 + i * 2] = raw.len;
 
-	if (intpos) {
-		b16(&raw, (int) lround(c->spawnx));
-		b16(&raw, y);
-		b16(&raw, (int) lround(c->spawnz));
-		b16(&raw, 0);
-	} else {
-		bf32(&raw, (float) c->spawnx);
-		bf32(&raw, (float) y);
-		bf32(&raw, (float) c->spawnz);
+		if (i == 0) {
+			putpad(&raw, c, c->spawnx, y, c->spawnz);
+		} else {
+			putpad(&raw, c, g_Pads[i - 1].x, g_Pads[i - 1].y, g_Pads[i - 1].z);
+		}
 	}
 
 	bpatch32(&raw, 8, raw.len);
@@ -698,7 +1178,11 @@ static void makepads(struct buf *file, const struct config *c)
 
 	rzip(file, raw.p, raw.len);
 	printf("  spawn pad 0 at (%d, %d, %d) in room %d\n",
-			(int) lround(c->spawnx), y, (int) lround(c->spawnz), room);
+			(int) lround(c->spawnx), y, (int) lround(c->spawnz), 1 + chunkof(c, c->spawnx, c->spawnz));
+	if (g_NumPads) {
+		printf("  pads 1 to %d from scatter; pads file is %d of %d bytes before packing\n",
+				g_NumPads, (int) raw.len, SCATTER_MAXFILE);
+	}
 	free(raw.p);
 }
 
@@ -712,6 +1196,7 @@ int main(int argc, char **argv)
 	struct buf tiles = { 0 }, bg = { 0 }, pads = { 0 };
 	char *dot;
 	const char *slash;
+	const char *scatterpng = NULL;
 	int i, grid = 0;
 
 	for (i = 1; i < argc; i++) {
@@ -723,6 +1208,8 @@ int main(int argc, char **argv)
 			name = argv[++i];
 		} else if (!strcmp(argv[i], "--grid")) {
 			grid = 1;
+		} else if (!strcmp(argv[i], "--scatter-image") && i + 1 < argc) {
+			scatterpng = argv[++i];
 		} else if (argv[i][0] != '-' && !image) {
 			image = argv[i];
 		} else {
@@ -732,7 +1219,7 @@ int main(int argc, char **argv)
 	}
 
 	if (!image) {
-		fprintf(stderr, "usage: mkterrain heightmap.png [-c sidecar.json] [-o outdir] [-n name] [--grid]\n");
+		fprintf(stderr, "usage: mkterrain heightmap.png [-c sidecar.json] [-o outdir] [-n name] [--grid] [--scatter-image out.png]\n");
 		return 2;
 	}
 
@@ -756,6 +1243,12 @@ int main(int argc, char **argv)
 	readconfig(sidecar, &c);
 	sampleimage(image, &c);
 
+	if (c.sc.on) {
+		// what is left of the 64 KiB once the header, the spawn pad and the
+		// empty waypoint tables are in
+		scatter(&c, SCATTER_MAXFILE - 128);
+	}
+
 	if (grid) {
 		makegrid(&bg, &c);
 		makepads(&pads, &c);
@@ -775,6 +1268,10 @@ int main(int argc, char **argv)
 	}
 	snprintf(fname, sizeof(fname), "bg_%s_padsZ", name);
 	writefile(outdir, fname, &pads);
+
+	if (scatterpng) {
+		scatterimage(scatterpng, &c);
+	}
 
 	return 0;
 }
