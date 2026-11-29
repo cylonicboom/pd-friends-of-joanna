@@ -10,6 +10,8 @@
 #include "lib/collision.h"
 #include "game/terrain.h"
 #include "lib/mtx.h"
+#include "lib/vi.h"
+#include "game/env.h"
 #include "system.h"
 #include "bss.h"
 #include "data.h"
@@ -310,6 +312,8 @@ static bool tilesRenderIsRoomsToDraw(s32 room, f32 midx, f32 midz)
 	return home == 0 || home == room;
 }
 
+#define TILESRENDER_SIDESTEP  2000.0f /* height of one section of a block's side */
+
 /* Walk one room's tiles into out: counting when out->gdl is NULL. A vertex
  * goes in as (position - origin) / scale. */
 static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const struct coord *origin, f32 scale)
@@ -382,21 +386,34 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 
 			for (i = 0; i < n; i++) {
 				s32 next = (i + 1) % n;
+				f32 ylo;
 
-				verts[0][0] = (block->vertices[i][0] - origin->x) * inv;
-				verts[0][1] = (block->ymin - origin->y) * inv;
-				verts[0][2] = (block->vertices[i][1] - origin->z) * inv;
-				verts[1][0] = (block->vertices[next][0] - origin->x) * inv;
-				verts[1][1] = verts[0][1];
-				verts[1][2] = (block->vertices[next][1] - origin->z) * inv;
-				verts[2][0] = verts[1][0];
-				verts[2][1] = (block->ymax - origin->y) * inv;
-				verts[2][2] = verts[1][2];
-				verts[3][0] = verts[0][0];
-				verts[3][1] = verts[2][1];
-				verts[3][2] = verts[0][2];
+				/* a tall side goes up in sections: the fade is worked out
+				 * at each vertex and blended between them, so one quad from
+				 * foot to top would fade evenly all the way up, whatever
+				 * its middle is near */
+				for (ylo = block->ymin; ylo < block->ymax; ylo += TILESRENDER_SIDESTEP) {
+					f32 yhi = ylo + TILESRENDER_SIDESTEP;
 
-				tilesRenderPoly(&b, out, room, verts, 4);
+					if (yhi > block->ymax) {
+						yhi = block->ymax;
+					}
+
+					verts[0][0] = (block->vertices[i][0] - origin->x) * inv;
+					verts[0][1] = (ylo - origin->y) * inv;
+					verts[0][2] = (block->vertices[i][1] - origin->z) * inv;
+					verts[1][0] = (block->vertices[next][0] - origin->x) * inv;
+					verts[1][1] = verts[0][1];
+					verts[1][2] = (block->vertices[next][1] - origin->z) * inv;
+					verts[2][0] = verts[1][0];
+					verts[2][1] = (yhi - origin->y) * inv;
+					verts[2][2] = verts[1][2];
+					verts[3][0] = verts[0][0];
+					verts[3][1] = verts[2][1];
+					verts[3][2] = verts[0][2];
+
+					tilesRenderPoly(&b, out, room, verts, 4);
+				}
 			}
 
 			geo = (struct geo *)((u8 *)geo + sizeof(struct geoblock));
@@ -467,6 +484,34 @@ static f32 tilesRenderRoomReach(s32 room, const struct coord *origin)
 #define TILESRENDER_GFXMARGIN 4096    /* master list commands left for what draws after us */
 #define TILESRENDER_MAXDIST   30000.0f /* a room's distance from the camera, per axis */
 #define TILESRENDER_MAXVTX    32000.0f /* what a Vtx position is kept under */
+
+/* On a terrain stage the view runs out before the map does: at the far plane,
+ * and where a room is too far for its matrix (TILESRENDER_MAXDIST). Tiles
+ * near that edge tear against the sky. So they fade out with their distance
+ * from the camera, in a straight line in any direction, late and quickly:
+ * solid for most of the way and gone before the edge. As fractions of the
+ * nearer of the two limits. */
+#define TILESRENDER_FADESTART 0.80f
+#define TILESRENDER_FADEEND   0.95f
+
+/* The cloud sheet is a flat sheet at one height, and anything that stands up
+ * through it tears where the two meet. So tiles also fade out as they near
+ * it from below, and are gone a little under it. */
+#define TILESRENDER_CLOUDGAP  500.0f  /* gone this far under the sheet */
+#define TILESRENDER_CLOUDBAND 6000.0f /* and fading for this far under that */
+
+/* The three commands that tell the fade where a mesh's vertices are from the
+ * camera: they are (position - origin) / scale. */
+#define TILESRENDER_FADEORIGIN(gdl, origin, scale) \
+	gSPDistFadeOriginEXT((gdl)++, 1, (s32)((origin)->x - g_Vars.currentplayer->cam_pos.x), (s32)(scale)); \
+	gSPDistFadeOriginEXT((gdl)++, 2, (s32)((origin)->y - g_Vars.currentplayer->cam_pos.y), (s32)(scale)); \
+	gSPDistFadeOriginEXT((gdl)++, 3, (s32)((origin)->z - g_Vars.currentplayer->cam_pos.z), (s32)(scale))
+
+/* An opaque surface's render mode, but blended by its alpha: it still writes
+ * depth, so the ground hides what is behind it as it always did. */
+#define TILESRENDER_RM_FADE(clk) \
+	(AA_EN | Z_CMP | Z_UPD | IM_RD | CVG_DST_CLAMP | ZMODE_OPA | FORCE_BL | \
+	GBL_c##clk(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA))
 
 /**
  * Drop the prebuilt meshes. tilesReset calls this when a tiles file loads,
@@ -606,6 +651,8 @@ Gfx *tilesRender(Gfx *gdl)
 	Mtxf worldtoscreen;
 	s32 room;
 	bool basemtxloaded = true;
+	bool fade = terrainIsActive();
+	struct coord zero = { 0.0f, 0.0f, 0.0f };
 
 	if (g_TilesRenderMode == 0 || g_TileNumRooms <= 0
 			|| (!terrainIsActive() && (!g_TileFileData.u8 || !g_TileRooms))) {
@@ -639,7 +686,34 @@ Gfx *tilesRender(Gfx *gdl)
 	gDPPipeSync(gdl++);
 	gDPSetCycleType(gdl++, G_CYC_1CYCLE);
 	gDPSetCombineMode(gdl++, G_CC_SHADE, G_CC_SHADE);
-	gDPSetRenderMode(gdl++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+
+	if (fade) {
+		/* in world units: the far plane is given in the view's */
+		struct zrange zrange;
+		f32 limit = TILESRENDER_MAXDIST;
+
+		viGetZRange(&zrange);
+
+		if (zrange.far / bgGetScaleBg2Gfx() < limit) {
+			limit = zrange.far / bgGetScaleBg2Gfx();
+		}
+
+		if (limit > 65535.0f) {
+			limit = 65535.0f;
+		}
+
+		gDPSetRenderMode(gdl++, TILESRENDER_RM_FADE(1), TILESRENDER_RM_FADE(2));
+		gSPDistFadeEXT(gdl++, (s32)(limit * TILESRENDER_FADESTART), (s32)(limit * TILESRENDER_FADEEND));
+
+		if (envGetCurrent() && envGetCurrent()->clouds_enabled) {
+			gSPDistFadeCeilingEXT(gdl++,
+					(s32)(envGetCurrent()->clouds_scale - TILESRENDER_CLOUDGAP - g_Vars.currentplayer->cam_pos.y),
+					(s32)TILESRENDER_CLOUDBAND);
+		}
+		TILESRENDER_FADEORIGIN(gdl, &zero, 1);
+	} else {
+		gDPSetRenderMode(gdl++, G_RM_AA_ZB_OPA_SURF, G_RM_AA_ZB_OPA_SURF2);
+	}
 	gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
 	gSPClearGeometryMode(gdl++, G_CULL_BOTH | G_LIGHTING | G_TEXTURE_GEN);
 	gSPSetGeometryMode(gdl++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
@@ -691,7 +765,7 @@ Gfx *tilesRender(Gfx *gdl)
 			continue;
 		}
 
-		if (gfxGetFreeGfx(gdl) < 4 + TILESRENDER_GFXMARGIN) {
+		if (gfxGetFreeGfx(gdl) < 8 + TILESRENDER_GFXMARGIN) {
 			if (!g_TilesRenderLoggedBudget) {
 				g_TilesRenderLoggedBudget = true;
 				sysLogPrintf(LOG_WARNING, "tiles: master display list nearly full (%d free), stopped at room %d",
@@ -716,12 +790,25 @@ Gfx *tilesRender(Gfx *gdl)
 			mtxF2L(&roomtoscreen, roommtx);
 			gSPMatrix(gdl++, osVirtualToPhysical(roommtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 			basemtxloaded = false;
+
+			if (fade) {
+				TILESRENDER_FADEORIGIN(gdl, &r->origin, r->scale);
+			}
 		} else if (!basemtxloaded) {
 			gSPMatrix(gdl++, osVirtualToPhysical(mtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 			basemtxloaded = true;
+
+			if (fade) {
+				TILESRENDER_FADEORIGIN(gdl, &zero, 1);
+			}
 		}
 
 		gSPDisplayList(gdl++, r->gdl);
+	}
+
+	if (fade) {
+		gSPDistFadeEXT(gdl++, 0, 0);
+		gSPDistFadeCeilingEXT(gdl++, 0, 0);
 	}
 
 	gDPPipeSync(gdl++);

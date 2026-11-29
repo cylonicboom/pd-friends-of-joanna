@@ -235,6 +235,22 @@
 // force-clears the scope each gfx_start_frame. Allocated unilaterally in the
 // band both forks are stamping (board #162) - one define and one case to move.
 #define G_SKINMATCH_EXT              0x4b
+// Distance fade: until switched off, every vertex loaded has its shade alpha
+// scaled by how far it is from a point, in a straight line in any direction:
+// untouched within `start` of it, nothing at `end` and past it, a straight
+// line between. A vertex's position from the point is its own position times
+// `scale`, plus an offset; the caller sets those for whatever it is about to
+// draw (for the tile view: where the room's mesh is measured from, less the
+// camera's position). w0's low byte says which command: 0 is the range, 16
+// bits each in w1, and start == end == 0 switches the fade off; 1, 2 and 3
+// are the offset's x, y and z, an s32 in w1, each with the scale in w0 bits
+// 8-15. Command 4 adds a ceiling: a height over the point (an s32 in w1) at
+// and above which a vertex has no alpha at all, with a band under it (16
+// bits, w0 bits 8-23) across which the alpha runs down to that; a band of 0
+// takes the ceiling away. The alpha only shows if the combiner and render
+// mode in force use shade alpha. Force-cleared each gfx_start_frame.
+// Not 0x4c-0x4e: the Kai fork has those (see above).
+#define G_DISTFADE_EXT               0x50
 
 /* G_EXTRAGEOMETRYMODE flags */
 
@@ -334,6 +350,31 @@
                                                                                \
     _g->words.w0 = _SHIFTL(G_SKINMATCH_EXT, 24, 8) | _SHIFTL((headfile), 0, 16); \
     _g->words.w1 = (state);                                                    \
+}
+
+#define gSPDistFadeEXT(pkt, start, end)                                        \
+{                                                                              \
+    Gfx* _g = (Gfx*)(pkt);                                                     \
+                                                                               \
+    _g->words.w0 = _SHIFTL(G_DISTFADE_EXT, 24, 8);                             \
+    _g->words.w1 = (((u32)(start) & 0xffff) << 16) | ((u32)(end) & 0xffff);    \
+}
+
+#define gSPDistFadeCeilingEXT(pkt, height, band)                               \
+{                                                                              \
+    Gfx* _g = (Gfx*)(pkt);                                                     \
+                                                                               \
+    _g->words.w0 = _SHIFTL(G_DISTFADE_EXT, 24, 8) | _SHIFTL((band), 8, 16) | 4; \
+    _g->words.w1 = (u32)(s32)(height);                                         \
+}
+
+// axis: 1 x, 2 y, 3 z
+#define gSPDistFadeOriginEXT(pkt, axis, offset, scale)                         \
+{                                                                              \
+    Gfx* _g = (Gfx*)(pkt);                                                     \
+                                                                               \
+    _g->words.w0 = _SHIFTL(G_DISTFADE_EXT, 24, 8) | _SHIFTL((scale), 8, 8) | (axis); \
+    _g->words.w1 = (u32)(s32)(offset);                                         \
 }
 
 #define gDPFlatFillResetEXT(pkt)                       \

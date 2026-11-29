@@ -441,6 +441,16 @@ float gfx_silhouette_wall_color[3] = {0.0f, 0.85f, 0.55f};
 float gfx_silhouette_color[3] = {0.0f, 0.85f, 0.55f};
 int gfx_silhouette_edges = 1;
 
+// G_DISTFADE_EXT: distances from a point between which a loaded vertex's
+// alpha runs from its own down to nothing. Off while the end is 0. A vertex's
+// position from the point is its own * scale + offset.
+static float gfx_distfade_start = 0.0f;
+static float gfx_distfade_end = 0.0f;
+static float gfx_distfade_offset[3] = { 0.0f, 0.0f, 0.0f };
+static float gfx_distfade_scale = 1.0f;
+static float gfx_distfade_ceiling = 0.0f; // height over the point; no alpha at or above it
+static float gfx_distfade_band = 0.0f;    // the fade under the ceiling; 0 is no ceiling
+
 static bool game_renders_to_framebuffer;
 static int game_framebuffer;
 static int game_framebuffer_msaa_resolved;
@@ -1640,6 +1650,29 @@ static void gfx_sp_vertex(size_t n_vertices, size_t dest_index, const Vtx* verti
         }
 
         d->color.a = vcn->a; // can be required for SHADE_ALPHA even if fog is enabled
+
+        if (gfx_distfade_end > 0.0f) {
+            const float fx = v->v[0] * gfx_distfade_scale + gfx_distfade_offset[0];
+            const float fy = v->v[1] * gfx_distfade_scale + gfx_distfade_offset[1];
+            const float fz = v->v[2] * gfx_distfade_scale + gfx_distfade_offset[2];
+            const float dist = sqrtf(fx * fx + fy * fy + fz * fz);
+
+            if (dist >= gfx_distfade_end) {
+                d->color.a = 0;
+            } else if (dist > gfx_distfade_start) {
+                d->color.a = (uint8_t)(d->color.a * (gfx_distfade_end - dist) / (gfx_distfade_end - gfx_distfade_start));
+            }
+
+            if (gfx_distfade_band > 0.0f) {
+                const float under = gfx_distfade_ceiling - fy;
+
+                if (under <= 0.0f) {
+                    d->color.a = 0;
+                } else if (under < gfx_distfade_band) {
+                    d->color.a = (uint8_t)(d->color.a * under / gfx_distfade_band);
+                }
+            }
+        }
     }
 }
 
@@ -3100,6 +3133,22 @@ static void gfx_run_dl(Gfx* cmd) {
                 gfx_skinmatch_headfile = (cmd->words.w1 != 0) ? (uint16_t)C0(0, 16) : 0;
                 gfx_skinmatch_head = gfx_skinmatch_headfile ? skinmatchHeadFor(gfx_skinmatch_headfile, true) : nullptr;
                 break;
+            case G_DISTFADE_EXT:
+                // read as each vertex is loaded, so nothing already drawn changes
+                if (C0(0, 8) == 4) {
+                    gfx_distfade_ceiling = (float)(int32_t)cmd->words.w1;
+                    gfx_distfade_band = (float)C0(8, 16);
+                } else if (C0(0, 8) >= 1 && C0(0, 8) <= 3) {
+                    gfx_distfade_offset[C0(0, 8) - 1] = (float)(int32_t)cmd->words.w1;
+                    gfx_distfade_scale = C0(8, 8) ? (float)C0(8, 8) : 1.0f;
+                } else {
+                    gfx_distfade_start = (float)((cmd->words.w1 >> 16) & 0xffff);
+                    gfx_distfade_end = (float)(cmd->words.w1 & 0xffff);
+                    if (gfx_distfade_end <= gfx_distfade_start) {
+                        gfx_distfade_end = 0.0f;
+                    }
+                }
+                break;
             case G_FLATFILL_EXT:
                 // pd.* fx "iPod Ad" silhouette: set the flat fill colour scope
                 // (a class bracket - no wireframe edges) or reset to the wall
@@ -3376,6 +3425,12 @@ extern "C" void gfx_start_frame(void) {
     // frame; the iPod Ad fill scope resets to the wall colour so unbracketed
     // geometry (walls/sky) draws bright with wireframe edges on.
     gfx_wireframe_scope = false;
+    gfx_distfade_start = 0.0f;
+    gfx_distfade_end = 0.0f;
+    gfx_distfade_offset[0] = gfx_distfade_offset[1] = gfx_distfade_offset[2] = 0.0f;
+    gfx_distfade_ceiling = 0.0f;
+    gfx_distfade_band = 0.0f;
+    gfx_distfade_scale = 1.0f;
     gfx_skinmatch_headfile = 0;
     gfx_skinmatch_head = nullptr;
     gfx_silhouette_color[0] = gfx_silhouette_wall_color[0];
