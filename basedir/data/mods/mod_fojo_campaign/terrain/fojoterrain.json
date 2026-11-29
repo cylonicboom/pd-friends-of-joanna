@@ -1,0 +1,12 @@
+{
+ "low": 0,
+ "high": 24000,
+ "width": 200000,
+ "cell": 500,
+ "chunk": 5000,
+ "slope_wall_degrees": 50,
+ "floortype": 2,
+ "floorcol": "0xfff",
+ "spawn": [-30000, -20000],
+ "room_above": 8000
+}

@@ -4,42 +4,45 @@ modversion "0.1.0"
 # Mod: Friends of Joanna campaign
 # Author: Catherine Reprobate
 
-# fojo-test-area: Area 51 with every door, lift and object from Infiltration,
-# Rescue and Escape, plus what Maian SOS has that does not land on a pad the
-# others use (and its saucer), and no characters. All four run on bg_lue with the same
-# pads, so the level is the vanilla bg/tiles/pads plus one new setup.
+# fojo-test-area: open ground, collision only. No level geometry is drawn;
+# turn on the collision tile view to see it.
 #
-# The setup is src/setups/setupfojotest.c, made by tools/mergesetups from the
-# four setups' props (no chrs, no guard weapons, no ai-driven vehicles, no
-# objectives or tags; links rebuilt; one object per pad, earlier stage wins,
-# so Rescue keeps its barrels over Escape's lab containers) and turned into C
-# by tools/blahaj:
-#   tools/mergesetups --one-per-pad --allow-overlap MODEL_ELVIS_SAUCER \
-#       build/ntsc-final/files/setup/setup{lue,lip,tra,sev}.bin -o merged.bin
-#   tools/blahaj --stage lue --name setupfojotest merged.bin -o src/setups/setupfojotest.c
-# It ships as patches/UsetupfojotestZ.xdelta over the player's own UsetuplueZ:
-#   tools/mksetups --patches --patch-against setuplue \
-#       --mod-dir basedir/data/mods/mod_fojo_campaign setupfojotest
-#   tools/mkfiletable/mkfiletable mod_fojo_campaign --workspace <this dir> \
-#       --output <this dir> --rom-dir basedir/data --rom-dir <this dir>
+# It is a terrain stage: it has a terrainfile and no bgfile or tilesfile. The
+# terrainfile is a grid of heights made by tools/mkterrain --grid from
+# terrain/fojoterrain.png and its sidecar terrain/fojoterrain.json (black low,
+# white high). The engine cuts the map into square rooms and makes the rooms,
+# the portals between them and each room's collision tiles from the grid as
+# it needs them (src/game/terrain.c). cmake reruns the tool when the image or
+# the sidecar changes; by hand:
+#   build/mkterrain basedir/data/mods/mod_fojo_campaign/terrain/fojoterrain.png \
+#       -o basedir/data/mods/mod_fojo_campaign/files/bgdata --grid
+#
+# The setup is src/setups/setupfojoterrain.c: a spawn on pad 0 and nothing
+# else. It ships as patches/UsetupfojoterrainZ.xdelta over the player's own
+# UsetuplueZ:
+#   python3 tools/mksetups --patches --patch-against setuplue \
+#       --mod-dir basedir/data/mods/mod_fojo_campaign setupfojoterrain
+#   build/mkfiletable basedir/data/mods/mod_fojo_campaign --rom-dir basedir/data
+#
+# Before 2026-11-28 this stage was Area 51 with every door, lift and object
+# from its four missions (src/setups/setupfojotest.c, UsetupfojotestZ).
 stage "fojo-test-area" {
-    bgfile "bgdata/bg_lue.seg"
-    tilesfile "bgdata/bg_lue_tilesZ"
-    padsfile "bgdata/bg_lue_padsZ"
-    setupfile "UsetupfojotestZ"
+    terrainfile "bgdata/bg_fojoterrain_terrainZ"
+    padsfile "bgdata/bg_fojoterrain_padsZ"
+    setupfile "UsetupfojoterrainZ"
     kind solo
-    # the renames kept are Infiltration's, whose text is in the LUE bank
+    # no text of its own yet; LUE is what the stage had before
     langbank LUE
     allocation "-ml0 -me0 -mgfx110 -mgfxtra80 -mvtx100 -ma500"
-    # Infiltration's env (near/far/transparency), overcast: grey sky, grey
-    # clouds, no sun
+    # overcast: grey sky, grey clouds, no sun. far is the most the env
+    # takes (an s16): 327 m, however wide the map is
     env {
         near 15
-        far 12000
+        far 32767
         distfade 0 0 0
         sky 0x6e6e74
         suns none
-        clouds 1 5000 0 0x9c9ca0
+        clouds 1 32767 0 0x9c9ca0
         water 0 0 0 0x000000
         cloudsheight 0
         transparency 1

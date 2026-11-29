@@ -22,6 +22,32 @@
       },
       "patch": "patches/UsetupfojotestZ.xdelta",
       "description": "UsetupfojotestZ: UsetuplueZ from the player's own ROM, patched after inflate"
+    },
+    {
+      "name": "bg_fojoterrain_padsZ",
+      "path": "files/bgdata/bg_fojoterrain_padsZ",
+      "description": "fojo-test-area terrain, made by tools/mkterrain from terrain/fojoterrain.png: one spawn pad",
+      "source": {
+        "self": true
+      }
+    },
+    {
+      "name": "bg_fojoterrain_terrainZ",
+      "path": "files/bgdata/bg_fojoterrain_terrainZ",
+      "description": "fojo-test-area terrain, made by tools/mkterrain --grid from terrain/fojoterrain.png: the grid of heights the stage's terrainfile names",
+      "source": {
+        "self": true
+      }
+    },
+    {
+      "name": "UsetupfojoterrainZ",
+      "source": {
+        "rom": "ntsc",
+        "lookup": "byName",
+        "alias": "UsetuplueZ"
+      },
+      "patch": "patches/UsetupfojoterrainZ.xdelta",
+      "description": "UsetupfojoterrainZ: UsetuplueZ from the player's own ROM, patched after inflate"
     }
   ]
 }
