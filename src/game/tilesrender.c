@@ -364,7 +364,10 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 			}
 
 			if (n > 0 && tilesRenderIsRoomsToDraw(room, midx / n, midz / n)) {
-				tilesRenderPoly(&b, out, room, verts, n);
+				/* the top of a baked box takes its shape's colour */
+				s32 bake = terrainIsActive() && n == 4 ? terrainGetBakeOfGeo(room, geo) : -1;
+
+				tilesRenderPoly(&b, out, bake >= 0 ? terrainGetBakeShapeRoom(bake) : room, verts, n);
 			}
 			geo = (struct geo *)((u8 *)geo + 0x10 + geo->numvertices * 12);
 		} else if (geo->type == GEOTYPE_BLOCK) {
@@ -372,6 +375,8 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 			 * an edge. Whatever stands on it brings its own top. */
 			struct geoblock *block = (struct geoblock *)geo;
 			s32 n = geo->numvertices > 8 ? 8 : geo->numvertices;
+			s32 bake = terrainIsActive() && n == 4 ? terrainGetBakeOfGeo(room, geo) : -1;
+			s32 colourroom = bake >= 0 ? terrainGetBakeShapeRoom(bake) : room;
 			f32 midx = 0.0f;
 			f32 midz = 0.0f;
 
@@ -385,34 +390,58 @@ static void tilesRenderWalkRoom(s32 room, struct tilesrenderout *out, const stru
 			}
 
 			for (i = 0; i < n; i++) {
+				/* A baked box that stands in others is drawn as part of
+				 * their one shape: only what of this side is outside the
+				 * rest, in the shape's colour. Any other block is its
+				 * whole side. */
+				struct terrainsidepart parts[64];
 				s32 next = (i + 1) % n;
-				f32 ylo;
+				s32 numparts;
+				s32 k;
 
-				/* a tall side goes up in sections: the fade is worked out
-				 * at each vertex and blended between them, so one quad from
-				 * foot to top would fade evenly all the way up, whatever
-				 * its middle is near */
-				for (ylo = block->ymin; ylo < block->ymax; ylo += TILESRENDER_SIDESTEP) {
-					f32 yhi = ylo + TILESRENDER_SIDESTEP;
+				if (bake >= 0) {
+					numparts = terrainGetBakeSideParts(bake, i, parts, ARRAYCOUNT(parts));
+				} else {
+					parts[0].t0 = 0.0f;
+					parts[0].t1 = 1.0f;
+					parts[0].ylo = block->ymin;
+					parts[0].yhi = block->ymax;
+					numparts = 1;
+				}
 
-					if (yhi > block->ymax) {
-						yhi = block->ymax;
+				for (k = 0; k < numparts; k++) {
+					f32 x0 = block->vertices[i][0] + (block->vertices[next][0] - block->vertices[i][0]) * parts[k].t0;
+					f32 z0 = block->vertices[i][1] + (block->vertices[next][1] - block->vertices[i][1]) * parts[k].t0;
+					f32 x1 = block->vertices[i][0] + (block->vertices[next][0] - block->vertices[i][0]) * parts[k].t1;
+					f32 z1 = block->vertices[i][1] + (block->vertices[next][1] - block->vertices[i][1]) * parts[k].t1;
+					f32 ylo;
+
+					/* a tall side goes up in sections: the fade is worked
+					 * out at each vertex and blended between them, so one
+					 * quad from foot to top would fade evenly all the way
+					 * up, whatever its middle is near */
+					for (ylo = parts[k].ylo; ylo < parts[k].yhi; ylo += TILESRENDER_SIDESTEP) {
+						f32 yhi = ylo + TILESRENDER_SIDESTEP;
+
+						if (yhi > parts[k].yhi) {
+							yhi = parts[k].yhi;
+						}
+
+						verts[0][0] = (x0 - origin->x) * inv;
+						verts[0][1] = (ylo - origin->y) * inv;
+						verts[0][2] = (z0 - origin->z) * inv;
+						verts[1][0] = (x1 - origin->x) * inv;
+						verts[1][1] = verts[0][1];
+						verts[1][2] = (z1 - origin->z) * inv;
+						verts[2][0] = verts[1][0];
+						verts[2][1] = (yhi - origin->y) * inv;
+						verts[2][2] = verts[1][2];
+						verts[3][0] = verts[0][0];
+						verts[3][1] = verts[2][1];
+						verts[3][2] = verts[0][2];
+
+						tilesRenderPoly(&b, out, colourroom, verts, 4);
 					}
-
-					verts[0][0] = (block->vertices[i][0] - origin->x) * inv;
-					verts[0][1] = (ylo - origin->y) * inv;
-					verts[0][2] = (block->vertices[i][1] - origin->z) * inv;
-					verts[1][0] = (block->vertices[next][0] - origin->x) * inv;
-					verts[1][1] = verts[0][1];
-					verts[1][2] = (block->vertices[next][1] - origin->z) * inv;
-					verts[2][0] = verts[1][0];
-					verts[2][1] = (yhi - origin->y) * inv;
-					verts[2][2] = verts[1][2];
-					verts[3][0] = verts[0][0];
-					verts[3][1] = verts[2][1];
-					verts[3][2] = verts[0][2];
-
-					tilesRenderPoly(&b, out, room, verts, 4);
 				}
 			}
 

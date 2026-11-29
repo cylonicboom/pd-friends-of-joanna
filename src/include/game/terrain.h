@@ -42,6 +42,33 @@ void terrainGetRoomTiles(s32 room, u8 **start, u8 **end);
 bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax);
 s32 terrainGetNumBaked(void);
 
+// Baked boxes that stand in each other fuse: the shape is exactly the ground
+// and height they cover between them. Collision needs nothing for that, as
+// overlapping blocks are already one solid. These are for drawing the shape
+// as one thing.
+//
+// Which baked box a block or float tile in a room's geometry belongs to, or
+// -1 if it is not part of one.
+s32 terrainGetBakeOfGeo(s32 room, const struct geo *geo);
+
+// A room number that is the same for every box of one fused shape, to colour
+// it by.
+s32 terrainGetBakeShapeRoom(s32 bake);
+
+// The parts of one side of a baked box that are on the outside of its shape:
+// what is left once everything standing inside another box is taken away.
+// A part runs from t0 to t1 along the side (0 at corner `side`, 1 at the
+// next corner) and from ylo up to yhi. Returns how many.
+struct terrainsidepart {
+	f32 t0;
+	f32 t1;
+	f32 ylo;
+	f32 yhi;
+};
+
+s32 terrainGetBakeSideParts(s32 bake, s32 side, struct terrainsidepart *parts, s32 max);
+bool terrainGetBakeCorner(s32 bake, s32 corner, f32 xz[2]);
+
 // What a terrain stage is holding and how close it sits to the engine's fixed
 // sizes, for the log and the fojOS Stage window. Counts are since stage load.
 struct terrainreport {
@@ -54,6 +81,9 @@ struct terrainreport {
 	u32 tilebytes;
 	s32 baked;           // boxes baked into the terrain
 	s32 bakedabove;      // of those, how many reach above the room boxes
+	s32 bakedshapes;     // fused shapes of more than one box
+	s32 bakedfused;      // boxes that are part of one
+	s32 bakedbiggest;    // boxes in the biggest
 	s32 meshes;          // rooms whose tile view mesh has been built
 	u32 meshbytes;
 	s32 roomsonscreen;   // this frame

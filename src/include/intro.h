@@ -76,6 +76,11 @@
  * prop and no model, and it costs nothing while nobody is near it. For
  * scenery that only has to be solid.
  *
+ * Baked boxes are not kept clear of each other the way pad_object_sizes
+ * keeps objects: they get the size the limits give them, and boxes that
+ * stand in each other fuse into one shape. They do keep clear of the pads
+ * before the pad_objects' first pad, such as the spawn.
+ *
  * A baked box has no model, so it shows in the tile view and nowhere else.
  * The model and flags of the pad_objects are not used.
  *

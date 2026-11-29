@@ -1596,21 +1596,47 @@ static void setupCreatePadObjects(void)
 					room[i] = 1e12f;
 				}
 
-				for (i = 0; i < count; i++) {
-					for (j = i + 1; j < count; j++) {
-						f32 dx = at[i].x - at[j].x;
-						f32 dz = at[i].z - at[j].z;
-						f32 d2 = dx * dx + dz * dz;
+				if (baked) {
+					// Baked boxes may stand in each other: the ones that do
+					// fuse into one shape. What they keep clear of is the
+					// pads before the first, which are not theirs: the
+					// spawn, for one.
+					for (i = 0; i < count; i++) {
+						for (j = 0; j < firstpad; j++) {
+							struct pad pad;
+							f32 dx;
+							f32 dz;
 
-						if (d2 < room[i]) room[i] = d2;
-						if (d2 < room[j]) room[j] = d2;
+							padUnpack(j, PADFIELD_POS, &pad);
+							dx = at[i].x - pad.pos.x;
+							dz = at[i].z - pad.pos.z;
+
+							if (dx * dx + dz * dz < room[i]) room[i] = dx * dx + dz * dz;
+						}
 					}
-				}
 
-				for (i = 0; i < count; i++) {
-					// two squares this wide, the worst way round, with a
-					// metre between them
-					room[i] = sqrtf(room[i]) * 0.70710678f - 100.0f;
+					for (i = 0; i < count; i++) {
+						// a square this wide, turned any way, stops two
+						// metres short of the pad
+						room[i] = (sqrtf(room[i]) - 200.0f) * 1.41421356f;
+					}
+				} else {
+					for (i = 0; i < count; i++) {
+						for (j = i + 1; j < count; j++) {
+							f32 dx = at[i].x - at[j].x;
+							f32 dz = at[i].z - at[j].z;
+							f32 d2 = dx * dx + dz * dz;
+
+							if (d2 < room[i]) room[i] = d2;
+							if (d2 < room[j]) room[j] = d2;
+						}
+					}
+
+					for (i = 0; i < count; i++) {
+						// two squares this wide, the worst way round, with a
+						// metre between them
+						room[i] = sqrtf(room[i]) * 0.70710678f - 100.0f;
+					}
 				}
 			} else if (room) {
 				sysMemFree(room);

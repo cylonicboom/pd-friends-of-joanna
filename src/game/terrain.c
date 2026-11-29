@@ -66,7 +66,11 @@ struct terrainbake {
 	s32 cx1;
 	s32 cz0;
 	s32 cz1;
+	s32 shape;     // the lowest-numbered box of the fused shape this is part of
 };
+
+#define TERRAIN_FUSEMARGIN 1.0f // how far inside another box counts as inside it
+#define TERRAIN_MAXFUSED   24   // other boxes looked at for one side
 
 struct terrain {
 	bool active;
@@ -90,6 +94,10 @@ struct terrain {
 	s32 numbakes;
 	s32 maxbakes;
 	s32 bakesabove; // how many reach above ymax
+	bool shapesmade;
+	s32 numshapes;  // of more than one box
+	s32 numfused;
+	s32 biggestshape;
 };
 
 static struct terrain g_Terrain;
@@ -105,6 +113,8 @@ extern s32 g_BgNumDrawSlots;
 extern s32 g_BgSnakeHighWater;
 s32 bgGetDrawSlotLimit(void);
 s32 bgGetSnakeLimit(void);
+
+static void terrainMakeShapes(void);
 
 static u32 terrainBe32(const u8 *p)
 {
@@ -282,6 +292,10 @@ void terrainGetReport(struct terrainreport *report)
 	report->tilebytes = g_Terrain.tilebytes;
 	report->baked = g_Terrain.numbakes;
 	report->bakedabove = g_Terrain.bakesabove;
+	terrainMakeShapes();
+	report->bakedshapes = g_Terrain.numshapes;
+	report->bakedfused = g_Terrain.numfused;
+	report->bakedbiggest = g_Terrain.biggestshape;
 	tilesRenderGetStats(&report->meshes, &report->meshbytes);
 
 	if (g_Rooms) {
@@ -764,6 +778,9 @@ bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
 	if (bake->cx1 > g_Terrain.nc - 1) bake->cx1 = g_Terrain.nc - 1;
 	if (bake->cz1 > g_Terrain.nc - 1) bake->cz1 = g_Terrain.nc - 1;
 
+	bake->shape = g_Terrain.numbakes - 1;
+	g_Terrain.shapesmade = false;
+
 	if (ymax > g_Terrain.ymax) {
 		g_Terrain.bakesabove++;
 	}
@@ -791,6 +808,346 @@ bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
 s32 terrainGetNumBaked(void)
 {
 	return g_Terrain.numbakes;
+}
+
+// ---------------------------------------------------------------------------
+// fused shapes
+//
+// Boxes that stand in each other are one shape. Nothing is merged: the boxes
+// stay as they are in every room's geometry, and collision treats blocks
+// that overlap as one solid without being told. What is worked out here is
+// which boxes belong together, and which parts of a box's sides are on the
+// outside of the shape, so that it can be drawn as one thing with nothing
+// showing inside it.
+
+/** +1 or -1: which way round the footprint's corners go. */
+static f32 terrainBakeWinding(struct terrainbake *bake)
+{
+	f32 area = 0.0f;
+	s32 k;
+
+	for (k = 0; k < 4; k++) {
+		f32 *p = bake->xz[k];
+		f32 *q = bake->xz[(k + 1) % 4];
+
+		area += p[0] * q[1] - q[0] * p[1];
+	}
+
+	return area < 0.0f ? -1.0f : 1.0f;
+}
+
+/**
+ * The stretch of the line from p to q that is inside a box's footprint by
+ * more than the margin, as t0 to t1 along it. false if none of it is.
+ */
+static bool terrainClipToBake(struct terrainbake *bake, const f32 p[2], const f32 q[2], f32 *t0, f32 *t1)
+{
+	f32 wind = terrainBakeWinding(bake);
+	f32 lo = 0.0f;
+	f32 hi = 1.0f;
+	s32 k;
+
+	for (k = 0; k < 4; k++) {
+		f32 *a = bake->xz[k];
+		f32 *b = bake->xz[(k + 1) % 4];
+		f32 ex = b[0] - a[0];
+		f32 ez = b[1] - a[1];
+		f32 len = sqrtf(ex * ex + ez * ez);
+		f32 fp;
+		f32 fq;
+
+		if (len < 0.001f) {
+			continue;
+		}
+
+		// how far inside this edge each end is
+		fp = wind * (ex * (p[1] - a[1]) - ez * (p[0] - a[0])) / len - TERRAIN_FUSEMARGIN;
+		fq = wind * (ex * (q[1] - a[1]) - ez * (q[0] - a[0])) / len - TERRAIN_FUSEMARGIN;
+
+		if (fp < 0.0f && fq < 0.0f) {
+			return false;
+		}
+
+		if (fp < 0.0f) {
+			f32 t = fp / (fp - fq);
+			if (t > lo) lo = t;
+		} else if (fq < 0.0f) {
+			f32 t = fp / (fp - fq);
+			if (t < hi) hi = t;
+		}
+	}
+
+	if (hi - lo < 0.0001f) {
+		return false;
+	}
+
+	*t0 = lo;
+	*t1 = hi;
+
+	return true;
+}
+
+/** Whether two boxes stand in each other: some of one is inside the other. */
+static bool terrainBakesOverlap(struct terrainbake *a, struct terrainbake *b)
+{
+	f32 t0;
+	f32 t1;
+	s32 k;
+
+	if (a->cx1 < b->cx0 || b->cx1 < a->cx0 || a->cz1 < b->cz0 || b->cz1 < a->cz0
+			|| a->ymax <= b->ymin || b->ymax <= a->ymin) {
+		return false;
+	}
+
+	// two convex outlines overlap if an edge of one passes through the
+	// other, or one is wholly inside the other, which its diagonal shows
+	for (k = 0; k < 4; k++) {
+		if (terrainClipToBake(b, a->xz[k], a->xz[(k + 1) % 4], &t0, &t1)
+				|| terrainClipToBake(a, b->xz[k], b->xz[(k + 1) % 4], &t0, &t1)) {
+			return true;
+		}
+	}
+
+	return terrainClipToBake(b, a->xz[0], a->xz[2], &t0, &t1)
+		|| terrainClipToBake(a, b->xz[0], b->xz[2], &t0, &t1);
+}
+
+static s32 terrainShapeOf(s32 i)
+{
+	while (g_Terrain.bakes[i].shape != i) {
+		g_Terrain.bakes[i].shape = g_Terrain.bakes[g_Terrain.bakes[i].shape].shape;
+		i = g_Terrain.bakes[i].shape;
+	}
+
+	return i;
+}
+
+/** Sort the boxes into shapes. Done once, the first time a shape is asked about. */
+static void terrainMakeShapes(void)
+{
+	s32 *sizes;
+	s32 i;
+	s32 j;
+
+	if (g_Terrain.shapesmade || !g_Terrain.active) {
+		return;
+	}
+
+	g_Terrain.shapesmade = true;
+	g_Terrain.numshapes = 0;
+	g_Terrain.numfused = 0;
+	g_Terrain.biggestshape = 0;
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		g_Terrain.bakes[i].shape = i;
+	}
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		for (j = i + 1; j < g_Terrain.numbakes; j++) {
+			if (terrainBakesOverlap(&g_Terrain.bakes[i], &g_Terrain.bakes[j])) {
+				s32 a = terrainShapeOf(i);
+				s32 b = terrainShapeOf(j);
+
+				if (a < b) {
+					g_Terrain.bakes[b].shape = a;
+				} else if (b < a) {
+					g_Terrain.bakes[a].shape = b;
+				}
+			}
+		}
+	}
+
+	sizes = sysMemZeroAlloc(sizeof(s32) * (g_Terrain.numbakes + 1));
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		g_Terrain.bakes[i].shape = terrainShapeOf(i);
+
+		if (sizes) {
+			sizes[g_Terrain.bakes[i].shape]++;
+		}
+	}
+
+	if (sizes) {
+		for (i = 0; i < g_Terrain.numbakes; i++) {
+			if (sizes[i] > 1) {
+				g_Terrain.numshapes++;
+				g_Terrain.numfused += sizes[i];
+			}
+
+			if (sizes[i] > g_Terrain.biggestshape) {
+				g_Terrain.biggestshape = sizes[i];
+			}
+		}
+
+		sysMemFree(sizes);
+	}
+
+	if (g_Terrain.numbakes > 0) {
+		sysLogPrintf(LOG_NOTE, "terrain: %d baked boxes: %d stand in another, making %d fused shapes; the biggest is %d boxes",
+				g_Terrain.numbakes, g_Terrain.numfused, g_Terrain.numshapes, g_Terrain.biggestshape);
+	}
+}
+
+s32 terrainGetBakeOfGeo(s32 room, const struct geo *geo)
+{
+	u8 *ptr = (u8 *) geo;
+	u8 *first;
+	s32 cx;
+	s32 cz;
+	s32 nth;
+	s32 i;
+
+	if (!g_Terrain.active || room < 1 || room > g_Terrain.nc * g_Terrain.nc || !g_Terrain.roomtiles[room]) {
+		return -1;
+	}
+
+	// a room's baked boxes come after its tiles, in the order they were baked
+	first = g_Terrain.roomtiles[room] + g_Terrain.per * g_Terrain.per * 2 * TERRAIN_TILESIZE;
+
+	if (ptr < first || ptr >= g_Terrain.roomtiles[room] + g_Terrain.roomsizes[room]) {
+		return -1;
+	}
+
+	nth = (ptr - first) / TERRAIN_BAKESIZE;
+	cx = (room - 1) % g_Terrain.nc;
+	cz = (room - 1) / g_Terrain.nc;
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		if (terrainBakeIsInRoom(&g_Terrain.bakes[i], cx, cz) && nth-- == 0) {
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+s32 terrainGetBakeShapeRoom(s32 bake)
+{
+	struct terrainbake *first;
+	s32 room;
+
+	if (bake < 0 || bake >= g_Terrain.numbakes) {
+		return 0;
+	}
+
+	terrainMakeShapes();
+
+	first = &g_Terrain.bakes[g_Terrain.bakes[bake].shape];
+	room = terrainFindRoom((first->xz[0][0] + first->xz[2][0]) / 2, (first->xz[0][1] + first->xz[2][1]) / 2);
+
+	return room ? room : 1 + first->cz0 * g_Terrain.nc + first->cx0;
+}
+
+bool terrainGetBakeCorner(s32 bake, s32 corner, f32 xz[2])
+{
+	if (bake < 0 || bake >= g_Terrain.numbakes) {
+		return false;
+	}
+
+	xz[0] = g_Terrain.bakes[bake].xz[corner & 3][0];
+	xz[1] = g_Terrain.bakes[bake].xz[corner & 3][1];
+
+	return true;
+}
+
+s32 terrainGetBakeSideParts(s32 bake, s32 side, struct terrainsidepart *parts, s32 max)
+{
+	struct terrainbake *me;
+	struct terrainbake *others[TERRAIN_MAXFUSED];
+	f32 in0[TERRAIN_MAXFUSED];
+	f32 in1[TERRAIN_MAXFUSED];
+	f32 cuts[TERRAIN_MAXFUSED * 2 + 2];
+	f32 *p;
+	f32 *q;
+	s32 numothers = 0;
+	s32 numcuts = 0;
+	s32 numparts = 0;
+	s32 i;
+	s32 j;
+	s32 c;
+
+	if (bake < 0 || bake >= g_Terrain.numbakes || max <= 0) {
+		return 0;
+	}
+
+	terrainMakeShapes();
+
+	me = &g_Terrain.bakes[bake];
+	p = me->xz[side & 3];
+	q = me->xz[(side + 1) & 3];
+
+	cuts[numcuts++] = 0.0f;
+	cuts[numcuts++] = 1.0f;
+
+	// every other box of the shape that this side passes through
+	for (i = 0; i < g_Terrain.numbakes && numothers < TERRAIN_MAXFUSED; i++) {
+		struct terrainbake *other = &g_Terrain.bakes[i];
+
+		if (i != bake && other->shape == me->shape
+				&& other->ymax > me->ymin && other->ymin < me->ymax
+				&& terrainClipToBake(other, p, q, &in0[numothers], &in1[numothers])) {
+			others[numothers] = other;
+			cuts[numcuts++] = in0[numothers];
+			cuts[numcuts++] = in1[numothers];
+			numothers++;
+		}
+	}
+
+	for (i = 1; i < numcuts; i++) {
+		f32 t = cuts[i];
+
+		for (j = i; j > 0 && cuts[j - 1] > t; j--) {
+			cuts[j] = cuts[j - 1];
+		}
+
+		cuts[j] = t;
+	}
+
+	// between one cut and the next the same boxes cover the side, each from
+	// its bottom to its top; what shows is the height none of them covers
+	for (c = 0; c + 1 < numcuts && numparts < max; c++) {
+		f32 t0 = cuts[c];
+		f32 t1 = cuts[c + 1];
+		f32 mid = (t0 + t1) / 2;
+		f32 ylo = me->ymin;
+
+		if (t1 - t0 < 0.0001f) {
+			continue;
+		}
+
+		while (ylo < me->ymax && numparts < max) {
+			f32 yhi = me->ymax;
+			bool covered = false;
+
+			for (i = 0; i < numothers; i++) {
+				if (mid > in0[i] && mid < in1[i]) {
+					if (others[i]->ymin <= ylo && others[i]->ymax > ylo) {
+						// inside this one: skip to its top
+						ylo = others[i]->ymax;
+						covered = true;
+						break;
+					}
+
+					if (others[i]->ymin > ylo && others[i]->ymin < yhi) {
+						yhi = others[i]->ymin; // clear up to its bottom
+					}
+				}
+			}
+
+			if (covered) {
+				continue;
+			}
+
+			parts[numparts].t0 = t0;
+			parts[numparts].t1 = t1;
+			parts[numparts].ylo = ylo;
+			parts[numparts].yhi = yhi;
+			numparts++;
+			ylo = yhi;
+		}
+	}
+
+	return numparts;
 }
 
 void terrainGetRoomTiles(s32 room, u8 **start, u8 **end)

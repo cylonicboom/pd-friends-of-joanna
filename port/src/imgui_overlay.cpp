@@ -1319,6 +1319,10 @@ static void imguiOverlayDrawStagePanel(void)
 			} else if (tr.baked > 0) {
 				ImGui::Text("Baked boxes: %d", tr.baked);
 			}
+
+			if (tr.bakedshapes > 0) {
+				ImGui::Text("Fused: %d boxes in %d shapes, biggest %d", tr.bakedfused, tr.bakedshapes, tr.bakedbiggest);
+			}
 			ImGui::Text("Tile view meshes: %d rooms, %.1f MB", tr.meshes, tr.meshbytes / 1048576.0f);
 		}
 	}
