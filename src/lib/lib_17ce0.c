@@ -5,12 +5,54 @@
 #include "bss.h"
 #include "lib/lib_17ce0.h"
 #include "lib/mtx.h"
+#ifndef PLATFORM_N64
+#include "system.h"
+#endif
 #include "data.h"
 #include "types.h"
 
 u8 var8005ef20 = 254;
 
+#ifdef PLATFORM_N64
 u8 var8009a4e0[456][2];
+#else
+/**
+ * One entry per portal: a stamp and the intersection found under that stamp.
+ * Vanilla has room for 456 portals. A terrain stage has thousands, so the
+ * table moves to the heap the first time a stage has more than that.
+ */
+static u8 var8009a4e0_fixed[456][2];
+static u8 (*var8009a4e0)[2] = var8009a4e0_fixed;
+static s32 var8009a4e0_len = ARRAYCOUNT(var8009a4e0_fixed);
+
+static void portalIntersectionsReserve(s32 numportals)
+{
+	u8 (*bigger)[2];
+	s32 i;
+
+	if (numportals <= var8009a4e0_len) {
+		return;
+	}
+
+	bigger = sysMemZeroAlloc(numportals * sizeof(var8009a4e0[0]));
+
+	if (!bigger) {
+		sysFatalError("portals: no memory for %d portal intersections", numportals);
+	}
+
+	// 0xff is never a live stamp, so every entry starts out stale
+	for (i = 0; i < numportals; i++) {
+		bigger[i][0] = 0xff;
+	}
+
+	if (var8009a4e0 != var8009a4e0_fixed) {
+		sysMemFree(var8009a4e0);
+	}
+
+	var8009a4e0 = bigger;
+	var8009a4e0_len = numportals;
+}
+#endif
 
 void portalGetAvgVertexPos(s32 portalnum, struct coord *avg)
 {
@@ -188,6 +230,10 @@ void portal00018148(struct coord *pos1, struct coord *pos2, RoomNum *rooms1, Roo
 			break;
 		}
 	}
+
+#ifndef PLATFORM_N64
+	portalIntersectionsReserve(g_BgNumPortalCameraCacheItems);
+#endif
 
 	var8005ef20++;
 
