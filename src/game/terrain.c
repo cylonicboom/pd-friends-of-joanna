@@ -3,7 +3,9 @@
 #include <string.h>
 #include "constants.h"
 #include "game/terrain.h"
+#include "game/env.h"
 #include "game/file.h"
+#include "game/tiles.h"
 #include "lib/memp.h"
 #include "bss.h"
 #include "data.h"
@@ -70,6 +72,18 @@ struct terrain {
 };
 
 static struct terrain g_Terrain;
+
+#define TERRAIN_MAXROOMS 32766
+
+// A room finds its portals by an index into g_RoomPortals, which holds every
+// portal twice. The index is this wide:
+#define TERRAIN_MAXPORTALLIST ((1u << (sizeof(((struct room *) 0)->roomportallistoffset) * 8 - 1)) - 1)
+
+// in bg.c
+extern s32 g_BgNumDrawSlots;
+extern s32 g_BgSnakeHighWater;
+s32 bgGetDrawSlotLimit(void);
+s32 bgGetSnakeLimit(void);
 
 static u32 terrainBe32(const u8 *p)
 {
@@ -173,7 +187,7 @@ void terrainReset(s32 stagenum)
 	n = (t.cells + 1) * (t.cells + 1);
 
 	// RoomNum is an s16, and room 0 is the room nothing is in
-	if (t.nc * t.nc > 32766 || size < TERRAIN_HEADER + (u32) n * 2) {
+	if (t.nc * t.nc > TERRAIN_MAXROOMS || size < TERRAIN_HEADER + (u32) n * 2) {
 		sysLogPrintf(LOG_ERROR, "terrain: stage 0x%02x: grid is too many rooms (%d) or the file is short (%u bytes for %d heights)",
 				stagenum, t.nc * t.nc, size, n);
 		mempRealloc(data, 0, MEMPOOL_STAGE);
@@ -203,6 +217,57 @@ void terrainReset(s32 stagenum)
 
 	sysLogPrintf(LOG_NOTE, "terrain: stage 0x%02x: %d units across, %dx%d heights, %d rooms of %d units, %d portals",
 			stagenum, t.width, t.cells + 1, t.cells + 1, t.nc * t.nc, t.chunk, terrainGetNumPortals());
+
+	// The fixed sizes this stage sits against, so a map that outgrows one
+	// says so at load and not as a crash somewhere else.
+	sysLogPrintf(LOG_NOTE, "terrain: limits: rooms %d of %d, portal list entries %d of %d, draw slots %d, portal queue %d, edge %d units from the centre (16-bit positions end at 32767)",
+			t.nc * t.nc, TERRAIN_MAXROOMS,
+			terrainGetNumPortals() * 2, (s32) TERRAIN_MAXPORTALLIST,
+			bgGetDrawSlotLimit(), bgGetSnakeLimit(), t.width / 2);
+
+	if ((u32) (terrainGetNumPortals() * 2) > TERRAIN_MAXPORTALLIST) {
+		sysLogPrintf(LOG_ERROR, "terrain: stage 0x%02x: %d portal list entries is more than a room's index into them holds (%d); rooms will find the wrong portals",
+				stagenum, terrainGetNumPortals() * 2, (s32) TERRAIN_MAXPORTALLIST);
+	}
+}
+
+void terrainGetReport(struct terrainreport *report)
+{
+	struct environment *env = envGetCurrent();
+	s32 i;
+
+	memset(report, 0, sizeof(*report));
+
+	if (!g_Terrain.active) {
+		return;
+	}
+
+	report->width = g_Terrain.width;
+	report->cell = g_Terrain.cell;
+	report->chunk = g_Terrain.chunk;
+	report->rooms = g_Terrain.nc * g_Terrain.nc;
+	report->portals = terrainGetNumPortals();
+	report->roomswithtiles = g_Terrain.roomsmade;
+	report->tilebytes = g_Terrain.tilebytes;
+	tilesRenderGetStats(&report->meshes, &report->meshbytes);
+
+	if (g_Rooms) {
+		for (i = 1; i < g_Vars.roomcount; i++) {
+			if (g_Rooms[i].flags & ROOMFLAG_ONSCREEN) {
+				report->roomsonscreen++;
+			}
+		}
+	}
+
+	report->drawslots = g_BgNumDrawSlots;
+	report->drawslotlimit = bgGetDrawSlotLimit();
+	report->queuehigh = g_BgSnakeHighWater;
+	report->queuelimit = bgGetSnakeLimit();
+
+	if (env) {
+		report->clouds = env->clouds_enabled != 0;
+		report->cloudsy = env->clouds_scale;
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -200,6 +200,22 @@ s32 g_CamRoom = 1;
 struct drawslot *g_BgSpecialDrawSlot = &g_BgDrawSlots[MAX_DRAWSLOTS];
 s32 g_BgLoadCandidateTimer240 = 0;
 s32 g_BgNumDrawSlots = 0;
+
+#ifndef PLATFORM_N64
+// The most entries the portal queue (g_BgSnake) has held at once since the
+// stage loaded. The queue drops what does not fit, without a word.
+s32 g_BgSnakeHighWater = 0;
+
+s32 bgGetDrawSlotLimit(void)
+{
+	return MAX_DRAWSLOTS;
+}
+
+s32 bgGetSnakeLimit(void)
+{
+	return ARRAYCOUNT(g_BgSnake.items);
+}
+#endif
 s32 g_BgNumAttemptedDrawSlots = 0;
 s32 g_BgMostAttemptedDrawSlots = 0;
 s32 g_BgNumRoomLoadCandidates = 0;
@@ -1692,6 +1708,10 @@ void bgReset(s32 stagenum)
 	uintptr_t scratch;
 
 	var8007fc0c = 8;
+
+#ifndef PLATFORM_N64
+	g_BgSnakeHighWater = 0;
+#endif
 
 #if VERSION >= VERSION_NTSC_1_0
 	if (IS4MB()) {
@@ -5958,6 +5978,20 @@ void bgAddToSnake(RoomNum fromroomnum, RoomNum roomnum, s16 depth, struct screen
 	if (g_BgSnake.headindex == g_BgSnake.tailindex) {
 		g_BgSnake.headindex--;
 	}
+
+#ifndef PLATFORM_N64
+	{
+		s32 used = g_BgSnake.headindex - g_BgSnake.tailindex;
+
+		if (used < 0) {
+			used += ARRAYCOUNT(g_BgSnake.items);
+		}
+
+		if (used > g_BgSnakeHighWater) {
+			g_BgSnakeHighWater = used;
+		}
+	}
+#endif
 }
 
 /**

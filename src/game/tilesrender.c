@@ -130,6 +130,8 @@ static s32 g_TilesRenderNumRooms = 0;
 static s32 g_TilesRenderBuiltMode = 0;
 static u8 *g_TilesRenderBuiltFrom = NULL;
 static s32 g_TilesRenderLoggedBudget = false;
+static s32 g_TilesRenderMeshes = 0;
+static u32 g_TilesRenderMeshBytes = 0;
 
 /* A batch being filled: what one gSPColor + gSPVertex pair loads. */
 struct tilesrenderbatch {
@@ -371,6 +373,15 @@ void tilesRenderInvalidate(void)
 	g_TilesRenderNumRooms = 0;
 	g_TilesRenderBuiltFrom = NULL;
 	g_TilesRenderLoggedBudget = false;
+	g_TilesRenderMeshes = 0;
+	g_TilesRenderMeshBytes = 0;
+}
+
+/** How many rooms have a mesh built, and what the meshes weigh. */
+void tilesRenderGetStats(s32 *meshes, u32 *bytes)
+{
+	*meshes = g_TilesRenderMeshes;
+	*bytes = g_TilesRenderMeshBytes;
 }
 
 /**
@@ -460,6 +471,9 @@ static void tilesRenderBuildRoom(s32 room)
 	r->gdl = (Gfx *)mem;
 	tilesRenderWalkRoom(room, &out, &r->origin);
 	gSPEndDisplayList(out.gdl++);
+
+	g_TilesRenderMeshes++;
+	g_TilesRenderMeshBytes += gfxsize + vtxsize + colsize;
 }
 
 Gfx *tilesRender(Gfx *gdl)

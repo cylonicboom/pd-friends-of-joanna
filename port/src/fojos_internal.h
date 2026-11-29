@@ -84,6 +84,9 @@ extern s32 g_StageIndex;
 extern struct stagetableentry g_Stages[];
 extern "C" s32 g_BgRoomsLoaded;
 extern "C" s32 g_BgRoomsRefused;
+extern "C" {
+#include "game/terrain.h"
+}
 
 // Mirrors the g_Stages length in src/include/data.h. Kept in step by hand,
 // like kFojoMaxJointOverrides. The literal here was 87 and went stale the day

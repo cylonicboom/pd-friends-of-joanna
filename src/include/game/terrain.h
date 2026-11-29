@@ -28,6 +28,29 @@ s32 terrainGetRoomPortals(s32 room, s16 portalnums[4]);
 
 // A room's collision tiles, made from the grid the first time they are asked for.
 void terrainGetRoomTiles(s32 room, u8 **start, u8 **end);
+
+// What a terrain stage is holding and how close it sits to the engine's fixed
+// sizes, for the log and the fojOS Stage window. Counts are since stage load.
+struct terrainreport {
+	s32 width;           // map side, units
+	s32 cell;
+	s32 chunk;
+	s32 rooms;
+	s32 portals;
+	s32 roomswithtiles;  // rooms whose collision tiles have been made
+	u32 tilebytes;
+	s32 meshes;          // rooms whose tile view mesh has been built
+	u32 meshbytes;
+	s32 roomsonscreen;   // this frame
+	s32 drawslots;       // this frame
+	s32 drawslotlimit;
+	s32 queuehigh;       // most portal queue entries in use at once
+	s32 queuelimit;
+	s32 clouds;         // nonzero when the stage has a cloud sheet
+	f32 cloudsy;         // height of the cloud sheet
+};
+
+void terrainGetReport(struct terrainreport *report);
 #endif
 
 #endif

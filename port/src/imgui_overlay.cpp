@@ -1245,6 +1245,78 @@ static void imguiOverlayDrawStagePanel(void)
 		}
 	}
 
+	// A terrain stage (game/terrain.c): what it is holding, and how close it
+	// sits to the sizes the engine was built around. Every one of these has
+	// been a crash or a torn picture at 2 km, so they are on screen.
+	{
+		struct terrainreport tr;
+		terrainGetReport(&tr);
+
+		if (tr.rooms > 0 && ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen)) {
+			const ImVec4 warn(1.0f, 0.8f, 0.35f, 1.0f);
+			struct player *pl = g_Vars.currentplayer;
+			struct prop *pprop = pl ? pl->prop : NULL;
+
+			ImGui::Text("Map: %d m across, %d m cells, %d m chunks",
+					tr.width / 100, tr.cell / 100, tr.chunk / 100);
+			ImGui::Text("Rooms: %d   portals: %d", tr.rooms, tr.portals);
+
+			if (pprop) {
+				const float fromx = fabsf(pprop->pos.x);
+				const float fromz = fabsf(pprop->pos.z);
+				const bool past = fromx > 32767.0f || fromz > 32767.0f;
+
+				ImGui::Text("Player: %.0f %.0f %.0f", pprop->pos.x, pprop->pos.y, pprop->pos.z);
+				ImGui::Text("Home room: %d   ground: %.0f",
+						terrainFindRoom(pprop->pos.x, pprop->pos.z), pl->vv_manground);
+
+				if (pl->vv_manground <= -30000.0f) {
+					ImGui::SameLine();
+					ImGui::TextColored(warn, "no ground");
+				}
+
+				ImGui::Text("From centre: x %.0f  z %.0f", fromx, fromz);
+
+				if (past) {
+					ImGui::SameLine();
+					ImGui::TextColored(warn, "past 32767");
+
+					if (ImGui::IsItemHovered()) {
+						ImGui::SetTooltip("Out here a 16-bit position no longer holds where things are.\n"
+								"Anything drawn or stored in whole world units wraps round.");
+					}
+				}
+
+				if (tr.clouds) {
+					const float above = tr.cloudsy - pl->cam_pos.y;
+
+					if (above > 0.0f) {
+						ImGui::Text("Clouds: %.0f, %.0f above the camera", tr.cloudsy, above);
+					} else {
+						ImGui::TextColored(warn, "Clouds: %.0f, %.0f below the camera", tr.cloudsy, -above);
+					}
+				}
+			}
+
+			ImGui::Text("On screen: %d rooms", tr.roomsonscreen);
+
+			if (tr.drawslots >= tr.drawslotlimit) {
+				ImGui::TextColored(warn, "Draw slots: %d of %d", tr.drawslots, tr.drawslotlimit);
+			} else {
+				ImGui::Text("Draw slots: %d of %d", tr.drawslots, tr.drawslotlimit);
+			}
+
+			if (tr.queuehigh >= tr.queuelimit - 1) {
+				ImGui::TextColored(warn, "Portal queue: most %d of %d", tr.queuehigh, tr.queuelimit);
+			} else {
+				ImGui::Text("Portal queue: most %d of %d", tr.queuehigh, tr.queuelimit);
+			}
+
+			ImGui::Text("Tiles made: %d rooms, %.1f MB", tr.roomswithtiles, tr.tilebytes / 1048576.0f);
+			ImGui::Text("Tile view meshes: %d rooms, %.1f MB", tr.meshes, tr.meshbytes / 1048576.0f);
+		}
+	}
+
 	// Pads, off the pad: drive. Live only: the drive reads the running stage's
 	// pad file through padUnpack, and there are no names in the rom - the
 	// PAD_<STAGE>_<HEX> the drive shows is the symbol src/setups compiles
