@@ -1753,6 +1753,9 @@
 #define INTROCMD_PADOBJECTSIZES 14 // port: sizes for the next pad_objects; see intro.h
 #define INTROCMD_PADOBJECTSBAKED 15 // port: the next pad_objects is baked into the terrain; see intro.h
 #define INTROCMD_PADOBJECTSSHARE 16 // port: the next pad_objects has a share of the pads; see intro.h
+#define INTROCMD_PADOBJECTSON 18 // port: which set of pads the next pad_objects uses; see intro.h
+#define PADSET_SCATTER 0 // every pad that is not a waypoint's: on a terrain stage, the scatter's
+#define PADSET_OPEN    1 // the waypoints' pads that a character can still walk to and from
 #define INTROCMD_PADOBJECTSBAKEDSHAPE 17 // port: the next pad_objects is baked into the terrain in its model's shape; see intro.h
 
 #define INVENTORYFUNCTYPE_NONE             0x0000

@@ -107,6 +107,31 @@
 	0x11,
 
 /**
+ * Port only. Say which set of pads the next pad_objects command uses.
+ *
+ * PADSET_SCATTER, which is what a pad_objects with no pad_objects_on uses:
+ * every pad from its first pad on that is not a waypoint's. On a terrain
+ * stage those are the scatter's pads, the ones things get baked on. Once
+ * everything is baked, a pad with something baked over it is moved up onto
+ * the top of it, so a pad_objects that is not baked finds these pads on the
+ * roofs and tops of what the baked ones made.
+ *
+ * PADSET_OPEN: the waypoints' pads that still have a way to and from them
+ * once everything is baked. Those are clear ground that a character can
+ * reach. Bear in mind that whatever is put on one stands on a route.
+ *
+ * Baked commands are all done first, in order, and then the ones that make
+ * objects, whatever order the setup has them in. Shares are counted apart
+ * for each set, and apart for baked commands and for objects, so a set's
+ * pads can be shared out once among things to bake and once more among
+ * objects to stand on the result. Applies to the one pad_objects that
+ * follows it.
+ */
+#define pad_objects_on(set) \
+	0x12, \
+	set,
+
+/**
  * Port only. Give the next pad_objects command a share of the pads and not
  * all of them, so that several pad_objects can split a stage's pads between
  * them: towers on half, something else on the rest.

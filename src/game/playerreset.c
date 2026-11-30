@@ -229,6 +229,7 @@ void playerReset(void)
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 4);
 				break;
 			case INTROCMD_PADOBJECTSSHARE:
+			case INTROCMD_PADOBJECTSON:
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 8);
 				break;
 #endif

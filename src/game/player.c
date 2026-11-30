@@ -694,6 +694,7 @@ void playerStartNewLife(void)
 					cmd += 1;
 					break;
 				case INTROCMD_PADOBJECTSSHARE:
+				case INTROCMD_PADOBJECTSON:
 					cmd += 2;
 					break;
 #endif

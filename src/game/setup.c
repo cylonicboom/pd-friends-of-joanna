@@ -1327,48 +1327,75 @@ static f32 setupPadObjectFrac(u32 seed, u32 padnum, u32 which);
  * pad_objects never puts anything on one. The pads file says which those
  * are; this reads it once a stage and keeps a flag a pad.
  */
-static bool setupPadIsWaypoint(s32 padnum)
+static s32 setupPadGetWaypoint(s32 padnum)
 {
-	static u8 *flags = NULL;
-	static void *flagsfor = NULL;
-	static s32 numflags = 0;
+	static s16 *nums = NULL; // by pad: its waypoint's number plus one, or 0
+	static void *numsfor = NULL;
+	static s32 numnums = 0;
 	struct padsfileheader *header = (struct padsfileheader *) g_StageSetup.padfiledata;
 
 	if (!header) {
-		return false;
+		return -1;
 	}
 
-	if (flagsfor != header) {
-		struct waypoint *waypoint = (struct waypoint *) ((uintptr_t) header + header->waypointsoffset);
+	if (numsfor != header) {
+		struct waypoint *waypoints = (struct waypoint *) ((uintptr_t) header + header->waypointsoffset);
+		s32 i;
 
-		if (flags) {
-			sysMemFree(flags);
+		if (nums) {
+			sysMemFree(nums);
 		}
 
-		flagsfor = header;
-		numflags = header->numpads;
-		flags = sysMemZeroAlloc(numflags > 0 ? numflags : 1);
+		numsfor = header;
+		numnums = header->numpads;
+		nums = sysMemZeroAlloc(sizeof(s16) * (numnums > 0 ? numnums : 1));
 
-		for (; flags && header->waypointsoffset && waypoint->padnum >= 0; waypoint++) {
-			if (waypoint->padnum < numflags) {
-				flags[waypoint->padnum] = 1;
+		for (i = 0; nums && header->waypointsoffset && waypoints[i].padnum >= 0 && i < 32766; i++) {
+			if (waypoints[i].padnum < numnums) {
+				nums[waypoints[i].padnum] = i + 1;
 			}
 		}
 	}
 
-	return flags && padnum >= 0 && padnum < numflags && flags[padnum];
+	return nums && padnum >= 0 && padnum < numnums ? nums[padnum] - 1 : -1;
 }
 
-/** A pad's ticket, 0 to 99, or -1 for a pad that pad_objects leaves alone. */
-static s32 setupPadObjectTicket(s32 padnum)
+static bool setupPadIsWaypoint(s32 padnum)
 {
-	s32 ticket;
+	return setupPadGetWaypoint(padnum) >= 0;
+}
 
-	if (setupPadIsWaypoint(padnum)) {
-		return -1;
+// Set once the waypoints' links have been cut to fit what is baked in.
+static void *g_SetupWaypointsPrunedFor = NULL;
+
+/**
+ * Whether a pad is in one of the sets pad_objects_on names. Before the
+ * waypoints have been pruned, which is when the pools are being sized, every
+ * waypoint's pad counts as open: too many is the safe way to be wrong there.
+ */
+static bool setupPadIsInSet(s32 padnum, s32 set)
+{
+	s32 waypoint = setupPadGetWaypoint(padnum);
+
+	if (set == PADSET_OPEN) {
+		if (waypoint < 0) {
+			return false;
+		}
+
+		if (g_SetupWaypointsPrunedFor != g_StageSetup.padfiledata || !g_StageSetup.waypoints) {
+			return true;
+		}
+
+		return g_StageSetup.waypoints[waypoint].neighbours[0] >= 0;
 	}
 
-	ticket = (s32) (setupPadObjectFrac(0x51a7e, padnum, 7) * 100.0f);
+	return waypoint < 0;
+}
+
+/** A pad's ticket, 0 to 99. */
+static s32 setupPadObjectTicket(s32 padnum)
+{
+	s32 ticket = (s32) (setupPadObjectFrac(0x51a7e, padnum, 7) * 100.0f);
 
 	return ticket > 99 ? 99 : ticket;
 }
@@ -1376,13 +1403,16 @@ static s32 setupPadObjectTicket(s32 padnum)
 #define PADBAKE_BOX   1 // pad_objects_baked: a box the size it was given
 #define PADBAKE_SHAPE 2 // pad_objects_baked_shape: the model's own shape, as ground
 
-// *baked comes back as 0 or one of those two.
-static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed, s32 tickets[2])
+// *baked comes back as 0 or one of those two, and *set as the set of pads
+// the command uses. claimed is how many tickets have been shared out so
+// far, apart for each set and apart for baked commands [0] and objects [1].
+static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 claimed[2][2], s32 tickets[2], s32 *set)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1 };
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2 };
 	s32 *mysizes = NULL;
 	s32 askedbaked = 0;
 	s32 share = -1;
+	s32 myset = PADSET_SCATTER;
 
 	if (sizes) {
 		*sizes = NULL;
@@ -1398,19 +1428,29 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed
 				*sizes = mysizes;
 			}
 
-			if (baked) {
-				*baked = mysizes && terrainIsActive() ? askedbaked : 0;
-			}
+			{
+				s32 isbaked = mysizes && terrainIsActive() ? askedbaked : 0;
+				s32 *mine = &claimed[isbaked ? 0 : 1][myset];
 
-			tickets[0] = *claimed;
-			tickets[1] = 100;
+				if (baked) {
+					*baked = isbaked;
+				}
 
-			if (share >= 0) {
-				tickets[1] = *claimed + share > 100 ? 100 : *claimed + share;
-				*claimed = tickets[1];
+				*set = myset;
+				tickets[0] = *mine;
+				tickets[1] = 100;
+
+				if (share >= 0) {
+					tickets[1] = *mine + share > 100 ? 100 : *mine + share;
+					*mine = tickets[1];
+				}
 			}
 
 			return cmd;
+		}
+
+		if (*cmd == INTROCMD_PADOBJECTSON) {
+			myset = cmd[1] == PADSET_OPEN ? PADSET_OPEN : PADSET_SCATTER;
 		}
 
 		if (*cmd == INTROCMD_PADOBJECTSSHARE) {
@@ -1447,9 +1487,10 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed
 static s32 setupCountPadObjects(s32 numpads)
 {
 	bool baked;
-	s32 claimed = 0;
+	s32 claimed[2][2] = { { 0, 0 }, { 0, 0 } };
 	s32 tickets[2];
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL, &baked, &claimed, tickets);
+	s32 set;
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL, &baked, claimed, tickets, &set);
 	s32 count = 0;
 	s32 padnum;
 
@@ -1458,13 +1499,13 @@ static s32 setupCountPadObjects(s32 numpads)
 			for (padnum = cmd[2]; padnum < numpads; padnum++) {
 				s32 ticket = setupPadObjectTicket(padnum);
 
-				if (ticket >= tickets[0] && ticket < tickets[1]) {
+				if (ticket >= tickets[0] && ticket < tickets[1] && setupPadIsInSet(padnum, set)) {
 					count++;
 				}
 			}
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, NULL, &baked, &claimed, tickets);
+		cmd = setupFindPadObjects(cmd + 6, NULL, &baked, claimed, tickets, &set);
 	}
 
 	return count;
@@ -1562,13 +1603,21 @@ static void setupCreateSizedPadObject(struct defaultobj *obj, f32 width, f32 hei
 	modelSetScale(obj->model, obj->model->scale * maxscale);
 	mtx00015f04(obj->model->scale, &mtx);
 
-	// stand it on the lowest ground under its footprint
+	// stand it on the lowest ground under its footprint, or, where its pad
+	// is on something baked into the terrain, on top of that
 	base = pad.pos.y;
 
 	if (terrainGetGroundAt(pad.pos.x, pad.pos.z, &ground)) {
-		base = ground;
+		f32 surface = ground;
 
-		for (i = 0; i < 4; i++) {
+		base = ground;
+		terrainGetSurfaceAt(pad.pos.x, pad.pos.z, &surface);
+
+		if (surface > ground + 1.0f) {
+			base = surface;
+		}
+
+		for (i = 0; i < 4 && surface <= ground + 1.0f; i++) {
 			f32 x = pad.pos.x + ((i & 1) ? width : -width) * 0.5f;
 			f32 z = pad.pos.z + ((i & 2) ? length : -length) * 0.5f;
 
@@ -2159,14 +2208,75 @@ static void setupPruneWaypoints(void)
 			numwaypoints, numgroups, links, builtover, cut, alone);
 }
 
+/**
+ * Once everything is baked, a pad that something was baked over is inside
+ * it, where it is no use to anything. Move each one straight up onto the
+ * top of what is there. The scatter's pads end up on the roofs and tops of
+ * the things they placed. Waypoints' pads are seen to in setupPruneWaypoints.
+ */
+static void setupReseatPads(void)
+{
+	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
+	s32 moved = 0;
+	s32 stuck = 0;
+	s32 padnum;
+
+	if (!terrainIsActive() || terrainGetNumBaked() == 0) {
+		struct terrainreport report;
+
+		terrainGetReport(&report);
+
+		if (!terrainIsActive() || report.bakedmounds == 0) {
+			return;
+		}
+	}
+
+	for (padnum = 0; padnum < numpads; padnum++) {
+		struct pad pad;
+		f32 ground;
+		f32 surface;
+
+		if (setupPadIsWaypoint(padnum)) {
+			continue;
+		}
+
+		padUnpack(padnum, PADFIELD_POS, &pad);
+
+		if (terrainGetGroundAt(pad.pos.x, pad.pos.z, &ground)
+				&& terrainGetSurfaceAt(pad.pos.x, pad.pos.z, &surface)
+				&& surface > ground + 1.0f) {
+			// a little above it: ground is only found under a position
+			if (padSetHeight(padnum, surface + 50.0f)) {
+				moved++;
+			} else {
+				stuck++;
+			}
+		}
+	}
+
+	sysLogPrintf(LOG_NOTE, "setup: %d pads moved onto the top of what was baked over them", moved);
+
+	if (stuck > 0) {
+		sysLogPrintf(LOG_WARNING, "setup: %d pads could not be moved that high: their positions are packed as 16-bit", stuck);
+	}
+}
+
 static void setupCreatePadObjects(void)
 {
 	s32 *sizes;
 	bool baked;
-	s32 claimed = 0;
+	s32 claimed[2][2];
 	s32 tickets[2];
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes, &baked, &claimed, tickets);
+	s32 set;
+	s32 *cmd;
 	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
+	s32 pass;
+
+	// Everything to be baked first, then the pads and the waypoints are
+	// fitted to the result, then the objects, which stand on it.
+	for (pass = 0; pass < 2; pass++) {
+	memset(claimed, 0, sizeof(claimed));
+	cmd = setupFindPadObjects(g_StageSetup.intro, &sizes, &baked, claimed, tickets, &set);
 
 	while (cmd) {
 		s32 modelnum = cmd[1];
@@ -2179,6 +2289,11 @@ static void setupCreatePadObjects(void)
 		f32 widest = 0;
 		s32 i;
 		s32 j;
+
+		if ((baked != 0) != (pass == 0)) {
+			cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, claimed, tickets, &set);
+			continue;
+		}
 
 		if (count > 0 && sizes) {
 			// positions once, then every pair: a few thousand pads at most
@@ -2220,7 +2335,7 @@ static void setupCreatePadObjects(void)
 					}
 				} else {
 					for (i = 0; i < count; i++) {
-						if (setupPadIsWaypoint(firstpad + i)) {
+						if (!setupPadIsInSet(firstpad + i, set)) {
 							continue; // nothing will stand there
 						}
 
@@ -2229,7 +2344,7 @@ static void setupCreatePadObjects(void)
 							f32 dz = at[i].z - at[j].z;
 							f32 d2 = dx * dx + dz * dz;
 
-							if (setupPadIsWaypoint(firstpad + j)) {
+							if (!setupPadIsInSet(firstpad + j, set)) {
 								continue;
 							}
 
@@ -2262,7 +2377,7 @@ static void setupCreatePadObjects(void)
 			for (i = 0; i < count; i++) {
 				s32 ticket = setupPadObjectTicket(firstpad + i);
 
-				if (ticket >= tickets[0] && ticket < tickets[1]) {
+				if (ticket >= tickets[0] && ticket < tickets[1] && setupPadIsInSet(firstpad + i, set)) {
 					mine++;
 				}
 			}
@@ -2281,7 +2396,7 @@ static void setupCreatePadObjects(void)
 					s32 padnum = firstpad + i;
 					s32 ticket = setupPadObjectTicket(padnum);
 
-					if (ticket < tickets[0] || ticket >= tickets[1]) {
+					if (ticket < tickets[0] || ticket >= tickets[1] || !setupPadIsInSet(padnum, set)) {
 						continue;
 					}
 
@@ -2364,8 +2479,8 @@ static void setupCreatePadObjects(void)
 			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d, %d in a hundred of them: %d of %d baked into the terrain as boxes",
 					firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine);
 		} else {
-			sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d, %d in a hundred of them: %d of %d placed",
-					modelnum, firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine);
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on the %s pads from %d, %d in a hundred of them: %d of %d placed",
+					modelnum, set == PADSET_OPEN ? "open" : "scatter", firstpad, tickets[1] - tickets[0], placed, mine);
 		}
 
 		if (sizes) {
@@ -2373,10 +2488,15 @@ static void setupCreatePadObjects(void)
 					sizes[1], tallest, widest);
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, &claimed, tickets);
+		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, claimed, tickets, &set);
 	}
 
-	setupPruneWaypoints();
+	if (pass == 0) {
+		setupReseatPads();
+		setupPruneWaypoints();
+		g_SetupWaypointsPrunedFor = g_StageSetup.padfiledata;
+	}
+	}
 
 	if (terrainIsActive()) {
 		struct terrainreport report;
