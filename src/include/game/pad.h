@@ -6,6 +6,9 @@
 
 void padUnpack(s32 padnum, u32 fields, struct pad *pad);
 #ifndef PLATFORM_N64
+bool padSetHeight(s32 padnum, f32 y);
+#endif
+#ifndef PLATFORM_N64
 void padRoomsReset(s32 numpads);
 void padSetRoom(s32 padnum, s32 room);
 #endif

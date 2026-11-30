@@ -22,6 +22,11 @@ void terrainGetRoomBox(s32 room, f32 bbmin[3], f32 bbmax[3]);
 s32 terrainFindRoom(f32 x, f32 z);
 bool terrainGetGroundAt(f32 x, f32 z, f32 *y);
 
+// The highest thing to stand on at a position: the ground, or the top of
+// whatever has been baked into the terrain there. Reads the baked shapes
+// directly; no tiles are made.
+bool terrainGetSurfaceAt(f32 x, f32 z, f32 *y);
+
 // One upright quad on every edge two rooms share.
 s32 terrainGetNumPortals(void);
 void terrainGetPortal(s32 portalnum, s32 *room1, s32 *room2, struct coord vertices[4]);

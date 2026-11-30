@@ -61,6 +61,39 @@ void padSetRoom(s32 padnum, s32 room)
 }
 #endif
 
+#ifndef PLATFORM_N64
+/**
+ * Move a pad up or down, in the packed data padUnpack reads. A pad whose
+ * position is packed as s16s cannot go higher or lower than those hold:
+ * false, and nothing changed, if asked to.
+ */
+bool padSetHeight(s32 padnum, f32 y)
+{
+	u8 *ptr;
+	u32 *header;
+
+	if (!g_PadsFile || padnum < 0 || padnum >= g_PadsFile->numpads) {
+		return false;
+	}
+
+	ptr = (u8 *) &g_StageSetup.padfiledata[g_PadOffsets[padnum]];
+	header = (u32 *) ptr;
+	ptr += 4;
+
+	if ((*header >> 14) & PADFLAG_INTPOS) {
+		if (y > 32767.0f || y < -32768.0f) {
+			return false;
+		}
+
+		((s16 *) ptr)[1] = (s16) y;
+	} else {
+		((f32 *) ptr)[1] = y;
+	}
+
+	return true;
+}
+#endif
+
 void padUnpack(s32 padnum, u32 fields, struct pad *pad)
 {
 	s32 offset;

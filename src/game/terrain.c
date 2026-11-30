@@ -129,6 +129,7 @@ s32 bgGetDrawSlotLimit(void);
 s32 bgGetSnakeLimit(void);
 
 static void terrainMakeShapes(void);
+static f32 terrainBakeWinding(struct terrainbake *bake);
 
 static u32 terrainBe32(const u8 *p)
 {
@@ -977,6 +978,89 @@ bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
 s32 terrainGetNumBaked(void)
 {
 	return g_Terrain.numbakes;
+}
+
+bool terrainGetSurfaceAt(f32 x, f32 z, f32 *y)
+{
+	f32 half = g_Terrain.width / 2.0f;
+	s32 cx;
+	s32 cz;
+	s32 i;
+	s32 k;
+	s32 t;
+
+	if (!terrainGetGroundAt(x, z, y)) {
+		return false;
+	}
+
+	cx = (s32) ((x + half) / g_Terrain.chunk);
+	cz = (s32) ((z + half) / g_Terrain.chunk);
+
+	if (cx >= g_Terrain.nc) cx = g_Terrain.nc - 1;
+	if (cz >= g_Terrain.nc) cz = g_Terrain.nc - 1;
+
+	for (i = 0; i < g_Terrain.numbakes; i++) {
+		struct terrainbake *bake = &g_Terrain.bakes[i];
+
+		if (bake->ymax > *y && terrainBakeIsInRoom(bake, cx, cz)) {
+			f32 wind = terrainBakeWinding(bake);
+			bool inside = true;
+
+			for (k = 0; k < 4 && inside; k++) {
+				f32 *a = bake->xz[k];
+				f32 *b = bake->xz[(k + 1) % 4];
+
+				if (wind * ((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) < 0.0f) {
+					inside = false;
+				}
+			}
+
+			if (inside) {
+				*y = bake->ymax;
+			}
+		}
+	}
+
+	for (i = 0; i < g_Terrain.nummounds; i++) {
+		struct terrainmound *mound = &g_Terrain.mounds[i];
+
+		if (cx < mound->cx0 || cx > mound->cx1 || cz < mound->cz0 || cz > mound->cz1) {
+			continue;
+		}
+
+		for (t = 0; t < mound->numtiles; t++) {
+			struct geotilef *tile = (struct geotilef *) (mound->tiles + t * TERRAIN_TILESIZE);
+			struct coord *v = tile->vertices;
+			f32 area;
+			f32 w0;
+			f32 w1;
+			f32 w2;
+
+			if (x < v[tile->xmin].x || x > v[tile->xmax].x || z < v[tile->zmin].z || z > v[tile->zmax].z) {
+				continue;
+			}
+
+			area = (v[1].x - v[0].x) * (v[2].z - v[0].z) - (v[2].x - v[0].x) * (v[1].z - v[0].z);
+
+			if (area > -0.001f && area < 0.001f) {
+				continue;
+			}
+
+			w1 = ((x - v[0].x) * (v[2].z - v[0].z) - (v[2].x - v[0].x) * (z - v[0].z)) / area;
+			w2 = ((v[1].x - v[0].x) * (z - v[0].z) - (x - v[0].x) * (v[1].z - v[0].z)) / area;
+			w0 = 1.0f - w1 - w2;
+
+			if (w0 >= 0.0f && w1 >= 0.0f && w2 >= 0.0f) {
+				f32 here = w0 * v[0].y + w1 * v[1].y + w2 * v[2].y;
+
+				if (here > *y) {
+					*y = here;
+				}
+			}
+		}
+	}
+
+	return true;
 }
 
 // ---------------------------------------------------------------------------

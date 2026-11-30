@@ -1322,9 +1322,53 @@ void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing 
  */
 static f32 setupPadObjectFrac(u32 seed, u32 padnum, u32 which);
 
+/**
+ * A pad a waypoint stands on is the route finder's, and holds no ticket:
+ * pad_objects never puts anything on one. The pads file says which those
+ * are; this reads it once a stage and keeps a flag a pad.
+ */
+static bool setupPadIsWaypoint(s32 padnum)
+{
+	static u8 *flags = NULL;
+	static void *flagsfor = NULL;
+	static s32 numflags = 0;
+	struct padsfileheader *header = (struct padsfileheader *) g_StageSetup.padfiledata;
+
+	if (!header) {
+		return false;
+	}
+
+	if (flagsfor != header) {
+		struct waypoint *waypoint = (struct waypoint *) ((uintptr_t) header + header->waypointsoffset);
+
+		if (flags) {
+			sysMemFree(flags);
+		}
+
+		flagsfor = header;
+		numflags = header->numpads;
+		flags = sysMemZeroAlloc(numflags > 0 ? numflags : 1);
+
+		for (; flags && header->waypointsoffset && waypoint->padnum >= 0; waypoint++) {
+			if (waypoint->padnum < numflags) {
+				flags[waypoint->padnum] = 1;
+			}
+		}
+	}
+
+	return flags && padnum >= 0 && padnum < numflags && flags[padnum];
+}
+
+/** A pad's ticket, 0 to 99, or -1 for a pad that pad_objects leaves alone. */
 static s32 setupPadObjectTicket(s32 padnum)
 {
-	s32 ticket = (s32) (setupPadObjectFrac(0x51a7e, padnum, 7) * 100.0f);
+	s32 ticket;
+
+	if (setupPadIsWaypoint(padnum)) {
+		return -1;
+	}
+
+	ticket = (s32) (setupPadObjectFrac(0x51a7e, padnum, 7) * 100.0f);
 
 	return ticket > 99 ? 99 : ticket;
 }
@@ -1943,6 +1987,178 @@ static bool setupBakePadShape(s32 modelnum, s32 padnum, f32 width, f32 height, f
 	return ok;
 }
 
+/**
+ * Whether a character can walk straight from one place to another across
+ * the ground and whatever has been baked into it: nothing along the way,
+ * nor a little to either side, rises or drops faster than a slope it could
+ * take. A tower in the way is a rise of its whole height in one step.
+ */
+static bool setupIsLinkWalkable(struct coord *from, struct coord *to)
+{
+	f32 dx = to->x - from->x;
+	f32 dz = to->z - from->z;
+	f32 len = sqrtf(dx * dx + dz * dz);
+	s32 steps = (s32) (len / 100.0f) + 1;
+	f32 limit = len / steps * 1.2f; // 50 degrees, where ground becomes wall
+	s32 side;
+	s32 k;
+
+	if (len < 1.0f) {
+		return true;
+	}
+
+	for (side = -1; side <= 1; side++) {
+		// a character is about this far from its middle to its edge
+		f32 ox = -dz / len * side * 40.0f;
+		f32 oz = dx / len * side * 40.0f;
+		f32 prev = 0.0f;
+		f32 here;
+
+		for (k = 0; k <= steps; k++) {
+			if (!terrainGetSurfaceAt(from->x + ox + dx * k / steps, from->z + oz + dz * k / steps, &here)) {
+				return false;
+			}
+
+			if (k > 0 && (here - prev > limit || prev - here > limit)) {
+				return false;
+			}
+
+			prev = here;
+		}
+	}
+
+	return true;
+}
+
+static void setupUnlinkWaypoint(struct waypoint *from, s32 tonum)
+{
+	s32 *read = from->neighbours;
+	s32 *write = from->neighbours;
+
+	for (; *read >= 0; read++) {
+		if ((*read & 0x3fff) != tonum) {
+			*write++ = *read;
+		}
+	}
+
+	*write = -1;
+}
+
+/**
+ * The stage's waypoints were linked up by a tool that knew the ground and
+ * nothing else. Once everything is baked into the terrain, cut the links
+ * that now run through something, and the ones to a waypoint that has been
+ * built over. Then bring the waygroups' lists of neighbours back in step:
+ * the route finder goes group by group first, and would set off for a group
+ * no link reaches any more.
+ */
+static void setupPruneWaypoints(void)
+{
+	struct waypoint *waypoints = g_StageSetup.waypoints;
+	struct waygroup *groups = g_StageSetup.waygroups;
+	s32 numwaypoints = 0;
+	s32 numgroups = 0;
+	s32 links = 0;
+	s32 cut = 0;
+	s32 alone = 0;
+	s32 builtover = 0;
+	s32 i;
+	s32 j;
+	s32 g;
+
+	if (!terrainIsActive() || !waypoints || waypoints[0].padnum < 0) {
+		return;
+	}
+
+	while (waypoints[numwaypoints].padnum >= 0) {
+		numwaypoints++;
+	}
+
+	while (groups && groups[numgroups].neighbours != NULL) {
+		numgroups++;
+	}
+
+	// A waypoint's pad was put a little above the ground. Where something
+	// has been baked in under it since, lift it onto that: a mound is
+	// ground to walk on like any other, and a pad left inside it could not
+	// be seen from anywhere, which is how a character picks its nearest.
+	for (i = 0; i < numwaypoints; i++) {
+		struct pad pad;
+		f32 surface;
+
+		padUnpack(waypoints[i].padnum, PADFIELD_POS, &pad);
+
+		if (terrainGetSurfaceAt(pad.pos.x, pad.pos.z, &surface) && surface > pad.pos.y - 50.0f) {
+			builtover++;
+			padSetHeight(waypoints[i].padnum, surface + 100.0f);
+		}
+	}
+
+	for (i = 0; i < numwaypoints; i++) {
+		struct pad pad;
+		s32 n = 0;
+
+		padUnpack(waypoints[i].padnum, PADFIELD_POS, &pad);
+
+		while (waypoints[i].neighbours[n] >= 0) {
+			struct pad other;
+
+			j = waypoints[i].neighbours[n] & 0x3fff;
+
+			if (j <= i || j >= numwaypoints) {
+				n++; // looked at from its other end
+				continue;
+			}
+
+			links++;
+			padUnpack(waypoints[j].padnum, PADFIELD_POS, &other);
+
+			if (setupIsLinkWalkable(&pad.pos, &other.pos)) {
+				n++;
+			} else {
+				setupUnlinkWaypoint(&waypoints[i], j);
+				setupUnlinkWaypoint(&waypoints[j], i);
+				cut++;
+			}
+		}
+	}
+
+	for (i = 0; i < numwaypoints; i++) {
+		if (waypoints[i].neighbours[0] < 0) {
+			alone++;
+		}
+	}
+
+	for (g = 0; g < numgroups && cut > 0; g++) {
+		s32 *read = groups[g].neighbours;
+		s32 *write = groups[g].neighbours;
+
+		for (; *read >= 0; read++) {
+			bool reached = false;
+			s32 *member;
+
+			for (member = groups[g].waypoints; *member >= 0 && !reached; member++) {
+				s32 *link;
+
+				for (link = waypoints[*member].neighbours; *link >= 0 && !reached; link++) {
+					if (waypoints[*link & 0x3fff].groupnum == *read) {
+						reached = true;
+					}
+				}
+			}
+
+			if (reached) {
+				*write++ = *read;
+			}
+		}
+
+		*write = -1;
+	}
+
+	sysLogPrintf(LOG_NOTE, "setup: waypoints: %d in %d groups, %d links; %d waypoints lifted onto something baked into the terrain, %d links cut by it, leaving %d waypoints with none",
+			numwaypoints, numgroups, links, builtover, cut, alone);
+}
+
 static void setupCreatePadObjects(void)
 {
 	s32 *sizes;
@@ -2004,10 +2220,18 @@ static void setupCreatePadObjects(void)
 					}
 				} else {
 					for (i = 0; i < count; i++) {
+						if (setupPadIsWaypoint(firstpad + i)) {
+							continue; // nothing will stand there
+						}
+
 						for (j = i + 1; j < count; j++) {
 							f32 dx = at[i].x - at[j].x;
 							f32 dz = at[i].z - at[j].z;
 							f32 d2 = dx * dx + dz * dz;
+
+							if (setupPadIsWaypoint(firstpad + j)) {
+								continue;
+							}
 
 							if (d2 < room[i]) room[i] = d2;
 							if (d2 < room[j]) room[j] = d2;
@@ -2151,6 +2375,8 @@ static void setupCreatePadObjects(void)
 
 		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, &claimed, tickets);
 	}
+
+	setupPruneWaypoints();
 
 	if (terrainIsActive()) {
 		struct terrainreport report;

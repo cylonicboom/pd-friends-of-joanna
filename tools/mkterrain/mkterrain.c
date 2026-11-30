@@ -88,6 +88,14 @@ struct config {
 		int bsize;          // a block is bsize x bsize chunks
 		int bmin;           // least pads in any block; 0 for no rule
 	} sc;
+
+	// the sidecar's "nav" block; see makenav()
+	struct {
+		int on;
+		int per;            // waypoints per chunk, each way
+		double maxslope;    // steepest ground a character is sent over, degrees
+		int group;          // a waygroup is group x group chunks
+	} nav;
 };
 
 static void die(const char *fmt, const char *arg)
@@ -294,6 +302,22 @@ static void readconfig(const char *path, struct config *c)
 		if (c->sc.on && (c->sc.cone <= 0 || c->sc.cone >= 89 || c->sc.height <= 0 || c->sc.spacing < 0
 				|| c->sc.cmin < 0 || c->sc.cmax < c->sc.cmin || c->sc.cmax < 1 || target < c->sc.cmin || target > c->sc.cmax)) {
 			die("scatter: cone_degrees is 0 to 89, node_height above 0, and per_chunk min <= target <= max%s", "");
+		}
+	}
+
+	{
+		JSON_Object *no = o ? json_object_get_object(o, "nav") : NULL;
+
+		c->nav.on = no != NULL;
+		c->nav.per = (int) num(no, "per_chunk", 2);
+		// just short of where the ground turns into wall, by default: a
+		// character can walk anything the player can
+		c->nav.maxslope = num(no, "max_slope_degrees", c->slopewall - 2);
+		c->nav.group = (int) num(no, "group_chunks", 4);
+
+		if (c->nav.on && (c->nav.per < 1 || c->nav.per > 8 || c->nav.group < 1
+				|| c->nav.maxslope <= 0 || c->nav.maxslope >= 90)) {
+			die("nav: per_chunk is 1 to 8, group_chunks at least 1, max_slope_degrees 0 to 90%s", "");
 		}
 	}
 
@@ -1173,6 +1197,255 @@ static void scatterimage(const char *path, const struct config *c)
 // ---------------------------------------------------------------------------
 // pads
 
+// ---------------------------------------------------------------------------
+// nav
+//
+// What a character needs to find its way: waypoints, each a pad with a list
+// of the waypoints it can walk straight to, gathered into waygroups. The
+// game looks for a route group by group and then inside each group, and a
+// character finds its nearest waypoint only in its own room and the rooms
+// next to it, so every room wants one.
+//
+// The sidecar's "nav" block turns it on:
+//
+//   "nav": {
+//     "per_chunk": 2,            waypoints per chunk each way: 2 is four a room
+//     "max_slope_degrees": 48,   steepest ground a character is sent over;
+//                                by default 2 under slope_wall_degrees
+//     "group_chunks": 4          a waygroup is this many chunks each way
+//   }
+//
+// Waypoints stand on a square grid. One on ground steeper than the limit is
+// left out. Two next to each other, straight or cornerwise, are linked if
+// the ground between them never gets steeper than the limit, and if their
+// rooms are the same or share a side. A waypoint that ends up with no links
+// is left out too: a character that picked it would have nowhere to go.
+//
+// This is the ground only. The game cuts the links that things baked into
+// the terrain block, when the stage loads and it knows where they are.
+//
+// Their pads come after the scatter's, in the order the game sorts
+// waypoints into: by room, then by pad.
+
+#define NAV_MAXWAYPOINTS 16383 // a link holds a waypoint's number in 14 bits
+#define NAV_CLEARANCE    100   // units a waypoint's pad sits above the ground
+
+struct navpoint {
+	double x, y, z;
+	int room;       // chunk number
+	int group;
+	int index;      // its waypoint number, or -1 if left out
+	int links[8];
+	int numlinks;
+};
+
+static struct navpoint *g_Nav;
+static int g_NavSide;      // grid points each way
+static int g_NumNav;       // waypoints kept
+static int g_NumNavLinks;
+static int g_NumNavGroups;
+static int g_NavSteep, g_NavAlone;
+
+static int navwalkable(const struct config *c, const struct navpoint *a, const struct navpoint *b)
+{
+	double dx = b->x - a->x, dz = b->z - a->z;
+	double len = sqrt(dx * dx + dz * dz);
+	int steps = (int) ceil(len / (c->cell / 4.0));
+	double limit = tan(c->nav.maxslope * M_PI / 180.0);
+	double prev = groundat(c, a->x, a->z);
+	int k;
+
+	for (k = 1; k <= steps; k++) {
+		double h = groundat(c, a->x + dx * k / steps, a->z + dz * k / steps);
+
+		if (fabs(h - prev) > limit * len / steps) {
+			return 0;
+		}
+
+		prev = h;
+	}
+
+	return 1;
+}
+
+static void makenav(const struct config *c)
+{
+	int nc = c->width / c->chunk;
+	int per = c->nav.per;
+	int ng = (nc + c->nav.group - 1) / c->nav.group;
+	double step = (double) c->chunk / per;
+	int i, j, k;
+
+	g_NavSide = nc * per;
+	g_Nav = calloc((size_t) g_NavSide * g_NavSide, sizeof(*g_Nav));
+	g_NumNavGroups = ng * ng;
+
+	for (j = 0; j < g_NavSide; j++) {
+		for (i = 0; i < g_NavSide; i++) {
+			struct navpoint *p = &g_Nav[j * g_NavSide + i];
+
+			p->x = -c->width / 2.0 + (i + 0.5) * step;
+			p->z = -c->width / 2.0 + (j + 0.5) * step;
+			p->y = ceil(groundat(c, p->x, p->z)) + NAV_CLEARANCE;
+			p->room = (j / per) * nc + (i / per);
+			p->group = (j / per / c->nav.group) * ng + (i / per / c->nav.group);
+			p->index = slopeat(c, p->x, p->z) <= c->nav.maxslope ? 0 : -1;
+
+			if (p->index < 0) {
+				g_NavSteep++;
+			}
+		}
+	}
+
+	// links, each made once from its lower end: right, down, and the two
+	// corners below
+	for (j = 0; j < g_NavSide; j++) {
+		for (i = 0; i < g_NavSide; i++) {
+			static const int to[4][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
+			struct navpoint *p = &g_Nav[j * g_NavSide + i];
+
+			for (k = 0; k < 4 && p->index >= 0; k++) {
+				int i2 = i + to[k][0], j2 = j + to[k][1];
+				struct navpoint *q;
+				int dcx, dcz;
+
+				if (i2 < 0 || i2 >= g_NavSide || j2 >= g_NavSide) {
+					continue;
+				}
+
+				q = &g_Nav[j2 * g_NavSide + i2];
+				dcx = abs(i2 / per - i / per);
+				dcz = abs(j2 / per - j / per);
+
+				// rooms that only touch at a corner are not neighbours
+				if (q->index < 0 || dcx + dcz > 1 || !navwalkable(c, p, q)) {
+					continue;
+				}
+
+				p->links[p->numlinks++] = j2 * g_NavSide + i2;
+				q->links[q->numlinks++] = j * g_NavSide + i;
+				g_NumNavLinks++;
+			}
+		}
+	}
+
+	for (i = 0; i < g_NavSide * g_NavSide; i++) {
+		if (g_Nav[i].index >= 0 && g_Nav[i].numlinks == 0) {
+			g_Nav[i].index = -1;
+			g_NavAlone++;
+		}
+	}
+
+	// number them room by room; inside a room the grid order is pad order
+	g_NumNav = 0;
+
+	for (k = 0; k < nc * nc; k++) {
+		int cx = k % nc, cz = k / nc;
+
+		for (j = cz * per; j < (cz + 1) * per; j++) {
+			for (i = cx * per; i < (cx + 1) * per; i++) {
+				if (g_Nav[j * g_NavSide + i].index >= 0) {
+					g_Nav[j * g_NavSide + i].index = g_NumNav++;
+				}
+			}
+		}
+	}
+
+	if (g_NumNav > NAV_MAXWAYPOINTS) {
+		die("nav: more waypoints than a link can number (16383); lower per_chunk%s", "");
+	}
+
+	printf("  nav: %d waypoints, %d a chunk at most; %d links; %d groups of %dx%d chunks\n",
+			g_NumNav, per * per, g_NumNavLinks, g_NumNavGroups, c->nav.group, c->nav.group);
+	printf("  nav: %d places left out for ground steeper than %.0f degrees, %d for having nowhere to go\n",
+			g_NavSteep, c->nav.maxslope, g_NavAlone);
+}
+
+// The waypoint and waygroup tables, in the game's own layout: an array, a
+// terminator, then the lists the array's entries point at. Offsets are from
+// the start of the file.
+static void putnav(struct buf *raw, const struct config *c)
+{
+	struct navpoint **order = malloc(sizeof(*order) * (g_NumNav + 1));
+	int firstpad = 1 + g_NumPads;
+	size_t at;
+	int i, k, g;
+
+	for (i = 0; i < g_NavSide * g_NavSide; i++) {
+		if (g_Nav[i].index >= 0) {
+			order[g_Nav[i].index] = &g_Nav[i];
+		}
+	}
+
+	// waypoints
+	bpatch32(raw, 8, raw->len);
+	at = raw->len;
+
+	for (i = 0; i < g_NumNav; i++) {
+		b32(raw, firstpad + i);
+		b32(raw, 0); // its links, patched below
+		b32(raw, order[i]->group);
+		b32(raw, 0);
+	}
+
+	b32(raw, 0xffffffff);
+	bput(raw, NULL, 12);
+
+	for (i = 0; i < g_NumNav; i++) {
+		bpatch32(raw, at + i * 16 + 4, raw->len);
+
+		for (k = 0; k < order[i]->numlinks; k++) {
+			b32(raw, g_Nav[order[i]->links[k]].index);
+		}
+
+		b32(raw, 0xffffffff);
+	}
+
+	// waygroups: every group has an entry, with or without waypoints, so a
+	// waypoint's group number is its place in the array
+	bpatch32(raw, 12, raw->len);
+	at = raw->len;
+
+	for (g = 0; g < g_NumNavGroups; g++) {
+		bput(raw, NULL, 12);
+	}
+
+	bput(raw, NULL, 12);
+
+	for (g = 0; g < g_NumNavGroups; g++) {
+		char *seen = calloc(g_NumNavGroups, 1);
+
+		bpatch32(raw, at + g * 12, raw->len);
+
+		for (i = 0; i < g_NumNav; i++) {
+			for (k = 0; order[i]->group == g && k < order[i]->numlinks; k++) {
+				int other = g_Nav[order[i]->links[k]].group;
+
+				if (other != g && !seen[other]) {
+					seen[other] = 1;
+					b32(raw, other);
+				}
+			}
+		}
+
+		b32(raw, 0xffffffff);
+		free(seen);
+
+		bpatch32(raw, at + g * 12 + 4, raw->len);
+
+		for (i = 0; i < g_NumNav; i++) {
+			if (order[i]->group == g) {
+				b32(raw, i);
+			}
+		}
+
+		b32(raw, 0xffffffff);
+	}
+
+	(void) c;
+	free(order);
+}
+
 static void putpad(struct buf *raw, const struct config *c, double x, double y, double z)
 {
 	int nc = c->width / c->chunk;
@@ -1210,13 +1483,20 @@ static void makepads(struct buf *file, const struct config *c)
 	// a little above the surface. On the surface, or rounded down to a hair
 	// under it, the player gets no ground and is dropped to the death plane.
 	int y = (int) ceil(groundat(c, c->spawnx, c->spawnz)) + SPAWN_CLEARANCE;
-	int npads = 1 + g_NumPads;
+	int npads = 1 + g_NumPads + g_NumNav;
 	struct buf body = { 0 };
+	struct navpoint **navorder = malloc(sizeof(*navorder) * (g_NumNav + 1));
 	uint32_t *rel = malloc(sizeof(uint32_t) * npads);
 	uint32_t narrowtable = 20 + ((npads * 2 + 3) & ~3u);
 	uint32_t table;
 	int wide;
 	int i;
+
+	for (i = 0; i < g_NavSide * g_NavSide; i++) {
+		if (g_Nav[i].index >= 0) {
+			navorder[g_Nav[i].index] = &g_Nav[i];
+		}
+	}
 
 	// the pads themselves first, so the table's width can be chosen
 	for (i = 0; i < npads; i++) {
@@ -1224,10 +1504,15 @@ static void makepads(struct buf *file, const struct config *c)
 
 		if (i == 0) {
 			putpad(&body, c, c->spawnx, y, c->spawnz);
-		} else {
+		} else if (i <= g_NumPads) {
 			putpad(&body, c, g_Pads[i - 1].x, g_Pads[i - 1].y, g_Pads[i - 1].z);
+		} else {
+			struct navpoint *p = navorder[i - 1 - g_NumPads];
+			putpad(&body, c, p->x, p->y, p->z);
 		}
 	}
+
+	free(navorder);
 
 	// A pad's offset is a u16 in the game's own format. When the last pad
 	// starts past what that reaches, the table is written wide: 0xffff,
@@ -1258,12 +1543,16 @@ static void makepads(struct buf *file, const struct config *c)
 	free(body.p);
 	free(rel);
 
-	bpatch32(&raw, 8, raw.len);
-	b32(&raw, 0xffffffff); // no waypoints: the terminator alone
-	bput(&raw, NULL, 12);
+	if (g_NumNav) {
+		putnav(&raw, c);
+	} else {
+		bpatch32(&raw, 8, raw.len);
+		b32(&raw, 0xffffffff); // no waypoints: the terminator alone
+		bput(&raw, NULL, 12);
 
-	bpatch32(&raw, 12, raw.len);
-	bput(&raw, NULL, 12);  // no waygroups
+		bpatch32(&raw, 12, raw.len);
+		bput(&raw, NULL, 12);  // no waygroups
+	}
 
 	bpatch32(&raw, 16, raw.len);
 	balign(&raw, 16);
@@ -1271,6 +1560,9 @@ static void makepads(struct buf *file, const struct config *c)
 	rzip(file, raw.p, raw.len);
 	printf("  spawn pad 0 at (%d, %d, %d) in room %d\n",
 			(int) lround(c->spawnx), y, (int) lround(c->spawnz), 1 + chunkof(c, c->spawnx, c->spawnz));
+	if (g_NumNav) {
+		printf("  pads %d to %d are the waypoints'\n", 1 + g_NumPads, g_NumPads + g_NumNav);
+	}
 	if (g_NumPads) {
 		printf("  pads 1 to %d from scatter; pads file is %d bytes before packing, %s\n",
 				g_NumPads, (int) raw.len,
@@ -1338,6 +1630,14 @@ int main(int argc, char **argv)
 
 	if (c.sc.on) {
 		scatter(&c, (size_t) SCATTER_MAXPADS * 32);
+	}
+
+	if (c.nav.on) {
+		if (1 + g_NumPads + (c.width / c.chunk * c.nav.per) * (c.width / c.chunk * c.nav.per) > SCATTER_MAXPADS) {
+			die("nav: the waypoints' pads and the scatter's are more than a stage holds (32000)%s", "");
+		}
+
+		makenav(&c);
 	}
 
 	if (grid) {
