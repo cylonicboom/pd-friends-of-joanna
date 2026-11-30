@@ -49,6 +49,16 @@ s32 intro[] = {
 	pad_object_sizes(3, 3000, 5000, 3000, 5000, 300, 1200)
 	pad_objects_baked_shape
 	pad_objects(MODEL_ELVIS_SAUCER, 1, OBJFLAG_FALL | OBJFLAG_00000100, 0, 0)
+
+	// Once all that is baked, each scatter pad is on top of what it made.
+	// A crate on every one, to show where they are.
+	pad_objects(MODEL_BORG_CRATE, 1, OBJFLAG_FALL | OBJFLAG_00000100, 0, 0)
+
+	// The open pads are the waypoints that can still be walked to. To see
+	// some of them, put crates on a few. They will be standing on routes.
+	//pad_objects_on(PADSET_OPEN)
+	//pad_objects_share(3)
+	//pad_objects(MODEL_BORG_CRATE, 1, OBJFLAG_FALL | OBJFLAG_00000100, 0, 0)
 	endintro
 };
 
