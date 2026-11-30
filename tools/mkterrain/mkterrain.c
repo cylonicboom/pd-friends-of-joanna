@@ -824,10 +824,15 @@ static int blockofchunk(const struct config *c, int ch)
 	return (ch / nc / c->sc.bsize) * nb + (ch % nc) / c->sc.bsize;
 }
 
+// A pad's position is packed as s16s where they hold it. A grid stage's pads
+// are always floats: the game moves pads once things are baked into the
+// terrain, onto roofs that can be higher than an s16 reaches.
+static int g_FloatPads;
+
 static size_t padsize(double x, double z)
 {
 	// offset table entry, header, then s16 or f32 position
-	return 2 + 4 + (fabs(x) <= 32767 && fabs(z) <= 32767 ? 8 : 12);
+	return 2 + 4 + (!g_FloatPads && fabs(x) <= 32767 && fabs(z) <= 32767 ? 8 : 12);
 }
 
 static double slopeat(const struct config *c, double x, double z)
@@ -1451,7 +1456,7 @@ static void putpad(struct buf *raw, const struct config *c, double x, double y, 
 	int nc = c->width / c->chunk;
 	int room = 1 + chunkof(c, x, z);
 	uint32_t flags = PADFLAG_UPALIGNTOY | PADFLAG_LOOKALIGNTOZ;
-	int intpos = fabs(x) <= 32767 && fabs(z) <= 32767;
+	int intpos = !g_FloatPads && fabs(x) <= 32767 && fabs(z) <= 32767;
 	int packedroom = room <= 511 ? room : 0x3ff; // -1: the engine finds it at load
 
 	(void) nc;
@@ -1625,6 +1630,7 @@ int main(int argc, char **argv)
 
 	printf("mkterrain: %s\n", name);
 	c.grid = grid;
+	g_FloatPads = grid;
 	readconfig(sidecar, &c);
 	sampleimage(image, &c);
 
