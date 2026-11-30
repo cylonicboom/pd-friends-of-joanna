@@ -1,16 +1,19 @@
 {
  "low": 0,
  "high": 24000,
- "width": 500000,
+ "width": 100000,
  "cell": 500,
  "chunk": 5000,
  "slope_wall_degrees": 50,
  "floortype": 2,
  "floorcol": "0xfff",
  "spawn": [-30000, -20000],
- "room_above": 52000,
+ "room_above": 22000,
  "scatter": {
   "seed": 1,
   "per_chunk": {"min": 0, "target": 0.33, "max": 3}
+ },
+ "nav": {
+  "per_chunk": 2
  }
 }
