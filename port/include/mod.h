@@ -285,6 +285,8 @@ struct modoperative {
 	                      // trigger down on, same names, or "". vanilla
 	                      // fires a magnum and a shotgun one shot at a time
 	                      // (Jonathan and Chris T excepted, for the magnum)
+	s32 ammo;             // rounds of her weapon's ammo everyone on her side
+	                      // carries while she is a Perfect Buddy; 0 = none
 };
 s32 modOperativeCount(void);
 const struct modoperative *modOperativeAt(s32 index);

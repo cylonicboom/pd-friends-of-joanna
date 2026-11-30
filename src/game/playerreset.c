@@ -3,6 +3,7 @@
 #include "constants.h"
 #include "game/bondmove.h"
 #include "game/cheats.h"
+#include "game/fojofriends.h"
 #include "game/inv.h"
 #include "game/playerreset.h"
 #include "game/chr.h"
@@ -298,6 +299,11 @@ void playerReset(void)
 	}
 
 	invGiveSingleWeapon(WEAPON_UNARMED);
+
+#ifndef PLATFORM_N64
+	// fojo: and the rounds the Perfect Buddies brought
+	fojoBuddyAmmoToLoadout();
+#endif
 
 	if (cheatIsActive(CHEAT_TRENTSMAGNUM)) {
 		invGiveSingleWeapon(WEAPON_DY357LX);

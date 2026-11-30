@@ -3,6 +3,8 @@
 #include "constants.h"
 #include "game/fojofriends.h"
 #include "game/tmbuddy.h"
+#include "game/bondgun.h"
+#include "game/playermgr.h"
 #include "game/hudtint.h"
 #include "game/mainmenu.h"
 #include "game/menugfx.h"
@@ -131,6 +133,60 @@ bool fojoBuddyArm(s32 seat, struct chrdata *chr)
 	}
 
 	return true;
+}
+
+/**
+ * A Perfect Buddy brings rounds for the room. For every buddy seat whose
+ * operative's block gives an `ammo` count, the current player's reserve of
+ * her weapon's ammo is raised to that count: never lowered, and two of the
+ * same operative do not stack. Called at the end of both loadouts (the stage
+ * start's in playerReset and a new life's in playerStartNewLife), so it is
+ * there after a respawn too. The seats are settled at accept, so this is
+ * known before the buddies have spawned.
+ *
+ * Nothing for the anti (the loadout is not theirs either), in the CI (no
+ * buddies spawn there), or under a buddy cheat (the cheat's buddy spawns in
+ * the operative's place).
+ */
+void fojoBuddyAmmoToLoadout(void)
+{
+	if (!g_MissionConfig.isteam
+			|| !aiBuddiesActive()
+			|| g_Vars.stagenum == STAGE_CITRAINING
+			|| g_Vars.antiplayers[g_Vars.currentplayernum]
+			|| (g_CheatsActiveBank0 & (
+					1 << CHEAT_PUGILIST
+					| 1 << CHEAT_HOTSHOT
+					| 1 << CHEAT_HITANDRUN
+					| 1 << CHEAT_ALIEN))) {
+		return;
+	}
+
+	for (s32 i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
+		const struct modoperative *op = modOperativeAt(tmBuddySeatOperative(playermgrBuddySeatAt(i)));
+		s32 weaponnum;
+		s32 ammotype;
+
+		if (!op || op->ammo <= 0) {
+			continue;
+		}
+
+		weaponnum = fojoFriendWeaponByName(op->weapon, op->shortname);
+
+		if (weaponnum == WEAPON_NONE) {
+			continue;
+		}
+
+		ammotype = bgunGetAmmoTypeForWeapon(weaponnum, FUNC_PRIMARY);
+
+		if (ammotype <= 0 || ammotype >= ARRAYCOUNT(g_Vars.currentplayer->ammoheldarr)) {
+			continue;
+		}
+
+		if (g_Vars.currentplayer->ammoheldarr[ammotype] < op->ammo) {
+			bgunSetAmmoQuantity(ammotype, op->ammo);
+		}
+	}
 }
 
 /**

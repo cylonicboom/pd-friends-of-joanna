@@ -10,6 +10,7 @@ s32 fojoFriendWardrobeBody(s32 friendnum, s32 bodynum);
 void fojoFriendsInit(void);
 bool fojoBuddyIdentity(s32 seat, s32 *bodynum, s32 *headnum);
 bool fojoBuddyArm(s32 seat, struct chrdata *chr);
+void fojoBuddyAmmoToLoadout(void);
 bool fojoHeadRapidFires(s32 headnum, s32 weaponnum);
 
 #endif

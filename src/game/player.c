@@ -729,6 +729,11 @@ void playerStartNewLife(void)
 		}
 	}
 
+#ifndef PLATFORM_N64
+	// fojo: and the rounds the Perfect Buddies brought
+	fojoBuddyAmmoToLoadout();
+#endif
+
 	// Handle health restoration based on lives mode
 	if (g_MissionConfig.isteam && g_MissionConfig.lives >= -1) {
 		if (g_MissionConfig.lives == 0) {

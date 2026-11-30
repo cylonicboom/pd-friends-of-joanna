@@ -89,6 +89,7 @@ Operative {
     weapon "DY357MAGNUM"
     offhand "DY357MAGNUM"
     rapidfire "DY357MAGNUM"
+    ammo 100
 }
 
 Operative {
@@ -118,6 +119,7 @@ Operative {
     designation "CI Combat Unit #200x-0A1F"
     weapon "SHOTGUN"
     rapidfire "SHOTGUN"
+    ammo 100
 }
 
 Operative {
@@ -126,4 +128,5 @@ Operative {
     shortname "Willow"
     colour 0x8e96c8b0
     weapon "LAPTOPGUN"
+    ammo 400
 }
