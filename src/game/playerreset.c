@@ -227,6 +227,9 @@ void playerReset(void)
 			case INTROCMD_PADOBJECTSBAKED:
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 4);
 				break;
+			case INTROCMD_PADOBJECTSSHARE:
+				cmd = (struct cmd32 *)((uintptr_t)cmd + 8);
+				break;
 #endif
 			case INTROCMD_WEAPON:
 				if (cmd->param3 == 0 && g_Vars.currentplayer != g_Vars.anti) {

@@ -1752,6 +1752,7 @@
 #define INTROCMD_PADOBJECTS   13 // port: an object on every pad from a first pad on; see intro.h
 #define INTROCMD_PADOBJECTSIZES 14 // port: sizes for the next pad_objects; see intro.h
 #define INTROCMD_PADOBJECTSBAKED 15 // port: the next pad_objects is baked into the terrain; see intro.h
+#define INTROCMD_PADOBJECTSSHARE 16 // port: the next pad_objects has a share of the pads; see intro.h
 
 #define INVENTORYFUNCTYPE_NONE             0x0000
 #define INVENTORYFUNCTYPE_SHOOT            0x0001

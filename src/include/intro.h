@@ -91,6 +91,25 @@
 #define pad_objects_baked \
 	0x0f,
 
+/**
+ * Port only. Give the next pad_objects command a share of the pads and not
+ * all of them, so that several pad_objects can split a stage's pads between
+ * them: towers on half, something else on the rest.
+ *
+ * Every pad holds a ticket from 0 to 99, fixed by its number, the same on
+ * every machine. The first pad_objects with a share has that many tickets
+ * from 0 up, the next has its share from where the first stopped, and so
+ * on, so no pad is given out twice. A pad_objects with no share has every
+ * ticket not yet shared out, which is how the last of a set takes the rest
+ * and how a setup with no shares in it works as before.
+ *
+ * `percent` is how many pads in a hundred. Applies to the one pad_objects
+ * that follows it.
+ */
+#define pad_objects_share(percent) \
+	0x10, \
+	percent,
+
 #define pad_objects(model, firstpad, flags, flags2, flags3) \
 	0x0d, \
 	model, \

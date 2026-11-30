@@ -1311,12 +1311,29 @@ void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing 
  * before it, *sizes is that command, else NULL. *baked is whether its
  * objects are to be baked into the terrain: a pad_objects_baked came before
  * it, there are sizes to make boxes from, and the stage is a terrain stage.
+ *
+ * tickets is which of the pads are this command's: every pad holds a ticket
+ * from 0 to 99 (setupPadObjectTicket), and the command has the ones from
+ * tickets[0] up to but not tickets[1]. A pad_objects_share before it gives
+ * it that many, starting where the last share stopped, which is what
+ * *claimed keeps count of from one call to the next. With no share it has
+ * every ticket not yet shared out: all of them, in a setup that uses none.
  */
-static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked)
+static f32 setupPadObjectFrac(u32 seed, u32 padnum, u32 which);
+
+static s32 setupPadObjectTicket(s32 padnum)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1 };
+	s32 ticket = (s32) (setupPadObjectFrac(0x51a7e, padnum, 7) * 100.0f);
+
+	return ticket > 99 ? 99 : ticket;
+}
+
+static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed, s32 tickets[2])
+{
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2 };
 	s32 *mysizes = NULL;
 	bool askedbaked = false;
+	s32 share = -1;
 
 	if (sizes) {
 		*sizes = NULL;
@@ -1336,7 +1353,19 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked)
 				*baked = askedbaked && mysizes && terrainIsActive();
 			}
 
+			tickets[0] = *claimed;
+			tickets[1] = 100;
+
+			if (share >= 0) {
+				tickets[1] = *claimed + share > 100 ? 100 : *claimed + share;
+				*claimed = tickets[1];
+			}
+
 			return cmd;
+		}
+
+		if (*cmd == INTROCMD_PADOBJECTSSHARE) {
+			share = cmd[1] < 0 ? 0 : cmd[1];
 		}
 
 		if (*cmd == INTROCMD_PADOBJECTSIZES) {
@@ -1365,15 +1394,24 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked)
 static s32 setupCountPadObjects(s32 numpads)
 {
 	bool baked;
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL, &baked);
+	s32 claimed = 0;
+	s32 tickets[2];
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, NULL, &baked, &claimed, tickets);
 	s32 count = 0;
+	s32 padnum;
 
 	while (cmd) {
 		if (!baked && cmd[2] >= 0 && cmd[2] < numpads) {
-			count += numpads - cmd[2];
+			for (padnum = cmd[2]; padnum < numpads; padnum++) {
+				s32 ticket = setupPadObjectTicket(padnum);
+
+				if (ticket >= tickets[0] && ticket < tickets[1]) {
+					count++;
+				}
+			}
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, NULL, &baked);
+		cmd = setupFindPadObjects(cmd + 6, NULL, &baked, &claimed, tickets);
 	}
 
 	return count;
@@ -1568,13 +1606,16 @@ static void setupCreatePadObjects(void)
 {
 	s32 *sizes;
 	bool baked;
-	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes, &baked);
+	s32 claimed = 0;
+	s32 tickets[2];
+	s32 *cmd = setupFindPadObjects(g_StageSetup.intro, &sizes, &baked, &claimed, tickets);
 	s32 numpads = g_PadsFile ? g_PadsFile->numpads : 0;
 
 	while (cmd) {
 		s32 modelnum = cmd[1];
 		s32 firstpad = cmd[2];
 		s32 count = firstpad >= 0 && firstpad < numpads ? numpads - firstpad : 0;
+		s32 mine = 0; // of those, the pads this command has
 		s32 placed = 0;
 		f32 *room = NULL; // per pad: how far a side may reach before the nearest other pad
 		f32 tallest = 0;
@@ -1616,9 +1657,9 @@ static void setupCreatePadObjects(void)
 					}
 
 					for (i = 0; i < count; i++) {
-						// a square this wide, turned any way, stops two
+						// a square this wide, turned any way, stops ten
 						// metres short of the pad
-						room[i] = (sqrtf(room[i]) - 200.0f) * 1.41421356f;
+						room[i] = (sqrtf(room[i]) - 1000.0f) * 1.41421356f;
 					}
 				} else {
 					for (i = 0; i < count; i++) {
@@ -1650,16 +1691,36 @@ static void setupCreatePadObjects(void)
 
 		if (count > 0) {
 			// one allocation for the lot: these live as long as the stage
-			struct defaultobj *objs = baked ? NULL : mempAlloc(ALIGN16(sizeof(struct defaultobj) * count), MEMPOOL_STAGE);
+			struct defaultobj *objs;
+
+			// the pads that hold one of this command's tickets
+			for (i = 0; i < count; i++) {
+				s32 ticket = setupPadObjectTicket(firstpad + i);
+
+				if (ticket >= tickets[0] && ticket < tickets[1]) {
+					mine++;
+				}
+			}
+
+			objs = baked || mine == 0 ? NULL : mempAlloc(ALIGN16(sizeof(struct defaultobj) * mine), MEMPOOL_STAGE);
 
 			if (objs || baked) {
+				s32 next = 0;
+
 				if (objs) {
-					memset(objs, 0, sizeof(struct defaultobj) * count);
+					memset(objs, 0, sizeof(struct defaultobj) * mine);
 				}
 
 				for (i = 0; i < count; i++) {
-					struct defaultobj *obj = objs ? &objs[i] : NULL;
+					struct defaultobj *obj;
 					s32 padnum = firstpad + i;
+					s32 ticket = setupPadObjectTicket(padnum);
+
+					if (ticket < tickets[0] || ticket >= tickets[1]) {
+						continue;
+					}
+
+					obj = objs ? &objs[next++] : NULL;
 
 					if (obj) {
 						// what a stdobject in the props list starts out as
@@ -1685,8 +1746,18 @@ static void setupCreatePadObjects(void)
 							if (length > room[i]) length = room[i];
 						}
 
-						if (width < sizes[2]) width = sizes[2];
-						if (length < sizes[4]) length = sizes[4];
+						if (baked) {
+							// For a baked box the room is what keeps it off the
+							// spawn, so it comes before the low limit, and a
+							// box with no room at all is not baked.
+							if (width < 100.0f || length < 100.0f) {
+								continue;
+							}
+						} else {
+							if (width < sizes[2]) width = sizes[2];
+							if (length < sizes[4]) length = sizes[4];
+						}
+
 						if (width < 1.0f) width = 1.0f;
 						if (length < 1.0f) length = 1.0f;
 						if (height < 1.0f) height = 1.0f;
@@ -1718,11 +1789,11 @@ static void setupCreatePadObjects(void)
 		}
 
 		if (baked) {
-			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d: %d of %d baked into the terrain as boxes",
-					firstpad, numpads - 1, placed, count);
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d, %d in a hundred of them: %d of %d baked into the terrain as boxes",
+					firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine);
 		} else {
-			sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d: %d of %d placed",
-					modelnum, firstpad, numpads - 1, placed, count);
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: model 0x%04x on pads %d to %d, %d in a hundred of them: %d of %d placed",
+					modelnum, firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine);
 		}
 
 		if (sizes) {
@@ -1730,7 +1801,7 @@ static void setupCreatePadObjects(void)
 					sizes[1], tallest, widest);
 		}
 
-		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked);
+		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, &claimed, tickets);
 	}
 
 	if (terrainGetNumBaked() > 0) {
