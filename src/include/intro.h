@@ -92,6 +92,21 @@
 	0x0f,
 
 /**
+ * Port only, terrain stages only. Like pad_objects_baked, but what is baked
+ * is the shape of the pad_objects' model and not a box: the model, stretched
+ * to the size pad_object_sizes gives it, becomes a mound of ground. Its top
+ * surface is turned into tiles like the terrain's own, steep parts as walls
+ * and the rest to walk on, and its edge runs down into the ground round it.
+ * Nothing under an overhang is kept: the shape is filled in to the ground.
+ *
+ * Use this one or pad_objects_baked, not both. Needs a pad_object_sizes.
+ * Like a baked box it has no model, so it shows in the tile view only.
+ * Applies to the one pad_objects that follows it.
+ */
+#define pad_objects_baked_shape \
+	0x11,
+
+/**
  * Port only. Give the next pad_objects command a share of the pads and not
  * all of them, so that several pad_objects can split a stage's pads between
  * them: towers on half, something else on the rest.

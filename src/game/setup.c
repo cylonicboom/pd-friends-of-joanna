@@ -1,4 +1,5 @@
 #include <ultra64.h>
+#include <math.h>
 #include "constants.h"
 #include "game/cheats.h"
 #include "game/game_00b820.h"
@@ -1328,11 +1329,15 @@ static s32 setupPadObjectTicket(s32 padnum)
 	return ticket > 99 ? 99 : ticket;
 }
 
+#define PADBAKE_BOX   1 // pad_objects_baked: a box the size it was given
+#define PADBAKE_SHAPE 2 // pad_objects_baked_shape: the model's own shape, as ground
+
+// *baked comes back as 0 or one of those two.
 static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed, s32 tickets[2])
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2 };
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1 };
 	s32 *mysizes = NULL;
-	bool askedbaked = false;
+	s32 askedbaked = 0;
 	s32 share = -1;
 
 	if (sizes) {
@@ -1350,7 +1355,7 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed
 			}
 
 			if (baked) {
-				*baked = askedbaked && mysizes && terrainIsActive();
+				*baked = mysizes && terrainIsActive() ? askedbaked : 0;
 			}
 
 			tickets[0] = *claimed;
@@ -1373,7 +1378,11 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 *claimed
 		}
 
 		if (*cmd == INTROCMD_PADOBJECTSBAKED) {
-			askedbaked = true;
+			askedbaked = PADBAKE_BOX;
+		}
+
+		if (*cmd == INTROCMD_PADOBJECTSBAKEDSHAPE) {
+			askedbaked = PADBAKE_SHAPE;
 		}
 
 		if (*cmd < 0 || *cmd >= ARRAYCOUNT(lengths)) {
@@ -1602,6 +1611,338 @@ static bool setupBakePadObject(s32 padnum, f32 width, f32 height, f32 length)
 	return terrainBakeBox(xz, base, base + height);
 }
 
+/**
+ * The triangles of a model as it stands when nothing is moving it, in its
+ * own units. A model is a tree of nodes; the ones that draw hold a display
+ * list and the vertices it draws from, measured from the nearest position
+ * node above them, and a position node is measured from the one above it.
+ *
+ * Writes three corners a triangle to out, up to max triangles, and returns
+ * how many there are; with out NULL it only counts. Where a model has the
+ * same part at several levels of detail, only the nearest one is taken.
+ */
+static s32 setupWalkModelDl(Gfx *gdl, Vtx *vertices, struct coord *offset, struct coord *out, s32 max, s32 n)
+{
+	struct coord loaded[16];
+	s32 guard = 0;
+	s32 k;
+
+	memset(loaded, 0, sizeof(loaded));
+
+	// the same reading of these commands as bgTestHitOnObj's
+	for (; gdl->dma.cmd != G_ENDDL && guard < 20000; gdl++, guard++) {
+		if (gdl->dma.cmd == G_VTX) {
+			s32 first = gdl->bytes[GFX_W0_BYTE(1)] & 0xf;
+			s32 count = (((u32) gdl->bytes[GFX_W0_BYTE(1)] >> 4) & 0xf) + 1;
+			uintptr_t at = (gdl->words.w1 & 1) ? (UNSEGADDR(gdl->words.w1) & 0xffffff) : gdl->words.w1 - (uintptr_t) vertices;
+			Vtx *vtx = (Vtx *) ((uintptr_t) vertices + at);
+
+			for (k = 0; k < count && first + k < 16; k++) {
+				loaded[first + k].x = vtx[k].x + offset->x;
+				loaded[first + k].y = vtx[k].y + offset->y;
+				loaded[first + k].z = vtx[k].z + offset->z;
+			}
+		} else if (gdl->dma.cmd == G_TRI1 || gdl->dma.cmd == G_TRI4) {
+			s32 tris[4][3];
+			s32 numtris = 1;
+
+			if (gdl->dma.cmd == G_TRI1) {
+				tris[0][0] = gdl->tri.tri.v[GFX_TRI_VTX(0)] / 10;
+				tris[0][1] = gdl->tri.tri.v[GFX_TRI_VTX(1)] / 10;
+				tris[0][2] = gdl->tri.tri.v[GFX_TRI_VTX(2)] / 10;
+			} else {
+				tris[0][0] = gdl->tri4.x1; tris[0][1] = gdl->tri4.y1; tris[0][2] = gdl->tri4.z1;
+				tris[1][0] = gdl->tri4.x2; tris[1][1] = gdl->tri4.y2; tris[1][2] = gdl->tri4.z2;
+				tris[2][0] = gdl->tri4.x3; tris[2][1] = gdl->tri4.y3; tris[2][2] = gdl->tri4.z3;
+				tris[3][0] = gdl->tri4.x4; tris[3][1] = gdl->tri4.y4; tris[3][2] = gdl->tri4.z4;
+				numtris = 4;
+			}
+
+			for (k = 0; k < numtris; k++) {
+				if (tris[k][0] == 0 && tris[k][1] == 0 && tris[k][2] == 0) {
+					break; // an empty slot ends a packet of four
+				}
+
+				if (out && n < max) {
+					out[n * 3 + 0] = loaded[tris[k][0] & 0xf];
+					out[n * 3 + 1] = loaded[tris[k][1] & 0xf];
+					out[n * 3 + 2] = loaded[tris[k][2] & 0xf];
+				}
+
+				n++;
+			}
+		}
+	}
+
+	return n;
+}
+
+static s32 setupWalkModelNodes(struct modelnode *node, struct coord *offset, struct coord *out, s32 max, s32 n, s32 depth)
+{
+	for (; node && depth < 32; node = node->next) {
+		struct modelnode *child = node->child;
+		struct coord childoffset = *offset;
+
+		switch (node->type & 0xff) {
+		case MODELNODETYPE_POSITION:
+			childoffset.x += node->rodata->position.pos.x;
+			childoffset.y += node->rodata->position.pos.y;
+			childoffset.z += node->rodata->position.pos.z;
+			break;
+		case MODELNODETYPE_DISTANCE:
+			// one level of detail of several: the one seen from nearest
+			child = node->rodata->distance.near <= 0.0f ? node->rodata->distance.target : NULL;
+			break;
+		case MODELNODETYPE_TOGGLE:
+			child = node->rodata->toggle.target;
+			break;
+		case MODELNODETYPE_DL:
+			{
+				struct modelrodata_dl *dl = &node->rodata->dl;
+
+				// where func0f0849dc finds a node's lists and vertices
+				if (dl->opagdl && dl->vertices) {
+					n = setupWalkModelDl((Gfx *) ((uintptr_t) dl->colours + ((uintptr_t) UNSEGADDR(dl->opagdl) & 0xffffff)),
+							dl->vertices, offset, out, max, n);
+				}
+
+				if (dl->xlugdl && dl->vertices) {
+					n = setupWalkModelDl((Gfx *) ((uintptr_t) dl->colours + ((uintptr_t) UNSEGADDR(dl->xlugdl) & 0xffffff)),
+							dl->vertices, offset, out, max, n);
+				}
+			}
+			break;
+		}
+
+		if (child) {
+			n = setupWalkModelNodes(child, &childoffset, out, max, n, depth + 1);
+		}
+	}
+
+	return n;
+}
+
+#define PADSHAPE_CELLS 12                   // across the shape, each way
+#define PADSHAPE_SIDE  (PADSHAPE_CELLS + 3) // heights each way: a ring of ground round it
+
+/**
+ * pad_objects_baked_shape: bake a model into the terrain as ground.
+ *
+ * The model is stretched to the size given and looked at from straight
+ * above: a square of heights is laid over it, and each is the ground there
+ * raised by the height of the model's highest point there. Where there is
+ * no model the height is the ground's. So the shape lies along the ground
+ * it is on. The heights are then made into tiles the way the terrain's
+ * own are, two triangles a square, which the terrain files as floor or wall
+ * by how steep they come out.
+ *
+ * So the shape is the model's top and nothing under it: an overhang is
+ * filled in down to the ground, and the edge of the model runs down to the
+ * terrain round it in one square's width. It is the model as a mound.
+ */
+static bool setupBakePadShape(s32 modelnum, s32 padnum, f32 width, f32 height, f32 length)
+{
+	struct modeldef *modeldef;
+	struct coord zero = { 0.0f, 0.0f, 0.0f };
+	struct coord *tris;
+	struct coord *points;
+	struct coord min;
+	struct coord max;
+	struct pad pad;
+	f32 top[PADSHAPE_SIDE][PADSHAPE_SIDE];
+	f32 ys[PADSHAPE_SIDE][PADSHAPE_SIDE];
+	f32 xs[PADSHAPE_SIDE][PADSHAPE_SIDE];
+	f32 zs[PADSHAPE_SIDE][PADSHAPE_SIDE];
+	f32 fx;
+	f32 fz;
+	f32 len;
+	f32 ground;
+	s32 numtris;
+	s32 numpoints = 0;
+	bool ok;
+	s32 i;
+	s32 s;
+	s32 t;
+
+	if (modelnum < 0 || modelnum >= NUM_MODELS) {
+		return false;
+	}
+
+	setupLoadModeldef(modelnum);
+	modeldef = g_ModelStates[modelnum].modeldef;
+
+	if (!modeldef || !modeldef->rootnode) {
+		return false;
+	}
+
+	numtris = setupWalkModelNodes(modeldef->rootnode, &zero, NULL, 0, 0, 0);
+
+	if (numtris <= 0) {
+		return false;
+	}
+
+	tris = sysMemAlloc(sizeof(struct coord) * 3 * numtris);
+	points = sysMemAlloc(sizeof(struct coord) * 3 * 2 * (PADSHAPE_SIDE - 1) * (PADSHAPE_SIDE - 1));
+
+	if (!tris || !points) {
+		if (tris) sysMemFree(tris);
+		if (points) sysMemFree(points);
+		return false;
+	}
+
+	setupWalkModelNodes(modeldef->rootnode, &zero, tris, numtris, 0, 0);
+
+	min = max = tris[0];
+
+	for (i = 1; i < numtris * 3; i++) {
+		if (tris[i].x < min.x) min.x = tris[i].x;
+		if (tris[i].y < min.y) min.y = tris[i].y;
+		if (tris[i].z < min.z) min.z = tris[i].z;
+		if (tris[i].x > max.x) max.x = tris[i].x;
+		if (tris[i].y > max.y) max.y = tris[i].y;
+		if (tris[i].z > max.z) max.z = tris[i].z;
+	}
+
+	if (max.x - min.x < 1.0f || max.y - min.y < 1.0f || max.z - min.z < 1.0f) {
+		sysMemFree(tris);
+		sysMemFree(points);
+		return false;
+	}
+
+	// The model's highest point over each height of the square, as a share
+	// of its full height; under 0 where it has nothing. Height s is at
+	// (s - 1) / PADSHAPE_CELLS of the way across, so 0 and the last are
+	// outside the model on either side.
+	for (s = 0; s < PADSHAPE_SIDE; s++) {
+		for (t = 0; t < PADSHAPE_SIDE; t++) {
+			top[s][t] = -1.0f;
+		}
+	}
+
+	for (i = 0; i < numtris; i++) {
+		f32 u[3];
+		f32 v[3];
+		f32 h[3];
+		f32 area;
+		s32 s0 = PADSHAPE_SIDE;
+		s32 s1 = -1;
+		s32 t0 = PADSHAPE_SIDE;
+		s32 t1 = -1;
+		s32 k;
+
+		for (k = 0; k < 3; k++) {
+			u[k] = (tris[i * 3 + k].x - min.x) / (max.x - min.x) * PADSHAPE_CELLS + 1.0f;
+			v[k] = (tris[i * 3 + k].z - min.z) / (max.z - min.z) * PADSHAPE_CELLS + 1.0f;
+			h[k] = (tris[i * 3 + k].y - min.y) / (max.y - min.y);
+
+			if ((s32) floorf(u[k]) < s0) s0 = (s32) floorf(u[k]);
+			if ((s32) ceilf(u[k]) > s1) s1 = (s32) ceilf(u[k]);
+			if ((s32) floorf(v[k]) < t0) t0 = (s32) floorf(v[k]);
+			if ((s32) ceilf(v[k]) > t1) t1 = (s32) ceilf(v[k]);
+		}
+
+		area = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+
+		if (area > -0.0001f && area < 0.0001f) {
+			continue; // seen edge on from above
+		}
+
+		if (s0 < 0) s0 = 0;
+		if (t0 < 0) t0 = 0;
+		if (s1 > PADSHAPE_SIDE - 1) s1 = PADSHAPE_SIDE - 1;
+		if (t1 > PADSHAPE_SIDE - 1) t1 = PADSHAPE_SIDE - 1;
+
+		for (s = s0; s <= s1; s++) {
+			for (t = t0; t <= t1; t++) {
+				// how much of each corner this height is: all three from 0 to 1 inside
+				f32 w1 = ((s - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (t - v[0])) / area;
+				f32 w2 = ((u[1] - u[0]) * (t - v[0]) - (s - u[0]) * (v[1] - v[0])) / area;
+				f32 w0 = 1.0f - w1 - w2;
+
+				if (w0 >= -0.001f && w1 >= -0.001f && w2 >= -0.001f) {
+					f32 here = w0 * h[0] + w1 * h[1] + w2 * h[2];
+
+					if (here > top[s][t]) {
+						top[s][t] = here;
+					}
+				}
+			}
+		}
+	}
+
+	sysMemFree(tris);
+
+	// where each height is in the world: the same footprint a box would
+	// have, turned the way the pad faces
+	padUnpack(padnum, PADFIELD_POS | PADFIELD_LOOK, &pad);
+
+	fx = pad.look.x;
+	fz = pad.look.z;
+	len = sqrtf(fx * fx + fz * fz);
+
+	if (len < 0.001f) {
+		fx = 0.0f;
+		fz = 1.0f;
+	} else {
+		fx /= len;
+		fz /= len;
+	}
+
+	for (s = 0; s < PADSHAPE_SIDE; s++) {
+		for (t = 0; t < PADSHAPE_SIDE; t++) {
+			f32 w = ((f32) (s - 1) / PADSHAPE_CELLS - 0.5f) * width;
+			f32 l = ((f32) (t - 1) / PADSHAPE_CELLS - 0.5f) * length;
+
+			xs[s][t] = pad.pos.x + w * fz + l * fx;
+			zs[s][t] = pad.pos.z - w * fx + l * fz;
+		}
+	}
+
+	// Each height is the ground there with the model's height on top, so
+	// the shape lies along a slope the way the ground does and no part of
+	// it is left in the air or buried.
+	for (s = 0; s < PADSHAPE_SIDE; s++) {
+		for (t = 0; t < PADSHAPE_SIDE; t++) {
+			ground = pad.pos.y;
+			terrainGetGroundAt(xs[s][t], zs[s][t], &ground);
+
+			ys[s][t] = ground;
+
+			if (top[s][t] >= 0.0f) {
+				ys[s][t] += top[s][t] * height;
+			}
+		}
+	}
+
+	// a square with any of the model in it becomes two triangles, split the
+	// way the terrain splits its cells
+	for (s = 0; s + 1 < PADSHAPE_SIDE; s++) {
+		for (t = 0; t + 1 < PADSHAPE_SIDE; t++) {
+			static const s32 corners[6][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } };
+
+			if (top[s][t] < 0.0f && top[s + 1][t] < 0.0f && top[s][t + 1] < 0.0f && top[s + 1][t + 1] < 0.0f) {
+				continue;
+			}
+
+			for (i = 0; i < 6; i++) {
+				s32 cs = s + corners[i][0];
+				s32 ct = t + corners[i][1];
+
+				points[numpoints].x = xs[cs][ct];
+				points[numpoints].y = ys[cs][ct];
+				points[numpoints].z = zs[cs][ct];
+				numpoints++;
+			}
+		}
+	}
+
+	ok = numpoints > 0 && terrainBakeTriangles(points, numpoints / 3);
+
+	sysMemFree(points);
+
+	return ok;
+}
+
 static void setupCreatePadObjects(void)
 {
 	s32 *sizes;
@@ -1766,7 +2107,11 @@ static void setupCreatePadObjects(void)
 						if (width > widest) widest = width;
 						if (length > widest) widest = length;
 
-						if (baked) {
+						if (baked == PADBAKE_SHAPE) {
+							if (setupBakePadShape(modelnum, padnum, width, height, length)) {
+								placed++;
+							}
+						} else if (baked) {
 							if (setupBakePadObject(padnum, width, height, length)) {
 								placed++;
 							}
@@ -1788,7 +2133,10 @@ static void setupCreatePadObjects(void)
 			sysMemFree(room);
 		}
 
-		if (baked) {
+		if (baked == PADBAKE_SHAPE) {
+			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d, %d in a hundred of them: %d of %d baked into the terrain in the shape of model 0x%04x",
+					firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine, modelnum);
+		} else if (baked) {
 			sysLogPrintf(LOG_NOTE, "setup: pad_objects: pads %d to %d, %d in a hundred of them: %d of %d baked into the terrain as boxes",
 					firstpad, numpads - 1, tickets[1] - tickets[0], placed, mine);
 		} else {
@@ -1804,10 +2152,14 @@ static void setupCreatePadObjects(void)
 		cmd = setupFindPadObjects(cmd + 6, &sizes, &baked, &claimed, tickets);
 	}
 
-	if (terrainGetNumBaked() > 0) {
+	if (terrainIsActive()) {
 		struct terrainreport report;
 
 		terrainGetReport(&report);
+
+		if (report.bakedmounds > 0) {
+			sysLogPrintf(LOG_NOTE, "setup: %d shapes baked into the terrain as %d tiles", report.bakedmounds, report.bakedmoundtiles);
+		}
 
 		if (report.bakedabove > 0) {
 			sysLogPrintf(LOG_WARNING, "setup: %d of %d baked boxes reach above the stage's room boxes; raise the terrain's room_above",

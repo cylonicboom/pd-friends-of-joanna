@@ -69,6 +69,16 @@ struct terrainbake {
 	s32 shape;     // the lowest-numbered box of the fused shape this is part of
 };
 
+// A shape baked in as triangles: tiles like the ground's own, already made.
+struct terrainmound {
+	u8 *tiles;     // numtiles of TERRAIN_TILESIZE
+	s32 numtiles;
+	s32 cx0;       // the rooms it reaches into
+	s32 cx1;
+	s32 cz0;
+	s32 cz1;
+};
+
 #define TERRAIN_FUSEMARGIN 1.0f // how far inside another box counts as inside it
 #define TERRAIN_MAXFUSED   24   // other boxes looked at for one side
 
@@ -94,6 +104,10 @@ struct terrain {
 	s32 numbakes;
 	s32 maxbakes;
 	s32 bakesabove; // how many reach above ymax
+	struct terrainmound *mounds;
+	s32 nummounds;
+	s32 maxmounds;
+	s32 nummoundtiles;
 	bool shapesmade;
 	s32 numshapes;  // of more than one box
 	s32 numfused;
@@ -146,6 +160,14 @@ static void terrainFree(void)
 
 	if (g_Terrain.bakes) {
 		sysMemFree(g_Terrain.bakes);
+	}
+
+	if (g_Terrain.mounds) {
+		for (i = 0; i < g_Terrain.nummounds; i++) {
+			sysMemFree(g_Terrain.mounds[i].tiles);
+		}
+
+		sysMemFree(g_Terrain.mounds);
 	}
 
 	if (g_Terrain.heights) {
@@ -296,6 +318,8 @@ void terrainGetReport(struct terrainreport *report)
 	report->bakedshapes = g_Terrain.numshapes;
 	report->bakedfused = g_Terrain.numfused;
 	report->bakedbiggest = g_Terrain.biggestshape;
+	report->bakedmounds = g_Terrain.nummounds;
+	report->bakedmoundtiles = g_Terrain.nummoundtiles;
 	tilesRenderGetStats(&report->meshes, &report->meshbytes);
 
 	if (g_Rooms) {
@@ -660,8 +684,20 @@ static bool terrainBakeIsInRoom(struct terrainbake *bake, s32 cx, s32 cz)
 	return cx >= bake->cx0 && cx <= bake->cx1 && cz >= bake->cz0 && cz <= bake->cz1;
 }
 
+/** Whether one of a mound's tiles reaches into a room. */
+static bool terrainMoundTileIsInRoom(struct geotilef *tile, s32 cx, s32 cz)
+{
+	f32 half = g_Terrain.width / 2.0f;
+	f32 x0 = -half + cx * g_Terrain.chunk;
+	f32 z0 = -half + cz * g_Terrain.chunk;
+
+	return tile->vertices[tile->xmax].x >= x0 && tile->vertices[tile->xmin].x <= x0 + g_Terrain.chunk
+		&& tile->vertices[tile->zmax].z >= z0 && tile->vertices[tile->zmin].z <= z0 + g_Terrain.chunk;
+}
+
 static u8 *terrainMakeRoomTiles(s32 room)
 {
+	s32 m;
 	s32 per = g_Terrain.per;
 	s32 cx = (room - 1) % g_Terrain.nc;
 	s32 cz = (room - 1) / g_Terrain.nc;
@@ -675,6 +711,18 @@ static u8 *terrainMakeRoomTiles(s32 room)
 	for (i = 0; i < g_Terrain.numbakes; i++) {
 		if (terrainBakeIsInRoom(&g_Terrain.bakes[i], cx, cz)) {
 			size += TERRAIN_BAKESIZE;
+		}
+	}
+
+	for (m = 0; m < g_Terrain.nummounds; m++) {
+		struct terrainmound *mound = &g_Terrain.mounds[m];
+
+		if (cx >= mound->cx0 && cx <= mound->cx1 && cz >= mound->cz0 && cz <= mound->cz1) {
+			for (i = 0; i < mound->numtiles; i++) {
+				if (terrainMoundTileIsInRoom((struct geotilef *) (mound->tiles + i * TERRAIN_TILESIZE), cx, cz)) {
+					size += TERRAIN_TILESIZE;
+				}
+			}
 		}
 	}
 
@@ -713,11 +761,149 @@ static u8 *terrainMakeRoomTiles(s32 room)
 		}
 	}
 
+	// mounds last, so the boxes stay where terrainGetBakeOfGeo counts them
+	for (m = 0; m < g_Terrain.nummounds; m++) {
+		struct terrainmound *mound = &g_Terrain.mounds[m];
+
+		if (cx >= mound->cx0 && cx <= mound->cx1 && cz >= mound->cz0 && cz <= mound->cz1) {
+			for (i = 0; i < mound->numtiles; i++) {
+				u8 *tile = mound->tiles + i * TERRAIN_TILESIZE;
+
+				if (terrainMoundTileIsInRoom((struct geotilef *) tile, cx, cz)) {
+					memcpy(ptr, tile, TERRAIN_TILESIZE);
+					ptr += TERRAIN_TILESIZE;
+				}
+			}
+		}
+	}
+
 	g_Terrain.roomsizes[room] = size;
 	g_Terrain.tilebytes += size;
 	g_Terrain.roomsmade++;
 
 	return tiles;
+}
+
+/** Rooms made before something was baked into them are made again when asked for. */
+static void terrainForgetRooms(s32 cx0, s32 cx1, s32 cz0, s32 cz1)
+{
+	s32 cx;
+	s32 cz;
+
+	for (cz = cz0; cz <= cz1; cz++) {
+		for (cx = cx0; cx <= cx1; cx++) {
+			s32 room = 1 + cz * g_Terrain.nc + cx;
+
+			if (g_Terrain.roomtiles[room]) {
+				sysMemFree(g_Terrain.roomtiles[room]);
+				g_Terrain.roomtiles[room] = NULL;
+				g_Terrain.tilebytes -= g_Terrain.roomsizes[room];
+				g_Terrain.roomsizes[room] = 0;
+				g_Terrain.roomsmade--;
+			}
+		}
+	}
+
+	tilesRenderInvalidate();
+}
+
+bool terrainBakeTriangles(const struct coord *points, s32 numtris)
+{
+	struct terrainmound *mound;
+	f32 half = g_Terrain.width / 2.0f;
+	f32 xmin;
+	f32 xmax;
+	f32 zmin;
+	f32 zmax;
+	u8 *tiles;
+	s32 made = 0;
+	s32 i;
+	s32 k;
+
+	if (!g_Terrain.active || numtris <= 0) {
+		return false;
+	}
+
+	if (g_Terrain.nummounds >= g_Terrain.maxmounds) {
+		s32 max = g_Terrain.maxmounds ? g_Terrain.maxmounds * 2 : 64;
+		struct terrainmound *mounds = sysMemRealloc(g_Terrain.mounds, sizeof(struct terrainmound) * max);
+
+		if (!mounds) {
+			return false;
+		}
+
+		g_Terrain.mounds = mounds;
+		g_Terrain.maxmounds = max;
+	}
+
+	tiles = sysMemZeroAlloc(numtris * TERRAIN_TILESIZE);
+
+	if (!tiles) {
+		return false;
+	}
+
+	xmin = xmax = points[0].x;
+	zmin = zmax = points[0].z;
+
+	for (i = 0; i < numtris; i++) {
+		s32 v[3][3];
+		f64 area = 0;
+
+		for (k = 0; k < 3; k++) {
+			const struct coord *p = &points[i * 3 + k];
+
+			v[k][0] = (s32) floorf(p->x + 0.5f);
+			v[k][1] = (s32) floorf(p->y + 0.5f);
+			v[k][2] = (s32) floorf(p->z + 0.5f);
+
+			if (p->x < xmin) xmin = p->x;
+			if (p->x > xmax) xmax = p->x;
+			if (p->z < zmin) zmin = p->z;
+			if (p->z > zmax) zmax = p->z;
+		}
+
+		// rounding can flatten a sliver to a line, which is no tile at all
+		{
+			f64 e[3] = { v[1][0] - v[0][0], v[1][1] - v[0][1], v[1][2] - v[0][2] };
+			f64 f[3] = { v[2][0] - v[0][0], v[2][1] - v[0][1], v[2][2] - v[0][2] };
+			f64 n0 = e[1] * f[2] - e[2] * f[1];
+			f64 n1 = e[2] * f[0] - e[0] * f[2];
+			f64 n2 = e[0] * f[1] - e[1] * f[0];
+
+			area = n0 * n0 + n1 * n1 + n2 * n2;
+		}
+
+		if (area < 1.0) {
+			continue;
+		}
+
+		terrainPutTri((struct geotilef *) (tiles + made * TERRAIN_TILESIZE), v);
+		made++;
+	}
+
+	if (made == 0 || xmax < -half || xmin > half || zmax < -half || zmin > half) {
+		sysMemFree(tiles);
+		return false;
+	}
+
+	mound = &g_Terrain.mounds[g_Terrain.nummounds++];
+	mound->tiles = tiles;
+	mound->numtiles = made;
+	mound->cx0 = (s32) floorf((xmin + half) / g_Terrain.chunk);
+	mound->cx1 = (s32) floorf((xmax + half) / g_Terrain.chunk);
+	mound->cz0 = (s32) floorf((zmin + half) / g_Terrain.chunk);
+	mound->cz1 = (s32) floorf((zmax + half) / g_Terrain.chunk);
+
+	if (mound->cx0 < 0) mound->cx0 = 0;
+	if (mound->cz0 < 0) mound->cz0 = 0;
+	if (mound->cx1 > g_Terrain.nc - 1) mound->cx1 = g_Terrain.nc - 1;
+	if (mound->cz1 > g_Terrain.nc - 1) mound->cz1 = g_Terrain.nc - 1;
+
+	g_Terrain.nummoundtiles += made;
+
+	terrainForgetRooms(mound->cx0, mound->cx1, mound->cz0, mound->cz1);
+
+	return true;
 }
 
 bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
@@ -728,8 +914,6 @@ bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
 	f32 xmax = xz[0][0];
 	f32 zmin = xz[0][1];
 	f32 zmax = xz[0][1];
-	s32 cx;
-	s32 cz;
 	s32 k;
 
 	if (!g_Terrain.active || ymax <= ymin) {
@@ -785,22 +969,7 @@ bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax)
 		g_Terrain.bakesabove++;
 	}
 
-	// rooms it stands in that were made without it are made again when asked for
-	for (cz = bake->cz0; cz <= bake->cz1; cz++) {
-		for (cx = bake->cx0; cx <= bake->cx1; cx++) {
-			s32 room = 1 + cz * g_Terrain.nc + cx;
-
-			if (g_Terrain.roomtiles[room]) {
-				sysMemFree(g_Terrain.roomtiles[room]);
-				g_Terrain.roomtiles[room] = NULL;
-				g_Terrain.tilebytes -= g_Terrain.roomsizes[room];
-				g_Terrain.roomsizes[room] = 0;
-				g_Terrain.roomsmade--;
-			}
-		}
-	}
-
-	tilesRenderInvalidate();
+	terrainForgetRooms(bake->cx0, bake->cx1, bake->cz0, bake->cz1);
 
 	return true;
 }

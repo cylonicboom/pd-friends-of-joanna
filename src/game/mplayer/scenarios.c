@@ -878,6 +878,7 @@ void scenarioReset(void)
 				cmd += 8;
 				break;
 			case INTROCMD_PADOBJECTSBAKED:
+			case INTROCMD_PADOBJECTSBAKEDSHAPE:
 				cmd += 1;
 				break;
 			case INTROCMD_PADOBJECTSSHARE:

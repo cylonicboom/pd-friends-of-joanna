@@ -42,6 +42,12 @@ void terrainGetRoomTiles(s32 room, u8 **start, u8 **end);
 bool terrainBakeBox(const f32 xz[4][2], f32 ymin, f32 ymax);
 s32 terrainGetNumBaked(void);
 
+// Bake a shape made of triangles into the terrain: each becomes a collision
+// tile like the ground's own, floor or wall by how steep it is, in the
+// geometry of every room it reaches into. points holds three corners a
+// triangle. Same conditions as terrainBakeBox: for stage setup.
+bool terrainBakeTriangles(const struct coord *points, s32 numtris);
+
 // Baked boxes that stand in each other fuse: the shape is exactly the ground
 // and height they cover between them. Collision needs nothing for that, as
 // overlapping blocks are already one solid. These are for drawing the shape
@@ -84,6 +90,8 @@ struct terrainreport {
 	s32 bakedshapes;     // fused shapes of more than one box
 	s32 bakedfused;      // boxes that are part of one
 	s32 bakedbiggest;    // boxes in the biggest
+	s32 bakedmounds;     // shapes baked as triangles
+	s32 bakedmoundtiles; // tiles in them
 	s32 meshes;          // rooms whose tile view mesh has been built
 	u32 meshbytes;
 	s32 roomsonscreen;   // this frame
