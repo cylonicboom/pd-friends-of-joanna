@@ -19,6 +19,12 @@
 #define AILIST_INIT_ALLY     0x0406
 #define AILIST_INIT_ALLY_PLAIN 0x0407
 #define AILIST_INIT_ENEMY    0x0408
+#define AILIST_HEAL_PLAYERS  0x1000
+
+// How often the players are given health, and how much: a quarter (of 256,
+// a player's full health in damage_chr_by_amount's units) every minute.
+#define HEAL_WAIT   3600
+#define HEAL_AMOUNT 64
 
 // How long a mother waits between one clone and the next: ten seconds.
 #define MOTHER_WAIT 600
@@ -253,6 +259,23 @@ u8 func0408_init_enemy[] = {
 	endlist
 };
 
+// A list numbered 0x1000 or over runs by itself from the start of the
+// stage. This one gives every player a quarter of their health each minute.
+u8 func1000_heal_players[] = {
+	label(0x03)
+	restart_timer
+
+	beginloop(0x04)
+		if_timer_gt(HEAL_WAIT, /*goto*/ 0x06)
+	endloop(0x04)
+
+	label(0x06)
+	damage_chr_by_amount(CHR_P1P2, HEAL_AMOUNT, 1)
+	goto_first(0x03)
+
+	endlist
+};
+
 struct path paths[] = {
 	{ NULL, 0, 0 },
 };
@@ -266,5 +289,6 @@ struct ailist ailists[] = {
 	{ func0406_init_ally,       AILIST_INIT_ALLY },
 	{ func0407_init_ally_plain, AILIST_INIT_ALLY_PLAIN },
 	{ func0408_init_enemy,      AILIST_INIT_ENEMY },
+	{ func1000_heal_players,    AILIST_HEAL_PLAYERS },
 	{ NULL, 0 },
 };
