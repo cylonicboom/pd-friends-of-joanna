@@ -75,8 +75,9 @@ char g_NetConClientAllow[128] = "order";
 // holds lobby rights - stage, difficulty, roles, options, kick). The default
 // is the verbs that exist for those today; options has none yet. start is
 // not in it: the ready-up starts a mission, and skipping it is a host's call.
-// Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut.
-char g_NetConCaptainAllow[128] = "stage,diff,roles";
+// Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut,
+// and a captain's kick keeps its own floor (netConCaptainKickRefusal).
+char g_NetConCaptainAllow[128] = "stage,diff,roles,kick";
 
 // the verb table: name, who may run it, help text. CONV_PLAYER verbs are any
 // origin's; CONV_FLOOR verbs are root's whatever an allow-list says; the
@@ -332,20 +333,51 @@ static void netConRolesString(char *out, s32 outlen)
 	out[n] = '\0';
 }
 
-static struct netclient *netConFindClient(const char *arg)
+// does an <id|name> argument name this client?
+static s32 netConClientIs(const struct netclient *cl, const char *arg)
 {
 	char *end;
 	const long id = strtol(arg, &end, 10);
 	const s32 byid = (*arg && *end == '\0');
 
+	return byid ? (cl->id == (u32)id) : (strcasecmp(cl->settings.name, arg) == 0);
+}
+
+static struct netclient *netConFindClient(const char *arg)
+{
 	for (s32 i = 1; i < NET_MAX_CLIENTS; i++) {
 		struct netclient *cl = &g_NetClients[i];
 		if (cl->state < CLSTATE_CONNECTING || cl == g_NetLocalClient) {
 			continue;
 		}
-		if (byid ? (cl->id == (u32)id) : (strcasecmp(cl->settings.name, arg) == 0)) {
+		if (netConClientIs(cl, arg)) {
 			return cl;
 		}
+	}
+	return NULL;
+}
+
+/**
+ * Why this captain may not kick this client now, or NULL when they may
+ * (c-net-captain #526). The floor under a captain's kick, whatever
+ * Captain.Allow says: lobby only in v1, never the server's own seat (the
+ * host, the operator's), never a standing captain - which covers the captain
+ * themselves, and is why several captains cannot kick each other. Root's
+ * kick does not come through here.
+ */
+const char *netConCaptainKickRefusal(const struct netclient *by, const struct netclient *target, s32 inhub)
+{
+	if (!by || !target) {
+		return "nobody to kick";
+	}
+	if (!inhub) {
+		return "a captain kicks in the lobby, not during a mission";
+	}
+	if (target == g_NetLocalClient || target == &g_NetClients[0]) {
+		return "the host's seat is not a captain's to kick";
+	}
+	if (netCaptainIsStanding(target)) {
+		return target == by ? "a captain does not kick themselves" : "a standing captain is not another's to kick";
 	}
 	return NULL;
 }
@@ -808,12 +840,12 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 	}
 
 	// a client's line that only Captain.Allow let through is a captain action
-	// and owes the diary a line (c-net-captain #526). stage, roles and diff
-	// write theirs where it is known what came of it; anything else the
+	// and owes the diary a line (c-net-captain #526). stage, roles, diff and
+	// kick write theirs where it is known what came of it; anything else the
 	// operator opened is logged as it was typed.
 	if (captain && !(fwd->flags & CONV_PLAYER) && !netConListHas(g_NetConClientAllow, cmd)) {
 		s_conCaptain = captain;
-		if (strcmp(cmd, "stage") != 0 && strcmp(cmd, "roles") != 0 && strcmp(cmd, "diff") != 0) {
+		if (strcmp(cmd, "stage") != 0 && strcmp(cmd, "roles") != 0 && strcmp(cmd, "diff") != 0 && strcmp(cmd, "kick") != 0) {
 			netConCaptainDiary(cmd, "%s", arg);
 		}
 	}
@@ -865,9 +897,19 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 			return r;
 		}
 		struct netclient *cl = *arg ? netConFindClient(arg) : NULL;
+		if (s_conCaptain && !cl && *arg && netConClientIs(g_NetLocalClient, arg)) {
+			// root's kick never finds the host; a captain's is told no out loud
+			cl = g_NetLocalClient;
+		}
+		const char *no = (s_conCaptain && cl) ? netConCaptainKickRefusal(s_conCaptain, cl, netConInHub()) : NULL;
 		if (!cl) {
 			netConPrintf("kick: no client %s (players lists them)", *arg ? arg : "named");
+		} else if (no) {
+			from->ok = 0;
+			netConCaptainDiary("kick", "refused target=%u %s - %s", cl->id, cl->settings.name, no);
+			netConPrintf("kick: %s", no);
 		} else {
+			netConCaptainDiary("kick", "target=%u %s", cl->id, cl->settings.name);
 			netConPrintf("kicking #%u %s", cl->id, cl->settings.name);
 			netServerKick(cl, DISCONNECT_KICKED);
 		}
