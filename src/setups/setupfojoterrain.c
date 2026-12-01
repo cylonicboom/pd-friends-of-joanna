@@ -58,8 +58,9 @@
 	chr(SPAWNFLAG_INVINCIBLE, chrnum, pad, body, HEAD_RANDOM, ailist, -1, -1, 1000, 100, 0, 0, TEAM_NONCOMBAT, SQUADRON_00, -1, 0, 0, 0, 0, 0)
 
 // A mother stays hidden and makes a clone where she stands every ten
-// seconds for as long as the stage runs. When there is no chr slot free
-// the clone is not made, and she tries again ten seconds on.
+// seconds for as long as the stage runs. When the stage's maxlivechrs
+// (modconfig) is reached, or there is no chr slot free, the clone is not
+// made, and she tries again ten seconds on.
 #define mother_begin \
 	set_self_chrflag(CHRCFLAG_HIDDEN) \
 	set_self_chrflag(CHRCFLAG_NEVERSLEEP) \

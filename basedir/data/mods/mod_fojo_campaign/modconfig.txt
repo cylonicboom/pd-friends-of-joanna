@@ -37,6 +37,9 @@ stage "fojo-test-area" {
     unleashfurniture 1
     # no text of its own yet; LUE is what the stage had before
     langbank LUE
+    # no more characters are made while 200 are alive (players, the hidden
+    # mothers and the dead are not counted; the editor's spawns are exempt)
+    maxlivechrs 200
     # four times a solo stage's display list and vertex room: this map can
     # have a hundred characters and a few hundred rooms of terrain in view
     allocation "-ml0 -me0 -mgfx440 -mgfxtra80 -mvtx400 -ma500"
