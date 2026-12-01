@@ -3324,7 +3324,9 @@
  * For reference, full health for a player is 8 damage units.
  *
  * If operation is 0, the chr is damaged.
- * If operation is 1, the chr is undamaged (ie. given health).
+ * If operation is 1, the chr is undamaged (ie. given health). On the PC port
+ * this reaches players too, which vanilla's did not: 64 is a quarter of a
+ * player's health, and CHR_P1P2 gives it to every player on the mission's side.
  * If operation is 2, the chr is damaged and poisoned.
  */
 #define damage_chr_by_amount(chr, amount, operation) \

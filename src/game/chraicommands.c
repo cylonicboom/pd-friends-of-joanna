@@ -8563,6 +8563,39 @@ bool aiDamageChrByAmount(void)
 		} else if (cmd[4] == 0) {
 			chrDamageByMisc(chr, (s32)cmd[3] * 0.03125f, &coord, NULL, NULL);
 		} else {
+#ifndef PLATFORM_N64
+			// A player takes no negative damage (chrDamage only acts on
+			// damage above zero), so in vanilla giving health to a player
+			// did nothing, and no vanilla list asks for it. Here it does:
+			// full health is 8 damage units. A hench id (CHR_P1P2, CHR_COOP)
+			// with more than one player gives it to every seat on the
+			// mission's side, once each.
+			const f32 health = (s32)cmd[3] * 0.03125f * 0.125f;
+			const s32 prevplayernum = g_Vars.currentplayernum;
+
+			if (isChrIdMpHumanHench(cmd[2]) || chr->prop->type == PROPTYPE_PLAYER) {
+				const s32 only = isChrIdMpHumanHench(cmd[2]) ? -1 : playermgrGetPlayerNumByProp(chr->prop);
+
+				for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+					struct player *player = g_Vars.players[i];
+
+					if (!player || player->isdead || (only >= 0 && i != only)
+							|| (only < 0 && g_Vars.antiplayers[i])) {
+						continue;
+					}
+
+					setCurrentPlayerNum(i);
+					playerDisplayHealth();
+					player->bondhealth += health;
+
+					if (player->bondhealth > 1.0f) {
+						player->bondhealth = 1.0f;
+					}
+				}
+
+				setCurrentPlayerNum(prevplayernum);
+			} else
+#endif
 			chrDamageByMisc(chr, (s32)cmd[3] * -0.03125f, &coord, NULL, NULL);
 		}
 	}
