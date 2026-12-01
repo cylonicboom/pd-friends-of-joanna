@@ -15,7 +15,7 @@ void varsReset(void)
 	s32 i;
 
 	g_Vars.props = mempAlloc(ALIGN64(g_Vars.maxprops * sizeof(struct prop)), MEMPOOL_STAGE);
-	g_Vars.onscreenprops = mempAlloc(ALIGN64(200 * sizeof(void *)), MEMPOOL_STAGE);
+	g_Vars.onscreenprops = mempAlloc(ALIGN64(MAX_ONSCREENPROPS * sizeof(void *)), MEMPOOL_STAGE);
 
 #ifndef PLATFORM_N64
 	// The stage pool reuses the same arena every load, so virgin (never

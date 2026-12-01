@@ -83,7 +83,7 @@ void propsSort(void)
 	f32 depth;
 	s32 i;
 	s32 j;
-	f32 depths[201];
+	f32 depths[MAX_ONSCREENPROPS + 1];
 
 	// Populate onscreenprops with the list of props
 	while (prop != g_Vars.pausedprops) {
@@ -118,7 +118,7 @@ void propsSort(void)
 #ifndef PLATFORM_N64
 			// Stop one short of the cap so the NULL terminator written below
 			// (onscreenprops[count]) stays in bounds.
-			if (count >= 200 - 1) {
+			if (count >= MAX_ONSCREENPROPS - 1) {
 				break;
 			}
 #endif
@@ -4244,6 +4244,17 @@ void roomGetProps(RoomNum *rooms, s16 *propnums, s32 len)
 
 						ptr++;
 					}
+
+#ifndef PLATFORM_N64
+					// Vanilla never looks at len, and every caller hands in
+					// a 256 entry array from its stack: more props than that
+					// in the rooms asked about wrote past the end of it. The
+					// ones that do not fit are left out, and one entry is
+					// kept for the end mark.
+					if (ptr == writeptr && writeptr - propnums >= len - 1) {
+						continue;
+					}
+#endif
 
 					if (ptr == writeptr) {
 						// Prop is not in the list, so insert it

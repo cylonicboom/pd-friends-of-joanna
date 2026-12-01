@@ -977,7 +977,7 @@ Gfx *bgRenderSceneInXray(Gfx *gdl)
 	RoomNum *room;
 	s16 i;
 	s32 j;
-	RoomNum roomnumsbyprop[200];
+	RoomNum roomnumsbyprop[MAX_ONSCREENPROPS];
 	struct prop *prop;
 	struct prop **ptr;
 	s32 k;
@@ -1073,7 +1073,7 @@ Gfx *bgRenderScene(Gfx *gdl)
 	s32 firstroomnum = -1;
 	s32 i;
 	s32 roomnum;
-	RoomNum roomnumsbyprop[200];
+	RoomNum roomnumsbyprop[MAX_ONSCREENPROPS];
 	struct prop **ptr;
 	struct drawslot *thing;
 	RoomNum *roomnumptr;

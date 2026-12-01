@@ -27,6 +27,13 @@
 #define MAX_AIBUDDIES          6
 #endif
 #define MAX_CHRSPERSQUADRON    16
+// How many props can be drawn in one frame (g_Vars.onscreenprops). The ones
+// past it are not drawn at all: chrs, dropped guns and crates alike.
+#ifdef PLATFORM_N64
+#define MAX_ONSCREENPROPS      200
+#else
+#define MAX_ONSCREENPROPS      1024
+#endif
 #define MAX_CHRSPERTEAM        32
 #define MAX_CHRWAYPOINTS       6
 #define MAX_EYESPYDARTS        8
