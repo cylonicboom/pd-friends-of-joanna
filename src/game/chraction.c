@@ -1373,6 +1373,10 @@ s32 g_NumBgChrs = 0;
 s16 *g_TeamList = NULL;
 s16 *g_SquadronList = NULL;
 
+// how many entries each has room for (stageAllocateBgChrs)
+s32 g_TeamListSize = (MAX_CHRSPERTEAM + 1) * MAX_TEAMS;
+s32 g_SquadronListSize = (MAX_CHRSPERSQUADRON + 1) * MAX_SQUADRONS;
+
 struct var80067e6c var80067e6c[] = {
 	{ ANIM_0028, 0 },
 	{ ANIM_RUNNING_TWOHANDGUN, 0 },
@@ -17735,7 +17739,8 @@ void rebuildTeams(void)
 		for (i = 0; i < numchrs; i++) {
 			chr = chrslotGet(i);
 
-			if (chr->chrnum >= 0 && (chr->team & teammasks[team])) {
+			// always leave room for this list's end mark
+			if (chr->chrnum >= 0 && (chr->team & teammasks[team]) && index < g_TeamListSize - 1) {
 				g_TeamList[index] = chr->chrnum;
 				index++;
 			}
@@ -17744,7 +17749,7 @@ void rebuildTeams(void)
 		g_TeamList[index] = -2;
 		index++;
 
-		if (index >= (MAX_CHRSPERTEAM + 1) * MAX_TEAMS) {
+		if (index >= g_TeamListSize) {
 			break;
 		}
 	}
@@ -17776,7 +17781,7 @@ void rebuildSquadrons(void)
 			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->chrnum >= 0 && chr->squadron == squadron) {
-				if (chr->prop == NULL || chr->prop->type != PROPTYPE_PLAYER) {
+				if ((chr->prop == NULL || chr->prop->type != PROPTYPE_PLAYER) && index < g_SquadronListSize - 1) {
 					g_SquadronList[index] = chr->chrnum;
 					index++;
 				}
@@ -17786,7 +17791,7 @@ void rebuildSquadrons(void)
 		g_SquadronList[index] = -2;
 		index++;
 
-		if (index >= (MAX_CHRSPERSQUADRON + 1) * MAX_SQUADRONS) {
+		if (index >= g_SquadronListSize) {
 			break;
 		}
 	}

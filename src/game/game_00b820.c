@@ -11,6 +11,10 @@
 #include "lib/rng.h"
 #include "data.h"
 #include "types.h"
+#include "game/chrslots.h"
+
+extern s32 g_TeamListSize;
+extern s32 g_SquadronListSize;
 #ifndef PLATFORM_N64
 #include "net/net.h"
 #endif
@@ -129,8 +133,32 @@ void stageAllocateBgChrs(void)
 		}
 	}
 
-	g_TeamList = mempAlloc((MAX_CHRSPERTEAM + 1) * MAX_TEAMS * sizeof(s16), MEMPOOL_STAGE);
-	g_SquadronList = mempAlloc((MAX_CHRSPERSQUADRON + 1) * MAX_SQUADRONS * sizeof(s16), MEMPOOL_STAGE);
+	g_TeamListSize = (MAX_CHRSPERTEAM + 1) * MAX_TEAMS;
+	g_SquadronListSize = (MAX_CHRSPERSQUADRON + 1) * MAX_SQUADRONS;
+
+#ifndef PLATFORM_N64
+	// Vanilla's sizes are 264 and 272 entries, for every team and squadron
+	// together, and the lists are filled with no check on the way. A stage
+	// that makes chrs as it runs goes past that, so there is room here for
+	// every chr slot: in each team's list, a chr can be in several, and once
+	// in the squadrons'. Plus the index at the front and each list's end mark.
+	{
+		const s32 numslots = chrsGetNumSlots();
+		const s32 teams = MAX_TEAMS * (numslots + 2);
+		const s32 squadrons = numslots + 2 * MAX_SQUADRONS;
+
+		if (teams > g_TeamListSize) {
+			g_TeamListSize = teams;
+		}
+
+		if (squadrons > g_SquadronListSize) {
+			g_SquadronListSize = squadrons;
+		}
+	}
+#endif
+
+	g_TeamList = mempAlloc(ALIGN16(g_TeamListSize * sizeof(s16)), MEMPOOL_STAGE);
+	g_SquadronList = mempAlloc(ALIGN16(g_SquadronListSize * sizeof(s16)), MEMPOOL_STAGE);
 }
 
 /**
