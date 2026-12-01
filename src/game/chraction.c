@@ -1373,6 +1373,40 @@ s32 g_NumBgChrs = 0;
 s16 *g_TeamList = NULL;
 s16 *g_SquadronList = NULL;
 
+// How many chrs on TEAM_ENEMY have been killed since the stage loaded
+// (propsReset zeroes it; chrBeginDeath counts). Knockouts are not kills.
+s32 g_NumEnemiesKilled = 0;
+
+/**
+ * The counts the fojOS combat readout shows: the allies and the enemies who
+ * are up and about, players and hidden chrs left out, and the enemies killed.
+ */
+void chrsGetCombatCounts(s32 *allies, s32 *enemies, s32 *killed)
+{
+	const s32 numslots = chrsGetNumSlots();
+
+	*allies = 0;
+	*enemies = 0;
+	*killed = g_NumEnemiesKilled;
+
+	for (s32 i = 0; i < numslots; i++) {
+		struct chrdata *chr = chrslotGet(i);
+
+		if (chr->chrnum < 0 || !chr->prop || !chr->model
+				|| chr->prop->type != PROPTYPE_CHR
+				|| (chr->chrflags & CHRCFLAG_HIDDEN)
+				|| chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD) {
+			continue;
+		}
+
+		if (chr->team & TEAM_ALLY) {
+			(*allies)++;
+		} else if (chr->team & TEAM_ENEMY) {
+			(*enemies)++;
+		}
+	}
+}
+
 // how many entries each has room for (stageAllocateBgChrs)
 s32 g_TeamListSize = (MAX_CHRSPERTEAM + 1) * MAX_TEAMS;
 s32 g_SquadronListSize = (MAX_CHRSPERSQUADRON + 1) * MAX_SQUADRONS;
@@ -3432,6 +3466,12 @@ void chrBeginDeath(struct chrdata *chr, struct coord *dir, f32 relangle, s32 hit
 	} else if (race == RACE_DRCAROLL) {
 		// empty
 	}
+
+#ifndef PLATFORM_N64
+	if (!knockout && (chr->team & TEAM_ENEMY) && chr->prop && chr->prop->type == PROPTYPE_CHR) {
+		g_NumEnemiesKilled++;
+	}
+#endif
 
 	// Handle multiplayer stats and kill count
 	if (g_Vars.mplayerisrunning) {

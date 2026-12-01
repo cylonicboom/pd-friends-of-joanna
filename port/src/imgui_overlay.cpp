@@ -4174,6 +4174,21 @@ void fojosRegisterAfterRender(void (*run)(void))
 	g_ImGuiOverlayAfterRender[g_ImGuiOverlayAfterRenderCount++] = run;
 }
 
+static void (*g_ImGuiOverlayDraws[FOJOS_MAX_AFTER_RENDER])(void);
+static s32 g_ImGuiOverlayDrawCount = 0;
+
+void fojosRegisterOverlayDraw(void (*draw)(void))
+{
+	if (!draw) {
+		return;
+	}
+	if (g_ImGuiOverlayDrawCount >= FOJOS_MAX_AFTER_RENDER) {
+		sysLogPrintf(LOG_ERROR, "IMGUI: no room for another overlay draw (%d registered)", g_ImGuiOverlayDrawCount);
+		return;
+	}
+	g_ImGuiOverlayDraws[g_ImGuiOverlayDrawCount++] = draw;
+}
+
 // The shell's own rows, then everyone else's. Rows sort by their order field,
 // so the sequence here is only for reading.
 static void imguiOverlayRegisterBuiltins(void)
@@ -4568,6 +4583,10 @@ void imguiOverlayRender(void)
 			const float off = i == 0 ? 14.0f : 8.0f;
 			fg->AddText(ImVec2(p.x + off, p.y - off), IM_COL32(255, 255, 255, 255), label);
 		}
+	}
+
+	for (s32 i = 0; i < g_ImGuiOverlayDrawCount; ++i) {
+		g_ImGuiOverlayDraws[i]();
 	}
 
 	ImGui::Render();

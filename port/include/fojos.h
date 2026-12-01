@@ -67,6 +67,10 @@ s32 fojosRegisterCommand(const struct fojosCommand *command);
 // work a panel asked for that must not happen half way through a frame.
 void fojosRegisterAfterRender(void (*run)(void));
 
+// Run once a frame just before the overlay renders, whether or not the
+// panels are up: for readouts drawn over the game on ImGui's foreground list.
+void fojosRegisterOverlayDraw(void (*draw)(void));
+
 // ---- hooks -----------------------------------------------------------------
 // The shell's own panels, lists and events have places where a layer above
 // can add to them. Same rule as the tables: register before the first frame.

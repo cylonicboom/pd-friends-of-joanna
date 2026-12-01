@@ -2682,8 +2682,79 @@ static const struct fojosCommand g_FojosFojoCommands[] = {
 	{ 390, "Perfect Dark Source crosshairs", imguiOverlayCmdSourceCrosshair },
 };
 
+// ---- combat counts -----------------------------------------------------
+// Allies up, enemies up and enemies killed, in the top left of each player's
+// view. Drawn with ImGui's font so the size is ours to set; the size is in
+// pixels for a view as tall as the window, and a split view's shrinks with it.
+extern "C" void chrsGetCombatCounts(s32 *allies, s32 *enemies, s32 *killed);
+
+static bool g_FojosFojoCombatCounts = true;
+static float g_FojosFojoCombatCountsSize = 22.0f;
+
+static void fojosFojoDrawCombatCounts(void)
+{
+	if (!g_FojosFojoCombatCounts || g_Vars.stagenum >= STAGE_TITLE || g_Vars.normmplayerisrunning
+			|| !g_Vars.currentplayer || PLAYERCOUNT() < 1) {
+		return;
+	}
+
+	s32 allies = 0;
+	s32 enemies = 0;
+	s32 killed = 0;
+	chrsGetCombatCounts(&allies, &enemies, &killed);
+
+	const f32 sw = viGetWidth() > 0 ? (f32)viGetWidth() : 1.0f;
+	const f32 sh = viGetHeight() > 0 ? (f32)viGetHeight() : 1.0f;
+	const ImVec2 disp = ImGui::GetIO().DisplaySize;
+	ImDrawList *fg = ImGui::GetForegroundDrawList();
+	ImFont *font = ImGui::GetFont();
+
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		const struct player *player = g_Vars.players[i];
+
+		if (!player || player->viewwidth <= 0 || player->viewheight <= 0) {
+			continue;
+		}
+
+		// the view in window pixels, the way imguiOverlayProjectToWindow scales
+		const float x0 = player->viewleft * disp.x / sw;
+		const float y0 = player->viewtop * disp.y / sh;
+		const float vh = player->viewheight * disp.y / sh;
+		const float size = g_FojosFojoCombatCountsSize * (vh / disp.y < 0.25f ? 0.25f : vh / disp.y);
+		const float pad = size * 0.6f;
+		const struct { const char *label; s32 value; ImU32 col; } rows[] = {
+			{ "Allies",  allies,  IM_COL32(126, 224, 230, 255) },
+			{ "Enemies", enemies, IM_COL32(255, 150, 130, 255) },
+			{ "Killed",  killed,  IM_COL32(255, 255, 255, 255) },
+		};
+
+		for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
+			char text[32];
+			const ImVec2 pos(x0 + pad, y0 + pad + r * size * 1.15f);
+
+			snprintf(text, sizeof(text), "%s %d", rows[r].label, rows[r].value);
+			// a dark copy underneath, so it reads against sky and ground alike
+			fg->AddText(font, size, ImVec2(pos.x + 1.5f, pos.y + 1.5f), IM_COL32(0, 0, 0, 200), text);
+			fg->AddText(font, size, pos, rows[r].col, text);
+		}
+	}
+}
+
 static void fojosFojoRuntimeEditor(void)
 {
+	if (ImGui::Checkbox("Combat counts", &g_FojosFojoCombatCounts)) {
+		ImGui::MarkIniSettingsDirty();
+	}
+	if (ImGui::IsItemHovered()) {
+		ImGui::SetTooltip("Allies up, enemies up and enemies killed, in the top left of each\n"
+				"player's view. Not shown in the Combat Simulator.");
+	}
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::SliderFloat("size##combatcounts", &g_FojosFojoCombatCountsSize, 10.0f, 64.0f, "%.0f px")) {
+		ImGui::MarkIniSettingsDirty();
+	}
+
 	bool source = g_EditSpawnSourceCrosshair != 0;
 	if (ImGui::Checkbox("Perfect Dark Source crosshairs", &source)) {
 		editspawnSetSourceCrosshair(source ? 1 : 0);
@@ -2743,6 +2814,10 @@ static void fojosFojoSettingsReadLine(const char *line)
 		}
 	}
 	if (sscanf(line, "RulerAuto=%d", &mode) == 1) g_BodyShapeRulerAuto = mode != 0;
+	if (sscanf(line, "CombatCounts=%d", &mode) == 1) g_FojosFojoCombatCounts = mode != 0;
+	if (sscanf(line, "CombatCountsSize=%f", &fvalue) == 1 && fvalue >= 10.0f && fvalue <= 64.0f) {
+		g_FojosFojoCombatCountsSize = fvalue;
+	}
 }
 
 static void fojosFojoSettingsWriteAll(struct ImGuiTextBuffer *out)
@@ -2751,6 +2826,8 @@ static void fojosFojoSettingsWriteAll(struct ImGuiTextBuffer *out)
 	out->appendf("ShowTilesAllRooms=%d\n", g_TilesRenderAllRooms);
 	out->appendf("LoreScale=%.5f\n", g_ImGuiPropLoreScale);
 	out->appendf("RulerAuto=%d\n", g_BodyShapeRulerAuto ? 1 : 0);
+	out->appendf("CombatCounts=%d\n", g_FojosFojoCombatCounts ? 1 : 0);
+	out->appendf("CombatCountsSize=%.0f\n", g_FojosFojoCombatCountsSize);
 }
 
 // TODO(catherine): label is a placeholder.
@@ -2811,6 +2888,7 @@ void fojosFojoRegister(void)
 	for (size_t i = 0; i < sizeof(g_FojosFojoCommands) / sizeof(g_FojosFojoCommands[0]); ++i) {
 		fojosRegisterCommand(&g_FojosFojoCommands[i]);
 	}
+	fojosRegisterOverlayDraw(fojosFojoDrawCombatCounts);
 	fojosRegisterAfterRender(imguiOverlayRunSpawnRequest);
 	fojosRegisterAfterRender(imguiProfilesRunRequests);
 }

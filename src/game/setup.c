@@ -9,6 +9,7 @@
 #include "game/playerreset.h"
 #include "game/botmgr.h"
 #include "game/chr.h"
+#include "game/chraction.h"
 #include "game/chrmgr.h"
 #include "game/body.h"
 #include "game/prop.h"
@@ -191,6 +192,8 @@ void propsReset(void)
 
 	g_MaxWeaponSlots = 50;
 #ifndef PLATFORM_N64
+	g_NumEnemiesKilled = 0;
+
 	// A gun in a chr's hand holds its slot for as long as she lives, so 50
 	// arms 50 chrs, or 25 with a gun in each hand. Where the stage has room
 	// for chrs to be made as it runs (editspawnReserve, which is none in

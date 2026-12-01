@@ -346,6 +346,8 @@ s32 chrGetDistanceLostToTargetInLastSecond(struct chrdata *chr);
 bool chrIsTargetNearlyInSight(struct chrdata *chr, u32 distance);
 bool chrIsNearlyInTargetsSight(struct chrdata *chr, u32 distance);
 s16 *teamGetChrIds(s32 team_id);
+void chrsGetCombatCounts(s32 *allies, s32 *enemies, s32 *killed);
+extern s32 g_NumEnemiesKilled;
 s16 *squadronGetChrIds(s32 squadron_id);
 void audioMarkAsRecentlyPlayed(s16 audioid);
 bool audioWasNotPlayedRecently(s16 audioid);
