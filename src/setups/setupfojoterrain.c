@@ -177,12 +177,70 @@ u8 func0407_init_ally_plain[] = {
 };
 
 // An enemy is made alert, with a player for his target, and goes after them.
+//
+// The more allies there are alive, the harder the enemies made from then on:
+//   more than 4 allies:  one in four carries a K7 Avenger
+//   more than 8:         and one in four has a shield; all of them shoot
+//                        straighter, react faster and take more to put down
+//   more than 12:        and one in eight carries a DY357-LX
+//   more than 16:        and one in eight carries a rocket launcher
+// The rest carry a CMP150. One roll decides which he is.
 u8 func0408_init_enemy[] = {
 	set_chr_team(CHR_SELF, TEAM_ENEMY)
 	set_squadron(SQUADRON_02)
 	set_self_flag_bankx(CHRFLAG0_SKIPSAFETYCHECKS, BANK_0)
 	set_self_flag_bankx(CHRFLAG0_AIVSAI, BANK_0)
+	call_rng
+
+	if_num_chrs_in_squadron_gt(16, SQUADRON_01, /*goto*/ 0x20)
+	goto_next(0x21)
+	label(0x20)
+	if_rand_lt(32, /*goto*/ 0x30)
+
+	label(0x21)
+	if_num_chrs_in_squadron_gt(12, SQUADRON_01, /*goto*/ 0x22)
+	goto_next(0x23)
+	label(0x22)
+	if_rand_lt(32, /*goto*/ 0x23)
+	if_rand_lt(64, /*goto*/ 0x31)
+
+	label(0x23)
+	if_num_chrs_in_squadron_gt(8, SQUADRON_01, /*goto*/ 0x24)
+	goto_next(0x25)
+	label(0x24)
+	set_accuracy(40)
+	set_reaction_speed(100)
+	set_chr_maxdamage(CHR_SELF, 80)
+	if_rand_lt(64, /*goto*/ 0x25)
+	if_rand_lt(128, /*goto*/ 0x32)
+
+	label(0x25)
+	if_num_chrs_in_squadron_gt(4, SQUADRON_01, /*goto*/ 0x26)
+	goto_next(0x34)
+	label(0x26)
+	if_rand_lt(128, /*goto*/ 0x34)
+	if_rand_lt(192, /*goto*/ 0x33)
+	goto_next(0x34)
+
+	label(0x30)
+	try_equip_weapon(MODEL_CHRDYROCKET, WEAPON_ROCKETLAUNCHER, 0x00000000, /*goto*/ 0x08)
+	goto_next(0x08)
+
+	label(0x31)
+	try_equip_weapon(MODEL_CHRDY357TRENT, WEAPON_DY357LX, 0x00000000, /*goto*/ 0x08)
+	goto_next(0x08)
+
+	label(0x32)
+	set_shield(100)
+	goto_next(0x34)
+
+	label(0x33)
+	try_equip_weapon(MODEL_CHRAVENGER, WEAPON_K7AVENGER, 0x00000000, /*goto*/ 0x08)
+	goto_next(0x08)
+
+	label(0x34)
 	try_equip_weapon(MODEL_CHRCMP150, WEAPON_CMP150, 0x00000000, /*goto*/ 0x08)
+
 	label(0x08)
 	rebuild_teams
 	rebuild_squadrons
