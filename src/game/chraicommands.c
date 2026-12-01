@@ -28,6 +28,7 @@
 #include "game/weather.h"
 #include "game/bg.h"
 #include "game/stagetable.h"
+#include "game/fojofriends.h"
 #include "mod.h"
 #include "fs.h"
 #include "game/env.h"
@@ -10553,6 +10554,34 @@ bool aiSetCoopPlayerNum(void)
 	}
 
 	g_Vars.aioffset += 3;
+
+	return false;
+}
+
+/**
+ * @cmd 01e5
+ */
+bool aiTrySpawnOperativeAtChr(void)
+{
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	u32 spawnflags = (cmd[7] << 16) | (cmd[8] << 8) | cmd[9] | (cmd[6] << 24);
+	u16 ailistid = cmd[5] | (cmd[4] << 8);
+	u8 *ailist = ailistFindById(ailistid);
+	s32 bodynum = BODY_DARK_COMBAT;
+	s32 headnum = -1;
+	struct prop *prop = NULL;
+
+	if (fojoFriendIdentity(cmd[2], &bodynum, &headnum)) {
+		prop = chrSpawnAtChr(g_Vars.chrdata, bodynum, headnum, cmd[3], ailist, spawnflags);
+	}
+
+	if (prop && prop->chr) {
+		fojoFriendArm(cmd[2], prop->chr);
+		prop->chr->buddyoperative = cmd[2] + 1;
+		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[10]);
+	} else {
+		g_Vars.aioffset += 11;
+	}
 
 	return false;
 }

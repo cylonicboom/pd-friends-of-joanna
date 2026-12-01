@@ -1472,6 +1472,10 @@ struct chrdata {
   // list stands still; the global pause (chraiSetPaused) does the same
   // for everyone. Set only from the debugger's inspector.
   /*ext*/ u8 aipaused;
+  // A chr that try_spawn_operative_at_chr made: the operative's place in the
+  // roster plus one, or 0 for everyone else. The orders screen reaches these
+  // the way it reaches the Perfect Buddies.
+  /*ext*/ u8 buddyoperative;
   // The animation number of the one shot the third person body is part way
   // through - a punch, a roll, a flinch, a throw - or 0 for none.
   // playerChooseThirdPersonAnimation() leaves the body alone while this is

@@ -22,7 +22,7 @@ source so it cannot drift. Two ways to use a command from Lua:
 
 See [`luascripting.md`](luascripting.md) for the `ctx`/`pd` API and
 [`ailists.md`](ailists.md) for the action-block model (IDs, labels,
-yielding). **446 commands** documented below.
+yielding). **447 commands** documented below.
 
 > **Control flow in Lua overrides.** Commands with a `label` operand
 > (`goto_*`, `if_*`, `try_*`) jump *within the original bytecode*. In a
@@ -479,6 +479,7 @@ yielding). **446 commands** documented below.
 | `0x01E2` | `set_if_chr_hidden_else_mask(mask)` | `aiSetHiddenElseMask` | `01 E2`(opcode) + `mask`(u8) | 3 | Set the current chr's hiddenelsemask, read by if_chr_activated_object (fojo, PC port only; added for the Attack Ship elevators). |
 | `0x01E3` | `if_playernum_is_coop(playernum, label)` | `aiIfPlayerNumIsCoop` | `01 E3`(opcode) + `playernum`(u8) + `label`(u8) | 4 | Follow the label if g_Vars.coopplayers[playernum] is set (fojo, PC port only). |
 | `0x01E4` | `set_coop_playernum(playernum)` | `aiSetCoopPlayerNum` | `01 E4`(opcode) + `playernum`(u8) | 3 | Set the current chr's coopplayernum to playernum if that player is a coop player, else -1 (fojo, PC port only). |
+| `0x01E5` | `try_spawn_operative_at_chr(operative, chrnum, ailist, spawnflags, label)` | `aiTrySpawnOperativeAtChr` | `01 E5`(opcode) + `operative`(u8) + `chrnum`(u8) + `ailist`(u16 BE) + `spawnflags`(u32 BE) + `label`(u8) | 11 | Attempts to spawn a Team Missions operative at the given chr: her head, her wardrobe's combat body and her guns, all from her modconfig Operative block. |
 
 \* length differs from `g_CommandLengths[]` (usually a variable-length
 command such as one with an embedded string).

@@ -2706,4 +2706,10 @@ function ai.set_coop_playernum(ctx, playernum)
   return ctx:run(0x01E4, (playernum) & 0xff)
 end
 
+-- 0x01E5  Attempts to spawn a Team Missions operative at the given chr: her head, her wardrobe's combat body and her guns, all from her modconfig Operative block.
+ai.OPCODE["try_spawn_operative_at_chr"] = 0x01E5
+function ai.try_spawn_operative_at_chr(ctx, operative, chrnum, ailist, spawnflags, label)
+  return ctx:run(0x01E5, (operative) & 0xff, (chrnum) & 0xff, u16(ailist), u32(spawnflags), (label) & 0xff)
+end
+
 return ai

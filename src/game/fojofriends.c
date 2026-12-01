@@ -57,14 +57,20 @@ s32 fojoFriendForMpIndex(s32 mpindex)
 }
 
 /**
- * Dress a buddy seat's chr as its operative: the roster head, and her
- * wardrobe's version of the body the stage gave the buddy. Leaves both alone
- * and answers false when the seat has no operative or her head is not loaded,
- * so the buddy spawns as vanilla's.
+ * Dress a buddy seat's chr as its operative. See fojoFriendIdentity.
  */
 bool fojoBuddyIdentity(s32 seat, s32 *bodynum, s32 *headnum)
 {
-	const s32 friendnum = tmBuddySeatOperative(seat);
+	return fojoFriendIdentity(tmBuddySeatOperative(seat), bodynum, headnum);
+}
+
+/**
+ * What an operative looks like: the roster head, and her wardrobe's version
+ * of the body given. Leaves both alone and answers false when there is no
+ * such operative or her head is not loaded, so the caller keeps vanilla's.
+ */
+bool fojoFriendIdentity(s32 friendnum, s32 *bodynum, s32 *headnum)
+{
 	const struct modoperative *op = modOperativeAt(friendnum);
 	s32 head;
 
@@ -103,15 +109,22 @@ static s32 fojoFriendWeaponByName(const char *name, const char *who)
 }
 
 /**
- * Hand a buddy seat's chr her operative's guns: the Operative block's weapon
- * in the right hand and offhand in the left. Answers false, and gives nothing,
- * when the seat has no operative or she names no weapon, so the caller gives
- * vanilla's. AI buddies carry their operative's guns; people take theirs from
- * the setup file.
+ * Hand a buddy seat's chr her operative's guns. See fojoFriendArm. AI buddies
+ * carry their operative's guns; people take theirs from the setup file.
  */
 bool fojoBuddyArm(s32 seat, struct chrdata *chr)
 {
-	const struct modoperative *op = modOperativeAt(tmBuddySeatOperative(seat));
+	return fojoFriendArm(tmBuddySeatOperative(seat), chr);
+}
+
+/**
+ * Hand a chr an operative's guns: the Operative block's weapon in the right
+ * hand and offhand in the left. Answers false, and gives nothing, when there
+ * is no such operative or she names no weapon, so the caller gives vanilla's.
+ */
+bool fojoFriendArm(s32 friendnum, struct chrdata *chr)
+{
+	const struct modoperative *op = modOperativeAt(friendnum);
 	s32 right;
 	s32 left;
 

@@ -4396,6 +4396,22 @@
 	playernum,
 
 /**
+ * Attempts to spawn a Team Missions operative at the given chr: her head, her
+ * wardrobe's combat body and her guns, all from her modconfig Operative block.
+ * operative is her place in the roster, which is carousel order, from 0.
+ * Does not follow the label when the roster has nobody at that place, or her
+ * head is not loaded, or the spawn itself fails, so a setup can follow it
+ * with a plain spawn to fall back on (fojo, PC port only).
+ */
+#define try_spawn_operative_at_chr(operative, chrnum, ailist, spawnflags, label) \
+	mkshort(0x01e5), \
+	operative, \
+	chrnum, \
+	mkshort(ailist), \
+	mkword(spawnflags), \
+	label,
+
+/**
  * No-op on the PC port: AIO detection moved to mainInit. Kept so setup files
  * that carry it still parse (fojo).
  *
