@@ -308,7 +308,7 @@ static struct chrdata *amBuddyChr(s32 i)
  * Whether there is anybody to give orders to: aiBuddiesActive(), or a spawned
  * operative, who needs no co-op or Team Missions game to be there.
  */
-static bool amBuddiesActive(void)
+bool amBuddiesActive(void)
 {
 	return aiBuddiesActive() || (!g_Vars.normmplayerisrunning && amNumSpawnedBuddies() > 0);
 }

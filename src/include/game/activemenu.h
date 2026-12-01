@@ -12,6 +12,7 @@ MenuDialogHandlerResult amPickTargetMenuDialog(s32 operation, struct menudialogd
 void amSetAiBuddyTemperament(bool aggressive);
 void amSetAiBuddyStealth(void);
 s32 amGetFirstBuddyIndex(void);
+bool amBuddiesActive(void);
 void amApply(s32 slot);
 // Longest label amGetSlotDetails will write, and the size every caller
 // except the slot-focus block in activemenutick.c already used.
