@@ -3742,6 +3742,7 @@
 #define OUTFIT_MRBLONDE     0x0c
 #define OUTFIT_MAIAN        0x0d
 #define OUTFIT_NEGOTIATOR   0x0e // unused by scripts
+#define OUTFIT_JONATHAN     0x0f // port: every player is Jonathan, in Team Missions too
 
 #define PAD_PRESET 9000
 

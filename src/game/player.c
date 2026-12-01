@@ -1606,6 +1606,12 @@ void playerChooseBodyAndHead(s32 *bodynum, s32 *headnum, s32 *arg2)
 		*bodynum = BODY_ELVIS1;
 		*headnum = solo ? HEAD_MAIAN_S : HEAD_MAIAN_S;
 		break;
+	case OUTFIT_JONATHAN:
+		// whoever the player picked in the carousel: like Elvis and the
+		// disguises, this is the stage's choice and not the operative's
+		*bodynum = BODY_JONATHAN;
+		*headnum = HEAD_JONATHAN;
+		break;
 	}
 
 	// The operative's own body for that outfit, if she has one. Only the
