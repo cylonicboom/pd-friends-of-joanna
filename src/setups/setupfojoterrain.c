@@ -77,11 +77,16 @@
 	goto_first(0x03) \
 	endlist
 
-// An ally's mother makes her operative, with the operative's own guns. With
-// a roster that has no such operative (port4p's has only Joanna and Velvet)
-// she makes a Joanna with a Falcon 2 in her place.
+// An ally's mother makes her operative, with the operative's own guns, two
+// at a time: one, and the next a tick later so she has stepped clear. With a
+// roster that has no such operative (port4p's has only Joanna and Velvet)
+// she makes Joannas with a Falcon 2 in their place.
 #define mother_of(operative) \
 	mother_begin \
+	try_spawn_operative_at_chr(operative, CHR_SELF, AILIST_INIT_ALLY, SPAWNFLAG_ALLOWONSCREEN, /*goto*/ 0x09) \
+	try_spawn_chr_at_chr(BODY_DARK_COMBAT, HEAD_RANDOM, CHR_SELF, AILIST_INIT_ALLY_PLAIN, SPAWNFLAG_ALLOWONSCREEN, /*goto*/ 0x09) \
+	label(0x09) \
+	yield \
 	try_spawn_operative_at_chr(operative, CHR_SELF, AILIST_INIT_ALLY, SPAWNFLAG_ALLOWONSCREEN, /*goto*/ 0x08) \
 	try_spawn_chr_at_chr(BODY_DARK_COMBAT, HEAD_RANDOM, CHR_SELF, AILIST_INIT_ALLY_PLAIN, SPAWNFLAG_ALLOWONSCREEN, /*goto*/ 0x08) \
 	mother_end
