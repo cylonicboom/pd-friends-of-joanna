@@ -635,6 +635,24 @@ s32 modStageFurnitureUnleashed(s32 stagenum)
 	return g_ModStageUnleashFurniture[stagenum] != 0;
 }
 
+/*
+ * A stage's `maxlivechrs`: the most chrs that may be alive at once before
+ * spawning stops (chrSpawnAtCoord, which every spawn goes through), or 0 for
+ * no cap. Alive is chrsGetNumLiving's: players, hidden chrs and the dead are
+ * not counted. Chrs the setup file places are not held to it, only counted;
+ * nor is a spawn from the editor.
+ */
+static s16 g_ModStageMaxLiveChrs[NUM_STAGENUMS];
+
+s32 modStageMaxLiveChrs(s32 stagenum)
+{
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS) {
+		return 0;
+	}
+
+	return g_ModStageMaxLiveChrs[stagenum];
+}
+
 static bool g_DebugModStage = false;
 #define MODSTAGE(...) if (g_DebugModStage) { sysLogPrintf(LOG_NOTE, "MODSTAGE " __VA_ARGS__); }
 
@@ -3853,6 +3871,13 @@ static char *modConfigParseStage(char *p, char *token, s32 modnum)
 			PARSE_STAGE_INT("", "unleashfurniture", tmp, 0, 1);
 			if (stagenum >= 0 && stagenum < NUM_STAGENUMS) {
 				g_ModStageUnleashFurniture[stagenum] = tmp;
+			}
+		} else if (!strcmp(token, "maxlivechrs")) {
+			// maxlivechrs N: see modStageMaxLiveChrs. 0 is no cap. Absolute,
+			// like alarm: a modconfig is parsed more than once.
+			PARSE_STAGE_INT("", "maxlivechrs", tmp, 0, 4096);
+			if (stagenum >= 0 && stagenum < NUM_STAGENUMS) {
+				g_ModStageMaxLiveChrs[stagenum] = tmp;
 			}
 		} else if (!strcmp(token, "alarm")) {
 			PARSE_STAGE_INT("", "alarm", tmp, 1, 0xFFFF);

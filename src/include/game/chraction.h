@@ -347,6 +347,8 @@ bool chrIsTargetNearlyInSight(struct chrdata *chr, u32 distance);
 bool chrIsNearlyInTargetsSight(struct chrdata *chr, u32 distance);
 s16 *teamGetChrIds(s32 team_id);
 void chrsGetCombatCounts(s32 *allies, s32 *enemies, s32 *killed);
+s32 chrsGetNumLiving(void);
+extern bool g_ChrSpawnCapExempt;
 extern s32 g_NumEnemiesKilled;
 s16 *squadronGetChrIds(s32 squadron_id);
 void audioMarkAsRecentlyPlayed(s16 audioid);

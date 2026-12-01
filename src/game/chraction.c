@@ -59,6 +59,9 @@
 #include "lib/vi.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "mod.h"
+#endif
 #include "game/fojofriends.h"
 #ifndef PLATFORM_N64
 #include "prof.h"
@@ -1405,6 +1408,60 @@ void chrsGetCombatCounts(s32 *allies, s32 *enemies, s32 *killed)
 			(*enemies)++;
 		}
 	}
+}
+
+/**
+ * How many chrs are alive: not players, not hidden, not dead or dying. This
+ * is what a stage's `maxlivechrs` is a cap on.
+ */
+s32 chrsGetNumLiving(void)
+{
+	const s32 numslots = chrsGetNumSlots();
+	s32 count = 0;
+
+	for (s32 i = 0; i < numslots; i++) {
+		struct chrdata *chr = chrslotGet(i);
+
+		if (chr->chrnum >= 0 && chr->prop && chr->model
+				&& chr->prop->type == PROPTYPE_CHR
+				&& (chr->chrflags & CHRCFLAG_HIDDEN) == 0
+				&& chr->actiontype != ACT_DIE && chr->actiontype != ACT_DEAD) {
+			count++;
+		}
+	}
+
+	return count;
+}
+
+// Set round a spawn that the stage's `maxlivechrs` must not refuse: the
+// editor's, which is a person putting one chr where they pointed.
+bool g_ChrSpawnCapExempt = false;
+
+/**
+ * Whether the stage's `maxlivechrs` (modconfig, mod.c) says no to another
+ * chr being made now. Every spawn asks here, so whatever is doing the making
+ * (an ailist, a Lua script) the cap holds, and each already knows what to do
+ * when a spawn fails. Says so in the log the first time a stage reaches it.
+ */
+static bool chrSpawnIsCapped(void)
+{
+#ifndef PLATFORM_N64
+	static s32 loggedstage = -1;
+	const s32 cap = modStageMaxLiveChrs(g_Vars.stagenum);
+
+	if (cap <= 0 || g_ChrSpawnCapExempt || chrsGetNumLiving() < cap) {
+		return false;
+	}
+
+	if (loggedstage != g_Vars.stagenum) {
+		loggedstage = g_Vars.stagenum;
+		sysLogPrintf(LOG_NOTE, "chrs: %d alive, the stage's maxlivechrs: no more are made while that many are", cap);
+	}
+
+	return true;
+#else
+	return false;
+#endif
 }
 
 // how many entries each has room for (stageAllocateBgChrs)
@@ -16857,6 +16914,10 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 	struct coord pos2;
 	RoomNum rooms2[8];
 	s32 stack;
+
+	if (chrSpawnIsCapped()) {
+		return NULL;
+	}
 
 	if (chrsGetNumFree() > 1) {
 		if (headnum < 0) {

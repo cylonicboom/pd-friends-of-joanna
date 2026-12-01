@@ -1265,7 +1265,10 @@ static struct prop *editspawnChr(s32 bodynum, bool ally, struct editspawnaim *ai
 	}
 
 	ailist = ailistFindById(ally ? GAILIST_INIT_DEFAULT_BUDDY : GAILIST_UNALERTED);
+	// a spawn by hand is not held to the stage's maxlivechrs
+	g_ChrSpawnCapExempt = true;
 	prop = chrSpawnAtCoord(bodynum, -1, &pos, rooms, aim->yaw, ailist, SPAWNFLAG_ALLOWONSCREEN);
+	g_ChrSpawnCapExempt = false;
 
 	XH("chr asked for (%.0f %.0f %.0f) room %d, got %s (%.0f %.0f %.0f)",
 			pos.x, pos.y, pos.z, rooms[0], prop ? "prop at" : "nothing",
