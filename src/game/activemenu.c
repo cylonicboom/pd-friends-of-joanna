@@ -21,6 +21,7 @@
 #include "bss.h"
 #include "game/playermgr.h"
 #include "mod.h"
+#include "game/chrslots.h"
 #include "lib/vi.h"
 #include "lib/main.h"
 #include "lib/mtx.h"
@@ -252,15 +253,69 @@ static u32 g_AmSlotTint = 0;
 #define AMBUDDIES_ALL  -1
 #define AMBUDDIES_NONE -2
 
-static bool amBuddyIsStanding(s32 i)
-{
-	struct chrdata *chr;
+/*
+ * Who the orders screens reach: the Perfect Buddies, and every chr that
+ * try_spawn_operative_at_chr made (chr->buddyoperative). A buddy number below
+ * MAX_AIBUDDIES is g_Vars.aibuddies' own; the ones from there up are the
+ * spawned operatives, found again each frame.
+ */
+#define AM_MAX_SPAWNED 128
 
-	if (i < 0 || i >= g_Vars.numaibuddies || i >= ARRAYCOUNT(g_Vars.aibuddies) || !g_Vars.aibuddies[i]) {
-		return false;
+static struct chrdata *g_AmSpawnedBuddies[AM_MAX_SPAWNED];
+static s32 g_AmNumSpawnedBuddies = 0;
+static s32 g_AmSpawnedBuddiesFrame = -1;
+
+static s32 amNumSpawnedBuddies(void)
+{
+	if (g_AmSpawnedBuddiesFrame != g_Vars.lvframe60) {
+		const s32 numslots = chrsGetNumSlots();
+
+		g_AmSpawnedBuddiesFrame = g_Vars.lvframe60;
+		g_AmNumSpawnedBuddies = 0;
+
+		for (s32 i = 0; i < numslots && g_AmNumSpawnedBuddies < AM_MAX_SPAWNED; i++) {
+			struct chrdata *chr = chrslotGet(i);
+
+			if (chr->buddyoperative && chr->prop && chr->model && chr->chrnum >= 0) {
+				g_AmSpawnedBuddies[g_AmNumSpawnedBuddies++] = chr;
+			}
+		}
 	}
 
-	chr = g_Vars.aibuddies[i]->chr;
+	return g_AmNumSpawnedBuddies;
+}
+
+/** One past the highest buddy number there can be this frame. */
+static s32 amNumBuddies(void)
+{
+	return MAX_AIBUDDIES + amNumSpawnedBuddies();
+}
+
+static struct chrdata *amBuddyChr(s32 i)
+{
+	if (i < 0) {
+		return NULL;
+	}
+
+	if (i < MAX_AIBUDDIES) {
+		return i < g_Vars.numaibuddies && g_Vars.aibuddies[i] ? g_Vars.aibuddies[i]->chr : NULL;
+	}
+
+	return i - MAX_AIBUDDIES < amNumSpawnedBuddies() ? g_AmSpawnedBuddies[i - MAX_AIBUDDIES] : NULL;
+}
+
+/**
+ * Whether there is anybody to give orders to: aiBuddiesActive(), or a spawned
+ * operative, who needs no co-op or Team Missions game to be there.
+ */
+static bool amBuddiesActive(void)
+{
+	return aiBuddiesActive() || (!g_Vars.normmplayerisrunning && amNumSpawnedBuddies() > 0);
+}
+
+static bool amBuddyIsStanding(s32 i)
+{
+	struct chrdata *chr = amBuddyChr(i);
 
 	return chr && chr->actiontype != ACT_DIE
 		&& chr->actiontype != ACT_DEAD
@@ -274,6 +329,14 @@ static bool amBuddyIsStanding(s32 i)
 static s32 amBuddyOperative(s32 i)
 {
 	s32 op;
+
+	if (i >= MAX_AIBUDDIES) {
+		struct chrdata *chr = amBuddyChr(i);
+
+		op = chr ? chr->buddyoperative - 1 : -1;
+
+		return op >= 0 && op < modOperativeCount() ? op : -1;
+	}
 
 	if (!g_MissionConfig.isteam || i < 0 || i >= ARRAYCOUNT(g_Vars.aibuddyoperative)) {
 		return -1;
@@ -295,7 +358,7 @@ static s32 amBuddyOperatives(s32 *ops)
 	s32 i;
 	s32 j;
 
-	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
+	for (i = 0; i < amNumBuddies(); i++) {
 		s32 op = amBuddyOperative(i);
 
 		if (op < 0 || !amBuddyIsStanding(i)) {
@@ -306,6 +369,10 @@ static s32 amBuddyOperatives(s32 *ops)
 
 		if (j < count && found[j] == op) {
 			continue;
+		}
+
+		if (count >= MAX_AIBUDDIES) {
+			break; // the picker has no more room than this
 		}
 
 		for (s32 k = count; k > j; k--) {
@@ -335,7 +402,7 @@ static const u8 g_AmBuddyPickerSlots[] = { 1, 3, 5, 7, 0, 2, 6, 8 };
 static bool amBuddyPickerIsOpen(void)
 {
 	return g_AmMenus[g_AmIndex].screenindex == 2
-		&& aiBuddiesActive()
+		&& amBuddiesActive()
 		&& amBuddyOperatives(NULL) > 0;
 }
 
@@ -454,7 +521,7 @@ static s32 amGetFirstBuddyIndexOnScreen(void)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
+	for (i = 0; i < amNumBuddies(); i++) {
 		if (amBuddyIsStanding(i) && amBuddyIsOnScreen(i)) {
 			return i;
 		}
@@ -467,9 +534,9 @@ void amSetAiBuddyTemperament(bool aggressive)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
-		if (g_Vars.aibuddies[i] && amBuddyIsOnScreen(i)) {
-			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
+	for (i = 0; i < amNumBuddies(); i++) {
+		if (amBuddyChr(i) && amBuddyIsOnScreen(i)) {
+			struct chrdata *chr = amBuddyChr(i);
 
 			if (chr) {
 				if (aggressive) {
@@ -487,9 +554,9 @@ void amSetAiBuddyStealth(void)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
-		if (g_Vars.aibuddies[i] && amBuddyIsOnScreen(i)) {
-			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
+	for (i = 0; i < amNumBuddies(); i++) {
+		if (amBuddyChr(i) && amBuddyIsOnScreen(i)) {
+			struct chrdata *chr = amBuddyChr(i);
 
 			if (chr && chr->prop
 					&& !chrIsDead(chr)
@@ -510,9 +577,9 @@ s32 amGetFirstBuddyIndex(void)
 {
 	s32 i;
 
-	for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
-		if (g_Vars.aibuddies[i]) {
-			struct chrdata *chr = g_Vars.aibuddies[i]->chr;
+	for (i = 0; i < amNumBuddies(); i++) {
+		if (amBuddyChr(i)) {
+			struct chrdata *chr = amBuddyChr(i);
 
 			if (chr && chr->actiontype != ACT_DIE
 					&& chr->actiontype != ACT_DEAD
@@ -615,7 +682,7 @@ void amApply(s32 slot)
 		}
 		break;
 	default:
-		if (aiBuddiesActive()) {
+		if (amBuddiesActive()) {
 			if (amBuddyPickerIsOpen()) {
 				amBuddyPick(slot);
 			} else if (amGetFirstBuddyIndex() > -1) {
@@ -739,7 +806,7 @@ void amGetSlotDetails(s32 slot, u32 *flags, char *label, s32 len)
 	default: // Orders screen
 		AMLABELCPY(label, len, "");
 
-		if (aiBuddiesActive() && amBuddyPickerIsOpen()) {
+		if (amBuddiesActive() && amBuddyPickerIsOpen()) {
 			const s32 target = amBuddyPickerSlotTarget(slot);
 			const struct modoperative *op = modOperativeAt(target);
 
@@ -751,7 +818,7 @@ void amGetSlotDetails(s32 slot, u32 *flags, char *label, s32 len)
 			} else if (target == AMBUDDIES_ALL) {
 				snprintf(label, 24, "%s", langGet(L_MISC_474)); // "Perfect Buddies"
 			}
-		} else if (aiBuddiesActive()) {
+		} else if (amBuddiesActive()) {
 			if (slot == 4) {
 				const struct modoperative *op = modOperativeAt(amBuddyScreenOperative());
 
@@ -929,7 +996,7 @@ void amChangeScreen(s32 step)
 		}
 	} else {
 		// Solo missions, or MP with no teams
-		if (aiBuddiesActive() && amGetFirstBuddyIndex() >= 0) {
+		if (amBuddiesActive() && amGetFirstBuddyIndex() >= 0) {
 			// Weapon selection, second function and AI buddy commands.
 			// With operatives to pick from, screen 2 is the picker and 3
 			// the orders: 3 is only reached by picking, and steps back to
@@ -1740,12 +1807,12 @@ Gfx *amRender(Gfx *gdl)
 					mode = AMSLOTMODE_FOCUSED;
 				}
 
-				if (aiBuddiesActive() && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
+				if (amBuddiesActive() && (buddynum = amGetFirstBuddyIndex(), buddynum >= 0)) {
 					// the stance shown is the first buddy's that the screen addresses
 					if (mode == AMSLOTMODE_DEFAULT && g_AmMenus[g_AmIndex].screenindex >= 2
 							&& !amBuddyPickerIsOpen()
 							&& (buddynum = amGetFirstBuddyIndexOnScreen(), buddynum >= 0)) {
-						struct chrdata *chr = g_Vars.aibuddies[buddynum]->chr;
+						struct chrdata *chr = amBuddyChr(buddynum);
 
 #if VERSION >= VERSION_NTSC_1_0
 						if (var800719a0[row][column] == 7) {
@@ -1793,7 +1860,7 @@ Gfx *amRender(Gfx *gdl)
 				if (column == 1 && row == 1) {
 					if (!amIsCramped()) {
 						// an operative's screen is headed in her hud colour
-						if (g_AmMenus[g_AmIndex].screenindex >= 3 && aiBuddiesActive()) {
+						if (g_AmMenus[g_AmIndex].screenindex >= 3 && amBuddiesActive()) {
 							const struct modoperative *op = modOperativeAt(amBuddyScreenOperative());
 
 							if (op && op->colour) {
@@ -1817,13 +1884,13 @@ Gfx *amRender(Gfx *gdl)
 			struct g_vars *vars = &g_Vars;
 
 #if VERSION >= VERSION_JPN_FINAL
-			if (!(aiBuddiesActive() && amGetFirstBuddyIndex() >= 0)
+			if (!(amBuddiesActive() && amGetFirstBuddyIndex() >= 0)
 					&& g_Vars.normmplayerisrunning
 					&& g_AmMenus[g_AmIndex].screenindex >= 2) {
 				gdl = amRenderAibotInfo(gdl, g_AmMenus[g_AmIndex].screenindex - 2);
 			}
 #else
-			if (!(aiBuddiesActive() && amGetFirstBuddyIndex() >= 0)
+			if (!(amBuddiesActive() && amGetFirstBuddyIndex() >= 0)
 					&& vars->normmplayerisrunning
 					&& g_AmMenus[g_AmIndex].screenindex >= 2) {
 				gdl = amRenderAibotInfo(gdl, g_AmMenus[g_AmIndex].screenindex - 2);
