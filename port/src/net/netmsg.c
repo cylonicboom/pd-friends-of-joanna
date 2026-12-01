@@ -723,8 +723,8 @@ void netServerAdmit(struct netclient *srccl)
 		sysLogPrintf(LOG_NOTE, "NET: %s (%u) joined pk=%s", srccl->settings.name, srccl->id, shortpk);
 	}
 
-	// the diary line the sidecar reads: a standing captain walked in. Grants
-	// nothing yet (c-net-captain); this is the standing list made visible.
+	// the diary line the sidecar reads: a standing captain walked in. Their
+	// rights are netConAllowed's (Captain.Allow), held from here on.
 	if (netCaptainIsStanding(srccl)) {
 		char principal[NET_ACCOUNT_LEN + 16];
 		netCaptainPrincipalFor(srccl, principal, sizeof(principal));
@@ -6578,7 +6578,8 @@ u32 netmsgClcTeamReadyRead(struct netbuf *src, struct netclient *srccl)
 /**
  * A client's console line, run on the host as that client (netconsole.c,
  * NETCON_CLIENT): what it may run is Net.ClientAllow plus the player verbs,
- * and the replies go back to that client alone as chat.
+ * plus Captain.Allow for a standing captain, and the replies go back to that
+ * client alone as chat.
  */
 u32 netmsgClcConsoleWrite(struct netbuf *dst, const char *line)
 {

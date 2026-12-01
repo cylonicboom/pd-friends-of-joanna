@@ -10,7 +10,9 @@
  *
  * Every line arrives with an ORIGIN (struct netconorigin): the terminal and
  * the host's own chat line are root and may run anything; a remote player's
- * line (CLC_CONSOLE, not yet ported) may run only the player verbs; the
+ * line (CLC_CONSOLE) may run only the player verbs and what
+ * `Net.ClientAllow` lists, plus what `Captain.Allow` lists when that player
+ * is a standing captain (c-net-captain #526); the
  * intercom (c-net-api-port) may run only what `Api.Allow` lists, and a few
  * verbs are a hard floor no allow-list opens (lua, quit). netConAllowed()
  * is the one place that rule lives. Replies follow the origin: broadcast as
@@ -68,12 +70,21 @@ char g_NetConApiAllow[128] = "verdict,standing,state,list,squad";
 // limits it to chrs on that player's side; teleport is a host's call.
 char g_NetConClientAllow[128] = "order";
 
+// Captain.Allow: the verbs a standing captain's line may run on the host on
+// top of a player's (c-net-captain #526, her 2026-10-27 ruling: a captain
+// holds lobby rights - stage, difficulty, roles, options, kick). The default
+// is the verbs that exist for those today; options has none yet. start is
+// not in it: the ready-up starts a mission, and skipping it is a host's call.
+// Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut.
+char g_NetConCaptainAllow[128] = "stage,diff,roles";
+
 // the verb table: name, who may run it, help text. CONV_PLAYER verbs are any
 // origin's; CONV_FLOOR verbs are root's whatever an allow-list says; the
 // rest are root's, or an origin's when its allow-list names them.
 #define CONV_PLAYER  0x1
 #define CONV_FLOOR   0x2
 #define CONV_FORWARD 0x4 // on a client, sent to the host as CLC_CONSOLE and run there
+#define CONV_NOCAPTAIN 0x8 // never a captain's, whatever Captain.Allow says: promoting and admitting stay the operator's
 struct netconverb {
 	const char *name;
 	u32 flags;
@@ -92,9 +103,9 @@ static const struct netconverb s_conVerbs[] = {
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
 	{ "captain",    CONV_PLAYER }, // `captain key [new]` is the player's own; `captain standing ...` re-checks as `standing`
-	{ "standing",   0 },           // list | reload | add <who> | rm <who>; Api.Allow's default opens it for the sidecar
+	{ "standing",   CONV_NOCAPTAIN }, // list | reload | add <who> | rm <who>; Api.Allow's default opens it for the sidecar
 	{ "start",      0 },
-	{ "verdict",    0 },
+	{ "verdict",    CONV_NOCAPTAIN },
 	{ "state",      0 },           // netconworld.c: who is where, paged
 	{ "list",       0 },           // rooms | pads | chrs | weapons, paged
 	{ "squad",      0 },           // the issuer's side: health, shield, guns
@@ -139,9 +150,37 @@ static s32 netConListHas(const char *list, const char *verb)
 }
 
 /**
+ * Is this one of the verbs a standing captain holds? What Captain.Allow
+ * lists, less the hard floor: a CONV_FLOOR verb (lua, quit, endmission,
+ * place) and a CONV_NOCAPTAIN one (standing, verdict) are never a captain's.
+ * A ban verb, when there is one, wants one of those two flags.
+ */
+s32 netConCaptainVerb(const char *verb)
+{
+	const struct netconverb *v = netConFindVerb(verb);
+
+	if (!v || (v->flags & (CONV_FLOOR | CONV_NOCAPTAIN))) {
+		return 0;
+	}
+	return netConListHas(g_NetConCaptainAllow, verb);
+}
+
+// the standing captain a line came from, or NULL. Asked of the client every
+// time, never remembered: a captain is one for as long as they are on the
+// standing list and connected - in the lobby, in a mission and back again.
+static const struct netclient *netConCaptainFrom(const struct netconorigin *from)
+{
+	if (g_NetMode != NETMODE_SERVER || !from || from->kind != NETCON_CLIENT || !from->cl || from->cl == g_NetLocalClient) {
+		return NULL;
+	}
+	return netCaptainIsStanding(from->cl) ? from->cl : NULL;
+}
+
+/**
  * May this origin run this verb? Root may run anything. The floor verbs are
  * root's only. Player verbs are anyone's. Beyond that, a client may run
- * what Net.ClientAllow lists (Captain.Allow is the captain slice's to add)
+ * what Net.ClientAllow lists, a client who is a standing captain what
+ * Captain.Allow lists as well (netConCaptainVerb, c-net-captain #526),
  * and the intercom may run what Api.Allow lists. An unknown verb is nobody's but root's, so
  * the unknown-command reply still comes from the root path.
  */
@@ -162,7 +201,10 @@ s32 netConAllowed(const struct netconorigin *from, const char *verb)
 	case NETCON_API:
 		return netConListHas(g_NetConApiAllow, verb);
 	case NETCON_CLIENT:
-		return netConListHas(g_NetConClientAllow, verb);
+		if (netConListHas(g_NetConClientAllow, verb)) {
+			return 1;
+		}
+		return netConCaptainFrom(from) && netConCaptainVerb(verb);
 	default:
 		return 0;
 	}
@@ -200,6 +242,31 @@ void netConPrintf(const char *fmt, ...)
 struct netconorigin *netConOrigin(void)
 {
 	return s_conFrom;
+}
+
+// the captain whose rights the line being run now is running on, or NULL: a
+// client's line whose verb only Captain.Allow opened. Root, the intercom and
+// a verb any player may run are not captain actions and write no diary line.
+static const struct netclient *s_conCaptain = NULL;
+
+/**
+ * A line in the server diary (pd.log, what the sidecar tails) for something
+ * done or refused on a captain's rights: `CAPTAIN <verb> <name> id=<n>
+ * <rest>`, the family the `CAPTAIN standing` line on admission started.
+ * Nothing when the line being run is not a captain's.
+ */
+static void netConCaptainDiary(const char *verb, const char *fmt, ...)
+{
+	char rest[320];
+	va_list ap;
+
+	if (!s_conCaptain) {
+		return;
+	}
+	va_start(ap, fmt);
+	vsnprintf(rest, sizeof(rest), fmt, ap);
+	va_end(ap);
+	sysLogPrintf(LOG_NOTE, "CAPTAIN %s %s id=%u %s", verb, s_conCaptain->settings.name, s_conCaptain->id, rest);
 }
 
 static s32 netConIsHost(void)
@@ -559,6 +626,8 @@ static void netConStage(const char *arg)
 			netConPrintf("stage %d is locked or out of range (stage list)", idx);
 			return;
 		}
+		netConStageName(idx, name, sizeof(name));
+		netConCaptainDiary("stage", "%d %s", idx, name);
 	}
 
 	const s32 cur = g_NetTeamStageIndex;
@@ -606,6 +675,8 @@ static void netConRoles(const char *arg)
 			netConPrintf("roles: %s", why);
 			return;
 		}
+		netConRolesString(roles, sizeof(roles));
+		netConCaptainDiary("roles", "%s", roles);
 	}
 
 	netConRolesString(roles, sizeof(roles));
@@ -624,6 +695,7 @@ static void netConDiff(const char *arg)
 			return;
 		}
 		netTeamSetDifficulty(d);
+		netConCaptainDiary("diff", "%d %s", d, netConDiffName(d));
 	}
 	netConPrintf("difficulty %d (%s)", g_NetTeamDifficulty, netConDiffName(g_NetTeamDifficulty));
 }
@@ -661,7 +733,19 @@ s32 netConsoleExec(const char *line, s32 fromchat)
  * the line was taken as a command, whether or not it was allowed; from->ok
  * says whether it ran (0: refused or unknown).
  */
+static s32 netConExecLine(const char *line, struct netconorigin *from);
+
 s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
+{
+	// whose captaincy a line runs on is that line's alone
+	const struct netclient *prevcaptain = s_conCaptain;
+	s_conCaptain = NULL;
+	const s32 r = netConExecLine(line, from);
+	s_conCaptain = prevcaptain;
+	return r;
+}
+
+static s32 netConExecLine(const char *line, struct netconorigin *from)
 {
 	char cmd[32];
 	s32 ci = 0;
@@ -702,15 +786,36 @@ s32 netConsoleExecFrom(const char *line, struct netconorigin *from)
 	s_conFrom = from;
 	from->ok = 1;
 
+	const struct netclient *captain = netConCaptainFrom(from);
+
 	if (!netConAllowed(from, cmd)) {
 		from->ok = 0;
-		if (netConFindVerb(cmd)) {
+		if (fwd && captain) {
+			// a captain reaching past their rights is worth a diary line; a
+			// player's refusal is already in the log as the line they sent
+			s_conCaptain = captain;
+			netConCaptainDiary("refused", "%s%s%s - not a captain's verb", cmd, *arg ? " " : "", arg);
+			netConPrintf("%s: not yours to run - not one of a captain's verbs here", cmd);
+		} else if (fwd && from->kind == NETCON_CLIENT && netConCaptainVerb(cmd)) {
+			netConPrintf("%s: not yours to run - that is the host's, or a standing captain's", cmd);
+		} else if (fwd) {
 			netConPrintf("%s: not yours to run", cmd);
 		} else {
 			netConPrintf("unknown command %s (help lists them)", cmd);
 		}
 		s_conFrom = prevfrom;
 		return r;
+	}
+
+	// a client's line that only Captain.Allow let through is a captain action
+	// and owes the diary a line (c-net-captain #526). stage, roles and diff
+	// write theirs where it is known what came of it; anything else the
+	// operator opened is logged as it was typed.
+	if (captain && !(fwd->flags & CONV_PLAYER) && !netConListHas(g_NetConClientAllow, cmd)) {
+		s_conCaptain = captain;
+		if (strcmp(cmd, "stage") != 0 && strcmp(cmd, "roles") != 0 && strcmp(cmd, "diff") != 0) {
+			netConCaptainDiary(cmd, "%s", arg);
+		}
 	}
 
 	// a client's world verbs act on the host's world: send the whole line
@@ -834,6 +939,7 @@ PD_CONSTRUCTOR static void netConsoleConfigInit(void)
 {
 	configRegisterString("Api.Allow", g_NetConApiAllow, sizeof(g_NetConApiAllow) - 1);
 	configRegisterString("Net.ClientAllow", g_NetConClientAllow, sizeof(g_NetConClientAllow) - 1);
+	configRegisterString("Captain.Allow", g_NetConCaptainAllow, sizeof(g_NetConCaptainAllow) - 1);
 }
 
 /**
