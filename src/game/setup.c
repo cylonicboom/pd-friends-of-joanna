@@ -190,6 +190,13 @@ void propsReset(void)
 	}
 
 	g_MaxWeaponSlots = 50;
+#ifndef PLATFORM_N64
+	// A gun in a chr's hand holds its slot for as long as she lives, so 50
+	// arms 50 chrs, or 25 with a gun in each hand. Where the stage has room
+	// for chrs to be made as it runs (editspawnReserve, which is none in
+	// netplay), there are two more guns for each of them.
+	g_MaxWeaponSlots += 2 * editspawnReserve(g_Vars.stagenum);
+#endif
 	g_MaxHatSlots = 10;
 	g_MaxAmmoCrates = 20;
 	g_MaxDebrisSlots = 15;
