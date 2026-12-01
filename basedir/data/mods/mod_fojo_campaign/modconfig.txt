@@ -37,7 +37,9 @@ stage "fojo-test-area" {
     unleashfurniture 1
     # no text of its own yet; LUE is what the stage had before
     langbank LUE
-    allocation "-ml0 -me0 -mgfx110 -mgfxtra80 -mvtx100 -ma500"
+    # four times a solo stage's display list and vertex room: this map can
+    # have a hundred characters and a few hundred rooms of terrain in view
+    allocation "-ml0 -me0 -mgfx440 -mgfxtra80 -mvtx400 -ma500"
     # overcast: grey sky, grey clouds, no sun. far is the most the env
     # takes (an s16): 327 m, however wide the map is
     env {

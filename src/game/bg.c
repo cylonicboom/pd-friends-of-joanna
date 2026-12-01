@@ -108,7 +108,9 @@ void *sysMemAlloc(const u32 size);
 #ifdef PLATFORM_N64
 #define MAX_DRAWSLOTS 60
 #else
-#define MAX_DRAWSLOTS 256
+// 512: a terrain stage's rooms are all in the open, and a look across
+// fojo-test-area's 400 from a corner wanted 263 of them.
+#define MAX_DRAWSLOTS 512
 #endif
 
 /**
