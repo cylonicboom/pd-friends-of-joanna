@@ -13,8 +13,9 @@
  * (her 10-25 ruling); deploy restarts the sidecar so that lockout lasts
  * seconds, and seated players are never touched by any of this.
  *
- * pd never reads the ticket. It is bytes from --ticket, handed to the
- * sidecar, which answers with an opaque account principal that pd stores
+ * pd never reads the ticket. It is bytes from --ticket or the ticket file -
+ * or a pass and pd's proof that it holds the pass's key (net/netpass.h) -
+ * handed to the sidecar, which answers with an opaque account principal that pd stores
  * and byte-compares. account is set here and nowhere else.
  */
 
@@ -32,6 +33,8 @@
 #include "config.h"
 #include "system.h"
 #include "fs.h"
+#include <time.h>
+#include "net/netpass.h"
 
 char g_NetVerifyCfg[16] = "off";     // Net.Verify: off | required
 u32 g_NetVerifyTimeoutSecs = 10;      // Net.Verify.Timeout
@@ -52,6 +55,118 @@ s32 netVerifyRequired(void)
 // names another file for this run.
 char g_NetTicketFile[256] = "$S/ticket.json";
 static char s_ticketArg[512]; // --ticket, when given
+
+// Net.PassFile: the helper's pass.json (net/netpass.h) - the pass and the
+// device key it is bound to. Empty, the default: pass.json beside the ticket
+// file, which is where the helper puts it. --ticket turns the pass off for
+// that run: a ticket named on the command line is what gets sent.
+char g_NetPassFile[256] = "";
+static struct netpassfile s_pass; // holds the device key: never logged
+static s32 s_havePass = 0;
+
+static void netVerifyPassPath(char *out, size_t outlen)
+{
+	if (g_NetPassFile[0]) {
+		snprintf(out, outlen, "%s", fsFullPath(g_NetPassFile));
+		return;
+	}
+	out[0] = '\0';
+	if (!g_NetTicketFile[0]) {
+		return;
+	}
+	char dir[512];
+	snprintf(dir, sizeof(dir), "%s", fsFullPath(g_NetTicketFile));
+	char *slash = strrchr(dir, '/');
+#ifdef _WIN32
+	char *back = strrchr(dir, '\\');
+	if (back && (!slash || back > slash)) {
+		slash = back;
+	}
+#endif
+	if (slash) {
+		slash[1] = '\0';
+	} else {
+		dir[0] = '\0';
+	}
+	snprintf(out, outlen, "%spass.json", dir);
+}
+
+/**
+ * Read pass.json again. Quiet unless what it found changed: this runs
+ * before every join and once a second while a browser is asking.
+ */
+static void netVerifyReadPass(void)
+{
+	static char lastnote[160];
+	static char buf[8192];
+	char path[600];
+	char note[160];
+	struct netpassfile fresh;
+	const char *why = "";
+	s32 have = 0;
+
+	note[0] = '\0';
+	if (!s_ticketArg[0]) {
+		netVerifyPassPath(path, sizeof(path));
+		FILE *f = path[0] ? fopen(path, "rb") : NULL;
+		if (f) {
+			const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+			fclose(f);
+			buf[n] = '\0';
+			have = netPassParse(buf, &fresh, &why);
+			memset(buf, 0, sizeof(buf)); // the key was in there
+			if (have) {
+				snprintf(note, sizeof(note), "NET: pass: found (%d bytes, good until %lld)", (s32)strlen(fresh.pass), (long long)fresh.expunix);
+			} else {
+				snprintf(note, sizeof(note), "NET: pass: the pass file is not usable: %s", why);
+			}
+		}
+	}
+
+	netPassWipe(&s_pass);
+	s_havePass = have;
+	if (have) {
+		s_pass = fresh;
+		netPassWipe(&fresh);
+	}
+	if (strcmp(note, lastnote) != 0) {
+		snprintf(lastnote, sizeof(lastnote), "%s", note);
+		if (note[0]) {
+			sysLogPrintf((have ? LOG_NOTE : LOG_WARNING) | LOGFLAG_NOCON, "%s", note);
+		}
+	}
+}
+
+/** Is there a pass here that has not, by this machine's clock, run out? */
+static s32 netVerifyPassUsable(void)
+{
+	return s_havePass && (s_pass.expunix == 0 || (int64_t)time(NULL) < s_pass.expunix);
+}
+
+/**
+ * What this client hands a server in CLC_AUTH's ticket field, built once
+ * the server's challenge is in hand: the pass with a proof for exactly this
+ * challenge when there is a pass, else the ticket, else nothing. Returns 2
+ * for a pass, 1 for a ticket, 0 for neither.
+ */
+s32 netVerifyJoinToken(char *out, s32 outlen)
+{
+	out[0] = '\0';
+	if (netVerifyPassUsable() && g_NetHaveChallenge
+			&& netPassPresent(&s_pass, g_NetChallengeNonce, g_NetChallengeServerId, out, outlen) > 0) {
+		sysLogPrintf(LOG_NOTE | LOGFLAG_NOCON, "NET: join: signing in with the pass");
+		return 2;
+	}
+	if (s_havePass && !netVerifyPassUsable()) {
+		sysLogPrintf(LOG_WARNING, "NET: join: the sign-in pass has run out - sign in again%s",
+				g_NetJoinTicket[0] ? " (sending the ticket instead)" : "");
+	}
+	out[0] = '\0';
+	if ((s32)strlen(g_NetJoinTicket) < outlen) {
+		strcpy(out, g_NetJoinTicket);
+	}
+	return out[0] ? 1 : 0;
+}
 
 /**
  * The ticket file: the helper's ticket.json, or a file holding the bare
@@ -125,9 +240,10 @@ void netVerifyLoadTicket(const char *path)
 	netVerifyRefreshTicket();
 }
 
-/** Read the ticket file again: --ticket's, else Net.TicketFile. Before every join. */
+/** Read the ticket file again: --ticket's, else Net.TicketFile; and the pass. Before every join. */
 void netVerifyRefreshTicket(void)
 {
+	netVerifyReadPass();
 	if (s_ticketArg[0]) {
 		netVerifyReadTicket(s_ticketArg, 0);
 	} else if (g_NetTicketFile[0]) {
@@ -141,9 +257,10 @@ void netVerifyRefreshTicket(void)
 }
 
 /**
- * Is there a ticket on this machine to offer a server that wants one? pd
- * does not read tickets, so this cannot say whether it is still good: only
- * that the file has one. Looked up at most once a second (a browser asks per
+ * Is there a ticket or a pass on this machine to offer a server that wants
+ * one? pd does not read either, so this cannot say whether it is still
+ * good: only that the file has one (and, for a pass, that the helper's own
+ * note of its expiry has not passed). Looked up at most once a second (a browser asks per
  * row, per frame).
  */
 s32 netVerifyHaveTicket(void)
@@ -155,7 +272,7 @@ s32 netVerifyHaveTicket(void)
 		last = now ? now : 1u;
 		netVerifyRefreshTicket();
 	}
-	return g_NetJoinTicket[0] != '\0';
+	return g_NetJoinTicket[0] != '\0' || netVerifyPassUsable();
 }
 
 // deny with a reason the player sees: SVC_DENIED carries the text, then the
@@ -188,13 +305,23 @@ s32 netVerifyHold(struct netclient *cl, const char *ticket)
 	cl->verifyheld = 1;
 	cl->holdsince = enet_time_get();
 
-	static char fields[NET_TICKET_LEN * 2 + 256];
+	static char fields[NET_TICKET_LEN * 2 + 512];
 	s32 n = snprintf(fields, sizeof(fields), "\"joinid\":%u,\"name\":\"", cl->joinid);
 	n = netApiJsonEscape(fields, sizeof(fields), n, cl->settings.name);
 	n += snprintf(fields + n, sizeof(fields) - n, "\",\"uuid\":\"");
 	n = netApiJsonEscape(fields, sizeof(fields), n, cl->uuid);
 	n += snprintf(fields + n, sizeof(fields) - n, "\",\"ticket\":\"");
 	n = netApiJsonEscape(fields, sizeof(fields), n, ticket ? ticket : "");
+	// the challenge this client answered: a pass's proof is a signature over
+	// it, and the sidecar is the one that checks (net/netpass.h)
+	n += snprintf(fields + n, sizeof(fields) - n, "\",\"nonce\":\"");
+	for (s32 i = 0; i < 32; i++) {
+		n += snprintf(fields + n, sizeof(fields) - n, "%02x", cl->nonce[i]);
+	}
+	n += snprintf(fields + n, sizeof(fields) - n, "\",\"serverid\":\"");
+	for (s32 i = 0; i < 32; i++) {
+		n += snprintf(fields + n, sizeof(fields) - n, "%02x", g_NetServerId[i]);
+	}
 	snprintf(fields + n, sizeof(fields) - n, "\"");
 
 	sysLogPrintf(LOG_NOTE, "NET: verify: holding client %u (%s) as join %u%s", cl->id, cl->settings.name,
@@ -316,5 +443,6 @@ PD_CONSTRUCTOR static void netVerifyConfigInit(void)
 {
 	configRegisterString("Net.Verify", g_NetVerifyCfg, sizeof(g_NetVerifyCfg) - 1);
 	configRegisterString("Net.TicketFile", g_NetTicketFile, sizeof(g_NetTicketFile) - 1);
+	configRegisterString("Net.PassFile", g_NetPassFile, sizeof(g_NetPassFile) - 1);
 	configRegisterUInt("Net.Verify.Timeout", &g_NetVerifyTimeoutSecs, 1, 600);
 }
