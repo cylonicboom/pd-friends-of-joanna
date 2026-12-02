@@ -140,6 +140,7 @@ void configRegisterInt(const char *key, s32 *var, s32 min, s32 max) { (void)key;
 void configRegisterUInt(const char *key, u32 *var, u32 min, u32 max) { (void)key; (void)var; (void)min; (void)max; }
 struct missionconfig g_MissionConfig;
 void netConServers(const char *arg) { (void)arg; } // netbrowse.c: the browser's rows, not this test's
+void netConSignin(const char *arg) { (void)arg; } // netsignin.c: starts a helper, not this test's
 
 // a frame on the host, `ms` later
 static void tick(u32 ms)
