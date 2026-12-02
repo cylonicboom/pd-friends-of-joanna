@@ -141,6 +141,10 @@ static const struct netconpage s_conPages[] = {
 		"Alone, anyone's: a `captain: #<id> <name> (standing)` or `(the chair)`\n"
 		"line per player holding a captain's rights, or `captain: nobody`, then\n"
 		"the open vote if there is one. On a client the host is asked.\n"
+		"Captains are a server's choice: with Captain.Enable=0 (the default)\n"
+		"nobody holds a captain's rights and the reply is `captain: captains are\n"
+		"off on this server (Captain.Enable)`; nominate, vote and the operator's\n"
+		"verbs are refused the same way.\n"
 		"A captain runs what Captain.Allow lists. A standing captain (`man\n"
 		"standing`) holds that from the moment they join. The chair is one player\n"
 		"the crew voted in (`man nominate`) or the operator appointed, and it\n"
@@ -186,11 +190,13 @@ static const struct netconpage s_conPages[] = {
 		"`captain sign: no passed vote is waiting` otherwise." },
 	{ "nominate", "put a player up for captain",
 		"nominate <id|name>",
-		"The crew's verb, on a server with Captain.Elect=1. Opens a vote on\n"
+		"The crew's verb, on a server with Captain.Enable=1 and Captain.Elect=1.\n"
+		"Opens a vote on\n"
 		"making a connected player captain; the nominator's own vote is a yes.\n"
 		"The room is told `<a> nominates <b> for captain - /vote yes or /vote\n"
 		"no, <n> s`. <id|name> is as `players` shows them.\n"
-		"One vote at a time. Refused, with the reason: when Captain.Elect is off,\n"
+		"One vote at a time. Refused, with the reason: when Captain.Enable or\n"
+		"Captain.Elect is off,\n"
 		"while a standing captain is aboard, while a vote is open, for the\n"
 		"sitting captain, for a name nobody has, and for a nominee the operator\n"
 		"vetoed within Captain.VetoCooldown.\n"
@@ -668,7 +674,7 @@ static void netConManWho(const char *verb)
 		netConPrintf("who: root; not the intercom (Api.Allow), not a remote player (Net.ClientAllow)");
 	}
 	// a standing captain is a remote player with more: say so where it adds
-	if (!c && netConCaptainVerb(verb)) {
+	if (!c && g_NetCaptainEnable && netConCaptainVerb(verb)) {
 		netConPrintf("     and a captain on this host (Captain.Allow)");
 	}
 }
