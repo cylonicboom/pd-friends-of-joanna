@@ -46,6 +46,7 @@ struct solostage g_SoloStages[NUM_SOLOSTAGES];
 struct stagetableentry g_Stages[sizeof(g_Stages) / sizeof(g_Stages[0])];
 bool g_ProfOn;
 
+
 // what the host was asked to do
 static struct netclient *s_kicked[8];
 static s32 s_numKicked;
@@ -133,7 +134,18 @@ void profMark(const char *name) { (void)name; }
 s32 sysArgCheck(const char *arg) { (void)arg; return 0; }
 void configRegisterString(const char *key, char *var, u32 maxstr) { (void)key; (void)var; (void)maxstr; }
 const char *fsFullPath(const char *rel) { return rel; }
-u32 enet_time_get(void) { return 0; }
+static u32 s_now; // the host's clock, ms: the vote's deadline and the veto's cooldown read it
+u32 enet_time_get(void) { return s_now; }
+void configRegisterInt(const char *key, s32 *var, s32 min, s32 max) { (void)key; (void)var; (void)min; (void)max; }
+void configRegisterUInt(const char *key, u32 *var, u32 min, u32 max) { (void)key; (void)var; (void)min; (void)max; }
+struct missionconfig g_MissionConfig;
+
+// a frame on the host, `ms` later
+static void tick(u32 ms)
+{
+	s_now += ms;
+	netCaptainVoteTick();
+}
 s32 netVerifyRequired(void) { return 1; }
 s32 netVerifyVerdict(const char *arg, char *out, s32 outlen) { (void)arg; snprintf(out, outlen, "verdict ran"); return 1; }
 void netCaptainKeyLoad(void) {}
@@ -302,7 +314,7 @@ int main(void)
 	check("S01", "the standing list took both principals", netCaptainStandingReload() == 2);
 	check("S02", "alice and bob are standing, carol and dave are not",
 			netCaptainIsStanding(ALICE) && netCaptainIsStanding(BOB) && !netCaptainIsStanding(CAROL) && !netCaptainIsStanding(DAVE));
-	check("S03", "the default Captain.Allow is stage,diff,roles,kick", strcmp(g_NetConCaptainAllow, "stage,diff,roles,kick") == 0);
+	check("S03", "the default Captain.Allow is stage,diff,roles,options,kick", strcmp(g_NetConCaptainAllow, "stage,diff,roles,options,kick") == 0);
 
 	// ---- who may run what
 	check("R01", "a player may not run the lobby verbs",
@@ -373,7 +385,7 @@ int main(void)
 	reset();
 	g_NetTeamStageIndex = 0;
 	check("E01", "a player's `stage 3` is refused and changes nothing", !asclient(CAROL, "stage 3") && g_NetTeamStageIndex == 0);
-	check("E02", "the player is told why, alone", told(CAROL, "stage: not yours to run - that is the host's, or a standing captain's"));
+	check("E02", "the player is told why, alone", told(CAROL, "stage: not yours to run - that is the host's, or a captain's"));
 	check("E03", "a player's refusal is not a CAPTAIN line", diarycaptain() == 0);
 
 	reset();
@@ -453,17 +465,199 @@ int main(void)
 	check("E33", "and the one still listed can now kick them", netConCaptainKickRefusal(BOB, ALICE, 1) == NULL);
 	check("E34", "back on the list, back in force", netCaptainStandingAdd("account:did:plc:alice") == 1 && asclient(ALICE, "stage 6") && g_NetTeamStageIndex == 6);
 
+
+	// ---- options: the mission's knobs (her 2026-10-27 ruling makes them a captain's)
+	g_MissionConfig.pdmodehealth = g_MissionConfig.pdmodedamage = g_MissionConfig.pdmodeaccuracy = 128;
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick");
+	reset();
+	check("O01", "anyone reads the options, and is answered alone", asclient(CAROL, "options") && told(CAROL, "options enemyhealth 128, enemydamage 128, enemyaccuracy 128"));
+	reset();
+	check("O02", "a player cannot set one", !asclient(CAROL, "options enemyhealth 200") && g_MissionConfig.pdmodehealth == 128 && told(CAROL, "not yours to set") && diarycaptain() == 0);
+	reset();
+	check("O03", "a captain sets one, and the diary has it", asclient(ALICE, "options enemyhealth 200") && g_MissionConfig.pdmodehealth == 200
+			&& diaryhas("CAPTAIN options alice id=1 enemyhealth 200 was=128") && told(ALICE, "options enemyhealth 200 (was 128)"));
+	reset();
+	check("O04", "a value out of range and an option that is not one are refused", !asclient(ALICE, "options enemydamage 256") && !asclient(ALICE, "options enemydamage -1")
+			&& !asclient(ALICE, "options enemydamage 12x") && !asclient(ALICE, "options friendlyfire 1") && g_MissionConfig.pdmodedamage == 128 && diarycaptain() == 0);
+	reset();
+	check("O05", "root sets one with no captain line", asroot("options enemyaccuracy 0") && g_MissionConfig.pdmodeaccuracy == 0 && diarycaptain() == 0);
+	reset();
+	check("O06", "one name reads one option", asclient(DAVE, "options enemyaccuracy") && told(DAVE, "options enemyaccuracy 0"));
+	reset();
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,kick");
+	check("O07", "off Captain.Allow, a captain reads but does not set", asclient(ALICE, "options") && !asclient(ALICE, "options enemyhealth 10") && g_MissionConfig.pdmodehealth == 200);
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick");
+	{
+		struct netconorigin api = { NETCON_API, 0, NULL, NULL, NULL, 1 };
+		netConsoleExecFrom("options enemyhealth 1", &api);
+		check("O08", "the intercom does not set one unless Api.Allow says so", !api.ok && g_MissionConfig.pdmodehealth == 200);
+	}
+	reset();
+	mission();
+	check("O09", "set during a mission, it is the next mission's", asclient(ALICE, "options enemyhealth 128") && g_MissionConfig.pdmodehealth == 128 && told(ALICE, "from the next mission"));
+	hub();
+
+	// ---- the vote: no standing captain aboard, four crew
+	netCaptainStandingRm("account:did:plc:alice");
+	{
+		char bobpk[64];
+		netCaptainPrincipalFor(BOB, bobpk, sizeof(bobpk));
+		netCaptainStandingRm(bobpk);
+	}
+	tick(0);
+	reset();
+	check("V01", "with Captain.Elect off nobody nominates", !asclient(CAROL, "nominate dave") && told(CAROL, "Captain.Elect is off") && diarycaptain() == 0);
+	g_NetCaptainElect = 1;
+	reset();
+	check("V02", "root does not nominate or vote: the operator appoints", !asroot("nominate dave") && !asroot("vote yes") && diarycaptain() == 0);
+	reset();
+	check("V03", "a crew member opens a vote and the room is told", asclient(CAROL, "nominate dave") && diaryhas("CAPTAIN nominate name=dave id=4 account=did:plc:dave by=3")
+			&& told(NULL, "carol nominates dave for captain"));
+	check("V04", "one yes of four seats nobody", netCaptainRights(DAVE) == NETCAPTAIN_NONE && !may(NETCON_CLIENT, DAVE, "stage"));
+	reset();
+	check("V05", "a second nomination waits for the first", !asclient(ALICE, "nominate bob") && told(ALICE, "already open"));
+	check("V06", "a vote wants yes or no", !asclient(ALICE, "vote maybe"));
+	reset();
+	check("V07", "half is not a majority", asclient(ALICE, "vote yes") && netCaptainRights(DAVE) == NETCAPTAIN_NONE && !diaryhas("CAPTAIN elected"));
+	check("V08", "more than half seats the nominee", asclient(BOB, "vote yes") && netCaptainRights(DAVE) == NETCAPTAIN_ELECTED
+			&& diaryhas("CAPTAIN elected name=dave id=4 account=did:plc:dave yes=3 no=0 of=4") && told(NULL, "dave is captain"));
+	reset();
+	check("V09", "the elected captain holds the lobby verbs", asclient(DAVE, "stage 7") && g_NetTeamStageIndex == 7 && diaryhas("CAPTAIN stage dave id=4 7")
+			&& asclient(DAVE, "options enemydamage 90") && g_MissionConfig.pdmodedamage == 90);
+	check("V10", "and nobody else gained them", !asclient(CAROL, "stage 1") && g_NetTeamStageIndex == 7 && netCaptainRights(CAROL) == NETCAPTAIN_NONE);
+	reset();
+	check("V11", "an elected captain does not kick themselves or the host", !asclient(DAVE, "kick dave") && !asclient(DAVE, "kick 0") && s_numKicked == 0);
+	check("V12", "but kicks crew in the lobby", asclient(DAVE, "kick carol") && s_numKicked == 1 && s_kicked[0] == CAROL);
+	check("V13", "nominating the sitting captain is refused", !asclient(BOB, "nominate dave"));
+
+	// a mutiny is a nomination of someone else that wins
+	reset();
+	check("V14", "a mutiny: a nomination of someone else", asclient(ALICE, "nominate carol") && asclient(DAVE, "vote no") && asclient(BOB, "vote yes")
+			&& netCaptainRights(DAVE) == NETCAPTAIN_ELECTED);
+	check("V15", "that wins: the chair changes hands", asclient(CAROL, "vote yes") && netCaptainRights(CAROL) == NETCAPTAIN_ELECTED && netCaptainRights(DAVE) == NETCAPTAIN_NONE
+			&& diaryhas("CAPTAIN elected name=carol id=3 yes=3 no=1 of=4") && !asclient(DAVE, "stage 2"));
+
+	// voted down, a changed mind, the clock
+	reset();
+	check("V16", "no from half the crew ends it", asclient(BOB, "nominate dave") && asclient(ALICE, "vote no") && asclient(CAROL, "vote no")
+			&& diaryhas("CAPTAIN failed name=dave id=4 account=did:plc:dave yes=1 no=2 of=4 why=voted-down") && netCaptainRights(CAROL) == NETCAPTAIN_ELECTED);
+	reset();
+	asclient(DAVE, "nominate alice");
+	asclient(BOB, "vote yes");
+	asclient(BOB, "vote no");
+	check("V17", "a voter's last word is the one counted", !diaryhas("CAPTAIN elected") && !diaryhas("CAPTAIN failed") && told(BOB, "(1 yes, 1 no of 4)"));
+	tick(59000);
+	check("V18", "the vote is still open a second before time", !diaryhas("CAPTAIN failed"));
+	tick(1000);
+	check("V19", "and fails when Captain.VoteSecs runs out", diaryhas("CAPTAIN failed name=alice id=1 account=did:plc:alice yes=1 no=1 of=4 why=timeout") && netCaptainRights(ALICE) == NETCAPTAIN_NONE);
+
+	// people leaving
+	reset();
+	asclient(DAVE, "nominate bob");
+	BOB->state = CLSTATE_DISCONNECTED;
+	tick(16);
+	check("V20", "a nominee who leaves takes the vote with them", diaryhas("why=left") && asclient(DAVE, "nominate alice"));
+	BOB->state = CLSTATE_LOBBY;
+	// alice is up with dave's yes; of three crew, a second yes is a majority
+	reset();
+	asclient(ALICE, "vote no");
+	asclient(BOB, "vote no");
+	check("V21", "(the open vote is voted down)", diaryhas("why=voted-down"));
+	reset();
+	CAROL->state = CLSTATE_DISCONNECTED;
+	tick(16);
+	check("V22", "a captain who leaves empties the chair", diaryhas("CAPTAIN left name=carol id=3") && told(NULL, "the chair is empty"));
+	CAROL->state = CLSTATE_LOBBY;
+	tick(16);
+	check("V23", "and coming back does not put them in it", netCaptainRights(CAROL) == NETCAPTAIN_NONE && !asclient(CAROL, "stage 1"));
+
+	// the operator's thumb
+	reset();
+	check("V24", "the operator appoints with no vote", asroot("captain dave") && netCaptainRights(DAVE) == NETCAPTAIN_ELECTED && diaryhas("CAPTAIN appoint name=dave id=4 account=did:plc:dave by=console"));
+	reset();
+	{
+		struct netconorigin api = { NETCON_API, 0, NULL, NULL, NULL, 1 };
+		netConsoleExecFrom("captain carol", &api);
+		check("V25", "appointing is not a player's, a captain's or the intercom's", !api.ok && !asclient(CAROL, "captain carol") && !asclient(DAVE, "captain carol")
+				&& !asclient(DAVE, "captain none") && !asclient(CAROL, "captain veto") && netCaptainRights(DAVE) == NETCAPTAIN_ELECTED && diarycaptain() == 0);
+	}
+	reset();
+	check("V26", "anyone asks who the captain is, and is answered alone", asclient(BOB, "captain") && told(BOB, "captain: #4 dave (the chair)"));
+	reset();
+	check("V27", "an appointed captain can be mutinied like an elected one", asclient(ALICE, "nominate bob") && asclient(BOB, "vote yes") && asclient(CAROL, "vote yes")
+			&& netCaptainRights(BOB) == NETCAPTAIN_ELECTED && netCaptainRights(DAVE) == NETCAPTAIN_NONE);
+	reset();
+	asclient(ALICE, "nominate carol");
+	check("V28", "a veto kills the open vote", asroot("captain veto") && diaryhas("CAPTAIN veto by=console name=carol id=3") && diaryhas("why=veto") && netCaptainRights(BOB) == NETCAPTAIN_ELECTED);
+	reset();
+	check("V29", "and bars the nominee for Captain.VetoCooldown", !asclient(ALICE, "nominate carol") && told(ALICE, "vetoed carol") && asclient(ALICE, "nominate dave"));
+	asroot("captain veto");
+	tick(300000);
+	check("V30", "after which they can be put up again", asclient(ALICE, "nominate carol"));
+	asroot("captain veto");
+	tick(300000);
+	check("V31", "a veto with nothing open is refused", !asroot("captain veto"));
+
+	// Captain.Cosign
+	g_NetCaptainCosign = 1;
+	reset();
+	asclient(ALICE, "nominate dave");
+	asclient(CAROL, "vote yes");
+	asclient(BOB, "vote yes");
+	check("V32", "with Captain.Cosign a won vote waits", diaryhas("CAPTAIN pending name=dave") && netCaptainRights(DAVE) == NETCAPTAIN_NONE && netCaptainRights(BOB) == NETCAPTAIN_ELECTED
+			&& !asclient(DAVE, "vote no"));
+	check("V33", "the operator's signature seats them", asroot("captain sign") && netCaptainRights(DAVE) == NETCAPTAIN_ELECTED && diaryhas("yes=3 no=0 of=4 signed=console"));
+	reset();
+	asclient(ALICE, "nominate carol");
+	asclient(BOB, "vote yes");
+	asclient(CAROL, "vote yes");
+	tick(60000);
+	check("V34", "unsigned, it runs out on the same clock", diaryhas("why=timeout") && netCaptainRights(DAVE) == NETCAPTAIN_ELECTED && !asroot("captain sign"));
+	g_NetCaptainCosign = 0;
+
+	// a standing captain and the chair
+	reset();
+	netCaptainStandingAdd("account:did:plc:alice");
+	tick(16);
+	check("V35", "a standing captain aboard displaces the chair: crew again, not kicked", diaryhas("CAPTAIN displaced name=dave id=4 account=did:plc:dave by=standing")
+			&& netCaptainRights(DAVE) == NETCAPTAIN_NONE && netCaptainRights(ALICE) == NETCAPTAIN_STANDING && s_numKicked == 0 && !asclient(DAVE, "stage 1"));
+	reset();
+	check("V36", "no vote while a standing captain is aboard", !asclient(BOB, "nominate carol") && told(BOB, "a standing captain is aboard"));
+	check("V37", "and no appointment either", !asroot("captain carol") && netCaptainRights(CAROL) == NETCAPTAIN_NONE);
+	netCaptainStandingRm("account:did:plc:alice");
+	tick(16);
+	check("V38", "when the last one leaves the chair is vacant: the displaced captain does not get it back", netCaptainRights(DAVE) == NETCAPTAIN_NONE && asclient(BOB, "nominate carol"));
+	asclient(ALICE, "vote no");
+	asclient(DAVE, "vote no");
+
+	// names with spaces, for the sidecar's k=v reader
+	reset();
+	strcpy(DAVE->settings.name, "joanna dark");
+	strcpy(DAVE->uuid, "018f-test");
+	check("V39", "a name's spaces go to the diary as underscores, with the uuid", asroot("captain 4") && diaryhas("CAPTAIN appoint name=joanna_dark id=4 uuid=018f-test account=did:plc:dave by=console"));
+	strcpy(DAVE->settings.name, "dave");
+	DAVE->uuid[0] = '\0';
+
+	// striking the colours
+	netCaptainStandingAdd("account:did:plc:alice");
+	tick(16);
+	reset();
+	check("V40", "`captain none` clears the chair and suspends the standing captains", asroot("captain none") && diaryhas("CAPTAIN none by=console")
+			&& netCaptainRights(ALICE) == NETCAPTAIN_NONE && netCaptainRights(DAVE) == NETCAPTAIN_NONE && !asclient(ALICE, "stage 3") && netCaptainSuspended());
+	check("V41", "a suspended standing captain still cannot be kicked by a captain", asroot("captain carol") && netCaptainRights(CAROL) == NETCAPTAIN_ELECTED && !asclient(CAROL, "kick alice") && s_numKicked == 0);
+	asroot("stage 6");
+
 	// ---- the manual's who: line
 	reset();
 #ifdef CAPTAINTEST_MAN
 	asroot("man kick");
-	check("M01", "`man kick` says a standing captain may", told(NULL, "a standing captain on this host (Captain.Allow)"));
+	check("M01", "`man kick` says a captain may", told(NULL, "captain on this host (Captain.Allow)"));
 	reset();
 	asroot("man lua");
-	check("M02", "`man lua` does not", !told(NULL, "a standing captain") && told(NULL, "Root only"));
+	check("M02", "`man lua` does not", !told(NULL, "captain on this host") && told(NULL, "Root only"));
 	reset();
 	asroot("man standing");
-	check("M03", "`man standing` does not", !told(NULL, "a standing captain on this host"));
+	check("M03", "`man standing` does not", !told(NULL, "captain on this host"));
 #endif
 
 	// ---- a client's side: what it hands to the host
@@ -493,6 +687,19 @@ int main(void)
 		reset();
 		netConsoleExecFrom("/order 5 wait", &chat);
 		check("C05", "order still goes, as before", s_numSent == 1 && s_orders == 0);
+	}
+	{
+		struct netconorigin chat = { NETCON_ROOT, 1, NULL, NULL, NULL, 1 };
+		reset();
+		netConsoleExecFrom("/nominate carol", &chat);
+		netConsoleExecFrom("/vote yes", &chat);
+		netConsoleExecFrom("/options enemyhealth 9", &chat);
+		netConsoleExecFrom("/captain", &chat);
+		check("C08", "nominate, vote, options and a bare captain go to the host",
+				s_numSent == 4 && !strcmp(s_sent[0], "/nominate carol") && !strcmp(s_sent[1], "/vote yes") && !strcmp(s_sent[2], "/options enemyhealth 9") && !strcmp(s_sent[3], "/captain"));
+		reset();
+		netConsoleExecFrom("/captain key", &chat);
+		check("C09", "`captain key` is this machine's own and is not sent", s_numSent == 0);
 	}
 	reset();
 	asroot("stage");
