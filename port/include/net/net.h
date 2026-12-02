@@ -732,7 +732,7 @@ s32 netConsoleExec(const char *line, s32 fromchat);
 // fojo console origins (netconsole.c). Who is running a line decides what it
 // may run (netConAllowed) and where the replies go (netConPrintf).
 #define NETCON_ROOT   0 // the terminal, or the host's own chat line: anything
-#define NETCON_CLIENT 1 // a remote player's line: player verbs only, for now
+#define NETCON_CLIENT 1 // a remote player's line: player verbs, Net.ClientAllow, and Captain.Allow for a standing captain
 #define NETCON_API    2 // the intercom: what Api.Allow lists
 struct netconorigin {
 	s32 kind;
@@ -749,6 +749,12 @@ void netConsoleRunQueued(void);
 s32 netConAllowed(const struct netconorigin *from, const char *verb);
 extern char g_NetConApiAllow[128];    // Api.Allow in pd.ini
 extern char g_NetConClientAllow[128]; // Net.ClientAllow in pd.ini
+extern char g_NetConCaptainAllow[128]; // Captain.Allow in pd.ini: a standing captain's verbs (c-net-captain #526)
+// is this verb one a standing captain holds? Captain.Allow less the floor
+s32 netConCaptainVerb(const char *verb);
+// why this captain may not kick this client now, or NULL when they may: the
+// floor under a captain's kick (lobby only, not the host's seat, not a standing captain)
+const char *netConCaptainKickRefusal(const struct netclient *by, const struct netclient *target, s32 inhub);
 // a reply line to whoever ran the line being run now (netconsole.c)
 void netConPrintf(const char *fmt, ...);
 // the origin of the line being run now; NULL outside netConsoleExecFrom

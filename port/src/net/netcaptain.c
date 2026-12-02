@@ -25,8 +25,9 @@
  *                         reload` (the sidecar's nudge over the intercom) or
  *                         when its mtime changes.
  *
- * The one deliverable here is netCaptainIsStanding(). It grants nothing yet
- * (rights and the election are c-net-captain's); it is visible as the
+ * The one deliverable here is netCaptainIsStanding(). The rights it carries
+ * are netconsole.c's (Captain.Allow, c-net-captain #526; the election is
+ * still to come); it is visible as the
  * `CAPTAIN standing ...` diary line when such a player is admitted, in
  * `players`, and as standing= on the netdiag netcl line.
  *
