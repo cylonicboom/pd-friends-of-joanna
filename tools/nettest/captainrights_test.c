@@ -314,6 +314,20 @@ int main(void)
 	check("S01", "the standing list took both principals", netCaptainStandingReload() == 2);
 	check("S02", "alice and bob are standing, carol and dave are not",
 			netCaptainIsStanding(ALICE) && netCaptainIsStanding(BOB) && !netCaptainIsStanding(CAROL) && !netCaptainIsStanding(DAVE));
+	check("N01", "Captain.Enable is off by default", g_NetCaptainEnable == 0);
+	check("N02", "with it off a standing captain holds nothing", netCaptainIsStanding(ALICE) && netCaptainRights(ALICE) == NETCAPTAIN_NONE
+			&& !may(NETCON_CLIENT, ALICE, "stage") && !asclient(ALICE, "stage 3") && diarycaptain() == 0);
+	g_NetCaptainElect = 1;
+	reset();
+	check("N03", "nobody nominates, and is told which switch", !asclient(CAROL, "nominate dave") && told(CAROL, "captains are off on this server (Captain.Enable)"));
+	reset();
+	check("N04", "the operator cannot appoint, and is told how to turn it on", !asroot("captain carol") && told(NULL, "set Captain.Enable=1") && netCaptainRights(CAROL) == NETCAPTAIN_NONE);
+	reset();
+	check("N05", "a bare `captain` says captains are off", asclient(DAVE, "captain") && told(DAVE, "captains are off on this server"));
+	g_NetCaptainElect = 0;
+	g_NetCaptainEnable = 1;
+	reset();
+	check("N06", "switched on, the standing captain has the rights", netCaptainRights(ALICE) == NETCAPTAIN_STANDING && may(NETCON_CLIENT, ALICE, "stage"));
 	check("S03", "the default Captain.Allow is stage,diff,roles,options,kick", strcmp(g_NetConCaptainAllow, "stage,diff,roles,options,kick") == 0);
 
 	// ---- who may run what
