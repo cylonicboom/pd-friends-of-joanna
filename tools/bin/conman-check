@@ -28,6 +28,7 @@ SOURCES = [
     "port/src/net/netconworld.c",
     "port/src/net/netconbody.c",
     "port/src/net/netverify.c",
+    "port/src/net/netsignin.c",
     "port/src/net/netcaptain.c",
     "port/src/net/netcaptainvote.c",
     "port/src/net/netbrowse.c",
