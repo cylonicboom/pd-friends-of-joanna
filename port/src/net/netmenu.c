@@ -1274,13 +1274,8 @@ static MenuItemHandlerResult menuhandlerJoining(s32 operation, struct menuitem *
 		menuPushDialog(&g_NetCoopHostMenuDialog);
 	}
 #else
-	// fojo: a Team Missions server puts a joiner in the hub with the lobby
-	// (SVC_TEAM_LOBBY). The menus have done their job: close them, and the
-	// lobby window is where the seats and the ready-up are.
-	if (operation == MENUOP_TICK && g_NetTeamLobby.valid
-			&& g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
-		menuClose();
-	}
+	// fojo: a Team Missions joiner is let go by the dialog's own tick
+	// (netJoiningDialogHandler) - an item handler is never ticked.
 #endif
 
 	return 0;
@@ -1332,6 +1327,15 @@ static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogde
 		// the dialog sat on "Joining Game..." forever.
 		if (g_NetMode == NETMODE_NONE) {
 			menuPopDialog();
+			return 0;
+		}
+		// fojo: a Team Missions server puts a joiner in the hub with the
+		// lobby (SVC_TEAM_LOBBY), and never sends kai's Combat Simulator
+		// lobby state this dialog waits on - it sat on "Waiting for host..."
+		// for good. The menus have done their job: close them; the lobby
+		// window is where the seats and the ready-up are.
+		if (g_NetTeamLobby.valid && g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
+			menuClose();
 			return 0;
 		}
 #if NETMENU_KAI_HOSTING
