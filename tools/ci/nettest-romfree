@@ -43,6 +43,8 @@ run captainkey_sigtest $CC -std=c99 -Wall -Wextra -I port/include \
 	port/external/monocypher.c tools/nettest/captainkey_sigtest.c
 run netservers_test $CC -std=gnu11 -Wall -Wextra -DNETSERVERS_TEST -Iport/include \
 	tools/nettest/netservers_test.c
+run netbrowse_test $CC -std=gnu11 -Wall -Wextra -DNETBROWSE_TEST -Iport/include \
+	tools/nettest/netbrowse_test.c
 
 # --- against the engine's own headers: needs a configured, built dir
 FLAGS=$B/CMakeFiles/pd.dir/flags.make

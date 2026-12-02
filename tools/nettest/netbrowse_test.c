@@ -1,0 +1,144 @@
+// The block a server adds to its query reply, on its own. No pd, no ROM.
+//
+//   cc -std=gnu11 -Wall -Wextra -DNETBROWSE_TEST -Iport/include
+//      tools/nettest/netbrowse_test.c -o /tmp/netbrowse_test
+//   /tmp/netbrowse_test
+//
+// Prints one line per case and exits non-zero if any failed.
+#include <stdio.h>
+#include "../../port/src/net/netbrowseinfo.c"
+
+static int s_fail = 0;
+
+static void check(const char *what, int ok)
+{
+	printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
+	if (!ok) {
+		s_fail++;
+	}
+}
+
+static struct netbrowseinfo team(void)
+{
+	struct netbrowseinfo in;
+	memset(&in, 0, sizeof(in));
+	in.mode = NETBROWSE_MODE_TEAM;
+	in.flags = NETBROWSE_F_SIGNIN | NETBROWSE_F_CAPTAINS | NETBROWSE_F_INHUB;
+	in.difficulty = 2;
+	in.numseats = 4;
+	memcpy(in.seatrole, "bcca", 4);
+	in.seattaken[0] = NETBROWSE_SEAT_TAKEN;
+	in.seattaken[2] = NETBROWSE_SEAT_BUDDY;
+	in.captainkind = 2;
+	in.numcaptains = 1;
+	in.nummods = 3;
+	in.modsdigest = 0xdeadbeefu;
+	strcpy(in.stage, "STAGE_EXTRACTION");
+	strcpy(in.captain, "joanna");
+	return in;
+}
+
+int main(void)
+{
+	u8 buf[NETBROWSE_BLOCK_MAX], big[300];
+	struct netbrowseinfo in = team(), out;
+	s32 n, r;
+
+	n = netBrowseInfoWrite(buf, sizeof(buf), &in);
+	check("a team row writes", n > 5 && buf[0] == 'F' && buf[1] == 'J' && buf[2] == 1 && (buf[3] | (buf[4] << 8)) == n - 5);
+	r = netBrowseInfoRead(buf, n, &out);
+	check("and reads back whole, taking exactly its own bytes", r == n && memcmp(&in, &out, sizeof(in)) == 0);
+
+	// followed by other bytes (kai's details block): only the block is taken
+	memset(big, 0x5a, sizeof(big));
+	memcpy(big, buf, n);
+	check("bytes after the block are left for whoever reads next", netBrowseInfoRead(big, sizeof(big), &out) == n && out.modsdigest == 0xdeadbeefu);
+
+	// not a block at all
+	check("kai's details bytes are not a block", netBrowseInfoRead((const u8 *)"\x0a\x0a\x14\x00\x02", 5, &out) == 0);
+	check("nothing is not a block", netBrowseInfoRead(buf, 0, &out) == 0 && netBrowseInfoRead(buf, 4, &out) == 0);
+
+	// starts like one, reads wrong
+	check("a block cut short is refused", netBrowseInfoRead(buf, n - 1, &out) == -1);
+	{
+		u8 bad[NETBROWSE_BLOCK_MAX];
+		memcpy(bad, buf, n);
+		bad[3] = 6; bad[4] = 0; // body length says 6: the seats run past it
+		check("a body length too small for its own seats is refused", netBrowseInfoRead(bad, n, &out) == -1);
+		memcpy(bad, buf, n);
+		bad[5 + 3] = 200; // 200 seats
+		check("a seat count past the body is refused", netBrowseInfoRead(bad, n, &out) == -1);
+		memcpy(bad, buf, n);
+		bad[n - 7] = 90; // the captain string's length byte: runs off the end
+		check("a string running past the body is refused", netBrowseInfoRead(bad, n, &out) == -1);
+		memcpy(bad, buf, n);
+		bad[2] = 0;
+		check("version 0 is refused", netBrowseInfoRead(bad, n, &out) == -1);
+	}
+
+	// a later version with fields we do not know: skipped by the body length
+	{
+		u8 v2[NETBROWSE_BLOCK_MAX + 8];
+		memcpy(v2, buf, n);
+		memset(v2 + n, 0x77, 6);
+		v2[2] = 2;
+		v2[3] = (u8)((n - 5 + 6) & 0xff);
+		r = netBrowseInfoRead(v2, n + 6, &out);
+		check("a later version's extra fields are stepped over", r == n + 6 && !strcmp(out.stage, "STAGE_EXTRACTION") && !strcmp(out.captain, "joanna"));
+	}
+
+	// what comes off the network is not trusted
+	{
+		struct netbrowseinfo evil = team();
+		u8 e[NETBROWSE_BLOCK_MAX];
+		strcpy(evil.captain, "a\nb\x1b[31m");
+		evil.mode = 9;
+		evil.difficulty = 77;
+		evil.seatrole[1] = '\n';
+		evil.seattaken[1] = 99;
+		n = netBrowseInfoWrite(e, sizeof(e), &evil);
+		r = netBrowseInfoRead(e, n, &out);
+		check("control bytes in a name become '?'", r == n && !strcmp(out.captain, "a?b?[31m"));
+		check("an unknown mode reads as not said, a wild difficulty is clamped", out.mode == NETBROWSE_MODE_UNKNOWN && out.difficulty == 3);
+		check("an unknown role letter and seat state are made safe", out.seatrole[1] == '?' && out.seattaken[1] == NETBROWSE_SEAT_TAKEN);
+	}
+	{
+		// more seats on the wire than a row holds: the row takes what fits
+		u8 many[NETBROWSE_BLOCK_MAX];
+		s32 at = 5;
+		many[at++] = NETBROWSE_MODE_TEAM; many[at++] = 0; many[at++] = 0; many[at++] = 12;
+		for (s32 i = 0; i < 12; i++) { many[at++] = 'c'; many[at++] = 0; }
+		many[at++] = 0; many[at++] = 0; many[at++] = 0;
+		many[at++] = 1; many[at++] = 0; many[at++] = 0; many[at++] = 0;
+		many[at++] = 0; many[at++] = 0; // two empty strings
+		many[0] = 'F'; many[1] = 'J'; many[2] = 1; many[3] = (u8)(at - 5); many[4] = 0;
+		r = netBrowseInfoRead(many, at, &out);
+		check("twelve seats on the wire fill eight and no more", r == at && out.numseats == NETBROWSE_SEATS && out.modsdigest == 1);
+	}
+
+	// long strings are cut to fit, and still read
+	{
+		struct netbrowseinfo lng = team();
+		memset(lng.stage, 'S', sizeof(lng.stage)); // no NUL at all
+		memset(lng.captain, 'c', sizeof(lng.captain));
+		n = netBrowseInfoWrite(buf, sizeof(buf), &lng);
+		r = netBrowseInfoRead(buf, n, &out);
+		check("strings with no terminator are cut to their field", r == n && strlen(out.stage) == NETBROWSE_STAGE_LEN - 1 && strlen(out.captain) == NETBROWSE_NAME_LEN - 1);
+		check("the largest block fits the buffer the server gives it", n > 0 && n <= NETBROWSE_BLOCK_MAX);
+		check("a buffer too small writes nothing", netBrowseInfoWrite(buf, 20, &lng) == 0);
+	}
+
+	// the mod-set digest
+	{
+		u32 a = netBrowseModsDigestAdd(netBrowseModsDigestAdd(0, "mod_one", "1.0"), "mod_two", "2.1");
+		u32 b = netBrowseModsDigestAdd(netBrowseModsDigestAdd(0, "mod_two", "2.1"), "MOD_ONE", "1.0");
+		u32 c = netBrowseModsDigestAdd(netBrowseModsDigestAdd(0, "mod_one", "1.1"), "mod_two", "2.1");
+		u32 d = netBrowseModsDigestAdd(0, "mod_one1.0", "");
+		check("the digest does not care about order or the folder's case", a == b);
+		check("a different version is a different set", a != c);
+		check("name and version do not run together", netBrowseModsDigestAdd(0, "mod_one", "1.0") != d);
+	}
+
+	printf("%d failed\n", s_fail);
+	return s_fail ? 1 : 0;
+}
