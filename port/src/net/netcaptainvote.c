@@ -2,6 +2,12 @@
  * The elected chair and the vote (board c-net-captain #526, her 2026-10-27
  * rulings; plan: The Crew Picks a Captain).
  *
+ * Captain.Enable is the master switch, off by default: with it off nobody
+ * holds a captain's rights - not the standing list, not a chair - and the
+ * verbs below say so. The standing list is still read and still labels who
+ * is on it (netCaptainIsStanding, the diary, netdiag's standing=); it only
+ * stops giving them anything.
+ *
  * Three ways to hold a captain's rights, asked of the client on every line
  * and never remembered past it (netCaptainRights):
  *
@@ -57,6 +63,7 @@
 #include "config.h"
 #include "system.h"
 
+s32 g_NetCaptainEnable = 0;         // Captain.Enable: the master switch. 0 = nobody holds a captain's rights
 s32 g_NetCaptainElect = 0;          // Captain.Elect: 1 = the crew may nominate and vote
 s32 g_NetCaptainCosign = 0;         // Captain.Cosign: 1 = a won vote waits for `captain sign`
 u32 g_NetCaptainVoteSecs = 60;      // Captain.VoteSecs
@@ -138,7 +145,7 @@ static s32 netCaptainStandingAboard(void)
  */
 s32 netCaptainRights(const struct netclient *cl)
 {
-	if (g_NetMode != NETMODE_SERVER || !netVoteIsCrew(cl)) {
+	if (!g_NetCaptainEnable || g_NetMode != NETMODE_SERVER || !netVoteIsCrew(cl)) {
 		return NETCAPTAIN_NONE;
 	}
 	if (!s_suspended && netCaptainIsStanding(cl)) {
@@ -290,7 +297,7 @@ void netCaptainVoteTick(void)
 	char who[160];
 	const u32 now = enet_time_get();
 
-	if (g_NetMode != NETMODE_SERVER) {
+	if (g_NetMode != NETMODE_SERVER || !g_NetCaptainEnable) {
 		if (s_chair || s_vote.open || s_suspended) {
 			s_chair = NULL;
 			s_suspended = 0;
@@ -373,6 +380,10 @@ static struct netclient *netVoteAsker(const char *verb)
 	}
 	if (!from || from->kind != NETCON_CLIENT || !netVoteIsCrew(from->cl)) {
 		netVoteRefuse("%s: that is the crew's - the operator appoints with `captain <id|name>`", verb);
+		return NULL;
+	}
+	if (!g_NetCaptainEnable) {
+		netVoteRefuse("%s: captains are off on this server (Captain.Enable)", verb);
 		return NULL;
 	}
 	if (!g_NetCaptainElect) {
@@ -479,6 +490,10 @@ void netCaptainShow(void)
 		netConPrintf("captain: not hosting");
 		return;
 	}
+	if (!g_NetCaptainEnable) {
+		netConPrintf("captain: captains are off on this server (Captain.Enable)");
+		return;
+	}
 	for (s32 i = 0; i < NET_MAX_CLIENTS + 1; i++) {
 		struct netclient *cl = &g_NetClients[i];
 		const s32 r = netCaptainRights(cl);
@@ -512,6 +527,10 @@ void netCaptainOperator(const char *sub, const char *arg)
 
 	if (g_NetMode != NETMODE_SERVER) {
 		netVoteRefuse("captain: not hosting");
+		return;
+	}
+	if (!g_NetCaptainEnable) {
+		netVoteRefuse("captain: captains are off on this server - set Captain.Enable=1 in pd.ini and restart");
 		return;
 	}
 
@@ -579,6 +598,7 @@ void netCaptainOperator(const char *sub, const char *arg)
 
 PD_CONSTRUCTOR static void netCaptainVoteConfigInit(void)
 {
+	configRegisterInt("Captain.Enable", &g_NetCaptainEnable, 0, 1);
 	configRegisterInt("Captain.Elect", &g_NetCaptainElect, 0, 1);
 	configRegisterInt("Captain.Cosign", &g_NetCaptainCosign, 0, 1);
 	configRegisterUInt("Captain.VoteSecs", &g_NetCaptainVoteSecs, 5, 600);

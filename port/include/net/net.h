@@ -803,6 +803,7 @@ s32 netCaptainStandingEntry(s32 i, char *out, s32 outlen, s32 *fromfile);
 #define NETCAPTAIN_NONE     0
 #define NETCAPTAIN_ELECTED  1 // the chair: voted in, or appointed from the console
 #define NETCAPTAIN_STANDING 2 // on the standing list
+extern s32 g_NetCaptainEnable;         // Captain.Enable: the master switch; 0 = nobody holds a captain's rights
 extern s32 g_NetCaptainElect;          // Captain.Elect: the crew may nominate and vote
 extern s32 g_NetCaptainCosign;         // Captain.Cosign: a won vote waits for `captain sign`
 extern u32 g_NetCaptainVoteSecs;       // Captain.VoteSecs
