@@ -559,7 +559,13 @@ u32 netmsgClcAuthWrite(struct netbuf *dst)
 	netbufWriteU8(dst, 1); // TODO: number of local players
 	netbufWriteStr(dst, g_NetJoinPassword); // join password ("" if the server is open)
 	netModsWrite(dst, netModsLocal()); // every mounted mod (proto 93)
-	netbufWriteStr(dst, g_NetJoinTicket); // the sign-in ticket, bytes pd never reads (proto 94)
+	{
+		// the sign-in: a pass with a proof for this server's challenge, or
+		// the ticket (proto 94's field; a pass is just other bytes in it)
+		static char token[NET_TICKET_LEN];
+		netVerifyJoinToken(token, sizeof(token));
+		netbufWriteStr(dst, token);
+	}
 	netbufWriteStr(dst, ""); // the pak uuid, empty until c-pak-uuid (proto 94)
 
 	// the captain key (proto 95): prove possession of the pak's key against

@@ -45,6 +45,8 @@ run netservers_test $CC -std=gnu11 -Wall -Wextra -DNETSERVERS_TEST -Iport/includ
 	tools/nettest/netservers_test.c
 run netbrowse_test $CC -std=gnu11 -Wall -Wextra -DNETBROWSE_TEST -Iport/include \
 	tools/nettest/netbrowse_test.c
+run netpass_test $CC -std=gnu11 -Wall -Wextra -Iport/include port/src/net/netpass.c \
+	port/external/monocypher.c port/external/monocypher-ed25519.c tools/nettest/netpass_test.c
 
 # --- against the engine's own headers: needs a configured, built dir
 FLAGS=$B/CMakeFiles/pd.dir/flags.make
