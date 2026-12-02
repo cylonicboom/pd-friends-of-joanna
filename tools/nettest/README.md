@@ -20,6 +20,22 @@ that is the default). The host arms a Team Mission with `--team <stageindex>
 lobby; the clients `--connect` and follow the roles manifest in
 `SVC_STAGE_START`.
 
+## Without a ROM
+
+The `*_test.c` files here need no ROM, window or network. One script builds
+and runs all five:
+
+```sh
+tools/ci/nettest-romfree build      # a configured, built dir (Unix Makefiles)
+```
+
+`captainkey_sigtest` and `netservers_test` build from the tree alone
+(`NETTEST_STANDALONE_ONLY=1` runs just those). `slotwire_test`,
+`conworld_test` and `captainrights_test` compile real engine files against
+stubs, so they borrow the build dir's defines and generated headers.
+`captainrights_test` links the console's manual too where the tree has one
+(`netconman.c`), and then checks the pages' `who:` lines as well.
+
 ## What a run proves
 
 Every process logs `team` / `seat` / `netcl` diag lines once a second

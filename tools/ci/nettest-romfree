@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# nettest-romfree: every netplay test that needs no ROM, built and run.
+#
+#   tools/ci/nettest-romfree [build dir]     (default: build)
+#
+# Two kinds. The standalone ones build from the tree alone. The ones that
+# compile real engine files (netconworld.c, netconsole.c, netslot.c) borrow
+# the defines, include set and generated headers of a configured and built
+# build dir, the way tools/nettest/conworld-test does: with no such dir they
+# are skipped and the run fails, unless NETTEST_STANDALONE_ONLY=1.
+#
+# No ROM, no window, no network. Exit 0 all passed, 1 a test failed or did
+# not build.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+B=${1:-$ROOT/build}
+CC=${CC:-cc}
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/nettest-romfree.XXXXXX")
+trap 'rm -rf "$OUT"' EXIT
+fail=0
+ran=0
+
+# run <name> <compile command...>: build to $OUT/<name>, run it, keep score
+run() {
+	local name=$1; shift
+	echo "== $name"
+	if ! "$@" -o "$OUT/$name"; then
+		echo "FAIL $name: did not build"; fail=$((fail + 1)); return
+	fi
+	if "$OUT/$name" > "$OUT/$name.log" 2>&1; then
+		echo "PASS $name: $(tail -n 1 "$OUT/$name.log")"
+	else
+		cat "$OUT/$name.log"
+		echo "FAIL $name"; fail=$((fail + 1))
+	fi
+	ran=$((ran + 1))
+}
+
+cd "$ROOT"
+
+# --- standalone: the tree is enough
+run captainkey_sigtest $CC -std=c99 -Wall -Wextra -I port/include \
+	port/external/monocypher.c tools/nettest/captainkey_sigtest.c
+run netservers_test $CC -std=gnu11 -Wall -Wextra -DNETSERVERS_TEST -Iport/include \
+	tools/nettest/netservers_test.c
+
+# --- against the engine's own headers: needs a configured, built dir
+FLAGS=$B/CMakeFiles/pd.dir/flags.make
+if ! [ -f "$FLAGS" ]; then
+	echo "== engine tests: $B is not a configured build dir (cmake -G\"Unix Makefiles\" -B $B, then build)"
+	if [ "${NETTEST_STANDALONE_ONLY:-0}" != 1 ]; then
+		echo "FAIL slotwire_test conworld_test captainrights_test: not run"; fail=$((fail + 3))
+	fi
+else
+	DEF=$(grep '^C_DEFINES' "$FLAGS" | cut -d= -f2-)
+	INC=$(grep '^C_INCLUDES' "$FLAGS" | cut -d= -f2-)
+	# shellcheck disable=SC2086
+	ENG="$CC -std=c11 -g -O0 -funsigned-char -fwrapv -Wall -Wno-unused-function -Wno-missing-braces -Wno-pointer-sign
+		-Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion -Werror=return-type
+		$DEF $INC ${NETTEST_EXTRA_INC:-} -include versioninfo.h"
+
+	# shellcheck disable=SC2086
+	run slotwire_test $ENG port/src/net/netslot.c port/src/net/netbuf.c tools/nettest/slotwire_test.c
+
+	# conworld-test keeps its own script (it also checks the verb table)
+	echo "== conworld_test"
+	if CC="$CC ${NETTEST_EXTRA_INC:-}" tools/nettest/conworld-test "$B" > "$OUT/conworld.log" 2>&1; then
+		echo "PASS conworld_test: $(tail -n 1 "$OUT/conworld.log")"
+	else
+		cat "$OUT/conworld.log"
+		echo "FAIL conworld_test"; fail=$((fail + 1))
+	fi
+	ran=$((ran + 1))
+
+	# the console's manual (netconman.c) is not in every layer of the stack:
+	# where it is, the test links it and checks the pages' `who:` lines too
+	MAN=
+	[ -f port/src/net/netconman.c ] && MAN="-DCAPTAINTEST_MAN port/src/net/netconman.c"
+	# shellcheck disable=SC2086
+	run captainrights_test $ENG port/src/net/netconsole.c port/src/net/netcaptain.c $MAN \
+		tools/nettest/captainrights_test.c
+fi
+
+echo "nettest-romfree: $ran run, $fail failed"
+[ "$fail" = 0 ]
