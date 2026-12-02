@@ -771,7 +771,10 @@ extern char g_NetVerifyCfg[16];
 extern u32 g_NetVerifyTimeoutSecs;
 extern char g_NetJoinTicket[NET_TICKET_LEN];
 s32 netVerifyRequired(void);
-void netVerifyLoadTicket(const char *path);
+void netVerifyLoadTicket(const char *path); // --ticket at launch
+void netVerifyRefreshTicket(void);          // read --ticket's file, else Net.TicketFile, again: before every join
+s32 netVerifyHaveTicket(void);              // this machine has a ticket to offer (not: that it is still good)
+extern char g_NetTicketFile[256];           // Net.TicketFile, default $S/ticket.json
 s32 netVerifyHold(struct netclient *cl, const char *ticket); // 1 = held, do not admit
 s32 netVerifyVerdict(const char *line, char *out, s32 outlen);
 void netVerifyTick(void);

@@ -209,6 +209,7 @@ Captain.Elect              # with Captain.Enable: 1 = the crew may `nominate <id
 Captain.Cosign             # 1 = a won vote waits for the operator's `captain sign` (default 0)
 Captain.VoteSecs           # an open nomination runs out after this many seconds (default 60)
 Captain.VetoCooldown       # seconds a vetoed nominee cannot be put up again (default 300)
+Net.TicketFile             # the sign-in ticket the helper leaves (default `$S/ticket.json`, the save dir); read again at every join, since a ticket lasts ten minutes. `--ticket <file>` names another for this run. pd never reads what is in it
 Net.Debug.LogPath          # diagnostic log file path (empty = disabled)
 Net.Debug.LogRate          # ticks between per-client/sim pos dumps (default 6, 0 = disabled)
 Game.Egg                   # vanity-egg auto-enable on boot (written as `Egg=` under [Game]): "0" (default) = off, "graslu" / "redvox57" = enable that banner (= the /graslu /redvox57 commands). Applied in netInit (netApplyEggConfig), case-insensitive. NOTE: must be a sectioned key — the config system mangles section-less keys (drops the first char on save).
