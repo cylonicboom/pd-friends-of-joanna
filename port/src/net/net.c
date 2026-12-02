@@ -10,6 +10,7 @@
 #include "net/net.h"
 #include "net/netbuf.h"
 #include "net/netmsg.h"
+#include "net/netsignin.h"
 #include "net/netmods.h"
 #include "net/netprop.h"
 #include "net/demo.h"
@@ -2988,6 +2989,7 @@ void netEndFrame(void)
 	// fojo: the server browser asks and listens whether or not a game is on
 	// (it is mostly used offline). Nothing happens while it is closed.
 	netBrowserTick();
+	netSigninTick(); // fojo: a sign-in the player started (net/netsignin.h); nothing while there is none
 
 	if (!g_NetMode) {
 		return;

@@ -218,8 +218,26 @@ void netBrowseWhyNot(const struct netbrowserow *row, char *out, u32 outlen)
 	} else if (row->maxplayers && row->players >= row->maxplayers) {
 		snprintf(out, outlen, "full");
 	} else if (row->hasinfo && (row->info.flags & NETBROWSE_F_SIGNIN) && !netVerifyHaveTicket()) {
-		snprintf(out, outlen, "it needs sign-in and there is no ticket here (fojo-helper login)");
+		snprintf(out, outlen, "it needs sign-in and there is no ticket here (sign in first)");
 	}
+}
+
+/**
+ * Is signing in the one thing between this machine and that row? Then a
+ * Connect can offer to sign in instead of being greyed out.
+ */
+s32 netBrowseOnlyNeedsSignin(const struct netbrowserow *row)
+{
+	if (row->state != NETBROWSE_UP || row->proto != NET_PROTOCOL_VER || !row->hasinfo || !row->modsmatch) {
+		return 0;
+	}
+	if (row->info.mode == NETBROWSE_MODE_TEAM && (row->qflags & NET_QF_INPROGRESS)) {
+		return 0;
+	}
+	if (row->maxplayers && row->players >= row->maxplayers) {
+		return 0;
+	}
+	return (row->info.flags & NETBROWSE_F_SIGNIN) && !netVerifyHaveTicket();
 }
 
 void netBrowseLine(const struct netbrowserow *row, s32 n, char *out, u32 outlen)

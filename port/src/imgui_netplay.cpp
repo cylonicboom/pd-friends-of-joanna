@@ -38,6 +38,7 @@ extern "C" {
 #include "net/netmods.h"
 #include "net/netservers.h"
 #include "net/netbrowse.h"
+#include "net/netsignin.h"
 }
 // types.h defines bool as s32 for the C side; ImGui wants the real thing
 #undef bool
@@ -335,6 +336,89 @@ static void imguiNetplayJoin(void)
 // The servers file as a table. A row whose server says it runs another
 // protocol is greyed and cannot be joined; one that does not say is let
 // through, and the handshake has the last word either way.
+// the join a sign-in was started for: made once the pass is there
+static char s_signinThenJoin[sizeof(s_joinAddr)];
+
+/**
+ * A sign-in the player started (net/netsignin.h): the code, where to type it,
+ * and the same as a QR code for a phone. Drawn wherever the offline face is.
+ */
+static void imguiNetplayDrawSignin(void)
+{
+	const struct netsignin *si = netSigninGet();
+
+	if (si->state == NETSIGNIN_IDLE) {
+		return;
+	}
+	ImGui::SeparatorText("Sign in");
+	switch (si->state) {
+		case NETSIGNIN_STARTING:
+			ImGui::TextDisabled("Asking for a code...");
+			break;
+		case NETSIGNIN_WAITING: {
+			if (si->qrsize) {
+				// black on white, whole pixels a module, four modules of margin
+				const float px = 4.0f;
+				const int quiet = 4;
+				const float side = (si->qrsize + quiet * 2) * px;
+				const ImVec2 o = ImGui::GetCursorScreenPos();
+				ImDrawList *dl = ImGui::GetWindowDrawList();
+				dl->AddRectFilled(o, ImVec2(o.x + side, o.y + side), IM_COL32(255, 255, 255, 255));
+				for (int y = 0; y < si->qrsize; y++) {
+					for (int x = 0; x < si->qrsize; x++) {
+						if (si->qr[y * si->qrsize + x]) {
+							const ImVec2 a(o.x + (quiet + x) * px, o.y + (quiet + y) * px);
+							dl->AddRectFilled(a, ImVec2(a.x + px, a.y + px), IM_COL32(0, 0, 0, 255));
+						}
+					}
+				}
+				ImGui::Dummy(ImVec2(side, side));
+				ImGui::SameLine();
+			}
+			ImGui::BeginGroup();
+			ImGui::TextUnformatted("On your phone or any browser, open");
+			ImGui::Text("  %s", si->url);
+			ImGui::TextUnformatted("and enter this code");
+			ImGui::Text("  %s", si->code);
+			const s32 left = netSigninSecondsLeft();
+			if (left >= 0) {
+				ImGui::TextDisabled("good for %d:%02d", left / 60, left % 60);
+			}
+			if (ImGui::Button("Open a browser here")) {
+				netSigninOpenBrowser();
+			}
+			ImGui::EndGroup();
+			break;
+		}
+		case NETSIGNIN_DONE:
+			ImGui::Text("Signed in as %s", si->note[0] ? si->note : "?");
+			if (s_signinThenJoin[0]) {
+				snprintf(s_joinAddr, sizeof(s_joinAddr), "%s", s_signinThenJoin);
+				s_signinThenJoin[0] = '\0';
+				imguiNetplayJoin();
+			}
+			break;
+		case NETSIGNIN_FAILED:
+			ImGui::PushStyleColor(ImGuiCol_Text, kModBad);
+			ImGui::TextWrapped("Could not sign in: %s", si->note);
+			ImGui::PopStyleColor();
+			if (ImGui::Button("Try again")) {
+				netSigninStart();
+			}
+			break;
+		default:
+			break;
+	}
+	if (si->state != NETSIGNIN_DONE) {
+		ImGui::SameLine();
+		if (ImGui::Button(si->state == NETSIGNIN_FAILED ? "Dismiss" : "Cancel")) {
+			s_signinThenJoin[0] = '\0';
+			netSigninCancel();
+		}
+	}
+	ImGui::Separator();
+}
+
 static void imguiNetplayDrawServers(void)
 {
 	// the rows are the list file's, each with what its server last answered
@@ -349,6 +433,15 @@ static void imguiNetplayDrawServers(void)
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip("Reads the file again and asks every server again. Both also happen by themselves.");
+	}
+	ImGui::SameLine();
+	ImGui::BeginDisabled(netSigninBusy());
+	if (ImGui::Button("Sign in")) {
+		netSigninStart();
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+		ImGui::SetTooltip("Shows a short code to enter on your phone or any browser. Lasts about a month.");
 	}
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", netServersPath());
@@ -453,6 +546,14 @@ static void imguiNetplayDrawServers(void)
 			}
 			whynot();
 			ImGui::EndDisabled();
+			// signing in is all this row wants: offer it, and join when it is done
+			if (netBrowseOnlyNeedsSignin(&row)) {
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Sign in")) {
+					snprintf(s_signinThenJoin, sizeof(s_signinThenJoin), "%s", row.addr);
+					netSigninStart();
+				}
+			}
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
@@ -465,6 +566,8 @@ static void imguiNetplayDrawOffline(void)
 		ImGui::TextDisabled("Host or join from the hub (Carrington Institute).");
 		return;
 	}
+
+	imguiNetplayDrawSignin();
 
 	if (g_NetLastDisconnect[0]) {
 		ImGui::PushStyleColor(ImGuiCol_Text, kModBad);

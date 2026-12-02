@@ -116,6 +116,7 @@ const char *netBrowseModeName(u8 mode);
 void netBrowseStageLabel(const struct netbrowseinfo *info, char *out, u32 outlen);
 // why a join would be turned away, "" when nothing says it would
 void netBrowseWhyNot(const struct netbrowserow *row, char *out, u32 outlen);
+s32 netBrowseOnlyNeedsSignin(const struct netbrowserow *row); // sign-in is the only thing in the way
 
 // host side: this server, now (netbrowse.c)
 void netBrowseDescribe(struct netbrowseinfo *out);

@@ -97,6 +97,30 @@ static const struct netconpage s_conPages[] = {
 		"menu, with Join by Address - and answers `servers: the Online menu is\n"
 		"up`, or `servers: no menu - <why>`: only from the Institute, and not on\n"
 		"a dedicated server." },
+	{ "signin", "sign in, by a code typed on a phone",
+		"signin\n"
+		"signin status\n"
+		"signin browser\n"
+		"signin cancel",
+		"For servers that need sign-in. Runs on the machine it is typed on and\n"
+		"never on another's: a remote player's line gets `signin: only on your\n"
+		"own machine`.\n"
+		"The game starts the sign-in helper (fojo-helper beside the game, or\n"
+		"Net.Helper) and shows what it says. No password is typed into the game:\n"
+		"you sign in on a browser, your phone's or any other, and the game is\n"
+		"handed a pass good for about a month.\n"
+		"signin starts one if none is going, then answers as status does.\n"
+		"status: `signin: starting - ask again in a moment`, then `signin: on any\n"
+		"browser open <address> and enter <code> (<n> s left)`, then `signin:\n"
+		"signed in as <who>` or `signin: failed - <why>`. With none going:\n"
+		"`signin: nothing going - there is a ticket or a pass here` or `- no\n"
+		"ticket or pass here`.\n"
+		"browser opens the address on this machine: `signin: opened <address>`,\n"
+		"or `signin: no address to open yet`.\n"
+		"cancel stops it: `signin: cancelled` or `signin: nothing to cancel`.\n"
+		"The same is on the Online menu (Sign In), and Connect on a server that\n"
+		"only wants sign-in starts it and joins when it is done.\n"
+		"Not on Windows yet: it says to run `fojo-helper login --code` yourself." },
 	{ "kick", "drop a client",
 		"kick <id|name>",
 		"Host only. The id is the number `players` shows; a name must match whole,\n"
