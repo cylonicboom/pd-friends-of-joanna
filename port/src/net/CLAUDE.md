@@ -202,7 +202,7 @@ Net.UPnP.Enabled           # UPnP-forward the server port on the router when hos
 Server.Password            # host join password (empty = open server)
 Net.ClientAllow            # console verbs a remote player may run on the host beyond the player verbs (default `order`; add `teleport` on a dev box)
 Api.Allow                  # verbs the intercom may run (default `verdict,standing,state,list,squad`; fojo-tui's map wants `teleport,order` too)
-Captain.Allow              # verbs a captain may run on the host on top of a player's (default `stage,diff,roles,kick`). A captain is a client on the standing list, or the one in the chair (netCaptainRights, netcaptainvote.c)
+Captain.Allow              # verbs a captain may run on the host on top of a player's (default `stage,diff,roles,options,kick`; `options` opens the setting form). A captain is a client on the standing list, or the one in the chair (netCaptainRights, netcaptainvote.c)
 Captain.Standing           # the operator's hand list of standing captains, `pk:<b64>` / `account:<x>` (netcaptain.c); Captain.StandingFile is the sidecar's, read in union
 Captain.Elect              # 1 = the crew may `nominate <id|name>` and `vote yes|no` one of themselves into the chair when no standing captain is connected (default 0)
 Captain.Cosign             # 1 = a won vote waits for the operator's `captain sign` (default 0)

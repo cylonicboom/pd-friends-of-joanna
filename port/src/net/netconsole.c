@@ -73,12 +73,12 @@ char g_NetConClientAllow[128] = "order";
 
 // Captain.Allow: the verbs a captain's line may run on the host on top of a
 // player's (c-net-captain #526, her 2026-10-27 ruling: a captain holds lobby
-// rights - stage, difficulty, roles, options, kick). The default is the verbs
-// that exist for those today; options has none yet. start is not in it: the
-// ready-up starts a mission, and skipping it is a host's call.
+// rights - stage, difficulty, roles, options, kick). `options` here opens
+// the setting form of that verb; reading it is anyone's. start is not in
+// it: the ready-up starts a mission, and skipping it is a host's call.
 // Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut,
 // and a captain's kick keeps its own floor (netConCaptainKickRefusal).
-char g_NetConCaptainAllow[128] = "stage,diff,roles,kick";
+char g_NetConCaptainAllow[128] = "stage,diff,roles,options,kick";
 
 // the verb table: name, who may run it, help text. CONV_PLAYER verbs are any
 // origin's; CONV_FLOOR verbs are root's whatever an allow-list says; the
@@ -105,6 +105,7 @@ static const struct netconverb s_conVerbs[] = {
 	{ "diff",       CONV_FORWARDSET },
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
+	{ "options",    CONV_PLAYER | CONV_FORWARD }, // the mission's knobs: anyone reads them on the host; setting re-checks the rights (netConMaySet)
 	{ "captain",    CONV_PLAYER }, // bare: who holds rights; `key [new]` is the player's own; `standing ...` re-checks as `standing`; the rest is root's
 	{ "nominate",   CONV_PLAYER | CONV_FORWARD }, // the crew's: open a vote on a captain (netcaptainvote.c)
 	{ "vote",       CONV_PLAYER | CONV_FORWARD }, // the crew's: yes | no on the open nomination
@@ -405,6 +406,7 @@ static void netConHelp(void)
 {
 	netConPrintf("status | players | kick <id|name> | say <text>");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
+	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
 	netConPrintf("captain key [new] | standing [list|reload|add <id|name|principal>|rm <principal>]");
@@ -754,6 +756,118 @@ static void netConDiff(const char *arg)
 	netConPrintf("difficulty %d (%s)", g_NetTeamDifficulty, netConDiffName(g_NetTeamDifficulty));
 }
 
+/**
+ * May the origin of the line being run SET what `verb` shows to anyone? The
+ * verbs whose bare form is a player's read (options) ask this before they
+ * change anything: root may; the intercom when Api.Allow lists the verb; a
+ * player when Net.ClientAllow does, or when they hold a captain's rights and
+ * Captain.Allow does - and then the line is a captain action and owes the
+ * diary one (s_conCaptain).
+ */
+static s32 netConMaySet(const char *verb)
+{
+	const struct netconorigin *from = s_conFrom;
+
+	if (!from || from->kind == NETCON_ROOT) {
+		return 1;
+	}
+	if (from->kind == NETCON_API) {
+		return netConListHas(g_NetConApiAllow, verb);
+	}
+	if (from->kind == NETCON_CLIENT) {
+		if (netConListHas(g_NetConClientAllow, verb)) {
+			return 1;
+		}
+		const struct netclient *captain = netConCaptainFrom(from);
+		if (captain && netConCaptainVerb(verb)) {
+			s_conCaptain = captain;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// the mission's knobs `options` carries. Today the three pd mode ones the
+// host sends with every team stage start (SVC_STAGE_START), 0..255 with 128
+// the game's own: each machine scales damage by the same numbers.
+static const char *const s_conOptions[] = { "enemyhealth", "enemydamage", "enemyaccuracy" };
+
+static u8 *netConOptionPtr(s32 i)
+{
+	switch (i) {
+	case 0: return &g_MissionConfig.pdmodehealth;
+	case 1: return &g_MissionConfig.pdmodedamage;
+	default: return &g_MissionConfig.pdmodeaccuracy;
+	}
+}
+
+// `options` | `options <name>` | `options <name> <0-255>`: read by anyone,
+// set by root or whoever netConMaySet says. A change made during a mission
+// is the next mission's, as a stage or difficulty pick is.
+static void netConOptions(const char *arg)
+{
+	char name[24], val[16];
+	s32 n = 0;
+
+	if (!netConIsHost()) {
+		return;
+	}
+	while (*arg && *arg != ' ' && n < (s32)sizeof(name) - 1) {
+		name[n++] = (char)tolower((unsigned char)*arg++);
+	}
+	name[n] = '\0';
+	while (*arg == ' ') {
+		arg++;
+	}
+	snprintf(val, sizeof(val), "%s", arg);
+
+	if (!*name) {
+		netConPrintf("options %s %u, %s %u, %s %u", s_conOptions[0], *netConOptionPtr(0),
+				s_conOptions[1], *netConOptionPtr(1), s_conOptions[2], *netConOptionPtr(2));
+		return;
+	}
+
+	s32 which = -1;
+	for (s32 i = 0; i < (s32)ARRAYCOUNT(s_conOptions); i++) {
+		if (strcmp(name, s_conOptions[i]) == 0) {
+			which = i;
+		}
+	}
+	if (which < 0) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("options: no option %s - %s, %s, %s", name, s_conOptions[0], s_conOptions[1], s_conOptions[2]);
+		return;
+	}
+
+	if (*val) {
+		char *end;
+		const long v = strtol(val, &end, 10);
+		if (!isdigit((unsigned char)val[0]) || *end != '\0' || v < 0 || v > 255) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("options: %s takes 0 to 255 (128 is the game's own)", name);
+			return;
+		}
+		if (!netConMaySet("options")) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("options: not yours to set - that is the host's, or a captain's");
+			return;
+		}
+		const u8 was = *netConOptionPtr(which);
+		*netConOptionPtr(which) = (u8)v;
+		netConCaptainDiary("options", "%s %ld was=%u", name, v, was);
+		netConPrintf("options %s %ld (was %u)%s", name, v, was, netConInHub() ? "" : " - from the next mission");
+		return;
+	}
+
+	netConPrintf("options %s %u", name, *netConOptionPtr(which));
+}
+
 static void netConStart(void)
 {
 	char why[96];
@@ -841,7 +955,7 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg)
 			|| (strcmp(cmd, "captain") == 0 && strncasecmp(arg, "key", 3) != 0));
 	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !forward) {
-		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /captain, /nominate and /vote are yours; /stage, /roles, /diff and /kick are a captain's");
+		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /options, /captain, /nominate and /vote are yours; /stage, /roles, /diff and /kick are a captain's");
 		return 1;
 	}
 
@@ -948,6 +1062,8 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConRoles(arg);
 	} else if (strcmp(cmd, "diff") == 0) {
 		netConDiff(arg);
+	} else if (strcmp(cmd, "options") == 0) {
+		netConOptions(arg);
 	} else if (strcmp(cmd, "captain") == 0) {
 		netConCaptain(arg);
 	} else if (strcmp(cmd, "nominate") == 0) {
