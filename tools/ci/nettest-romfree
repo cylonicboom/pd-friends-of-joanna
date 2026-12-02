@@ -77,7 +77,7 @@ else
 	MAN=
 	[ -f port/src/net/netconman.c ] && MAN="-DCAPTAINTEST_MAN port/src/net/netconman.c"
 	# shellcheck disable=SC2086
-	run captainrights_test $ENG port/src/net/netconsole.c port/src/net/netcaptain.c $MAN \
+	run captainrights_test $ENG port/src/net/netconsole.c port/src/net/netcaptain.c port/src/net/netcaptainvote.c $MAN \
 		tools/nettest/captainrights_test.c
 fi
 

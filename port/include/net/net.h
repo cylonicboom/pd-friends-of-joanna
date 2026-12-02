@@ -796,6 +796,25 @@ void netCaptainStandingTick(void);                                  // mtime wat
 s32 netCaptainStandingAdd(const char *principal);                   // ini list: 1 added, 0 present, -1 refused
 s32 netCaptainStandingRm(const char *principal);                    // ini list: 1 removed, 0 absent, -1 refused
 s32 netCaptainStandingEntry(s32 i, char *out, s32 outlen, s32 *fromfile);
+
+// the chair and the vote (netcaptainvote.c, c-net-captain #526): the crew
+// elects one captain when no standing captain is connected; the operator
+// appoints, vetoes, signs and strikes from the console.
+#define NETCAPTAIN_NONE     0
+#define NETCAPTAIN_ELECTED  1 // the chair: voted in, or appointed from the console
+#define NETCAPTAIN_STANDING 2 // on the standing list
+extern s32 g_NetCaptainElect;          // Captain.Elect: the crew may nominate and vote
+extern s32 g_NetCaptainCosign;         // Captain.Cosign: a won vote waits for `captain sign`
+extern u32 g_NetCaptainVoteSecs;       // Captain.VoteSecs
+extern u32 g_NetCaptainVetoCooldown;   // Captain.VetoCooldown
+s32 netCaptainRights(const struct netclient *cl); // whose rights this client holds right now
+s32 netCaptainSuspended(void);                    // `captain none` was run: standing rights are off
+void netCaptainVoteTick(void);                    // once a frame: who left, displacement, the vote's clock
+void netCaptainShow(void);                        // bare `captain`
+void netCaptainOperator(const char *sub, const char *arg); // root's: <id|name> | none | veto | sign
+void netConNominate(const char *arg);
+void netConVote(const char *arg);
+struct netclient *netConFindClient(const char *arg); // netconsole.c: a remote client by id or name
 void netServerAdmit(struct netclient *cl); // netmsg.c: the tail of CLC_AUTH - seat in the lobby, SVC_AUTH, "joined"
 extern char g_NetDenyReason[NET_CHATLOG_LEN]; // client: what SVC_DENIED said, shown with the disconnect
 

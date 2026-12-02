@@ -203,6 +203,12 @@ Server.Password            # host join password (empty = open server)
 Net.ClientAllow            # console verbs a remote player may run on the host beyond the player verbs (default `order`; add `teleport` on a dev box)
 Captain.Allow              # console verbs a standing captain may run on the host on top of a player's (default `stage,diff,roles,kick`; lua, quit, endmission, place, standing and verdict never)
 Api.Allow                  # verbs the intercom may run (default `verdict,standing,state,list,squad`; fojo-tui's map wants `teleport,order` too)
+Captain.Allow              # verbs a captain may run on the host on top of a player's (default `stage,diff,roles,options,kick`; `options` opens the setting form). A captain is a client on the standing list, or the one in the chair (netCaptainRights, netcaptainvote.c)
+Captain.Standing           # the operator's hand list of standing captains, `pk:<b64>` / `account:<x>` (netcaptain.c); Captain.StandingFile is the sidecar's, read in union
+Captain.Elect              # 1 = the crew may `nominate <id|name>` and `vote yes|no` one of themselves into the chair when no standing captain is connected (default 0)
+Captain.Cosign             # 1 = a won vote waits for the operator's `captain sign` (default 0)
+Captain.VoteSecs           # an open nomination runs out after this many seconds (default 60)
+Captain.VetoCooldown       # seconds a vetoed nominee cannot be put up again (default 300)
 Net.Debug.LogPath          # diagnostic log file path (empty = disabled)
 Net.Debug.LogRate          # ticks between per-client/sim pos dumps (default 6, 0 = disabled)
 Game.Egg                   # vanity-egg auto-enable on boot (written as `Egg=` under [Game]): "0" (default) = off, "graslu" / "redvox57" = enable that banner (= the /graslu /redvox57 commands). Applied in netInit (netApplyEggConfig), case-insensitive. NOTE: must be a sectioned key — the config system mangles section-less keys (drops the first char on save).
