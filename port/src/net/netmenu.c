@@ -1253,7 +1253,11 @@ static MenuItemHandlerResult menuhandlerJoining(s32 operation, struct menuitem *
 		return 0;
 	}
 
-	if (operation == MENUOP_TICK && inputKeyPressed(VK_ESCAPE)) {
+	// fojo: this is the dialog's one item, so choosing it (A, Enter, a click)
+	// is the way out for a pad. ESC is read in the dialog's tick
+	// (netJoiningDialogHandler): an item handler is never ticked here, which
+	// is why "ESC to abort" did nothing.
+	if (operation == MENUOP_SET) {
 		netDisconnect();
 		menuPopDialog();
 		return 0;
@@ -1329,6 +1333,11 @@ static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogde
 			menuPopDialog();
 			return 0;
 		}
+		if (inputKeyPressed(VK_ESCAPE)) {
+			netDisconnect();
+			menuPopDialog();
+			return 0;
+		}
 		// fojo: a Team Missions server puts a joiner in the hub with the
 		// lobby (SVC_TEAM_LOBBY), and never sends kai's Combat Simulator
 		// lobby state this dialog waits on - it sat on "Waiting for host..."
@@ -1391,7 +1400,7 @@ struct menuitem g_NetJoiningMenuItems[] = {
 		MENUITEMTYPE_SELECTABLE,
 		0,
 		MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_LITERAL_TEXT,
-		(uintptr_t)"ESC to abort\n",
+		(uintptr_t)"Cancel\n",
 		0,
 		menuhandlerJoining,
 	},
@@ -2360,6 +2369,12 @@ static const char *menutextBrowserActionWhat(struct menuitem *item)
 	} else {
 		snprintf(tmp, sizeof(tmp), "%s\n", view.addr);
 	}
+	// how the last try ended ("Couldn't join: Connection timed out"): the
+	// Joining dialog has gone by then and this is the screen under it
+	if (g_NetLastDisconnect[0] && g_NetMode == NETMODE_NONE) {
+		const size_t n = strlen(tmp);
+		snprintf(tmp + n, sizeof(tmp) - n, "%s\n", g_NetLastDisconnect);
+	}
 	return tmp;
 }
 
@@ -3111,9 +3126,22 @@ struct menudialogdef g_NetMenuDialog = {
  *
  * The two dialogs are the names kai's hooks in mainmenu.c use.
  */
+// "Couldn't join: Connection timed out", under the Online menu's entries:
+// the Joining dialog is gone by the time there is a reason to show
+static const char *menutextLastDisconnect(struct menuitem *item)
+{
+	static char tmp[200];
+	if (!g_NetLastDisconnect[0] || g_NetMode != NETMODE_NONE) {
+		return "";
+	}
+	snprintf(tmp, sizeof(tmp), "%s\n", g_NetLastDisconnect);
+	return tmp;
+}
+
 static struct menuitem g_NetOnlineMenuItems[] = {
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextLastDisconnect, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
 	{ MENUITEMTYPE_END },
