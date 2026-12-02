@@ -69,8 +69,15 @@ pub fn parse_state(text: &str) -> StatePage {
                 };
                 let (side, name, order) = match side.as_bytes() {
                     [b'p', rest @ ..] => {
-                        let pn: i32 = std::str::from_utf8(rest).ok().and_then(|s| s.parse().ok()).unwrap_or(-1);
-                        let s = if Some(pn) == me { Side::Me } else { Side::Friend };
+                        let pn: i32 = std::str::from_utf8(rest)
+                            .ok()
+                            .and_then(|s| s.parse().ok())
+                            .unwrap_or(-1);
+                        let s = if Some(pn) == me {
+                            Side::Me
+                        } else {
+                            Side::Friend
+                        };
                         (s, format!("player {}", pn + 1), None)
                     }
                     [c, rest @ ..] => {

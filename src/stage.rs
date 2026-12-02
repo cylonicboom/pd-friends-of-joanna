@@ -190,15 +190,15 @@ pub fn fake_stage() -> Stage {
     };
     // ground floor y 0..280, upper floor y 300..580, stairwell 0..580
     let rooms = vec![
-        r(0x01, 0.0, 0.0, 600.0, 400.0, 0.0, 280.0),        // lobby
-        r(0x02, 600.0, 0.0, 900.0, 250.0, 0.0, 280.0),      // front desk
-        r(0x03, 600.0, 250.0, 900.0, 400.0, 0.0, 280.0),    // security
-        r(0x04, 0.0, 400.0, 350.0, 800.0, 0.0, 280.0),      // garage
-        r(0x05, 350.0, 400.0, 900.0, 800.0, 0.0, 280.0),    // loading bay
-        r(0x06, 900.0, 0.0, 1100.0, 800.0, 0.0, 580.0),     // stairwell, straddles
-        r(0x07, 0.0, 0.0, 500.0, 400.0, 300.0, 580.0),      // offices
-        r(0x08, 500.0, 0.0, 900.0, 400.0, 300.0, 580.0),    // server room
-        r(0x09, 0.0, 400.0, 900.0, 800.0, 300.0, 580.0),    // open plan
+        r(0x01, 0.0, 0.0, 600.0, 400.0, 0.0, 280.0),     // lobby
+        r(0x02, 600.0, 0.0, 900.0, 250.0, 0.0, 280.0),   // front desk
+        r(0x03, 600.0, 250.0, 900.0, 400.0, 0.0, 280.0), // security
+        r(0x04, 0.0, 400.0, 350.0, 800.0, 0.0, 280.0),   // garage
+        r(0x05, 350.0, 400.0, 900.0, 800.0, 0.0, 280.0), // loading bay
+        r(0x06, 900.0, 0.0, 1100.0, 800.0, 0.0, 580.0),  // stairwell, straddles
+        r(0x07, 0.0, 0.0, 500.0, 400.0, 300.0, 580.0),   // offices
+        r(0x08, 500.0, 0.0, 900.0, 400.0, 300.0, 580.0), // server room
+        r(0x09, 0.0, 400.0, 900.0, 800.0, 300.0, 580.0), // open plan
         r(0x0a, 1100.0, 200.0, 1400.0, 600.0, 300.0, 580.0), // roof access
     ];
     let p = |id: u16, x: f32, y: f32, z: f32, room: u16| Pad {
@@ -221,26 +221,117 @@ pub fn fake_stage() -> Stage {
         p(0x0b, 450.0, 300.0, 600.0, 0x09),
         p(0x0c, 1250.0, 300.0, 400.0, 0x0a),
     ];
-    let c = |chrnum: u16, name: &str, x: f32, y: f32, z: f32, room: u16, act: Act, side: Side| Chr {
-        chrnum,
-        name: name.to_string(),
-        pos: V3::new(x, y, z),
-        room,
-        act,
-        side,
-        order: None,
-    };
+    let c =
+        |chrnum: u16, name: &str, x: f32, y: f32, z: f32, room: u16, act: Act, side: Side| Chr {
+            chrnum,
+            name: name.to_string(),
+            pos: V3::new(x, y, z),
+            room,
+            act,
+            side,
+            order: None,
+        };
     let chrs = vec![
-        c(0x00, "player 1", 120.0, 0.0, 90.0, 0x01, Act::Stand, Side::Me),
-        c(0x01, "player 2", 160.0, 0.0, 130.0, 0x01, Act::Stand, Side::Friend),
-        c(0x10, "pawn a", 340.0, 0.0, 230.0, 0x01, Act::GoPos, Side::Mine),
-        c(0x11, "pawn b", 560.0, 0.0, 560.0, 0x05, Act::Stand, Side::Mine),
-        c(0x20, "guard", 760.0, 0.0, 300.0, 0x03, Act::Patrol, Side::Hostile),
-        c(0x21, "guard", 980.0, 0.0, 180.0, 0x06, Act::Patrol, Side::Hostile),
-        c(0x22, "guard", 650.0, 300.0, 150.0, 0x08, Act::Stand, Side::Hostile),
-        c(0x23, "guard", 1230.0, 300.0, 450.0, 0x0a, Act::Attack, Side::Hostile),
-        c(0x30, "civilian", 250.0, 300.0, 650.0, 0x09, Act::Stand, Side::Neutral),
-        c(0x24, "guard", 420.0, 0.0, 700.0, 0x05, Act::Dead, Side::Hostile),
+        c(
+            0x00,
+            "player 1",
+            120.0,
+            0.0,
+            90.0,
+            0x01,
+            Act::Stand,
+            Side::Me,
+        ),
+        c(
+            0x01,
+            "player 2",
+            160.0,
+            0.0,
+            130.0,
+            0x01,
+            Act::Stand,
+            Side::Friend,
+        ),
+        c(
+            0x10,
+            "pawn a",
+            340.0,
+            0.0,
+            230.0,
+            0x01,
+            Act::GoPos,
+            Side::Mine,
+        ),
+        c(
+            0x11,
+            "pawn b",
+            560.0,
+            0.0,
+            560.0,
+            0x05,
+            Act::Stand,
+            Side::Mine,
+        ),
+        c(
+            0x20,
+            "guard",
+            760.0,
+            0.0,
+            300.0,
+            0x03,
+            Act::Patrol,
+            Side::Hostile,
+        ),
+        c(
+            0x21,
+            "guard",
+            980.0,
+            0.0,
+            180.0,
+            0x06,
+            Act::Patrol,
+            Side::Hostile,
+        ),
+        c(
+            0x22,
+            "guard",
+            650.0,
+            300.0,
+            150.0,
+            0x08,
+            Act::Stand,
+            Side::Hostile,
+        ),
+        c(
+            0x23,
+            "guard",
+            1230.0,
+            300.0,
+            450.0,
+            0x0a,
+            Act::Attack,
+            Side::Hostile,
+        ),
+        c(
+            0x30,
+            "civilian",
+            250.0,
+            300.0,
+            650.0,
+            0x09,
+            Act::Stand,
+            Side::Neutral,
+        ),
+        c(
+            0x24,
+            "guard",
+            420.0,
+            0.0,
+            700.0,
+            0x05,
+            Act::Dead,
+            Side::Hostile,
+        ),
     ];
     Stage {
         name: "fake".into(),

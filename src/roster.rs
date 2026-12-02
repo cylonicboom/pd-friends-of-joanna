@@ -118,7 +118,9 @@ impl Roster {
                 };
                 continue;
             }
-            let Some((k, v)) = line.split_once('=') else { continue };
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
             // a value may open with '#' (a colour); a comment is a later ` #`
             let v = v.trim();
             let v = match v.get(1..).and_then(|rest| rest.find(" #")) {
@@ -153,7 +155,9 @@ impl Roster {
                 .map(|d| d.join("fojo-tui").join("roster.ini"))
                 .filter(|p| p.exists()),
         };
-        let Some(path) = path else { return Ok(Roster::default()) };
+        let Some(path) = path else {
+            return Ok(Roster::default());
+        };
         let text = std::fs::read_to_string(&path)
             .map_err(|e| anyhow::anyhow!("reading {}: {e}", path.display()))?;
         let mut r = Roster::parse(&text);
@@ -172,10 +176,14 @@ impl Roster {
 
     pub fn colour(&self, m: &Member) -> Color {
         let slot = m.playernum;
-        let key_colour = [Some(Key::Head(m.head)), Some(Key::Body(m.body)), slot.map(Key::Slot)]
-            .into_iter()
-            .flatten()
-            .find_map(|k| self.entries.get(&k).and_then(|e| e.colour));
+        let key_colour = [
+            Some(Key::Head(m.head)),
+            Some(Key::Body(m.body)),
+            slot.map(Key::Slot),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|k| self.entries.get(&k).and_then(|e| e.colour));
         key_colour.unwrap_or_else(|| match slot {
             Some(pn) => DEFAULT[pn.rem_euclid(DEFAULT.len() as i32) as usize],
             None => BUDDY,
@@ -196,7 +204,11 @@ mod tests {
         Member {
             playernum: pn,
             chrnum: 1,
-            role: if pn.is_some() { Role::Coop } else { Role::Buddy },
+            role: if pn.is_some() {
+                Role::Coop
+            } else {
+                Role::Buddy
+            },
             body,
             head,
             right: Hand::default(),

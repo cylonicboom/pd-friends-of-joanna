@@ -2,7 +2,9 @@
 //! bar across the top picks the view: the squad (squad.rs) or the map, its
 //! height strip and the line log. Only the tab on screen polls pd.
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -183,7 +185,11 @@ impl App {
         let mut from = 0usize;
         let mut header = None;
         for _ in 0..POLL_PAGES {
-            let line = if from == 0 { "state".to_string() } else { format!("state from {from}") };
+            let line = if from == 0 {
+                "state".to_string()
+            } else {
+                format!("state from {from}")
+            };
             match self.sink.send(&line) {
                 Ok(text) => {
                     if self.poll_err.take().is_some() {
@@ -252,7 +258,11 @@ impl App {
         self.weapons.clear();
         let mut from = 0usize;
         for _ in 0..POLL_PAGES {
-            let line = if from == 0 { "list weapons".to_string() } else { format!("list weapons from {from}") };
+            let line = if from == 0 {
+                "list weapons".to_string()
+            } else {
+                format!("list weapons from {from}")
+            };
             match self.sink.send(&line) {
                 Ok(text) => match parse_weapons(&text, &mut self.weapons) {
                     Some(n) if n > from => from = n,
@@ -312,7 +322,10 @@ impl App {
     }
 
     fn note(&mut self, s: impl Into<String>) {
-        self.log.push(Line::from(Span::styled(s.into(), Style::default().fg(Color::DarkGray))));
+        self.log.push(Line::from(Span::styled(
+            s.into(),
+            Style::default().fg(Color::DarkGray),
+        )));
     }
 
     /// Run a console line through the sink and log what happened. The
@@ -349,7 +362,9 @@ impl App {
 
     fn key(&mut self, k: KeyEvent) {
         match (k.code, k.modifiers) {
-            (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => self.quit = true,
+            (KeyCode::Char('q'), _) | (KeyCode::Char('c'), KeyModifiers::CONTROL) => {
+                self.quit = true
+            }
             (KeyCode::Char('1'), _) | (KeyCode::F(1), _) => self.set_tab(Tab::Squad),
             (KeyCode::Char('2'), _) | (KeyCode::F(2), _) => self.set_tab(Tab::Map),
             _ if self.tab != Tab::Map => {}
@@ -391,19 +406,22 @@ impl App {
     /// when the mouse is on the map, else the last click.
     fn inspected(&self) -> Option<(u16, u16)> {
         let over = self.view.cursor.filter(|&(c, r)| {
-            self.raster.as_ref().is_some_and(|ra| !ra.at(c, r).is_empty())
+            self.raster
+                .as_ref()
+                .is_some_and(|ra| !ra.at(c, r).is_empty())
         });
         over.or(self.last_click)
     }
 
     fn step_layer(&mut self, down: bool) {
-        let Some((c, r)) = self.inspected() else { return };
+        let Some((c, r)) = self.inspected() else {
+            return;
+        };
         let Some(raster) = &self.raster else { return };
         if let Some(l) = self.view.step(raster.at(c, r), down) {
             self.view.focus_y = l.y;
         }
     }
-
 
     fn mouse(&mut self, m: MouseEvent) {
         if let MouseEventKind::Down(MouseButton::Left) = m.kind {
@@ -419,7 +437,9 @@ impl App {
         if self.tab != Tab::Map {
             return;
         }
-        let Some(raster) = self.raster.as_ref() else { return };
+        let Some(raster) = self.raster.as_ref() else {
+            return;
+        };
         let on_map = map::on_map(self.map_area, m.column, m.row);
         let strip_y = Elevator::y_at(raster, &self.view, self.strip_area, m.row)
             .filter(|_| map::on_map(self.strip_area, m.column, m.row));
@@ -440,7 +460,9 @@ impl App {
                     if let Some(l) = self.view.step(stack, true) {
                         self.view.focus_y = l.y;
                     }
-                } else if let Some(y) = hit.and_then(|h| height::y_of(&self.stage, raster, &self.view, h, m.column, m.row)) {
+                } else if let Some(y) = hit
+                    .and_then(|h| height::y_of(&self.stage, raster, &self.view, h, m.column, m.row))
+                {
                     self.view.focus_y = y;
                 }
                 // re-hit after the focus moved, so the selection is the
@@ -466,8 +488,10 @@ impl App {
             MouseEventKind::Down(MouseButton::Right) => {
                 // a room is somewhere on the floor: send the point clicked
                 let anchor = match hit {
-                    Some(Hit::Room(_)) => height::floor_point(&self.stage, raster, &self.view, m.column, m.row)
-                        .map(|(x, y, z)| format!("pos {x:.0} {y:.0} {z:.0}")),
+                    Some(Hit::Room(_)) => {
+                        height::floor_point(&self.stage, raster, &self.view, m.column, m.row)
+                            .map(|(x, y, z)| format!("pos {x:.0} {y:.0} {z:.0}"))
+                    }
                     Some(h) => Some(h.anchor()),
                     None => None,
                 };
@@ -480,7 +504,6 @@ impl App {
             _ => {}
         }
     }
-
 
     /// Right click: with one of my pawns selected, send it there; with
     /// nothing (or myself) selected, teleport there. The verbs are the
@@ -522,7 +545,10 @@ impl App {
     /// narrow terminal so the bar never wraps.
     fn draw_tabs(&mut self, f: &mut Frame<'_>, area: Rect) {
         let narrow = area.width < 60;
-        let lit = Style::default().fg(Color::Black).bg(Color::Rgb(240, 200, 90)).add_modifier(Modifier::BOLD);
+        let lit = Style::default()
+            .fg(Color::Black)
+            .bg(Color::Rgb(240, 200, 90))
+            .add_modifier(Modifier::BOLD);
         let unlit = Style::default().fg(Color::Rgb(240, 200, 90));
         let mut spans = Vec::new();
         let mut x = area.x;
@@ -531,7 +557,10 @@ impl App {
             let label = format!(" {} {} ", i + 1, t.label(narrow));
             let w = label.chars().count() as u16;
             self.tab_hits.push((*t, x, x + w));
-            spans.push(Span::styled(label, if *t == self.tab { lit } else { unlit }));
+            spans.push(Span::styled(
+                label,
+                if *t == self.tab { lit } else { unlit },
+            ));
             spans.push(Span::raw(" "));
             x += w + 1;
         }
@@ -549,7 +578,11 @@ impl App {
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(1), Constraint::Length(1)])
             .split(area);
-        let empty = if self.live { "no squad yet: waiting on pd" } else { "no squad" };
+        let empty = if self.live {
+            "no squad yet: waiting on pd"
+        } else {
+            "no squad"
+        };
         f.render_widget(
             SquadGrid {
                 squad: &self.squad,
@@ -562,10 +595,19 @@ impl App {
         let mut status = vec![];
         let dim = Style::default().fg(Color::DarkGray);
         match (&self.squad_err, self.live) {
-            (Some(e), _) => status.push(Span::styled(format!("squad: {e}"), Style::default().fg(Color::Yellow))),
+            (Some(e), _) => status.push(Span::styled(
+                format!("squad: {e}"),
+                Style::default().fg(Color::Yellow),
+            )),
             (None, false) => status.push(Span::styled("dry: a made-up squad", dim)),
             (None, true) => status.push(Span::styled(
-                format!("frame {}", self.squad.frame.map(|n| n.to_string()).unwrap_or("-".into())),
+                format!(
+                    "frame {}",
+                    self.squad
+                        .frame
+                        .map(|n| n.to_string())
+                        .unwrap_or("-".into())
+                ),
                 dim,
             )),
         }
@@ -587,7 +629,11 @@ impl App {
         self.map_area = rows[0];
         let side = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Percentage(48), Constraint::Length(8), Constraint::Min(4)])
+            .constraints([
+                Constraint::Percentage(48),
+                Constraint::Length(8),
+                Constraint::Min(4),
+            ])
             .split(cols[1]);
         self.strip_area = side[0];
         if self.raster.as_ref().map(|r| r.area) != Some(map::inner(rows[0])) {
@@ -595,7 +641,10 @@ impl App {
         }
 
         let raster = self.raster.as_ref().unwrap();
-        let stack = self.inspected().map(|(c, r)| raster.at(c, r)).unwrap_or(&[]);
+        let stack = self
+            .inspected()
+            .map(|(c, r)| raster.at(c, r))
+            .unwrap_or(&[]);
         f.render_widget(
             HeightMap {
                 stage: &self.stage,
@@ -620,21 +669,30 @@ impl App {
     }
 
     fn help_line(&self) -> Paragraph<'_> {
-        let k = |s: &'static str| Span::styled(s, Style::default().fg(Color::Black).bg(Color::Gray));
+        let k =
+            |s: &'static str| Span::styled(s, Style::default().fg(Color::Black).bg(Color::Gray));
         let t = |s: &'static str| Span::raw(s);
         Paragraph::new(Line::from(vec![
-            k("L"), t(" centre "),
-            k("L again/Tab"), t(" next layer "),
-            k("wheel ↑↓"), t(" scrub "),
-            k("+ -"), t(" zone "),
-            k("."), t(" me "),
-            k("R"), t(" order/teleport "),
-            k("w r"), t(" hold/release "),
-            k("g"), t(" ghosts "),
-            k("q"), t(" quit"),
+            k("L"),
+            t(" centre "),
+            k("L again/Tab"),
+            t(" next layer "),
+            k("wheel ↑↓"),
+            t(" scrub "),
+            k("+ -"),
+            t(" zone "),
+            k("."),
+            t(" me "),
+            k("R"),
+            t(" order/teleport "),
+            k("w r"),
+            t(" hold/release "),
+            k("g"),
+            t(" ghosts "),
+            k("q"),
+            t(" quit"),
         ]))
     }
-
 
     fn selection_pane(&self) -> Paragraph<'_> {
         let mut lines: Vec<Line> = Vec::new();
@@ -648,7 +706,10 @@ impl App {
                     lines.push(Line::from(vec![
                         Span::styled(chr_glyph(c), side_style(c.side)),
                         Span::raw(" "),
-                        Span::styled(c.name.clone(), Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            c.name.clone(),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
                         Span::raw(format!("  chr 0x{:02x}", c.chrnum)),
                     ]));
                     lines.push(Line::from(format!("{:?}  {}", c.side, c.act.label())));
@@ -697,8 +758,6 @@ impl App {
             .block(Block::default().borders(Borders::ALL).title(" intercom "))
     }
 }
-
-
 
 /// A one-shot render into a buffer: what the snapshot subcommand and the
 /// tests use.

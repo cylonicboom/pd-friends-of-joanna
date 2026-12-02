@@ -24,7 +24,9 @@ use std::time::Duration;
 use anyhow::Context as _;
 use clap::{Parser, Subcommand};
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture};
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
 use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
@@ -103,7 +105,9 @@ impl Sink for IntercomSink {
 
 fn load(cli: &Cli) -> anyhow::Result<Stage> {
     let stage = match &cli.stage {
-        Some(p) => Stage::load(p).with_context(|| format!("loading {}", p.display()))?.with_fake_chrs(),
+        Some(p) => Stage::load(p)
+            .with_context(|| format!("loading {}", p.display()))?
+            .with_fake_chrs(),
         None => stage::fake_stage(),
     };
     Ok(stage)
@@ -116,7 +120,9 @@ fn main() -> anyhow::Result<()> {
     let sink: Box<dyn Sink> = match &cli.api {
         Some(p) => {
             let info = sockcore::intercom::ApiInfo::load(p)?;
-            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
             let ic = rt.block_on(sockcore::intercom::Intercom::connect(&info))?;
             Box::new(IntercomSink { rt, ic })
         }
@@ -139,7 +145,18 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    if let Some(Cmd::Snapshot { size, html, focus, band, no_ghosts, click, hover, select, rclick }) = cli.cmd {
+    if let Some(Cmd::Snapshot {
+        size,
+        html,
+        focus,
+        band,
+        no_ghosts,
+        click,
+        hover,
+        select,
+        rclick,
+    }) = cli.cmd
+    {
         let (w, h) = size
             .split_once('x')
             .and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))
@@ -171,12 +188,22 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         };
         for c in click {
-            mouse(Some(c), event::MouseEventKind::Down(event::MouseButton::Left))?;
+            mouse(
+                Some(c),
+                event::MouseEventKind::Down(event::MouseButton::Left),
+            )?;
         }
-        mouse(rclick, event::MouseEventKind::Down(event::MouseButton::Right))?;
+        mouse(
+            rclick,
+            event::MouseEventKind::Down(event::MouseButton::Right),
+        )?;
         mouse(hover, event::MouseEventKind::Moved)?;
         let buf = app::render_to_buffer(&mut app, w, h);
-        let out = if html { snapshot::html(&buf) } else { snapshot::text(&buf) };
+        let out = if html {
+            snapshot::html(&buf)
+        } else {
+            snapshot::text(&buf)
+        };
         std::io::stdout().write_all(out.as_bytes())?;
         return Ok(());
     }
@@ -187,12 +214,19 @@ fn main() -> anyhow::Result<()> {
     let mut term = Terminal::new(CrosstermBackend::new(stdout))?;
     let result = run(&mut term, &mut app);
     disable_raw_mode()?;
-    crossterm::execute!(term.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
+    crossterm::execute!(
+        term.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    )?;
     term.show_cursor()?;
     result
 }
 
-fn run(term: &mut Terminal<CrosstermBackend<std::io::Stdout>>, app: &mut App) -> anyhow::Result<()> {
+fn run(
+    term: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
+    app: &mut App,
+) -> anyhow::Result<()> {
     loop {
         if app.poll_due() {
             app.poll();

@@ -63,8 +63,12 @@ pub fn on_map(area: Rect, col: u16, row: u16) -> bool {
 
 pub fn side_style(side: Side) -> Style {
     match side {
-        Side::Me => Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-        Side::Mine => Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+        Side::Me => Style::default()
+            .fg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+        Side::Mine => Style::default()
+            .fg(Color::Green)
+            .add_modifier(Modifier::BOLD),
         Side::Friend => Style::default().fg(Color::Blue),
         Side::Hostile => Style::default().fg(Color::Red),
         Side::Neutral => Style::default().fg(Color::Yellow),
@@ -116,12 +120,7 @@ pub fn describe(stage: &Stage, h: Hit) -> String {
             .unwrap_or_default(),
         Hit::Room(id) => stage
             .room(id)
-            .map(|r| {
-                format!(
-                    "room 0x{:02x}  y {:.0}..{:.0}",
-                    r.id, r.bbmin.y, r.bbmax.y
-                )
-            })
+            .map(|r| format!("room 0x{:02x}  y {:.0}..{:.0}", r.id, r.bbmin.y, r.bbmax.y))
             .unwrap_or_default(),
     }
 }

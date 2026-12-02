@@ -173,8 +173,16 @@ pub fn fake_squad() -> (Squad, HashMap<i32, String>) {
         role,
         body: -1,
         head: -1,
-        right: Hand { weapon: Some(r.0), rounds: Some((r.1, r.2)) },
-        left: l.map(|l| Hand { weapon: Some(l.0), rounds: Some((l.1, l.2)) }).unwrap_or_default(),
+        right: Hand {
+            weapon: Some(r.0),
+            rounds: Some((r.1, r.2)),
+        },
+        left: l
+            .map(|l| Hand {
+                weapon: Some(l.0),
+                rounds: Some((l.1, l.2)),
+            })
+            .unwrap_or_default(),
         health: hp,
         shield: sh,
     };
@@ -184,7 +192,10 @@ pub fn fake_squad() -> (Squad, HashMap<i32, String>) {
         role: Role::Buddy,
         body: -1,
         head: -1,
-        right: Hand { weapon: Some(w), rounds: None },
+        right: Hand {
+            weapon: Some(w),
+            rounds: None,
+        },
         left: Hand::default(),
         health: hp,
         shield: 0,
@@ -193,7 +204,14 @@ pub fn fake_squad() -> (Squad, HashMap<i32, String>) {
         frame: Some(0),
         me: Some(0),
         members: vec![
-            p(0, Role::Operative, 1000, 750, (0x0a, 23, 32), Some((0x0a, 9, 32))),
+            p(
+                0,
+                Role::Operative,
+                1000,
+                750,
+                (0x0a, 23, 32),
+                Some((0x0a, 9, 32)),
+            ),
             p(1, Role::Coop, 620, 0, (0x0f, 30, 30), None),
             p(2, Role::Coop, 180, 250, (0x0e, 4, 50), None),
             p(3, Role::Coop, 0, 0, (0x11, 0, 30), None),
@@ -303,7 +321,11 @@ fn shield_bar(buf: &mut Buffer, x: u16, y: u16, w: u16, mille: i32, fg: Color) {
 fn bar_with(buf: &mut Buffer, x: u16, y: u16, w: u16, mille: i32, fg: Color, glyphs: (&str, &str)) {
     let filled = ((w as i32 * mille + 500) / 1000).clamp(0, w as i32) as u16;
     for i in 0..w {
-        let (sym, col) = if i < filled { (glyphs.0, fg) } else { (glyphs.1, DIM) };
+        let (sym, col) = if i < filled {
+            (glyphs.0, fg)
+        } else {
+            (glyphs.1, DIM)
+        };
         buf[(x + i, y)].set_symbol(sym).set_fg(col);
     }
 }
@@ -329,7 +351,8 @@ fn chips(buf: &mut Buffer, x: u16, y: u16, w: u16, rounds: (i32, i32), fg: Color
         return;
     }
     let slots = (clip as u16).min(w);
-    let lit = ((loaded as i64 * slots as i64 + clip as i64 - 1) / clip as i64).clamp(0, slots as i64) as u16;
+    let lit = ((loaded as i64 * slots as i64 + clip as i64 - 1) / clip as i64)
+        .clamp(0, slots as i64) as u16;
     let (on, off) = style.glyphs();
     for i in 0..slots {
         let (sym, col) = if i < lit { (on, fg) } else { (off, DIM) };
@@ -355,19 +378,29 @@ impl SquadGrid<'_> {
     fn weapon(&self, h: Hand) -> String {
         match h.weapon {
             None => "-".into(),
-            Some(n) => self.weapons.get(&n).cloned().unwrap_or_else(|| format!("wep {n}")),
+            Some(n) => self
+                .weapons
+                .get(&n)
+                .cloned()
+                .unwrap_or_else(|| format!("wep {n}")),
         }
     }
 
     fn rounds(h: Hand) -> String {
-        h.rounds.map(|(a, c)| format!("{a}/{c}")).unwrap_or_default()
+        h.rounds
+            .map(|(a, c)| format!("{a}/{c}"))
+            .unwrap_or_default()
     }
 
     fn title(&self, m: &Member) -> String {
-        let who = self.roster.name(m).map(str::to_string).unwrap_or_else(|| match m.playernum {
-            Some(pn) => format!("P{}", pn + 1),
-            None => format!("chr 0x{:02x}", m.chrnum),
-        });
+        let who = self
+            .roster
+            .name(m)
+            .map(str::to_string)
+            .unwrap_or_else(|| match m.playernum {
+                Some(pn) => format!("P{}", pn + 1),
+                None => format!("chr 0x{:02x}", m.chrnum),
+            });
         let me = if self.squad.is_me(m) { " · me" } else { "" };
         format!(" {who} {}{me} ", m.role.label())
     }
@@ -379,7 +412,10 @@ impl SquadGrid<'_> {
         let edge = if dead { DIM } else { glyph };
         let mut title_style = Style::default().fg(edge).add_modifier(Modifier::BOLD);
         if self.squad.is_me(m) {
-            title_style = Style::default().fg(ink_on(colour)).bg(colour).add_modifier(Modifier::BOLD);
+            title_style = Style::default()
+                .fg(ink_on(colour))
+                .bg(colour)
+                .add_modifier(Modifier::BOLD);
         }
 
         if form == Form::Line {
@@ -389,7 +425,11 @@ impl SquadGrid<'_> {
 
         let block = Block::default()
             .borders(Borders::ALL)
-            .border_type(if self.squad.is_me(m) { BorderType::Thick } else { BorderType::Rounded })
+            .border_type(if self.squad.is_me(m) {
+                BorderType::Thick
+            } else {
+                BorderType::Rounded
+            })
             .border_style(Style::default().fg(edge))
             .title(ratatui::text::Span::styled(self.title(m), title_style));
         let inner = block.inner(area);
@@ -422,7 +462,18 @@ impl SquadGrid<'_> {
         rail(buf, a.x, a.y, a.height, frac(m.left), fg);
         rail(buf, div_x, a.y, a.height, frac(m.right), fg);
 
-        bar(buf, mid_x, a.y, mid_w, m.health, if m.health < 250 { Color::Rgb(230, 90, 90) } else { fg });
+        bar(
+            buf,
+            mid_x,
+            a.y,
+            mid_w,
+            m.health,
+            if m.health < 250 {
+                Color::Rgb(230, 90, 90)
+            } else {
+                fg
+            },
+        );
         if a.height >= 2 {
             shield_bar(buf, mid_x, bot, mid_w, m.shield, fg);
         }
@@ -434,18 +485,48 @@ impl SquadGrid<'_> {
             }
         } else if m.is_player() {
             if let (Some(r), true) = (m.right.rounds, rows_free >= 1) {
-                chips(buf, mid_x, a.y + 2.min(rows_free), mid_w, r, fg, self.roster.chips);
+                chips(
+                    buf,
+                    mid_x,
+                    a.y + 2.min(rows_free),
+                    mid_w,
+                    r,
+                    fg,
+                    self.roster.chips,
+                );
             }
             if let (Some(l), true) = (m.left.rounds, rows_free >= 2) {
-                chips(buf, mid_x, bot.saturating_sub(2).max(a.y + 2), mid_w, l, fg, self.roster.chips);
+                chips(
+                    buf,
+                    mid_x,
+                    bot.saturating_sub(2).max(a.y + 2),
+                    mid_w,
+                    l,
+                    fg,
+                    self.roster.chips,
+                );
             }
         } else if rows_free >= 1 {
-            put(buf, mid_x, a.y + 1 + rows_free / 2, mid_w, "ammo untracked", label);
+            put(
+                buf,
+                mid_x,
+                a.y + 1 + rows_free / 2,
+                mid_w,
+                "ammo untracked",
+                label,
+            );
         }
 
         // the guns: right hand on top, left hand below
         let gun = |buf: &mut Buffer, y: u16, h: Hand| {
-            put(buf, col_x, y, col_w, &self.weapon(h), Style::default().fg(fg).add_modifier(Modifier::BOLD));
+            put(
+                buf,
+                col_x,
+                y,
+                col_w,
+                &self.weapon(h),
+                Style::default().fg(fg).add_modifier(Modifier::BOLD),
+            );
             if y + 1 < a.y + a.height {
                 put(buf, col_x, y + 1, col_w, &Self::rounds(h), label);
             }
@@ -464,29 +545,62 @@ impl SquadGrid<'_> {
     /// each, the guns as text.
     fn compact(&self, m: &Member, a: Rect, buf: &mut Buffer, fg: Color) {
         let bw = (a.width / 4).clamp(4, 12);
-        bar(buf, a.x, a.y, bw, m.health, if m.health < 250 { Color::Rgb(230, 90, 90) } else { fg });
+        bar(
+            buf,
+            a.x,
+            a.y,
+            bw,
+            m.health,
+            if m.health < 250 {
+                Color::Rgb(230, 90, 90)
+            } else {
+                fg
+            },
+        );
         shield_bar(buf, a.x + bw + 1, a.y, bw / 2, m.shield, fg);
         let x = a.x + bw + 1 + bw / 2 + 1;
         let w = (a.x + a.width).saturating_sub(x);
         let mut guns = format!("{} {}", self.weapon(m.right), Self::rounds(m.right));
         if m.left.weapon.is_some() {
-            guns.push_str(&format!(" · {} {}", self.weapon(m.left), Self::rounds(m.left)));
+            guns.push_str(&format!(
+                " · {} {}",
+                self.weapon(m.left),
+                Self::rounds(m.left)
+            ));
         }
         put(buf, x, a.y, w, guns.trim(), Style::default().fg(fg));
         // a second line, when there is one: the rounds as chips, hand by hand
         if a.height >= 2 && m.is_player() && m.health > 0 {
             let half = a.width / 2;
             if let Some(r) = m.right.rounds {
-                chips(buf, a.x, a.y + 1, half.saturating_sub(1), r, fg, self.roster.chips);
+                chips(
+                    buf,
+                    a.x,
+                    a.y + 1,
+                    half.saturating_sub(1),
+                    r,
+                    fg,
+                    self.roster.chips,
+                );
             }
             if let Some(l) = m.left.rounds {
-                chips(buf, a.x + half, a.y + 1, a.width - half, l, fg, self.roster.chips);
+                chips(
+                    buf,
+                    a.x + half,
+                    a.y + 1,
+                    a.width - half,
+                    l,
+                    fg,
+                    self.roster.chips,
+                );
             }
         }
     }
 
     fn line(&self, m: &Member, a: Rect, buf: &mut Buffer, fg: Color, title: Style) {
-        buf[(a.x, a.y)].set_symbol("▌").set_fg(self.roster.colour(m));
+        buf[(a.x, a.y)]
+            .set_symbol("▌")
+            .set_fg(self.roster.colour(m));
         let t = self.title(m);
         let tw = (t.chars().count() as u16).min(a.width.saturating_sub(1));
         put(buf, a.x + 1, a.y, tw, &t, title);
@@ -506,7 +620,14 @@ impl Widget for SquadGrid<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let members = &self.squad.members;
         if members.is_empty() {
-            put(buf, area.x + 1, area.y, area.width.saturating_sub(1), self.empty, Style::default().fg(DIM));
+            put(
+                buf,
+                area.x + 1,
+                area.y,
+                area.width.saturating_sub(1),
+                self.empty,
+                Style::default().fg(DIM),
+            );
             return;
         }
         let (cols, card_h, form) = layout(area, members.len());
@@ -517,7 +638,11 @@ impl Widget for SquadGrid<'_> {
             if y + card_h > area.y + area.height {
                 break;
             }
-            let w = if c == cols - 1 { area.width - c * card_w } else { card_w };
+            let w = if c == cols - 1 {
+                area.width - c * card_w
+            } else {
+                card_w
+            };
             self.card(m, Rect::new(area.x + c * card_w, y, w, card_h), form, buf);
         }
     }
@@ -539,7 +664,13 @@ mod tests {
         assert_eq!(sq.members.len(), 3);
         let op = &sq.members[0];
         assert_eq!(op.role, Role::Operative);
-        assert_eq!(op.right, Hand { weapon: Some(10), rounds: Some((23, 32)) });
+        assert_eq!(
+            op.right,
+            Hand {
+                weapon: Some(10),
+                rounds: Some((23, 32))
+            }
+        );
         assert_eq!(op.left, Hand::default());
         assert!(sq.is_me(&sq.members[1]));
         assert_eq!(sq.members[1].left.rounds, Some((12, 30)));
@@ -559,8 +690,14 @@ mod tests {
 
     #[test]
     fn layout_follows_the_terminal() {
-        assert_eq!(layout(Rect::new(0, 0, 132, 36), 6), (3, FULL_MAX_H, Form::Full));
-        assert_eq!(layout(Rect::new(0, 0, 90, 38), 6), (3, FULL_MAX_H, Form::Full));
+        assert_eq!(
+            layout(Rect::new(0, 0, 132, 36), 6),
+            (3, FULL_MAX_H, Form::Full)
+        );
+        assert_eq!(
+            layout(Rect::new(0, 0, 90, 38), 6),
+            (3, FULL_MAX_H, Form::Full)
+        );
         let (cols, _, form) = layout(Rect::new(0, 0, 48, 78), 6);
         assert_eq!((cols, form), (1, Form::Full));
         let (cols, _, form) = layout(Rect::new(0, 0, 48, 30), 6);

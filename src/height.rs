@@ -101,10 +101,18 @@ impl Raster {
         }
         let cells = samples.into_iter().map(layers_of).collect();
         ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let pick = |q: f32| ys.get(((ys.len() as f32 - 1.0) * q).round() as usize).copied();
+        let pick = |q: f32| {
+            ys.get(((ys.len() as f32 - 1.0) * q).round() as usize)
+                .copied()
+        };
         let ylo = pick(0.01).unwrap_or(0.0);
         let yhi = pick(0.99).unwrap_or(1.0).max(ylo + 1.0);
-        Raster { area: a, cells, ylo, yhi }
+        Raster {
+            area: a,
+            cells,
+            ylo,
+            yhi,
+        }
     }
 
     /// The layer stack under a terminal cell, low to high.
@@ -155,7 +163,13 @@ fn layers_of(mut s: Vec<Sample>) -> Vec<Layer> {
             let n = group.len() as f32;
             let x = group.iter().map(|g| g.3).sum::<f32>() / n;
             let z = group.iter().map(|g| g.4).sum::<f32>() / n;
-            out.push(Layer { y, mask, room, x, z });
+            out.push(Layer {
+                y,
+                mask,
+                room,
+                x,
+                z,
+            });
             start = i;
         }
     }
@@ -211,11 +225,19 @@ pub fn ramp(t: f32) -> (f32, f32, f32) {
     let i = (f.floor() as usize).min(STOPS.len() - 2);
     let u = f - i as f32;
     let (a, b) = (STOPS[i], STOPS[i + 1]);
-    (a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u, a.2 + (b.2 - a.2) * u)
+    (
+        a.0 + (b.0 - a.0) * u,
+        a.1 + (b.1 - a.1) * u,
+        a.2 + (b.2 - a.2) * u,
+    )
 }
 
 fn rgb(c: (f32, f32, f32)) -> Color {
-    Color::Rgb(c.0.clamp(0.0, 255.0) as u8, c.1.clamp(0.0, 255.0) as u8, c.2.clamp(0.0, 255.0) as u8)
+    Color::Rgb(
+        c.0.clamp(0.0, 255.0) as u8,
+        c.1.clamp(0.0, 255.0) as u8,
+        c.2.clamp(0.0, 255.0) as u8,
+    )
 }
 
 fn scale(c: (f32, f32, f32), k: f32) -> (f32, f32, f32) {
@@ -223,7 +245,11 @@ fn scale(c: (f32, f32, f32), k: f32) -> (f32, f32, f32) {
 }
 
 fn lighten(c: (f32, f32, f32), k: f32) -> (f32, f32, f32) {
-    (c.0 + (255.0 - c.0) * k, c.1 + (255.0 - c.1) * k, c.2 + (255.0 - c.2) * k)
+    (
+        c.0 + (255.0 - c.0) * k,
+        c.1 + (255.0 - c.1) * k,
+        c.2 + (255.0 - c.2) * k,
+    )
 }
 
 /// Brightness for something `d` units from the focus: full inside the
@@ -244,7 +270,10 @@ impl MapView {
     /// The layer of a stack the view is showing: the one nearest the focus.
     pub fn primary<'a>(&self, stack: &'a [Layer]) -> Option<&'a Layer> {
         stack.iter().min_by(|a, b| {
-            (a.y - self.focus_y).abs().partial_cmp(&(b.y - self.focus_y).abs()).unwrap()
+            (a.y - self.focus_y)
+                .abs()
+                .partial_cmp(&(b.y - self.focus_y).abs())
+                .unwrap()
         })
     }
 
@@ -282,7 +311,9 @@ pub fn hit(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row: u16) -
         .chrs
         .iter()
         .filter(|c| visible(c.pos.y))
-        .filter_map(|c| near(c.pos.x, c.pos.z).map(|d| (d + if view.in_band(c.pos.y) { 0.0 } else { 4.0 }, c)))
+        .filter_map(|c| {
+            near(c.pos.x, c.pos.z).map(|d| (d + if view.in_band(c.pos.y) { 0.0 } else { 4.0 }, c))
+        })
         .min_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     if let Some((_, c)) = chr {
         return Some(Hit::Chr(c.chrnum));
@@ -306,7 +337,13 @@ pub fn hit(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row: u16) -
 /// of the layer the cell is showing, at that layer's height. What a right-click
 /// on a room sends, so a teleport or a goto lands where you clicked rather
 /// than at the room's centre (which for a tall room is nowhere near).
-pub fn floor_point(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row: u16) -> Option<(f32, f32, f32)> {
+pub fn floor_point(
+    stage: &Stage,
+    raster: &Raster,
+    view: &MapView,
+    col: u16,
+    row: u16,
+) -> Option<(f32, f32, f32)> {
     let a = raster.area;
     if col < a.x || row < a.y || col >= a.x + a.width || row >= a.y + a.height {
         return None;
@@ -317,7 +354,14 @@ pub fn floor_point(stage: &Stage, raster: &Raster, view: &MapView, col: u16, row
 }
 
 /// The y of a hit, for centring the focus on it.
-pub fn y_of(stage: &Stage, raster: &Raster, view: &MapView, h: Hit, col: u16, row: u16) -> Option<f32> {
+pub fn y_of(
+    stage: &Stage,
+    raster: &Raster,
+    view: &MapView,
+    h: Hit,
+    col: u16,
+    row: u16,
+) -> Option<f32> {
     match h {
         Hit::Chr(n) => stage.chrs.iter().find(|c| c.chrnum == n).map(|c| c.pos.y),
         Hit::Pad(id) => stage.pads.iter().find(|p| p.id == id).map(|p| p.pos.y),
@@ -366,7 +410,9 @@ impl Widget for HeightMap<'_> {
         for row in a.y..a.y + a.height {
             for col in a.x..a.x + a.width {
                 let stack = raster.at(col, row);
-                let Some(p) = view.primary(stack) else { continue };
+                let Some(p) = view.primary(stack) else {
+                    continue;
+                };
                 let d = (p.y - view.focus_y).abs();
                 if !view.ghosts && d > view.band {
                     continue;
@@ -412,7 +458,9 @@ impl Widget for HeightMap<'_> {
         };
         let mut labels: Vec<(u16, u16, String, Style)> = Vec::new();
         for p in stage.pads.iter().filter(|p| view.in_band(p.pos.y)) {
-            let Some((col, row, dx, dy)) = place(p.pos.x, p.pos.z) else { continue };
+            let Some((col, row, dx, dy)) = place(p.pos.x, p.pos.z) else {
+                continue;
+            };
             let sel = view.selected == Some(Hit::Pad(p.id));
             let hov = view.hover == Some(Hit::Pad(p.id));
             if sel || hov {
@@ -438,13 +486,22 @@ impl Widget for HeightMap<'_> {
                 Color::Rgb(r, g, b) => lighten((r as f32, g as f32, b as f32), 0.25),
                 _ => (200.0, 190.0, 150.0),
             };
-            cell.set_symbol(&char::from_u32(0x2800 + (mask | bit(dx, dy)) as u32).unwrap().to_string());
+            cell.set_symbol(
+                &char::from_u32(0x2800 + (mask | bit(dx, dy)) as u32)
+                    .unwrap()
+                    .to_string(),
+            );
             cell.set_fg(rgb(fg));
         }
         // labels after every dot, so a later pad cannot eat a letter
         for (col, row, text, style) in labels {
             let room_right = (a.x + a.width).saturating_sub(col) as usize;
-            buf.set_string(col, row, text.chars().take(room_right).collect::<String>(), style);
+            buf.set_string(
+                col,
+                row,
+                text.chars().take(room_right).collect::<String>(),
+                style,
+            );
         }
         // chrs: all of them, dimmed and marked ▴/▾ when out of the zone
         for c in &stage.chrs {
@@ -453,12 +510,16 @@ impl Widget for HeightMap<'_> {
             if !lit && !view.ghosts {
                 continue;
             }
-            let Some((col, row, _, _)) = place(c.pos.x, c.pos.z) else { continue };
+            let Some((col, row, _, _)) = place(c.pos.x, c.pos.z) else {
+                continue;
+            };
             let sel = view.selected == Some(Hit::Chr(c.chrnum));
             let hov = view.hover == Some(Hit::Chr(c.chrnum));
             let mut style = side_style(c.side);
             if !lit {
-                style = style.remove_modifier(Modifier::BOLD).add_modifier(Modifier::DIM);
+                style = style
+                    .remove_modifier(Modifier::BOLD)
+                    .add_modifier(Modifier::DIM);
             }
             if sel {
                 style = style.add_modifier(Modifier::REVERSED);
@@ -531,7 +592,9 @@ impl Widget for Elevator<'_> {
         }
         let focus_row = Self::row_of(raster, view, a, view.focus_y);
         for row in a.y..a.y + a.height {
-            let Some(y) = Self::y_at(raster, view, area, row) else { continue };
+            let Some(y) = Self::y_at(raster, view, area, row) else {
+                continue;
+            };
             let d = (y - view.focus_y).abs();
             let lit = d <= view.band;
             let col = rgb(scale(raster.hue(y), shade(d, view.band)));
@@ -544,14 +607,26 @@ impl Widget for Elevator<'_> {
                 String::new()
             };
             let lstyle = if row == focus_row {
-                Style::default().fg(Color::White).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::DarkGray)
             };
             buf.set_string(a.x, row, format!("{label:>6}"), lstyle);
-            buf.set_string(a.x + 6, row, if lit { "▐" } else { " " }, Style::default().fg(Color::White));
+            buf.set_string(
+                a.x + 6,
+                row,
+                if lit { "▐" } else { " " },
+                Style::default().fg(Color::White),
+            );
             buf.set_string(a.x + 7, row, "████", Style::default().fg(col));
-            buf.set_string(a.x + 11, row, if lit { "▌" } else { " " }, Style::default().fg(Color::White));
+            buf.set_string(
+                a.x + 11,
+                row,
+                if lit { "▌" } else { " " },
+                Style::default().fg(Color::White),
+            );
         }
         // the stack, marked at each layer's height
         let primary = view.primary(self.stack);
@@ -563,14 +638,29 @@ impl Widget for Elevator<'_> {
             } else {
                 Style::default().fg(rgb(raster.hue(l.y)))
             };
-            let text = format!("{}room {:02x} {:.0}", if is_p { "▶" } else { "◦" }, l.room, l.y);
+            let text = format!(
+                "{}room {:02x} {:.0}",
+                if is_p { "▶" } else { "◦" },
+                l.room,
+                l.y
+            );
             let w = a.width.saturating_sub(13) as usize;
-            buf.set_string(a.x + 13, row, text.chars().take(w).collect::<String>(), style);
+            buf.set_string(
+                a.x + 13,
+                row,
+                text.chars().take(w).collect::<String>(),
+                style,
+            );
         }
         // me, wherever I am
         if let Some(me) = self.stage.chrs.iter().find(|c| c.side == Side::Me) {
             let row = Self::row_of(raster, view, a, me.pos.y);
-            buf.set_string(a.x + 8, row, "@", side_style(Side::Me).bg(buf[(a.x + 8, row)].fg));
+            buf.set_string(
+                a.x + 8,
+                row,
+                "@",
+                side_style(Side::Me).bg(buf[(a.x + 8, row)].fg),
+            );
         }
     }
 }
