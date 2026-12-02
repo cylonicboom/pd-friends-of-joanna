@@ -102,6 +102,12 @@ jobs:
         uses: actions/checkout@v6
       - name: Build pd.x86_64
         run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
+      # the netplay tests that need no ROM (tools/nettest/*_test.c): the wire's
+      # slots, the console's world verbs and a captain's rights, against the
+      # headers this build just generated. Here and not in build-tools because
+      # three of the five compile real engine files.
+      - name: Run the ROM-free netplay tests
+        run: tools/ci/nettest-romfree build
       - name: Prepare artifact for packaging
         run: |
           mkdir -p bin
