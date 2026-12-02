@@ -28,7 +28,7 @@
 #define NET_SERVERS_WHO_LEN  128
 #define NET_SERVERS_FILE_MAX (256 * 1024)
 
-struct netserverentry {
+struct netlistentry {
 	char name[NET_SERVERS_NAME_LEN];
 	char host[NET_SERVERS_HOST_LEN];
 	u16 port;                         // 27100 when the file leaves it out
@@ -46,19 +46,19 @@ extern char g_NetServersFile[256];
  * file at all. An entry with no name or no usable host is skipped and
  * counted in *skipped. Unknown keys are ignored.
  */
-s32 netServersParse(const char *json, struct netserverentry *out, s32 max, s32 *skipped, char *err, u32 errlen);
+s32 netServersParse(const char *json, struct netlistentry *out, s32 max, s32 *skipped, char *err, u32 errlen);
 
 // re-read the file now. returns the entry count, or -1 (see netServersError)
 s32 netServersReload(void);
 // re-read if the file's mtime moved. returns 1 when it reloaded
 s32 netServersPoll(void);
 s32 netServersCount(void);
-const struct netserverentry *netServersGet(s32 i);
+const struct netlistentry *netServersGet(s32 i);
 // "" when the last read was fine; otherwise why there is no list
 const char *netServersError(void);
 // the resolved path the list is read from
 const char *netServersPath(void);
 // "host:port" (or "[v6]:port") for netStartClient
-void netServersAddr(const struct netserverentry *e, char *out, u32 outlen);
+void netServersAddr(const struct netlistentry *e, char *out, u32 outlen);
 
 #endif

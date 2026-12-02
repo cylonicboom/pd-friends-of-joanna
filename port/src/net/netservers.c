@@ -288,7 +288,7 @@ static s32 netServersHostOk(const char *h)
 	return 1;
 }
 
-static s32 netServersEntry(struct js *j, struct netserverentry *e)
+static s32 netServersEntry(struct js *j, struct netlistentry *e)
 {
 	char account[NET_SERVERS_WHO_LEN] = "";
 	u32 port = JS_DEFAULT_PORT;
@@ -392,7 +392,7 @@ static s32 netServersEntry(struct js *j, struct netserverentry *e)
 	return 1;
 }
 
-s32 netServersParse(const char *json, struct netserverentry *out, s32 max, s32 *skipped, char *err, u32 errlen)
+s32 netServersParse(const char *json, struct netlistentry *out, s32 max, s32 *skipped, char *err, u32 errlen)
 {
 	struct js j = { json, NULL };
 	s32 count = 0;
@@ -442,7 +442,7 @@ s32 netServersParse(const char *json, struct netserverentry *out, s32 max, s32 *
 				j.p++;
 			} else {
 				for (;;) {
-					struct netserverentry e;
+					struct netlistentry e;
 					if (!netServersEntry(&j, &e)) {
 						goto fail;
 					}
@@ -499,7 +499,7 @@ fail:
 	return -1;
 }
 
-void netServersAddr(const struct netserverentry *e, char *out, u32 outlen)
+void netServersAddr(const struct netlistentry *e, char *out, u32 outlen)
 {
 	if (strchr(e->host, ':') && e->host[0] != '[') {
 		snprintf(out, outlen, "[%s]:%u", e->host, (u32)e->port);
@@ -512,7 +512,7 @@ void netServersAddr(const struct netserverentry *e, char *out, u32 outlen)
 
 char g_NetServersFile[256] = "$S/servers.json"; // Net.ServersFile
 
-static struct netserverentry s_entries[NET_SERVERS_MAX];
+static struct netlistentry s_entries[NET_SERVERS_MAX];
 static s32 s_count = 0;
 static char s_error[160] = "";
 static char s_path[FS_MAXPATH + 1] = "";
@@ -544,7 +544,7 @@ static time_t netServersStat(const char *path, off_t *size)
 s32 netServersReload(void)
 {
 	static char buf[NET_SERVERS_FILE_MAX + 1];
-	static struct netserverentry fresh[NET_SERVERS_MAX];
+	static struct netlistentry fresh[NET_SERVERS_MAX];
 	const char *path = netServersPath();
 
 	s_loaded = 1;
@@ -615,7 +615,7 @@ s32 netServersCount(void)
 	return s_count;
 }
 
-const struct netserverentry *netServersGet(s32 i)
+const struct netlistentry *netServersGet(s32 i)
 {
 	return (i >= 0 && i < s_count) ? &s_entries[i] : NULL;
 }

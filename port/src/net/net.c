@@ -1093,6 +1093,18 @@ static void netServerQueryResponse(ENetAddress *address, u8 querytype)
 	netbufWriteU16(&buf, 0); // space for size
 
 	netmsgQuerySummaryWrite(&buf);
+	// fojo: what kai's summary cannot say - the mode, the stage by name, the
+	// seats, the captain (net/netbrowse.h). After the summary, before the
+	// details; the master's heartbeat does not carry it.
+	{
+		struct netbrowseinfo info;
+		u8 block[NETBROWSE_BLOCK_MAX];
+		netBrowseDescribe(&info);
+		const s32 n = netBrowseInfoWrite(block, sizeof(block), &info);
+		if (n > 0) {
+			netbufWriteData(&buf, block, (u32)n);
+		}
+	}
 	if (querytype == NET_QUERYTYPE_DETAILS) {
 		netmsgQueryDetailsWrite(&buf);
 	}
@@ -2961,6 +2973,10 @@ static inline bool netChrCorpseThrottled(const struct chrdata *chr)
 
 void netEndFrame(void)
 {
+	// fojo: the server browser asks and listens whether or not a game is on
+	// (it is mostly used offline). Nothing happens while it is closed.
+	netBrowserTick();
+
 	if (!g_NetMode) {
 		return;
 	}

@@ -19,6 +19,7 @@
 
 #include "net/net.h"
 #include "net/netmsg.h" // NET_QF_* flag bits shared with the query summary
+#include "net/netbrowse.h" // fojo: the block a server adds to its reply, and the rows
 
 #define NET_MASTER_MAGIC "PDMS\x01"
 #define NET_MASTER_DEFAULT_PORT 27100 // same number as the game port — one port to open/remember
@@ -81,6 +82,14 @@ struct netserverentry {
 	u8  stagenum;
 	u8  scenario;
 	u16 ping;                    // ms, or NET_PING_PENDING
+	// fojo (net/netbrowse.h): a row seeded from the list file, and what the
+	// server's reply said beyond kai's summary
+	char listcaptain[NET_BROWSER_NAME_LEN]; // the file's captain column
+	u32 proto;                   // the reply's, else the file's, else 0
+	u8  answered;                // a reply has landed
+	u8  hasinfo;                 // ... and it carried the fojo block
+	u8  modsmatch;               // the block's mod set is this install's
+	struct netbrowseinfo info;
 };
 
 // Live "Details" view, filled from a direct NET_QUERYTYPE_DETAILS query.

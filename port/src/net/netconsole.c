@@ -46,6 +46,7 @@
 #include "system.h"
 #include "config.h"
 #include "net/net.h"
+#include "net/netbrowse.h"
 #include "prof.h"
 
 #define NETCON_LINE 256
@@ -98,6 +99,7 @@ static const struct netconverb s_conVerbs[] = {
 	{ "mark",       CONV_PLAYER }, // `mark <text>`: a marker in the --profdump trace and pd.log
 	{ "status",     0 },
 	{ "players",    0 },
+	{ "servers",    CONV_PLAYER }, // netbrowse.c: the browser's rows, read on the machine it is typed on
 	{ "kick",       CONV_FORWARD },    // root's on the host; a client's goes there for Captain.Allow to judge
 	{ "say",        0 },
 	{ "stage",      CONV_FORWARDSET }, // a pick, or `stage list` (the host's save decides what is unlocked)
@@ -404,7 +406,7 @@ static const char *netConStateName(u32 state)
 
 static void netConHelp(void)
 {
-	netConPrintf("status | players | kick <id|name> | say <text>");
+	netConPrintf("status | players | kick <id|name> | say <text> | servers [refresh]");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
@@ -944,7 +946,8 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 	const char *arg = p;
 
 	// ready / unready are the player's own; everything else is the host's
-	const s32 playercmd = strcmp(cmd, "ready") == 0 || strcmp(cmd, "unready") == 0;
+	// servers reads this machine's own browser: nothing for the host to decide
+	const s32 playercmd = strcmp(cmd, "ready") == 0 || strcmp(cmd, "unready") == 0 || strcmp(cmd, "servers") == 0;
 	const struct netconverb *fwd = netConFindVerb(cmd);
 	// the verbs a client hands to the host whole. The lobby verbs are among
 	// them (c-net-captain #526): this machine cannot know whether the host
@@ -955,7 +958,7 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg)
 			|| (strcmp(cmd, "captain") == 0 && strncasecmp(arg, "key", 3) != 0));
 	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !forward) {
-		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /options, /captain, /nominate and /vote are yours; /stage, /roles, /diff and /kick are a captain's");
+		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /options, /captain, /nominate, /vote and /servers are yours; /stage, /roles, /diff and /kick are a captain's");
 		return 1;
 	}
 
@@ -1062,6 +1065,8 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConRoles(arg);
 	} else if (strcmp(cmd, "diff") == 0) {
 		netConDiff(arg);
+	} else if (strcmp(cmd, "servers") == 0) {
+		netConServers(arg);
 	} else if (strcmp(cmd, "options") == 0) {
 		netConOptions(arg);
 	} else if (strcmp(cmd, "captain") == 0) {

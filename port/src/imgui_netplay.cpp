@@ -37,6 +37,7 @@ extern "C" {
 #include "net/netmsg.h"
 #include "net/netmods.h"
 #include "net/netservers.h"
+#include "net/netbrowse.h"
 }
 // types.h defines bool as s32 for the C side; ImGui wants the real thing
 #undef bool
@@ -336,16 +337,18 @@ static void imguiNetplayJoin(void)
 // through, and the handshake has the last word either way.
 static void imguiNetplayDrawServers(void)
 {
-	netServersPoll();
+	// the rows are the list file's, each with what its server last answered
+	// (net/netbrowse.h). calling this every frame is what keeps them asked.
+	netBrowseOpen();
 
-	const s32 count = netServersCount();
+	const s32 count = netBrowseCount();
 	const char *err = netServersError();
 
 	if (ImGui::Button("Refresh")) {
-		netServersReload();
+		netBrowseRefresh();
 	}
 	if (ImGui::IsItemHovered()) {
-		ImGui::SetTooltip("Reads the file again. It is also re-read by itself when it changes.");
+		ImGui::SetTooltip("Reads the file again and asks every server again. Both also happen by themselves.");
 	}
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", netServersPath());
@@ -368,43 +371,84 @@ static void imguiNetplayDrawServers(void)
 		ImGui::SetTooltip("Sent to the server you join. Leave empty for an open one.");
 	}
 
-	if (ImGui::BeginTable("##netservers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+	if (ImGui::BeginTable("##netservers", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
 		ImGui::TableSetupColumn("Server", ImGuiTableColumnFlags_WidthStretch, 2.0f);
-		ImGui::TableSetupColumn("Address", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableSetupColumn("Playing", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+		ImGui::TableSetupColumn("Seats", ImGuiTableColumnFlags_WidthStretch, 1.0f);
 		ImGui::TableSetupColumn("Captain", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+		ImGui::TableSetupColumn("Ping", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
 		ImGui::TableHeadersRow();
 		for (s32 i = 0; i < count; i++) {
-			const struct netserverentry *e = netServersGet(i);
-			char addr[NET_MAX_ADDR + 1];
-			netServersAddr(e, addr, sizeof(addr));
-			const bool wrongproto = e->proto && e->proto != NET_PROTOCOL_VER;
+			struct netbrowserow row;
+			char why[96], stage[96];
+			if (!netBrowseRow(i, &row)) {
+				continue;
+			}
+			netBrowseWhyNot(&row, why, sizeof(why));
+			const bool up = row.state == NETBROWSE_UP;
 
 			ImGui::PushID(i);
 			ImGui::TableNextRow();
 			// said on the name and on the button, the two places a hand goes
 			const auto whynot = [&]() {
-				if (wrongproto && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-					ImGui::SetTooltip("Runs protocol %u; this build speaks %d. Mixed versions cannot join.", e->proto, NET_PROTOCOL_VER);
+				if (why[0] && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+					ImGui::SetTooltip("Cannot join: %s.", why);
 				}
 			};
-			ImGui::BeginDisabled(wrongproto);
+			ImGui::BeginDisabled(why[0] != '\0');
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(e->name);
+			ImGui::TextUnformatted(row.name[0] ? row.name : "(no name)");
 			whynot();
+			if (ImGui::IsItemHovered() && !why[0]) {
+				ImGui::SetTooltip("%s", row.addr);
+			}
+
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(addr);
+			if (!up) {
+				ImGui::TextDisabled("%s", row.state == NETBROWSE_SILENT ? "not answering" : "asking...");
+			} else if (row.hasinfo) {
+				netBrowseStageLabel(&row.info, stage, sizeof(stage));
+				ImGui::Text("%s: %s%s%s", netBrowseModeName(row.info.mode), stage,
+						(row.qflags & NET_QF_INPROGRESS) ? " (in progress)" : "",
+						(row.info.flags & NETBROWSE_F_SIGNIN) ? " (needs sign-in)" : "");
+			} else {
+				ImGui::TextDisabled("did not say");
+			}
+
 			ImGui::TableNextColumn();
-			if (e->captain[0]) {
-				ImGui::TextUnformatted(e->captain);
-			} else if (e->standing) {
-				ImGui::TextDisabled("%d standing", (int)e->standing);
+			if (up && row.hasinfo && row.info.mode == NETBROWSE_MODE_TEAM) {
+				s32 taken = 0;
+				for (s32 k = 0; k < row.info.numseats; k++) {
+					taken += row.info.seattaken[k] != NETBROWSE_SEAT_OPEN;
+				}
+				ImGui::Text("%d/%d", (int)taken, (int)row.info.numseats);
+			} else if (up) {
+				ImGui::Text("%d/%d", (int)row.players, (int)row.maxplayers);
 			} else {
 				ImGui::TextDisabled("-");
 			}
+
+			ImGui::TableNextColumn();
+			if (up && row.hasinfo && row.info.captain[0]) {
+				ImGui::Text("%s%s", row.info.captain, row.info.captainkind == 2 ? " (standing)" : "");
+			} else if (row.listcaptain[0]) {
+				// the directory's word, when the server has not given its own
+				ImGui::TextDisabled("%s", row.listcaptain);
+			} else {
+				ImGui::TextDisabled("-");
+			}
+
+			ImGui::TableNextColumn();
+			if (up) {
+				ImGui::Text("%d", (int)row.ping);
+			} else {
+				ImGui::TextDisabled("-");
+			}
+
 			ImGui::TableNextColumn();
 			if (ImGui::SmallButton("Join")) {
-				snprintf(s_joinAddr, sizeof(s_joinAddr), "%s", addr);
+				snprintf(s_joinAddr, sizeof(s_joinAddr), "%s", row.addr);
 				imguiNetplayJoin();
 			}
 			whynot();
