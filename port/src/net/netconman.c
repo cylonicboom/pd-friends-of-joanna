@@ -71,7 +71,8 @@ static const struct netconpage s_conPages[] = {
 		"The id is what kick and standing add take." },
 	{ "servers", "the server list, with what each server is running",
 		"servers\n"
-		"servers refresh",
+		"servers refresh\n"
+		"servers menu",
 		"The browser's rows, a line each, read on the machine it is typed on: a\n"
 		"client's own game answers, the host is not asked. The list is the file\n"
 		"Net.ServersFile names (servers.json in the save folder unless set); each\n"
@@ -91,7 +92,11 @@ static const struct netconpage s_conPages[] = {
 		"the older reply.\n"
 		"refresh reads the file again and asks every server again; both also\n"
 		"happen by themselves while the list is being looked at.\n"
-		"Last line: `<n> listed (<the file>)`." },
+		"Last line: `<n> listed (<the file>)`.\n"
+		"menu puts the game's own Online menu on screen - the same list as a\n"
+		"menu, with Join by Address - and answers `servers: the Online menu is\n"
+		"up`, or `servers: no menu - <why>`: only from the Institute, and not on\n"
+		"a dedicated server." },
 	{ "kick", "drop a client",
 		"kick <id|name>",
 		"Host only. The id is the number `players` shows; a name must match whole,\n"
