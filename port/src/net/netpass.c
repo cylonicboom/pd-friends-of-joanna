@@ -77,6 +77,20 @@ static int copyString(const char *v, char *out, int outlen)
 	return (int)(e - v);
 }
 
+int netFlatJsonString(const char *text, const char *name, char *out, int outlen)
+{
+	if (outlen > 0) {
+		out[0] = '\0';
+	}
+	return copyString(findValue(text, name), out, outlen);
+}
+
+long long netFlatJsonInt(const char *text, const char *name)
+{
+	const char *v = findValue(text, name);
+	return v ? strtoll(v, NULL, 10) : 0;
+}
+
 int netPassParse(const char *text, struct netpassfile *out, const char **why)
 {
 	char hex[80];

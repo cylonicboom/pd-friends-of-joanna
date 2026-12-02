@@ -47,6 +47,15 @@ int netPassParse(const char *text, struct netpassfile *out, const char **why);
 int netPassPresent(const struct netpassfile *pf, const uint8_t nonce[32], const uint8_t serverid[32],
 		char *out, int outlen);
 
+/**
+ * The helper's files are flat JSON objects whose values need no escaping,
+ * so pd reads them without a parser. A top-level string value by key into
+ * out (returns its length, -1 when absent, escaped or too long), and an
+ * integer one (0 when absent).
+ */
+int netFlatJsonString(const char *text, const char *name, char *out, int outlen);
+long long netFlatJsonInt(const char *text, const char *name);
+
 /** Forget the key. */
 void netPassWipe(struct netpassfile *pf);
 

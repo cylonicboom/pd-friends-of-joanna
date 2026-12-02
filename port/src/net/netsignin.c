@@ -1,0 +1,451 @@
+/**
+ * Signing in from inside the game: see net/netsignin.h.
+ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "platform.h"
+#include "net/netenet.h"
+#include "net/net.h"
+#include "net/netpass.h"
+#include "net/netsignin.h"
+#include "types.h"
+#include "config.h"
+#include "system.h"
+#include "fs.h"
+
+#ifndef _WIN32
+#include <signal.h>
+#include <spawn.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+
+#include <SDL.h>
+
+char g_NetHelperPath[256] = "";
+char g_NetAuthUrl[200] = "";
+char g_NetCaBundle[256] = "";
+
+static struct netsignin s_signin;
+static char s_run[20];          // this sign-in's label, echoed in the status file
+static char s_statusPath[600];
+static u32 s_lastPoll;
+static u32 s_started;
+#ifndef _WIN32
+static pid_t s_pid = 0;
+#endif
+
+// the helper says nothing for this long after starting: it is not there
+#define SIGNIN_START_WAIT_MS 20000u
+#define SIGNIN_POLL_MS 400u
+
+PD_CONSTRUCTOR static void netSigninConfigInit(void)
+{
+	configRegisterString("Net.Helper", g_NetHelperPath, sizeof(g_NetHelperPath) - 1);
+	configRegisterString("Net.Auth", g_NetAuthUrl, sizeof(g_NetAuthUrl) - 1);
+	configRegisterString("Net.CaBundle", g_NetCaBundle, sizeof(g_NetCaBundle) - 1);
+}
+
+const struct netsignin *netSigninGet(void)
+{
+	return &s_signin;
+}
+
+s32 netSigninBusy(void)
+{
+	return s_signin.state == NETSIGNIN_STARTING || s_signin.state == NETSIGNIN_WAITING;
+}
+
+s32 netSigninSecondsLeft(void)
+{
+	if (s_signin.state != NETSIGNIN_WAITING || !s_signin.expiresunix) {
+		return -1;
+	}
+	const s64 left = s_signin.expiresunix - (s64)time(NULL);
+	return left > 0 ? (s32)left : 0;
+}
+
+static void signinFail(const char *why)
+{
+	memset(&s_signin, 0, sizeof(s_signin));
+	s_signin.state = NETSIGNIN_FAILED;
+	snprintf(s_signin.note, sizeof(s_signin.note), "%s", why);
+	sysLogPrintf(LOG_WARNING, "NET: sign-in: %s", why);
+}
+
+// only what a sign-in address is made of, and https (or this machine, for a
+// stack under test): nothing here goes near a shell, but it is handed to the
+// desktop to open
+static s32 signinUrlOk(const char *url)
+{
+	if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://127.0.0.1", 16) != 0) {
+		return 0;
+	}
+	for (const char *p = url; *p; p++) {
+		const char c = *p;
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr(":/.-_?=&%~", c))) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/** The folder the ticket file is in: where the helper is told to keep everything. */
+static void signinDataDir(char *out, size_t outlen)
+{
+	snprintf(out, outlen, "%s", fsFullPath(g_NetTicketFile[0] ? g_NetTicketFile : "$S/ticket.json"));
+	char *slash = strrchr(out, '/');
+#ifdef _WIN32
+	char *back = strrchr(out, '\\');
+	if (back && (!slash || back > slash)) {
+		slash = back;
+	}
+#endif
+	if (slash && slash != out) {
+		*slash = '\0';
+	} else {
+		snprintf(out, outlen, ".");
+	}
+}
+
+static void signinHelperPath(char *out, size_t outlen)
+{
+	if (g_NetHelperPath[0]) {
+		snprintf(out, outlen, "%s", fsFullPath(g_NetHelperPath));
+		return;
+	}
+	char dir[512];
+	sysGetExecutablePath(dir, sizeof(dir));
+#ifdef _WIN32
+	snprintf(out, outlen, "%s\\fojo-helper.exe", dir);
+#else
+	snprintf(out, outlen, "%s/fojo-helper", dir);
+#endif
+}
+
+s32 netSigninStart(void)
+{
+	if (netSigninBusy()) {
+		return 1;
+	}
+	memset(&s_signin, 0, sizeof(s_signin));
+
+#ifdef _WIN32
+	signinFail("not from inside the game on Windows yet - run `fojo-helper login --code` yourself");
+	return 0;
+#else
+	char helper[600], dir[560], logpath[600];
+	u8 rnd[8];
+
+	signinHelperPath(helper, sizeof(helper));
+	if (access(helper, X_OK) != 0) {
+		char why[170];
+		snprintf(why, sizeof(why), "no fojo-helper beside the game (%.90s); set Net.Helper in pd.ini", helper);
+		signinFail(why);
+		return 0;
+	}
+	if (g_NetAuthUrl[0] && !signinUrlOk(g_NetAuthUrl)) {
+		signinFail("Net.Auth is not an https address");
+		return 0;
+	}
+	signinDataDir(dir, sizeof(dir));
+	snprintf(s_statusPath, sizeof(s_statusPath), "%s/signin.json", dir);
+	snprintf(logpath, sizeof(logpath), "%s/signin.log", dir);
+
+	if (!netRandomBytes(rnd, sizeof(rnd))) {
+		const u32 t = enet_time_get();
+		memcpy(rnd, &t, sizeof(t));
+	}
+	for (s32 i = 0; i < 8; i++) {
+		snprintf(s_run + i * 2, 3, "%02x", rnd[i]);
+	}
+
+	char *argv[16];
+	s32 n = 0;
+	argv[n++] = helper;
+	argv[n++] = "--data-dir";
+	argv[n++] = dir;
+	argv[n++] = "login";
+	argv[n++] = "--code";
+	argv[n++] = "--status-file";
+	argv[n++] = s_statusPath;
+	argv[n++] = "--run";
+	argv[n++] = s_run;
+	if (g_NetAuthUrl[0]) {
+		argv[n++] = "--auth";
+		argv[n++] = g_NetAuthUrl;
+	}
+	argv[n] = NULL;
+
+	// a private CA for a LAN stack reaches the helper the way it reads it
+	if (g_NetCaBundle[0]) {
+		setenv("FOJO_CA_BUNDLE", fsFullPath(g_NetCaBundle), 1);
+	}
+
+	// what the helper prints goes to a file beside the status, not our log:
+	// it is for a person looking into a sign-in that went wrong
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, 1, logpath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	posix_spawn_file_actions_adddup2(&fa, 1, 2);
+	pid_t pid = 0;
+	const int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0) {
+		char why[170];
+		snprintf(why, sizeof(why), "could not start fojo-helper: %s", strerror(rc));
+		signinFail(why);
+		return 0;
+	}
+	static s32 hooked = 0;
+	if (!hooked) {
+		hooked = 1;
+		atexit(netSigninShutdown); // no helper left behind when the game goes
+	}
+	s_pid = pid;
+	s_signin.state = NETSIGNIN_STARTING;
+	s_started = enet_time_get();
+	s_lastPoll = 0;
+	sysLogPrintf(LOG_NOTE, "NET: sign-in: started fojo-helper (pid %d)", (s32)pid);
+	return 1;
+#endif
+}
+
+#ifndef _WIN32
+/** Has the child gone? Returns 1 and its exit code once, when it has. */
+static s32 signinReap(s32 *code)
+{
+	if (s_pid <= 0) {
+		return 0;
+	}
+	int st = 0;
+	const pid_t r = waitpid(s_pid, &st, WNOHANG);
+	if (r == 0) {
+		return 0;
+	}
+	s_pid = 0;
+	*code = (r > 0 && WIFEXITED(st)) ? WEXITSTATUS(st) : -1;
+	return 1;
+}
+#endif
+
+static void signinStop(void)
+{
+#ifndef _WIN32
+	if (s_pid > 0) {
+		kill(s_pid, SIGTERM);
+		// it is ours to collect; it takes a moment to go
+		for (s32 i = 0; i < 50; i++) {
+			int st;
+			if (waitpid(s_pid, &st, WNOHANG) != 0) {
+				break;
+			}
+			usleep(2000);
+		}
+		s_pid = 0;
+	}
+#endif
+}
+
+void netSigninCancel(void)
+{
+	if (netSigninBusy()) {
+		sysLogPrintf(LOG_NOTE, "NET: sign-in: cancelled");
+	}
+	signinStop();
+	memset(&s_signin, 0, sizeof(s_signin));
+}
+
+void netSigninShutdown(void)
+{
+	signinStop();
+}
+
+/** Lift the status file's `qr` (rows of 0/1 joined by '/') into the grid. */
+static void signinReadQr(const char *rows)
+{
+	s32 size = 0;
+	while (rows[size] && rows[size] != '/') {
+		size++;
+	}
+	s_signin.qrsize = 0;
+	if (size < 21 || size > 64) {
+		return;
+	}
+	const char *p = rows;
+	for (s32 y = 0; y < size; y++) {
+		for (s32 x = 0; x < size; x++) {
+			if (*p != '0' && *p != '1') {
+				return;
+			}
+			s_signin.qr[y * size + x] = *p++ == '1';
+		}
+		if (y + 1 < size) {
+			if (*p != '/') {
+				return;
+			}
+			p++;
+		}
+	}
+	if (*p == '\0') {
+		s_signin.qrsize = size;
+	}
+}
+
+static void signinReadStatus(void)
+{
+	static char buf[8192];
+	static char qr[64 * 65 + 8];
+	char state[16], run[24], note[170];
+
+	FILE *f = fopen(s_statusPath, "rb");
+	if (!f) {
+		return;
+	}
+	const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+	fclose(f);
+	buf[n] = '\0';
+
+	// a file from some earlier sign-in is not this one's
+	if (netFlatJsonString(buf, "run", run, sizeof(run)) < 0 || strcmp(run, s_run) != 0) {
+		return;
+	}
+	if (netFlatJsonString(buf, "state", state, sizeof(state)) <= 0) {
+		return;
+	}
+	netFlatJsonString(buf, "note", note, sizeof(note));
+
+	if (strcmp(state, "waiting") == 0) {
+		if (s_signin.state != NETSIGNIN_WAITING) {
+			struct netsignin fresh;
+			memset(&fresh, 0, sizeof(fresh));
+			netFlatJsonString(buf, "code", fresh.code, sizeof(fresh.code));
+			netFlatJsonString(buf, "url", fresh.url, sizeof(fresh.url));
+			netFlatJsonString(buf, "open", fresh.open, sizeof(fresh.open));
+			fresh.expiresunix = netFlatJsonInt(buf, "expires_unix");
+			if (!fresh.code[0] || !signinUrlOk(fresh.url) || (fresh.open[0] && !signinUrlOk(fresh.open))) {
+				signinStop();
+				signinFail("the helper named a sign-in address this game will not show");
+				return;
+			}
+			fresh.state = NETSIGNIN_WAITING;
+			s_signin = fresh;
+			if (netFlatJsonString(buf, "qr", qr, sizeof(qr)) > 0) {
+				signinReadQr(qr);
+			}
+			sysLogPrintf(LOG_NOTE, "NET: sign-in: enter %s at %s", s_signin.code, s_signin.url);
+		}
+	} else if (strcmp(state, "done") == 0) {
+		memset(&s_signin, 0, sizeof(s_signin));
+		s_signin.state = NETSIGNIN_DONE;
+		snprintf(s_signin.note, sizeof(s_signin.note), "%s", note);
+		sysLogPrintf(LOG_NOTE, "NET: sign-in: signed in as %s", note[0] ? note : "?");
+		netVerifyRefreshTicket(); // the pass is there now
+	} else if (strcmp(state, "failed") == 0) {
+		signinFail(note[0] ? note : "the helper could not sign in");
+	}
+}
+
+void netSigninTick(void)
+{
+	if (!netSigninBusy()) {
+		return;
+	}
+	const u32 now = enet_time_get();
+	if (s_lastPoll && (now - s_lastPoll) < SIGNIN_POLL_MS) {
+		return;
+	}
+	s_lastPoll = now ? now : 1u;
+
+	signinReadStatus();
+
+#ifndef _WIN32
+	s32 code = 0;
+	if (signinReap(&code) && netSigninBusy()) {
+		// it left: one more look for its last word, then it is a failure
+		signinReadStatus();
+		if (netSigninBusy()) {
+			char why[170];
+			snprintf(why, sizeof(why), "fojo-helper stopped (exit %d) - see signin.log beside the ticket", code);
+			signinFail(why);
+		}
+		return;
+	}
+#endif
+	if (s_signin.state == NETSIGNIN_STARTING && (now - s_started) > SIGNIN_START_WAIT_MS) {
+		signinStop();
+		signinFail("fojo-helper did not answer - is the sign-in server reachable?");
+	} else if (s_signin.state == NETSIGNIN_WAITING && netSigninSecondsLeft() == 0) {
+		signinStop();
+		signinFail("the code ran out before anyone signed in");
+	}
+}
+
+s32 netSigninOpenBrowser(void)
+{
+	const char *url = s_signin.open[0] ? s_signin.open : s_signin.url;
+	if (s_signin.state != NETSIGNIN_WAITING || !url[0] || !signinUrlOk(url)) {
+		return 0;
+	}
+	return SDL_OpenURL(url) == 0;
+}
+
+/**
+ * `signin` | `signin browser` | `signin cancel`
+ * Bare: start a sign-in if none is going, and say where it stands.
+ */
+void netConSignin(const char *arg)
+{
+	// a remote player's line never starts a program or a browser on this
+	// machine, whatever the verb table lets through
+	const struct netconorigin *from = netConOrigin();
+	if (from && from->kind == NETCON_CLIENT) {
+		netConPrintf("signin: only on your own machine");
+		return;
+	}
+	if (strcmp(arg, "cancel") == 0) {
+		const s32 was = netSigninBusy();
+		netSigninCancel();
+		netConPrintf(was ? "signin: cancelled" : "signin: nothing to cancel");
+		return;
+	}
+	if (strcmp(arg, "browser") == 0) {
+		netConPrintf(netSigninOpenBrowser() ? "signin: opened %s" : "signin: no address to open yet%s",
+				s_signin.state == NETSIGNIN_WAITING ? s_signin.url : "");
+		return;
+	}
+	const s32 statusonly = strcmp(arg, "status") == 0;
+	if (*arg && !statusonly) {
+		netConPrintf("signin: `signin`, `signin status`, `signin browser` or `signin cancel`");
+		return;
+	}
+	if (!statusonly && !netSigninBusy() && !netSigninStart()) {
+		netConPrintf("signin: failed - %s", s_signin.note);
+		return;
+	}
+	switch (s_signin.state) {
+		case NETSIGNIN_STARTING:
+			netConPrintf("signin: starting - ask again in a moment (`signin status`)");
+			break;
+		case NETSIGNIN_WAITING:
+			netConPrintf("signin: on any browser open %s and enter %s (%d s left)", s_signin.url, s_signin.code, netSigninSecondsLeft());
+			break;
+		case NETSIGNIN_DONE:
+			netConPrintf("signin: signed in as %s", s_signin.note[0] ? s_signin.note : "?");
+			break;
+		case NETSIGNIN_FAILED:
+			netConPrintf("signin: failed - %s", s_signin.note);
+			break;
+		default:
+			netConPrintf("signin: nothing going - %s", netVerifyHaveTicket() ? "there is a ticket or a pass here" : "no ticket or pass here");
+			break;
+	}
+}

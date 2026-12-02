@@ -46,6 +46,7 @@
 #include "lib/main.h"     // mainChangeToStage
 #include "net/net.h"
 #include "net/netbrowse.h"
+#include "net/netsignin.h"
 #include "net/netmaster.h"
 #include "net/playlist.h"
 #include "spectator.h"
@@ -1995,6 +1996,8 @@ static struct menudialogdef g_NetBrowserDetailsDialog;
 static struct menudialogdef g_NetJoinPasswordDialog;
 static MenuItemHandlerResult menuhandlerBrowserConnect(s32 operation, struct menuitem *item, union handlerdata *data);
 static void netBrowserBeginConnect(void);
+static s32 netBrowserSelectedNeedsSignin(void);
+static void netSigninMenuOpen(s32 thenconnect);
 
 // stagenum / scenario are sent as indices; resolve to display names locally
 // (the same tables netmsgSvcLobbyStateWrite uses, available while disconnected).
@@ -2378,6 +2381,12 @@ static const char *menutextBrowserActionWhat(struct menuitem *item)
 	return tmp;
 }
 
+static s32 netBrowserSelectedNeedsSignin(void)
+{
+	struct netbrowserow view;
+	return netBrowseRow(g_NetBrowserSelected, &view) && netBrowseOnlyNeedsSignin(&view);
+}
+
 static s32 netBrowserSelectedJoinable(void)
 {
 	struct netbrowserow view;
@@ -2744,17 +2753,25 @@ static void netBrowserBeginConnect(void)
 
 static MenuItemHandlerResult menuhandlerBrowserConnect(s32 operation, struct menuitem *item, union handlerdata *data)
 {
-	// fojo: a row that would be turned away is not offered
+	// fojo: a row that would be turned away is not offered - unless signing
+	// in is all it wants, and then Connect signs in first
+	const s32 signinfirst = netBrowserSelectedNeedsSignin();
 	if (operation == MENUOP_CHECKDISABLED) {
-		return !netBrowserSelectedJoinable();
+		return !netBrowserSelectedJoinable() && !signinfirst;
 	}
-	if (operation != MENUOP_SET || g_NetBrowserSelected >= g_NetServerCount || !netBrowserSelectedJoinable()) {
+	if (operation != MENUOP_SET || g_NetBrowserSelected >= g_NetServerCount || (!netBrowserSelectedJoinable() && !signinfirst)) {
 		return 0;
 	}
 	const struct netserverentry *e = &g_NetServerList[g_NetBrowserSelected];
 	strncpy(g_NetJoinAddr, e->addr, NET_MAX_ADDR);
 	g_NetJoinAddr[NET_MAX_ADDR] = '\0';
 	g_NetJoinAddrPtr = (s32)strlen(g_NetJoinAddr);
+
+	if (signinfirst) {
+		g_NetJoinPassword[0] = '\0';
+		netSigninMenuOpen(1); // and connect to g_NetJoinAddr once signed in
+		return 0;
+	}
 
 	if (e->flags & NET_QF_PASSWORD) {
 		// prompt for the password, then connect from the prompt handler
@@ -3126,6 +3143,228 @@ struct menudialogdef g_NetMenuDialog = {
  *
  * The two dialogs are the names kai's hooks in mainmenu.c use.
  */
+/* sign in (net/netsignin.h) */
+
+static s32 s_signinThenConnect = 0;
+
+extern struct menudialogdef g_NetSigninDialog;
+
+// 0 what to do, 1 the address, 2 "and enter", 3 the code, 4 time left / how it went
+static const char *menutextSignin(struct menuitem *item)
+{
+	static char tmp[5][200];
+	const struct netsignin *si = netSigninGet();
+	const s32 line = item->param;
+	char *out = tmp[line % 5];
+
+	out[0] = '\0';
+	switch (si->state) {
+		case NETSIGNIN_STARTING:
+			if (line == 0) snprintf(out, 200, "Asking for a code...\n");
+			break;
+		case NETSIGNIN_WAITING:
+			if (line == 0) snprintf(out, 200, "On your phone or any browser, open\n");
+			if (line == 1) snprintf(out, 200, "%s\n", si->url);
+			if (line == 2) snprintf(out, 200, "and enter this code\n");
+			if (line == 3) snprintf(out, 200, "%s\n", si->code);
+			if (line == 4) {
+				const s32 left = netSigninSecondsLeft();
+				if (left >= 0) snprintf(out, 200, "The code is good for %d:%02d\n", left / 60, left % 60);
+			}
+			break;
+		case NETSIGNIN_DONE:
+			if (line == 0) snprintf(out, 200, "Signed in as %s\n", si->note[0] ? si->note : "?");
+			break;
+		case NETSIGNIN_FAILED:
+			if (line == 0) snprintf(out, 200, "Could not sign in\n");
+			if (line == 4) {
+				// the reason can be a long line: break it where the dialog ends
+				s32 col = 0, o = 0;
+				for (const char *p = si->note; *p && o < 190; p++) {
+					if (col >= 34 && *p == ' ') {
+						out[o++] = '\n';
+						col = 0;
+						continue;
+					}
+					out[o++] = *p;
+					col++;
+				}
+				out[o++] = '\n';
+				out[o] = '\0';
+			}
+			break;
+		default:
+			break;
+	}
+	return out;
+}
+
+#define SIGNIN_QR_QUIET 4 // light modules round the symbol: a reader needs them
+#define SIGNIN_QR_PX 2    // menu pixels per module: whole numbers only, so every module is the same size
+
+/**
+ * The QR code, drawn as filled rectangles - no texture, no filtering, pure
+ * black on pure white, whole pixels per module, a four-module quiet zone
+ * (the rules tools/qrtex measured for a symbol that has to scan off this
+ * renderer). Drawn from the label's own corner; the blank labels after it
+ * are the room it takes.
+ */
+static MenuItemHandlerResult menuhandlerSigninQr(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation != MENUOP_RENDER) {
+		return 0;
+	}
+	Gfx *gdl = data->type19.gdl;
+	struct menuitemrenderdata *rd = data->type19.renderdata2;
+	const struct netsignin *si = netSigninGet();
+	if (!rd || si->state != NETSIGNIN_WAITING || !si->qrsize) {
+		return (intptr_t)gdl;
+	}
+	const s32 n = si->qrsize;
+	const s32 side = (n + SIGNIN_QR_QUIET * 2) * SIGNIN_QR_PX;
+	const s32 x0 = rd->x + (rd->width - side) / 2;
+	const s32 y0 = rd->y + 2;
+
+	gdl = textSetPrimColour(gdl, 0xffffffff);
+	gDPFillRectangleScaled(gdl++, x0, y0, x0 + side, y0 + side);
+	gdl = text0f153838(gdl);
+	gdl = textSetPrimColour(gdl, 0x000000ff);
+	for (s32 y = 0; y < n; y++) {
+		const u8 *row = &si->qr[y * n];
+		for (s32 x = 0; x < n;) {
+			if (!row[x]) {
+				x++;
+				continue;
+			}
+			s32 run = 1; // one rectangle per run of dark modules
+			while (x + run < n && row[x + run]) {
+				run++;
+			}
+			const s32 px = x0 + (SIGNIN_QR_QUIET + x) * SIGNIN_QR_PX;
+			const s32 py = y0 + (SIGNIN_QR_QUIET + y) * SIGNIN_QR_PX;
+			gDPFillRectangleScaled(gdl++, px, py, px + run * SIGNIN_QR_PX, py + SIGNIN_QR_PX);
+			x += run;
+		}
+	}
+	gdl = text0f153838(gdl);
+	return (intptr_t)gdl;
+}
+
+// room for the QR code under its label: collapses when there is none
+static const char *menutextSigninQrRoom(struct menuitem *item)
+{
+	const struct netsignin *si = netSigninGet();
+	return (si->state == NETSIGNIN_WAITING && si->qrsize) ? " \n" : "";
+}
+
+static void netSigninMenuLeave(void)
+{
+	netSigninCancel();
+	s_signinThenConnect = 0;
+	if (menuIsDialogOpen(&g_NetSigninDialog)) {
+		menuPopDialog();
+	}
+}
+
+static MenuItemHandlerResult menuhandlerSigninBrowser(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return netSigninGet()->state != NETSIGNIN_WAITING;
+	}
+	if (operation == MENUOP_SET) {
+		netSigninOpenBrowser();
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerSigninAgain(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return netSigninGet()->state != NETSIGNIN_FAILED;
+	}
+	if (operation == MENUOP_SET) {
+		netSigninStart();
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerSigninCancel(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		netSigninMenuLeave();
+	}
+	return 0;
+}
+
+static s32 netSigninDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation == MENUOP_TICK) {
+		if (!menuIsDialogOpen(&g_NetSigninDialog)) {
+			return 0;
+		}
+		if (inputKeyPressed(VK_ESCAPE)) {
+			netSigninMenuLeave();
+			return 0;
+		}
+		if (netSigninGet()->state == NETSIGNIN_DONE) {
+			const s32 connect = s_signinThenConnect;
+			s_signinThenConnect = 0;
+			menuPopDialog();
+			if (connect) {
+				netBrowserBeginConnect(); // the join that was waiting on this
+			}
+		}
+	}
+	return 0;
+}
+
+#define SIGNINROOM \
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextSigninQrRoom, 0, NULL }
+
+static struct menuitem g_NetSigninMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextSignin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 1, MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextSignin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 2, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextSignin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 3, MENUITEMFLAG_BIGFONT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextSignin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 4, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextSignin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_LIST_CUSTOMRENDER, (uintptr_t)" ", 0, menuhandlerSigninQr },
+	SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM, SIGNINROOM,
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)"Open a browser on this computer\n", 0, menuhandlerSigninBrowser },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)"Try again\n", 0, menuhandlerSigninAgain },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT | MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)"Cancel\n", 0, menuhandlerSigninCancel },
+	{ MENUITEMTYPE_END },
+};
+
+#undef SIGNINROOM
+
+struct menudialogdef g_NetSigninDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Sign In",
+	g_NetSigninMenuItems,
+	netSigninDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_IGNOREBACK | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+/** Start a sign-in and put its screen up. thenconnect: join g_NetJoinAddr once it is done. */
+static void netSigninMenuOpen(s32 thenconnect)
+{
+	s_signinThenConnect = thenconnect;
+	netSigninStart(); // a failure to start is a state too: the screen says why
+	if (!menuIsDialogOpen(&g_NetSigninDialog)) {
+		menuPushDialog(&g_NetSigninDialog);
+	}
+}
+
+static MenuItemHandlerResult menuhandlerSignin(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		netSigninMenuOpen(0);
+	}
+	return 0;
+}
+
 // "Couldn't join: Connection timed out", under the Online menu's entries:
 // the Joining dialog is gone by the time there is a reason to show
 static const char *menutextLastDisconnect(struct menuitem *item)
@@ -3141,6 +3380,7 @@ static const char *menutextLastDisconnect(struct menuitem *item)
 static struct menuitem g_NetOnlineMenuItems[] = {
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign In\n", 0, menuhandlerSignin },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextLastDisconnect, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
