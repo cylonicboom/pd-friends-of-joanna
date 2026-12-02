@@ -123,6 +123,9 @@ void netBrowseDescribe(struct netbrowseinfo *out);
 u32 netBrowseModsDigest(u8 *outcount);
 // the `servers` console verb
 void netConServers(const char *arg);
+
+// netmenu.c: `servers menu`. NULL when the Online menu went up, else why not.
+const char *netMenuOpenOnline(void);
 #endif
 
 #endif

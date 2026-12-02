@@ -35,6 +35,9 @@
 #ifndef PLATFORM_N64
 #include <stdio.h>
 #include <string.h>
+
+// port/src/net/netmenu.c: the online screens
+extern struct menudialogdef g_NetMenuDialog;
 #endif
 
 struct menuitem g_MpCharacterMenuItems[];
@@ -7248,6 +7251,16 @@ struct menuitem g_CombatSimulatorMenuItems[] = {
 		0x00000003,
 		menuhandlerMpAdvancedSetup,
 	},
+#ifndef PLATFORM_N64
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Online",
+		0x00000004,
+		(void *)&g_NetMenuDialog,
+	},
+#endif
 	{ MENUITEMTYPE_END },
 };
 

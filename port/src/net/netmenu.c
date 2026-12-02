@@ -1,3 +1,23 @@
+/**
+ * kai's network menus (murkantor/Perfect-Dark-Kai, port/src/net/netmenu.c),
+ * brought into fojo for the native server browser (board
+ * c-net-server-browser #603, plan: The Buzzer Panel Goes Native).
+ *
+ * What is live here: the server browser (list, per-server action, details,
+ * join-password prompt), Join Game by address with its favourites, and the
+ * Joining dialog. The browser's rows are fojo's - servers.json, each server
+ * asked directly (net/netbrowse.h) - not kai's master server, which fojo has
+ * switched off (NET_MASTER_ENABLED).
+ *
+ * What is kept but not compiled (NETMENU_KAI_HOSTING 0): kai's Host Game,
+ * Host Online Game, admin match setup, and co-op Match Setup menus. They sit
+ * on kai's Combat Simulator lobby and his master, neither of which fojo has
+ * ported; fojo hosts from the lobby window. The source stays so the Combat
+ * Simulator lobby work has it to start from.
+ */
+
+#define NETMENU_KAI_HOSTING 0
+
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +45,7 @@
 #include "game/pak.h"     // pakIsGamepakReady (netDedicatedBootTick)
 #include "lib/main.h"     // mainChangeToStage
 #include "net/net.h"
+#include "net/netbrowse.h"
 #include "net/netmaster.h"
 #include "net/playlist.h"
 #include "spectator.h"
@@ -76,6 +97,7 @@ PD_CONSTRUCTOR static void netmenuConfigInit(void)
 	configRegisterInt("Net.Client.HideAddress", &g_NetJoinHidden, 0, 1);
 }
 
+#if NETMENU_KAI_HOSTING // kai's host, admin and Host Online menus
 /* host */
 
 static MenuItemHandlerResult menuhandlerHostMaxPlayers(s32 operation, struct menuitem *item, union handlerdata *data)
@@ -985,6 +1007,8 @@ static MenuItemHandlerResult menuhandlerHostOnlineGame(s32 operation, struct men
 	return 0;
 }
 
+#endif // NETMENU_KAI_HOSTING
+
 /* join */
 
 static const char *menutextJoinAddress(struct menuitem *item)
@@ -1202,8 +1226,12 @@ static char *menutextLobbyLine(struct menuitem *item)
 	return "";
 }
 
+#if NETMENU_KAI_HOSTING
 // Defined later in this file; referenced here for the co-op join transition.
 static struct menudialogdef g_NetCoopHostMenuDialog;
+#endif
+
+extern struct menudialogdef g_NetJoiningDialog;
 
 static MenuItemHandlerResult menuhandlerJoining(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -1238,16 +1266,27 @@ static MenuItemHandlerResult menuhandlerJoining(s32 operation, struct menuitem *
 	// swap (the comment used to claim popping the dialog was enough, but the
 	// later invocations in the SAME frame still saw the condition true and
 	// re-pushed into a live dialog slot).
+#if NETMENU_KAI_HOSTING
 	if (operation == MENUOP_TICK
 			&& g_NetLobbyState.valid && g_NetLobbyState.iscoop
 			&& g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
 		menuPopDialog();
 		menuPushDialog(&g_NetCoopHostMenuDialog);
 	}
+#else
+	// fojo: a Team Missions server puts a joiner in the hub with the lobby
+	// (SVC_TEAM_LOBBY). The menus have done their job: close them, and the
+	// lobby window is where the seats and the ready-up are.
+	if (operation == MENUOP_TICK && g_NetTeamLobby.valid
+			&& g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
+		menuClose();
+	}
+#endif
 
 	return 0;
 }
 
+#if NETMENU_KAI_HOSTING // the Host Online auto-admin handshake
 // Host Online Game auto-admin handshake, pumped once per frame from the Joining
 // dialog's MENUOP_TICK while connected to the granted instance. Both admin
 // lines ride the reliable ordered control channel, so `login` is always
@@ -1282,6 +1321,8 @@ static void netHostOnlineJoiningTick(void)
 	}
 }
 
+#endif // NETMENU_KAI_HOSTING
+
 static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
 	if (operation == MENUOP_TICK) {
@@ -1293,7 +1334,9 @@ static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogde
 			menuPopDialog();
 			return 0;
 		}
+#if NETMENU_KAI_HOSTING
 		netHostOnlineJoiningTick();
+#endif
 	}
 	return 0;
 }
@@ -1965,14 +2008,14 @@ static const char *netBrowserMapName(u8 stagenum)
 static const char *menutextBrowserHeader(struct menuitem *item)
 {
 	static char tmp[96];
+	// fojo: the rows are the list file's (net/netbrowse.h), not a master's
 	if (g_NetBrowserState == NETBROWSER_ERROR) {
-		return "Master server unreachable\n";
+		return "Could not open the browser\n";
 	}
 	if (g_NetServerCount == 0) {
-		return (g_NetBrowserState == NETBROWSER_REQUESTING)
-				? "Searching for servers...\n" : "No servers found\n";
+		return "No servers listed (servers.json)\n";
 	}
-	snprintf(tmp, sizeof(tmp), "%d server%s found:\n",
+	snprintf(tmp, sizeof(tmp), "%d server%s listed:\n",
 			g_NetServerCount, g_NetServerCount == 1 ? "" : "s");
 	return tmp;
 }
@@ -2026,24 +2069,25 @@ static void netBrowserRowName(char *out, s32 outsz, const struct netserverentry 
 // Shared column geometry so the header titles and the row cells line up. Each
 // column has a divider X (where the '|' bar goes) and a text X a few pixels to
 // its right, giving breathing room around the bars.
+// fojo: the columns are the list's, for both modes - what a server is
+// running comes from the block it adds to its reply (net/netbrowse.h), so a
+// Team Missions row and a Combat Simulator row share one table.
 struct netbrowsercols {
 	s32 name;
-	s32 dplay, play;
-	s32 dsim, sim;
-	s32 dtype, type;
-	s32 dmap, map;
+	s32 dmode, mode;
+	s32 dplaying, playing;
+	s32 dseats, seats;
 	s32 dping, ping;
 };
 
 static void netBrowserCols(struct netbrowsercols *c, s32 x0, s32 w)
 {
 	const s32 pad = 4; // gap between a divider bar and the text after it
-	c->name  = x0 + 2;
-	c->dplay = x0 + w * 40 / 100; c->play = c->dplay + pad;
-	c->dsim  = x0 + w * 50 / 100; c->sim  = c->dsim + pad;
-	c->dtype = x0 + w * 56 / 100; c->type = c->dtype + pad;
-	c->dmap  = x0 + w * 72 / 100; c->map  = c->dmap + pad;
-	c->dping = x0 + w * 88 / 100; c->ping = c->dping + pad;
+	c->name     = x0 + 2;
+	c->dmode    = x0 + w * 32 / 100; c->mode    = c->dmode + pad;
+	c->dplaying = x0 + w * 41 / 100; c->playing = c->dplaying + pad;
+	c->dseats   = x0 + w * 76 / 100; c->seats   = c->dseats + pad;
+	c->dping    = x0 + w * 88 / 100; c->ping    = c->dping + pad;
 }
 
 // Custom render for one server row (MENUOP_RENDER on the LIST item). Columns are
@@ -2072,34 +2116,59 @@ static Gfx *netBrowserRenderRow(union handlerdata *data)
 	struct netbrowsercols c;
 	netBrowserCols(&c, x0, w);
 	char buf[80];
+	struct netbrowserow view;
+	char why[96];
+	u32 rowcol = col;
+
+	memset(&view, 0, sizeof(view));
+	why[0] = '\0';
+	if (netBrowseRow(row, &view)) {
+		netBrowseWhyNot(&view, why, sizeof(why));
+	}
+	// a row that cannot be joined, or is not answering, is drawn faint
+	if (why[0] || view.state != NETBROWSE_UP) {
+		rowcol = (col & 0xffffff00) | 0x70;
+	}
 
 	gdl = text0f153628(gdl);
 
-	gdl = netBrowserText(gdl, c.dplay, y, "|", divc);
-	gdl = netBrowserText(gdl, c.dsim,  y, "|", divc);
-	gdl = netBrowserText(gdl, c.dtype, y, "|", divc);
-	gdl = netBrowserText(gdl, c.dmap,  y, "|", divc);
-	gdl = netBrowserText(gdl, c.dping, y, "|", divc);
+	gdl = netBrowserText(gdl, c.dmode,    y, "|", divc);
+	gdl = netBrowserText(gdl, c.dplaying, y, "|", divc);
+	gdl = netBrowserText(gdl, c.dseats,   y, "|", divc);
+	gdl = netBrowserText(gdl, c.dping,    y, "|", divc);
 
 	netBrowserRowName(buf, sizeof(buf), e, rd->unk10);
-	gdl = netBrowserText(gdl, c.name, y, buf, col);
+	gdl = netBrowserText(gdl, c.name, y, buf, rowcol);
 
-	snprintf(buf, sizeof(buf), "%d/%d", (s32)e->num_clients, (s32)e->max_clients);
-	gdl = netBrowserText(gdl, c.play, y, buf, col);
-
-	snprintf(buf, sizeof(buf), "%d", (s32)e->num_sims);
-	gdl = netBrowserText(gdl, c.sim, y, buf, col);
-
-	gdl = netBrowserText(gdl, c.type, y, netBrowserScenarioShort(e->scenario), col);
-
-	snprintf(buf, sizeof(buf), "%.7s", netBrowserMapName(e->stagenum));
-	gdl = netBrowserText(gdl, c.map, y, buf, col);
-
-	if (e->ping == NET_PING_PENDING) {
-		gdl = netBrowserText(gdl, c.ping, y, "--", col);
+	if (view.state != NETBROWSE_UP) {
+		gdl = netBrowserText(gdl, c.playing, y, view.state == NETBROWSE_SILENT ? "not answering" : "asking...", rowcol);
+		gdl = netBrowserText(gdl, c.ping, y, "--", rowcol);
 	} else {
-		snprintf(buf, sizeof(buf), "%dms", (s32)e->ping);
-		gdl = netBrowserText(gdl, c.ping, y, buf, col);
+		const s32 team = view.hasinfo && view.info.mode == NETBROWSE_MODE_TEAM;
+
+		gdl = netBrowserText(gdl, c.mode, y, !view.hasinfo ? "?" : team ? "TM" : "CS", rowcol);
+
+		if (team) {
+			char stage[96];
+			s32 taken = 0;
+			netBrowseStageLabel(&view.info, stage, sizeof(stage));
+			snprintf(buf, sizeof(buf), "%.17s", stage); // what fits before the seats column
+			gdl = netBrowserText(gdl, c.playing, y, buf, rowcol);
+			for (s32 i = 0; i < view.info.numseats; i++) {
+				taken += view.info.seattaken[i] != NETBROWSE_SEAT_OPEN;
+			}
+			snprintf(buf, sizeof(buf), "%d/%d", taken, (s32)view.info.numseats);
+		} else {
+			// kai's summary names the arena by number, which this install
+			// can still read back for its own arenas
+			snprintf(buf, sizeof(buf), "%s %.16s", netBrowserScenarioShort(e->scenario), netBrowserMapName(e->stagenum));
+			gdl = netBrowserText(gdl, c.playing, y, buf, rowcol);
+			snprintf(buf, sizeof(buf), "%d/%d", (s32)e->num_clients, (s32)e->max_clients);
+		}
+		gdl = netBrowserText(gdl, c.seats, y, buf, rowcol);
+
+		snprintf(buf, sizeof(buf), "%dms", (s32)view.ping);
+		gdl = netBrowserText(gdl, c.ping, y, buf, rowcol);
 	}
 
 	gdl = text0f153780(gdl);
@@ -2126,17 +2195,15 @@ static MenuItemHandlerResult menuhandlerBrowserHeader(s32 operation, struct menu
 	netBrowserCols(&c, x0, w);
 
 	gdl = text0f153628(gdl);
-	gdl = netBrowserText(gdl, c.dplay, y, "|", divc);
-	gdl = netBrowserText(gdl, c.dsim,  y, "|", divc);
-	gdl = netBrowserText(gdl, c.dtype, y, "|", divc);
-	gdl = netBrowserText(gdl, c.dmap,  y, "|", divc);
-	gdl = netBrowserText(gdl, c.dping, y, "|", divc);
-	gdl = netBrowserText(gdl, c.name, y, "Name", col);
-	gdl = netBrowserText(gdl, c.play, y, "Plr",  col);
-	gdl = netBrowserText(gdl, c.sim,  y, "Sim",  col);
-	gdl = netBrowserText(gdl, c.type, y, "Type", col);
-	gdl = netBrowserText(gdl, c.map,  y, "Map",  col);
-	gdl = netBrowserText(gdl, c.ping, y, "Png",  col);
+	gdl = netBrowserText(gdl, c.dmode,    y, "|", divc);
+	gdl = netBrowserText(gdl, c.dplaying, y, "|", divc);
+	gdl = netBrowserText(gdl, c.dseats,   y, "|", divc);
+	gdl = netBrowserText(gdl, c.dping,    y, "|", divc);
+	gdl = netBrowserText(gdl, c.name,    y, "Name",    col);
+	gdl = netBrowserText(gdl, c.mode,    y, "Mode",    col);
+	gdl = netBrowserText(gdl, c.playing, y, "Playing", col);
+	gdl = netBrowserText(gdl, c.seats,   y, "Seats",   col);
+	gdl = netBrowserText(gdl, c.ping,    y, "Ping",    col);
 	gdl = text0f153780(gdl);
 
 	return (intptr_t)gdl;
@@ -2173,7 +2240,7 @@ static MenuItemHandlerResult menuhandlerBrowserList(s32 operation, struct menuit
 static MenuItemHandlerResult menuhandlerBrowserRefresh(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
-		netBrowserRefresh();
+		netBrowseRefresh(); // fojo: read the list file again, ask everyone again
 	}
 	return 0;
 }
@@ -2184,9 +2251,10 @@ static s32 netBrowserDialogHandler(s32 operation, struct menudialogdef *dialogde
 {
 	switch (operation) {
 	case MENUOP_OPEN:
-		netBrowserOpen();
+		netBrowseOpen(); // fojo: the list file's rows, no master
 		break;
 	case MENUOP_TICK:
+		netBrowseOpen(); // still being looked at: keeps the socket from idling out
 		netBrowserTick();
 		g_NetBrowserMarquee++; // advance the focused-row name scroll
 		break;
@@ -2265,6 +2333,44 @@ static MenuItemHandlerResult menuhandlerBrowserDetails(s32 operation, struct men
 	return 0;
 }
 
+// fojo: one line under the server's name - what it is running, or why a
+// join would be turned away (net/netbrowse.h)
+static const char *menutextBrowserActionWhat(struct menuitem *item)
+{
+	static char tmp[200];
+	struct netbrowserow view;
+	char why[96], stage[96];
+
+	if (!netBrowseRow(g_NetBrowserSelected, &view)) {
+		return "";
+	}
+	netBrowseWhyNot(&view, why, sizeof(why));
+	if (why[0]) {
+		snprintf(tmp, sizeof(tmp), "Cannot join: %s\n", why);
+	} else if (view.state != NETBROWSE_UP) {
+		snprintf(tmp, sizeof(tmp), "%s\n", view.state == NETBROWSE_SILENT ? "Not answering" : "Asking...");
+	} else if (view.hasinfo) {
+		netBrowseStageLabel(&view.info, stage, sizeof(stage));
+		snprintf(tmp, sizeof(tmp), "%s: %s%s%s\n", netBrowseModeName(view.info.mode), stage,
+				view.info.captain[0] ? "\nCaptain: " : "", view.info.captain);
+	} else {
+		snprintf(tmp, sizeof(tmp), "%s\n", view.addr);
+	}
+	return tmp;
+}
+
+static s32 netBrowserSelectedJoinable(void)
+{
+	struct netbrowserow view;
+	char why[96];
+
+	if (!netBrowseRow(g_NetBrowserSelected, &view)) {
+		return 1; // not a list row (kai's master list): nothing to say
+	}
+	netBrowseWhyNot(&view, why, sizeof(why));
+	return why[0] == '\0';
+}
+
 static MenuItemHandlerResult menuhandlerBrowserAddFav(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET && g_NetBrowserSelected < g_NetServerCount) {
@@ -2293,6 +2399,14 @@ static struct menuitem g_NetBrowserActionMenuItems[] = {
 		0,
 		MENUITEMFLAG_SMALLFONT,
 		(uintptr_t)&menutextBrowserActionTitle,
+		0,
+		NULL,
+	},
+	{
+		MENUITEMTYPE_LABEL,
+		0,
+		MENUITEMFLAG_SMALLFONT,
+		(uintptr_t)&menutextBrowserActionWhat,
 		0,
 		NULL,
 	},
@@ -2611,7 +2725,11 @@ static void netBrowserBeginConnect(void)
 
 static MenuItemHandlerResult menuhandlerBrowserConnect(s32 operation, struct menuitem *item, union handlerdata *data)
 {
-	if (operation != MENUOP_SET || g_NetBrowserSelected >= g_NetServerCount) {
+	// fojo: a row that would be turned away is not offered
+	if (operation == MENUOP_CHECKDISABLED) {
+		return !netBrowserSelectedJoinable();
+	}
+	if (operation != MENUOP_SET || g_NetBrowserSelected >= g_NetServerCount || !netBrowserSelectedJoinable()) {
 		return 0;
 	}
 	const struct netserverentry *e = &g_NetServerList[g_NetBrowserSelected];
@@ -2644,6 +2762,8 @@ static MenuItemHandlerResult menuhandlerServerBrowser(s32 operation, struct menu
 
 /* main */
 
+#if NETMENU_KAI_HOSTING
+
 MenuItemHandlerResult menuhandlerHostGame(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
@@ -2654,6 +2774,8 @@ MenuItemHandlerResult menuhandlerHostGame(s32 operation, struct menuitem *item, 
 
 	return 0;
 }
+
+#endif // NETMENU_KAI_HOSTING
 
 MenuItemHandlerResult menuhandlerJoinGame(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -2668,6 +2790,7 @@ MenuItemHandlerResult menuhandlerJoinGame(s32 operation, struct menuitem *item, 
 	return 0;
 }
 
+#if NETMENU_KAI_HOSTING
 // ---- Cooperative (campaign co-op) online lobby — F0 (docs/PORT_COOP_ONLINE.md) ----
 // Host-side front-end that replaces the /coop console command: pick mission +
 // difficulty + mutators, Start Hosting (server/lobby), then Launch Mission for
@@ -2973,6 +3096,58 @@ struct menudialogdef g_NetMenuDialog = {
 	MENUDIALOGFLAG_MPLOCKABLE | MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
 	NULL,
 };
+
+#endif // NETMENU_KAI_HOSTING
+
+/**
+ * fojo: the Online menu, reached from the main menu and from inside the
+ * Combat Simulator and Team Missions menus (her 2026-12-01 ruling: both).
+ * One menu for both modes: a server says which it is running, and the
+ * browser shows it. Hosting is not here yet - it is the lobby window's.
+ *
+ * The two dialogs are the names kai's hooks in mainmenu.c use.
+ */
+static struct menuitem g_NetOnlineMenuItems[] = {
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+struct menudialogdef g_NetMenuDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Online",
+	g_NetOnlineMenuItems,
+	NULL,
+	MENUDIALOGFLAG_MPLOCKABLE | MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+struct menudialogdef g_NetCoopMenuDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Online",
+	g_NetOnlineMenuItems,
+	NULL,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+/**
+ * `servers menu`: put the Online menu up from the console. Only where the
+ * game's own menu could be opened - the hub, a person at the screen.
+ */
+const char *netMenuOpenOnline(void)
+{
+	if (g_NetDedicatedMode) {
+		return "a dedicated server has no screen";
+	}
+	if (g_Vars.stagenum != STAGE_CITRAINING) {
+		return "only from the Institute";
+	}
+	menuPushRootDialog(&g_NetMenuDialog, MENUROOT_MAINMENU);
+	return NULL;
+}
 
 struct menudialogdef g_NetJoinPlayerSetupMenuDialog = {
 	MENUDIALOGTYPE_DEFAULT,
