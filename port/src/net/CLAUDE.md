@@ -195,7 +195,7 @@ Net.Server.InRate          # server bandwidth in
 Net.Server.OutRate         # server bandwidth out
 Net.Server.UpdateFrames    # server update interval (1 = every tick; 2 = every other)
 Net.Server.AllowInfoQuery  # respond to server query packets (0/1)
-Net.Master.Addr            # user override; empty = use baked-in NET_MASTER_DEFAULT_ADDR (204.152.192.106)
+Net.Master.Addr            # a master server of your own; empty (the default) = none: fojo bakes in no master, so nothing is advertised and kai's master browser is empty. fojo's browser reads Net.ServersFile and asks each server directly (net/netbrowse.h)
 Net.Master.Port            # master-server UDP port (default 27100, same as the game port)
 Net.Master.Advertise       # server registers with the master (0/1, default 1)
 Net.UPnP.Enabled           # UPnP-forward the server port on the router when hosting (0/1, default 1; see docs/PORT_UPNP.md)

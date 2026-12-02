@@ -17,7 +17,7 @@ static void check(const char *what, int ok)
 	}
 }
 
-static struct netserverentry e[NET_SERVERS_MAX];
+static struct netlistentry e[NET_SERVERS_MAX];
 static char err[160];
 static s32 skipped;
 

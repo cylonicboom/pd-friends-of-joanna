@@ -14,6 +14,7 @@
 #include "net/netbuf.h"
 #include "net/netmsg.h"
 #include "net/netmaster.h"
+#include "net/netservers.h"
 #include "types.h"
 #include "config.h"
 #include "system.h"
@@ -67,6 +68,14 @@ static u32 s_listReqMs = 0;
 static ENetAddress s_entryAddr[NET_BROWSER_MAX];
 static u8  s_entryAddrValid[NET_BROWSER_MAX];
 static u32 s_entryQueryMs[NET_BROWSER_MAX];
+// fojo: the browser on the list file (net/netbrowse.h). No master: the rows
+// are servers.json's, and each is asked directly.
+static u8 s_listMode = 0;                       // rows come from the list file
+static u32 s_listTouchMs = 0;                   // when something last asked for rows
+static u8 s_entryResolveTried[NET_BROWSER_MAX]; // the row's host has been looked up
+static u8 s_entrySilent[NET_BROWSER_MAX];       // queries sent since its last answer
+#define NET_BROWSE_SILENT_AFTER 3u    // unanswered queries before a row reads as not answering
+#define NET_BROWSE_IDLE_MS      30000u // nobody asked for rows: close the socket
 // Which server the Details view is currently bound to (so stray details replies
 // from a previously-selected server don't overwrite the active one).
 static ENetAddress s_detailsAddr;
@@ -207,6 +216,8 @@ static void netBrowserResetList(void)
 	memset(g_NetServerList, 0, sizeof(g_NetServerList));
 	memset(s_entryAddrValid, 0, sizeof(s_entryAddrValid));
 	memset(s_entryQueryMs, 0, sizeof(s_entryQueryMs));
+	memset(s_entryResolveTried, 0, sizeof(s_entryResolveTried));
+	memset(s_entrySilent, 0, sizeof(s_entrySilent));
 	g_NetServerCount = 0;
 }
 
@@ -344,7 +355,7 @@ static void netBrowserParseQuery(const u8 *data, s32 len, const ENetAddress *fro
 	netbufStartReadData(&buf, data, (u32)(size - 2)); // readable region excludes the checksum
 	netbufReadSkip(&buf, 5);    // magic
 	(void)netbufReadU16(&buf);  // size field
-	(void)netbufReadU32(&buf);  // protocol_ver (join enforces the match)
+	const u32 proto = netbufReadU32(&buf); // protocol_ver (join enforces the match)
 	const u8 flags = netbufReadU8(&buf);
 	const u8 nc = netbufReadU8(&buf);
 	const u8 mc = netbufReadU8(&buf);
@@ -358,18 +369,41 @@ static void netBrowserParseQuery(const u8 *data, s32 len, const ENetAddress *fro
 		return;
 	}
 
+	// fojo: the block a fojo server adds after the summary (net/netbrowse.h).
+	// 0 = none there (kai's own server, an older fojo); what follows is then
+	// kai's details block or nothing, as before.
+	struct netbrowseinfo info;
+	const s32 infolen = netBrowseInfoRead(buf.data + buf.rp, netbufReadLeft(&buf), &info);
+	if (infolen > 0) {
+		netbufReadSkip(&buf, (u32)infolen);
+	}
+
 	const u32 now = enet_time_get();
 	const s32 idx = netBrowserFindEntry(from);
 	if (idx >= 0) {
 		struct netserverentry *e = &g_NetServerList[idx];
+		e->proto = proto;
+		e->answered = 1;
+		e->hasinfo = infolen > 0;
+		if (infolen > 0) {
+			u8 mymods = 0;
+			const u32 mydigest = netBrowseModsDigest(&mymods);
+			e->info = info;
+			e->modsmatch = (info.nummods == mymods && info.modsdigest == mydigest);
+		}
+		s_entrySilent[idx] = 0;
 		e->flags = flags;
 		e->num_clients = nc;
 		e->max_clients = mc;
 		e->num_sims = ns;
 		e->stagenum = stage;
 		e->scenario = scen;
-		strncpy(e->name, name ? name : "", NET_BROWSER_NAME_LEN - 1);
-		e->name[NET_BROWSER_NAME_LEN - 1] = '\0';
+		// on the list file the row keeps the file's name: every dedicated
+		// server calls itself the same thing until its operator says otherwise
+		if (!s_listMode) {
+			strncpy(e->name, name ? name : "", NET_BROWSER_NAME_LEN - 1);
+			e->name[NET_BROWSER_NAME_LEN - 1] = '\0';
+		}
 		const u32 sent = s_entryQueryMs[idx];
 		const u32 rtt = (sent && now >= sent) ? (now - sent) : 0u;
 		e->ping = (rtt >= NET_PING_PENDING) ? (u16)(NET_PING_PENDING - 1) : (u16)rtt;
@@ -377,7 +411,8 @@ static void netBrowserParseQuery(const u8 *data, s32 len, const ENetAddress *fro
 
 	// A details block follows the summary only when we asked for it (querytype
 	// DETAILS), which we only do for the Details view's selected server.
-	if (netbufReadLeft(&buf) <= 0) {
+	// (a fojo block that starts right and reads wrong ends the reply here)
+	if (infolen < 0 || netbufReadLeft(&buf) <= 0) {
 		return;
 	}
 
@@ -445,17 +480,14 @@ static void netBrowserParseQuery(const u8 *data, s32 len, const ENetAddress *fro
 	}
 }
 
-void netBrowserOpen(void)
+// the browser's own socket, for master pages and direct queries alike
+static s32 netBrowserSockOpen(void)
 {
-	if (s_browserSock != ENET_SOCKET_NULL) {
-		return; // already open
-	}
-
 	s_browserSock = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
 	if (s_browserSock == ENET_SOCKET_NULL) {
 		sysLogPrintf(LOG_ERROR, "NET: server browser socket create failed");
 		g_NetBrowserState = NETBROWSER_ERROR;
-		return;
+		return 0;
 	}
 	// enet_socket_create() makes a PF_INET6 socket; clear V6ONLY (as
 	// enet_host_create does) so we can reach IPv4 servers / master via
@@ -464,17 +496,151 @@ void netBrowserOpen(void)
 	enet_socket_set_option(s_browserSock, ENET_SOCKOPT_NONBLOCK, 1);
 	enet_socket_set_option(s_browserSock, ENET_SOCKOPT_BROADCAST, 1);
 
-	s_masterResolved = 0; // re-resolve in case Net.Master.Addr changed
 	s_detailsAddrValid = 0;
 	g_NetServerDetails.valid = 0;
 	g_NetBrowserState = NETBROWSER_IDLE;
+	return 1;
+}
 
+void netBrowserOpen(void)
+{
+	if (s_browserSock != ENET_SOCKET_NULL) {
+		return; // already open
+	}
+	if (!netBrowserSockOpen()) {
+		return;
+	}
+
+	s_listMode = 0;
+	s_masterResolved = 0; // re-resolve in case Net.Master.Addr changed
 	netBrowserResetList();
 	netBrowserSendListRequest();
 }
 
+/* fojo: the browser on the list file (net/netbrowse.h) */
+
+// rebuild the rows from servers.json. A row whose address is still listed
+// keeps what its server last said, so a reload does not blank the screen.
+static void netBrowseSeed(void)
+{
+	static struct netserverentry old[NET_BROWSER_MAX];
+	static ENetAddress oldaddr[NET_BROWSER_MAX];
+	static u8 oldvalid[NET_BROWSER_MAX], oldtried[NET_BROWSER_MAX], oldsilent[NET_BROWSER_MAX];
+	static u32 oldquery[NET_BROWSER_MAX];
+	const s32 oldcount = g_NetServerCount;
+
+	memcpy(old, g_NetServerList, sizeof(old));
+	memcpy(oldaddr, s_entryAddr, sizeof(oldaddr));
+	memcpy(oldvalid, s_entryAddrValid, sizeof(oldvalid));
+	memcpy(oldtried, s_entryResolveTried, sizeof(oldtried));
+	memcpy(oldsilent, s_entrySilent, sizeof(oldsilent));
+	memcpy(oldquery, s_entryQueryMs, sizeof(oldquery));
+	netBrowserResetList();
+
+	const s32 n = netServersCount();
+	for (s32 i = 0; i < n && g_NetServerCount < NET_BROWSER_MAX; i++) {
+		const struct netlistentry *row = netServersGet(i);
+		const s32 idx = g_NetServerCount++;
+		struct netserverentry *e = &g_NetServerList[idx];
+		char addr[NET_MAX_ADDR + 1];
+		s32 kept = 0;
+
+		netServersAddr(row, addr, sizeof(addr));
+		for (s32 o = 0; o < oldcount; o++) {
+			if (strcmp(old[o].addr, addr) == 0) {
+				*e = old[o];
+				s_entryAddr[idx] = oldaddr[o];
+				s_entryAddrValid[idx] = oldvalid[o];
+				s_entryResolveTried[idx] = oldtried[o];
+				s_entrySilent[idx] = oldsilent[o];
+				s_entryQueryMs[idx] = oldquery[o];
+				kept = 1;
+				break;
+			}
+		}
+		if (!kept) {
+			memset(e, 0, sizeof(*e));
+			snprintf(e->addr, sizeof(e->addr), "%s", addr);
+			e->ping = NET_PING_PENDING;
+		}
+		// the name is the file's; the version is the server's once it has said
+		snprintf(e->name, sizeof(e->name), "%s", row->name);
+		if (!e->answered) {
+			e->proto = row->proto;
+		}
+		snprintf(e->listcaptain, sizeof(e->listcaptain), "%s", row->captain);
+	}
+	g_NetBrowserState = NETBROWSER_LISTED;
+}
+
+void netBrowseOpen(void)
+{
+	s_listTouchMs = enet_time_get();
+	if (s_browserSock != ENET_SOCKET_NULL) {
+		return; // open already (ours, or kai's menu holding the master's list)
+	}
+	if (!netBrowserSockOpen()) {
+		return;
+	}
+	s_listMode = 1;
+	netServersPoll();
+	netBrowseSeed();
+}
+
+void netBrowseRefresh(void)
+{
+	if (!s_listMode || s_browserSock == ENET_SOCKET_NULL) {
+		return;
+	}
+	netServersReload();
+	netBrowseSeed();
+	for (s32 i = 0; i < g_NetServerCount; i++) {
+		s_entryQueryMs[i] = 0;
+		s_entrySilent[i] = 0;
+		s_entryResolveTried[i] = s_entryAddrValid[i];
+	}
+}
+
+s32 netBrowseCount(void)
+{
+	return s_listMode ? g_NetServerCount : 0;
+}
+
+s32 netBrowseRow(s32 i, struct netbrowserow *out)
+{
+	if (!s_listMode || i < 0 || i >= g_NetServerCount) {
+		return 0;
+	}
+	const struct netserverentry *e = &g_NetServerList[i];
+
+	memset(out, 0, sizeof(*out));
+	snprintf(out->name, sizeof(out->name), "%s", e->name);
+	snprintf(out->addr, sizeof(out->addr), "%s", e->addr);
+	snprintf(out->listcaptain, sizeof(out->listcaptain), "%s", e->listcaptain);
+	out->proto = e->proto;
+	if (s_entrySilent[i] >= NET_BROWSE_SILENT_AFTER || (s_entryResolveTried[i] && !s_entryAddrValid[i])) {
+		out->state = NETBROWSE_SILENT;
+	} else if (e->answered) {
+		out->state = NETBROWSE_UP;
+	} else {
+		out->state = NETBROWSE_ASKING;
+	}
+	if (e->answered) {
+		out->ping = e->ping == NET_PING_PENDING ? 0 : e->ping;
+		out->qflags = e->flags;
+		out->players = e->num_clients;
+		out->maxplayers = e->max_clients;
+		out->sims = e->num_sims;
+		out->hasinfo = e->hasinfo;
+		out->info = e->info;
+		out->modsmatch = e->modsmatch;
+	}
+	return 1;
+}
+
 void netBrowserClose(void)
 {
+	s_listMode = 0;
 	if (s_browserSock != ENET_SOCKET_NULL) {
 		enet_socket_destroy(s_browserSock);
 		s_browserSock = ENET_SOCKET_NULL;
@@ -543,8 +709,28 @@ void netBrowserTick(void)
 	}
 
 	// 2) keep asking the master until we have a list
-	if (g_NetBrowserState == NETBROWSER_REQUESTING && (now - s_listReqMs) >= NET_BROWSER_RETRY_MS) {
+	if (!s_listMode && g_NetBrowserState == NETBROWSER_REQUESTING && (now - s_listReqMs) >= NET_BROWSER_RETRY_MS) {
 		netBrowserSendListRequest();
+	}
+
+	// fojo: on the list file there is no master. Follow the file, look one
+	// host up a frame (a name that does not resolve can block for a while,
+	// so never a screenful at once), and close when nobody is looking.
+	if (s_listMode) {
+		if ((now - s_listTouchMs) >= NET_BROWSE_IDLE_MS) {
+			netBrowserClose();
+			return;
+		}
+		if (netServersPoll()) {
+			netBrowseSeed();
+		}
+		for (s32 i = 0; i < g_NetServerCount; i++) {
+			if (!s_entryAddrValid[i] && !s_entryResolveTried[i]) {
+				s_entryResolveTried[i] = 1;
+				s_entryAddrValid[i] = (u8)(netParseAddr(&s_entryAddr[i], g_NetServerList[i].addr) ? 1 : 0);
+				break;
+			}
+		}
 	}
 
 	// 3) direct-ping each listed server on a cadence (gives true client ping +
@@ -556,6 +742,9 @@ void netBrowserTick(void)
 		if (s_entryQueryMs[i] == 0 || (now - s_entryQueryMs[i]) >= NET_BROWSER_PING_MS) {
 			netBrowserSendQuery(&s_entryAddr[i], NET_QUERYTYPE_SUMMARY);
 			s_entryQueryMs[i] = now ? now : 1u;
+			if (s_entrySilent[i] < 255) {
+				s_entrySilent[i]++;
+			}
 		}
 	}
 }

@@ -1,0 +1,179 @@
+/**
+ * The block a server adds to its query reply, written and read. See
+ * net/netbrowse.h for the layout. No pd dependencies:
+ * tools/nettest/netbrowse_test.c builds this file on its own with
+ * -DNETBROWSE_TEST.
+ */
+
+#include <string.h>
+
+#ifdef NETBROWSE_TEST
+#include <stdint.h>
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef int32_t s32;
+#else
+#include "platform.h"
+#include "types.h"
+#endif
+#include "net/netbrowse.h"
+
+#define BLOCK_VERSION 1
+#define BLOCK_HEAD    5 // 'F' 'J' version, u16 body length
+
+static s32 infoPutStr(u8 *dst, s32 at, s32 cap, const char *s, s32 max)
+{
+	s32 n = 0;
+
+	while (n < max - 1 && s[n]) {
+		n++;
+	}
+	if (at + 1 + n > cap) {
+		return -1;
+	}
+	dst[at++] = (u8)n;
+	memcpy(dst + at, s, n);
+	return at + n;
+}
+
+s32 netBrowseInfoWrite(u8 *dst, s32 cap, const struct netbrowseinfo *in)
+{
+	const s32 seats = in->numseats > NETBROWSE_SEATS ? NETBROWSE_SEATS : in->numseats;
+	s32 at = BLOCK_HEAD;
+
+	if (cap < BLOCK_HEAD + 11 + seats * 2) {
+		return 0;
+	}
+	dst[at++] = in->mode;
+	dst[at++] = in->flags;
+	dst[at++] = in->difficulty;
+	dst[at++] = (u8)seats;
+	for (s32 i = 0; i < seats; i++) {
+		dst[at++] = in->seatrole[i];
+		dst[at++] = in->seattaken[i];
+	}
+	dst[at++] = in->captainkind;
+	dst[at++] = in->numcaptains;
+	dst[at++] = in->nummods;
+	dst[at++] = (u8)(in->modsdigest & 0xff);
+	dst[at++] = (u8)((in->modsdigest >> 8) & 0xff);
+	dst[at++] = (u8)((in->modsdigest >> 16) & 0xff);
+	dst[at++] = (u8)((in->modsdigest >> 24) & 0xff);
+	at = infoPutStr(dst, at, cap, in->stage, NETBROWSE_STAGE_LEN);
+	if (at < 0) {
+		return 0;
+	}
+	at = infoPutStr(dst, at, cap, in->captain, NETBROWSE_NAME_LEN);
+	if (at < 0) {
+		return 0;
+	}
+
+	const s32 body = at - BLOCK_HEAD;
+	dst[0] = 'F';
+	dst[1] = 'J';
+	dst[2] = BLOCK_VERSION;
+	dst[3] = (u8)(body & 0xff);
+	dst[4] = (u8)((body >> 8) & 0xff);
+	return at;
+}
+
+// a length-prefixed string into out[max]. what a row shows came off the
+// network: control bytes and anything past ASCII become '?', so a name can
+// not carry a newline into a log or a colour code into a menu
+static s32 infoGetStr(const u8 *src, s32 at, s32 end, char *out, s32 max)
+{
+	if (at >= end) {
+		return -1;
+	}
+	const s32 n = src[at++];
+	if (at + n > end) {
+		return -1;
+	}
+	s32 w = 0;
+	for (s32 i = 0; i < n && w < max - 1; i++) {
+		const u8 c = src[at + i];
+		out[w++] = (c < 0x20 || c > 0x7e) ? '?' : (char)c;
+	}
+	out[w] = '\0';
+	return at + n;
+}
+
+s32 netBrowseInfoRead(const u8 *src, s32 len, struct netbrowseinfo *out)
+{
+	if (len < BLOCK_HEAD || src[0] != 'F' || src[1] != 'J') {
+		return 0;
+	}
+	if (src[2] < 1) {
+		return -1;
+	}
+	const s32 body = src[3] | (src[4] << 8);
+	const s32 end = BLOCK_HEAD + body;
+	if (end > len) {
+		return -1;
+	}
+
+	s32 at = BLOCK_HEAD;
+	memset(out, 0, sizeof(*out));
+	if (at + 4 > end) {
+		return -1;
+	}
+	out->mode = src[at++];
+	out->flags = src[at++];
+	out->difficulty = src[at++];
+	const s32 seats = src[at++];
+	if (at + seats * 2 + 7 > end) {
+		return -1;
+	}
+	for (s32 i = 0; i < seats; i++) {
+		const u8 role = src[at++];
+		const u8 taken = src[at++];
+		if (i < NETBROWSE_SEATS) {
+			// only the letters a browser knows how to name
+			out->seatrole[i] = (role == 'b' || role == 'c' || role == 'a') ? role : '?';
+			out->seattaken[i] = taken > NETBROWSE_SEAT_BUDDY ? NETBROWSE_SEAT_TAKEN : taken;
+		}
+	}
+	out->numseats = (u8)(seats > NETBROWSE_SEATS ? NETBROWSE_SEATS : seats);
+	out->captainkind = src[at++];
+	out->numcaptains = src[at++];
+	out->nummods = src[at++];
+	out->modsdigest = (u32)src[at] | ((u32)src[at + 1] << 8) | ((u32)src[at + 2] << 16) | ((u32)src[at + 3] << 24);
+	at += 4;
+	at = infoGetStr(src, at, end, out->stage, NETBROWSE_STAGE_LEN);
+	if (at < 0) {
+		return -1;
+	}
+	at = infoGetStr(src, at, end, out->captain, NETBROWSE_NAME_LEN);
+	if (at < 0) {
+		return -1;
+	}
+	if (out->mode > NETBROWSE_MODE_TEAM) {
+		out->mode = NETBROWSE_MODE_UNKNOWN;
+	}
+	if (out->difficulty > 3) {
+		out->difficulty = 3;
+	}
+	// a later version's extra fields sit between `at` and `end`: stepped over
+	return end;
+}
+
+// FNV-1a over the lowercased name, a NUL, and the version; the per-mod
+// hashes are summed so the order the folders were found in does not matter
+u32 netBrowseModsDigestAdd(u32 digest, const char *name, const char *version)
+{
+	u32 h = 2166136261u;
+
+	for (const char *p = name; *p; p++) {
+		u8 c = (u8)*p;
+		if (c >= 'A' && c <= 'Z') {
+			c = (u8)(c + 32);
+		}
+		h = (h ^ c) * 16777619u;
+	}
+	h = (h ^ 0) * 16777619u;
+	for (const char *p = version; *p; p++) {
+		h = (h ^ (u8)*p) * 16777619u;
+	}
+	return digest + h;
+}

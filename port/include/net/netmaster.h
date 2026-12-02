@@ -19,16 +19,19 @@
 
 #include "net/net.h"
 #include "net/netmsg.h" // NET_QF_* flag bits shared with the query summary
+#include "net/netbrowse.h" // fojo: the block a server adds to its reply, and the rows
 
 #define NET_MASTER_MAGIC "PDMS\x01"
 #define NET_MASTER_DEFAULT_PORT 27100 // same number as the game port — one port to open/remember
 
-// Compile-time default master host — the project's VPS. Used unless the user
-// overrides it via Net.Master.Addr in pd.ini (empty there = use this) or the
-// --master CLI flag. This baked-in value is intentionally NOT written into the
-// ini; only a user-supplied override is. An unresolvable value yields an empty
-// browser and no advertising (no crash).
-#define NET_MASTER_DEFAULT_ADDR "204.152.192.106"
+// Compile-time default master host. kai's build bakes in that project's VPS
+// here; fojo bakes in nothing (her 2026-12-01 ruling: discovery is the atproto
+// side's, kai's master stays off). With this empty and Net.Master.Addr unset,
+// a server advertises to nobody and kai's master browser lists nothing - a
+// hosted game no longer tells a third party's machine its name, port, mods
+// and player count every 15 seconds. Set Net.Master.Addr to point at a master
+// of your own. fojo's browser reads a file instead (net/netbrowse.h).
+#define NET_MASTER_DEFAULT_ADDR ""
 
 // Master message type byte (follows the 5-byte magic).
 #define NET_MASTER_MSG_HEARTBEAT     0x01 // server -> master: advertise/keep-alive
@@ -79,6 +82,14 @@ struct netserverentry {
 	u8  stagenum;
 	u8  scenario;
 	u16 ping;                    // ms, or NET_PING_PENDING
+	// fojo (net/netbrowse.h): a row seeded from the list file, and what the
+	// server's reply said beyond kai's summary
+	char listcaptain[NET_BROWSER_NAME_LEN]; // the file's captain column
+	u32 proto;                   // the reply's, else the file's, else 0
+	u8  answered;                // a reply has landed
+	u8  hasinfo;                 // ... and it carried the fojo block
+	u8  modsmatch;               // the block's mod set is this install's
+	struct netbrowseinfo info;
 };
 
 // Live "Details" view, filled from a direct NET_QUERYTYPE_DETAILS query.
