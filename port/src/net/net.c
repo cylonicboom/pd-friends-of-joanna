@@ -2104,6 +2104,10 @@ s32 netStartClient(const char *addr)
 		return -1;
 	}
 
+	// fojo: a ticket lasts ten minutes; take whatever the helper has left
+	// in the file by now, not what was there when the game started
+	netVerifyRefreshTicket();
+
 	if (!netParseAddr(&g_NetRemoteAddr, addr)) {
 		sysLogPrintf(LOG_ERROR, "NET: `%s` is not a valid address", addr);
 		return -2;

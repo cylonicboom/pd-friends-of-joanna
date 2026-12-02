@@ -217,6 +217,8 @@ void netBrowseWhyNot(const struct netbrowserow *row, char *out, u32 outlen)
 		snprintf(out, outlen, "a mission is in progress");
 	} else if (row->maxplayers && row->players >= row->maxplayers) {
 		snprintf(out, outlen, "full");
+	} else if (row->hasinfo && (row->info.flags & NETBROWSE_F_SIGNIN) && !netVerifyHaveTicket()) {
+		snprintf(out, outlen, "it needs sign-in and there is no ticket here (fojo-helper login)");
 	}
 }
 

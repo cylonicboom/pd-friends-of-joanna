@@ -46,13 +46,21 @@ s32 netVerifyRequired(void)
 			|| strcmp(g_NetVerifyCfg, "1") == 0;
 }
 
+// Net.TicketFile: where the helper leaves the ticket. Read again at every
+// join, because a ticket lasts ten minutes and a game lasts longer: sign in
+// again outside the game and the next join carries the new one. --ticket
+// names another file for this run.
+char g_NetTicketFile[256] = "$S/ticket.json";
+static char s_ticketArg[512]; // --ticket, when given
+
 /**
- * --ticket <file>: the helper's ticket.json, or a file holding the bare
+ * The ticket file: the helper's ticket.json, or a file holding the bare
  * ticket string. No JSON parser: a file that starts with '{' is scanned for
  * "ticket":" and the string up to the next quote is taken; anything else is
- * the ticket itself, trimmed.
+ * the ticket itself, trimmed. `quiet`: a file that is not there is not worth
+ * a warning (the default path, on a machine that never signed in).
  */
-void netVerifyLoadTicket(const char *path)
+static void netVerifyReadTicket(const char *path, s32 quiet)
 {
 	g_NetJoinTicket[0] = '\0';
 	if (!path || !*path) {
@@ -61,7 +69,9 @@ void netVerifyLoadTicket(const char *path)
 
 	FILE *f = fopen(path, "rb");
 	if (!f) {
-		sysLogPrintf(LOG_WARNING, "NET: --ticket: cannot open %s", path);
+		if (!quiet) {
+			sysLogPrintf(LOG_WARNING, "NET: --ticket: cannot open %s", path);
+		}
 		return;
 	}
 	static char buf[NET_TICKET_LEN * 4];
@@ -102,7 +112,50 @@ void netVerifyLoadTicket(const char *path)
 	}
 	memcpy(g_NetJoinTicket, s, len);
 	g_NetJoinTicket[len] = '\0';
-	sysLogPrintf(LOG_NOTE, "NET: --ticket: %d bytes from %s", (s32)len, path);
+	sysLogPrintf(LOG_NOTE | LOGFLAG_NOCON, "NET: ticket: %d bytes from %s", (s32)len, path);
+}
+
+/** --ticket <file> at launch: remember the path and read it once now. */
+void netVerifyLoadTicket(const char *path)
+{
+	s_ticketArg[0] = '\0';
+	if (path && *path) {
+		snprintf(s_ticketArg, sizeof(s_ticketArg), "%s", path);
+	}
+	netVerifyRefreshTicket();
+}
+
+/** Read the ticket file again: --ticket's, else Net.TicketFile. Before every join. */
+void netVerifyRefreshTicket(void)
+{
+	if (s_ticketArg[0]) {
+		netVerifyReadTicket(s_ticketArg, 0);
+	} else if (g_NetTicketFile[0]) {
+		char path[512];
+		// fsFullPath answers from a buffer every caller shares
+		snprintf(path, sizeof(path), "%s", fsFullPath(g_NetTicketFile));
+		netVerifyReadTicket(path, 1);
+	} else {
+		g_NetJoinTicket[0] = '\0';
+	}
+}
+
+/**
+ * Is there a ticket on this machine to offer a server that wants one? pd
+ * does not read tickets, so this cannot say whether it is still good: only
+ * that the file has one. Looked up at most once a second (a browser asks per
+ * row, per frame).
+ */
+s32 netVerifyHaveTicket(void)
+{
+	static u32 last = 0;
+	const u32 now = enet_time_get();
+
+	if (!last || (now - last) >= 1000u) {
+		last = now ? now : 1u;
+		netVerifyRefreshTicket();
+	}
+	return g_NetJoinTicket[0] != '\0';
 }
 
 // deny with a reason the player sees: SVC_DENIED carries the text, then the
@@ -262,5 +315,6 @@ void netVerifyTick(void)
 PD_CONSTRUCTOR static void netVerifyConfigInit(void)
 {
 	configRegisterString("Net.Verify", g_NetVerifyCfg, sizeof(g_NetVerifyCfg) - 1);
+	configRegisterString("Net.TicketFile", g_NetTicketFile, sizeof(g_NetTicketFile) - 1);
 	configRegisterUInt("Net.Verify.Timeout", &g_NetVerifyTimeoutSecs, 1, 600);
 }
