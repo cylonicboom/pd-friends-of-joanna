@@ -59,6 +59,13 @@ extern u64 g_Rng2Seed; // src/game/rng2_c.c
 #include "utils.h"
 #include "prof.h"
 
+// fojo: how long a join waits on a server that says nothing. ENet's own
+// connect gives up after about thirty seconds, with nothing on screen but
+// "Connecting..."; ten is long for a server that is there and short for a
+// player looking at one that is not.
+#define NET_CONNECT_WAIT_MS 10000u
+static u32 s_connectStarted = 0;
+
 // Forward-decl only: input.h can't be included here — windows.h (pulled in via
 // enet.h -> winsock2.h) #defines VK_RETURN/VK_ESCAPE/... which collide with
 // input.h's virtkey enum. Same pattern as audio.c's g_NetDedicatedMode.
@@ -2139,6 +2146,7 @@ s32 netStartClient(const char *addr)
 	sysLogPrintf(LOG_NOTE, "NET: connecting to %s...", addr);
 
 	g_NetLocalClient->peer = enet_host_connect(g_NetHost, &g_NetRemoteAddr, NETCHAN_COUNT, NET_PROTOCOL_VER);
+	s_connectStarted = enet_time_get();
 	if (!g_NetLocalClient->peer) {
 		sysLogPrintf(LOG_WARNING, "NET: could not connect to %s", addr);
 		enet_host_destroy(g_NetHost);
@@ -2982,6 +2990,13 @@ void netEndFrame(void)
 	netBrowserTick();
 
 	if (!g_NetMode) {
+		return;
+	}
+
+	if (g_NetMode == NETMODE_CLIENT && g_NetLocalClient && g_NetLocalClient->state == CLSTATE_CONNECTING
+			&& (enet_time_get() - s_connectStarted) > NET_CONNECT_WAIT_MS) {
+		sysLogPrintf(LOG_NOTE, "NET: no answer from the server in %u s", NET_CONNECT_WAIT_MS / 1000u);
+		netClientEvDisconnect(DISCONNECT_TIMEOUT);
 		return;
 	}
 
