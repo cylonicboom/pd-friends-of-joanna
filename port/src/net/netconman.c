@@ -12,8 +12,8 @@
  * ("body for ratio"), sitting after its verb's row; a page lists the sub
  * pages one word below it on a `more:` line. The last words are enough when
  * they pick one page out of a verb's family: `man body ratio`. The "who" line is not written down - it is asked of
- * netConAllowed() when the page is printed, so it follows Api.Allow and
- * Net.ClientAllow as they are set on this machine.
+ * netConAllowed() when the page is printed, so it follows Api.Allow,
+ * Net.ClientAllow and Captain.Allow as they are set on this machine.
  *
  * Pages go out through netConPrintf like any reply, so they reach the
  * terminal, the chat window and the intercom alike. The intercom wraps a
@@ -71,7 +71,11 @@ static const struct netconpage s_conPages[] = {
 	{ "kick", "drop a client",
 		"kick <id|name>",
 		"Host only. The id is the number `players` shows; a name must match whole,\n"
-		"case-insensitive. The host cannot kick itself." },
+		"case-insensitive. The host cannot kick itself. On a client the line goes\n"
+		"to the host, which decides.\n"
+		"A standing captain's kick is refused, with the reason, during a mission\n"
+		"(`kick: a captain kicks in the lobby, not during a mission`), on the\n"
+		"host's seat and on any standing captain, themselves included." },
 	{ "say", "a server line in everyone's chat",
 		"say <text>",
 		"Goes out as `[server] <text>`. Nothing is echoed besides the line itself." },
@@ -82,23 +86,27 @@ static const struct netconpage s_conPages[] = {
 		"Alone, shows the pick. `list` prints the unlocked solo stages with their\n"
 		"index. An argument picks one (host only): a solo stage index, a STAGE_*\n"
 		"row name, or any part of the display name, case-insensitive\n"
-		"(`stage defection`). A locked stage is refused." },
+		"(`stage defection`). A locked stage is refused. On a client a line with\n"
+		"an argument goes to the host, which decides; alone it reads this\n"
+		"machine's own." },
 	{ "stage list", "the stages that can be picked",
 		"stage list",
 		"One line per unlocked solo stage, `<index> <name>`, by the rule the\n"
-		"mission list uses on the host's save. The index is what `stage <n>` takes." },
+		"mission list uses on the host's save. The index is what `stage <n>` takes.\n"
+		"On a client the host is asked." },
 	{ "roles", "show or set the role of each seat",
 		"roles\n"
 		"roles <letter per seat>",
 		"One letter per seat, first seat the host's, commas and spaces optional:\n"
 		"b the operative (o also reads), c coop, a anti, n nobody. The same\n"
 		"spelling as --team-roles. Setting is host only; the reply is the roles\n"
-		"as they now stand, or why the set was refused." },
+		"as they now stand, or why the set was refused. On a client a set goes to\n"
+		"the host, which decides." },
 	{ "diff", "show or set the mission difficulty",
 		"diff\n"
 		"diff <0-3>",
 		"0 agent, 1 special agent, 2 perfect agent, 3 perfect dark. Setting is\n"
-		"host only." },
+		"host only; on a client a set goes to the host, which decides." },
 	{ "ready", "mark yourself ready in the hub",
 		"ready",
 		"The player's own verb, lobby only. `unready` takes it back." },
@@ -163,7 +171,8 @@ static const struct netconpage s_conPages[] = {
 		"<principal> (the log says why)`." },
 	{ "start", "start the armed Team Mission",
 		"start",
-		"Host only. Refused with the reason when the lobby is not ready to go." },
+		"Host only. Refused with the reason when the lobby is not ready to go.\n"
+		"On a client the line goes to the host, which decides." },
 	{ "verdict", "answer a held join",
 		"verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason]",
 		"Host only, and only under Net.Verify=required, where a joining client is\n"
@@ -581,6 +590,10 @@ static void netConManWho(const char *verb)
 		netConPrintf("who: root, a remote player (Net.ClientAllow); not the intercom (Api.Allow)");
 	} else {
 		netConPrintf("who: root; not the intercom (Api.Allow), not a remote player (Net.ClientAllow)");
+	}
+	// a standing captain is a remote player with more: say so where it adds
+	if (!c && netConCaptainVerb(verb)) {
+		netConPrintf("     and a standing captain on this host (Captain.Allow)");
 	}
 }
 
