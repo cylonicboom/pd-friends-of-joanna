@@ -29,6 +29,7 @@ SOURCES = [
     "port/src/net/netconbody.c",
     "port/src/net/netverify.c",
     "port/src/net/netcaptain.c",
+    "port/src/net/netcaptainvote.c",
 ]
 
 ALIASES = {"?": "help"}   # verbs that share another verb's page

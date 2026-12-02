@@ -66,16 +66,17 @@ static const struct netconpage s_conPages[] = {
 	{ "players", "who is connected",
 		"players",
 		"One line per client: `#<id> <name> - <state>, seat <n>, <ping>ms`, with\n"
-		"(host) on the host's own and [standing captain] where that applies.\n"
+		"(host) on the host's own, and [standing captain] or [captain] (the\n"
+		"chair) on a player holding a captain's rights.\n"
 		"The id is what kick and standing add take." },
 	{ "kick", "drop a client",
 		"kick <id|name>",
 		"Host only. The id is the number `players` shows; a name must match whole,\n"
 		"case-insensitive. The host cannot kick itself. On a client the line goes\n"
 		"to the host, which decides.\n"
-		"A standing captain's kick is refused, with the reason, during a mission\n"
+		"A captain's kick is refused, with the reason, during a mission\n"
 		"(`kick: a captain kicks in the lobby, not during a mission`), on the\n"
-		"host's seat and on any standing captain, themselves included." },
+		"host's seat, on themselves and on any standing captain." },
 	{ "say", "a server line in everyone's chat",
 		"say <text>",
 		"Goes out as `[server] <text>`. Nothing is echoed besides the line itself." },
@@ -113,14 +114,44 @@ static const struct netconpage s_conPages[] = {
 	{ "unready", "take your ready back",
 		"unready",
 		"The player's own verb, lobby only." },
-	{ "captain", "this machine's captain key",
-		"captain key\n"
-		"captain key new\n"
+	{ "options", "show or set the mission's knobs",
+		"options\n"
+		"options <name>\n"
+		"options <name> <0-255>",
+		"The knobs are kept on the host: enemyhealth, enemydamage and\n"
+		"enemyaccuracy, each 0 to 255 with 128 the game's own. The host sends\n"
+		"them with every Team Mission start, so every machine plays by the same\n"
+		"three.\n"
+		"Alone: `options enemyhealth <n>, enemydamage <n>, enemyaccuracy <n>`.\n"
+		"With a name: `options <name> <n>`. Reading is anyone's; on a client the\n"
+		"line goes to the host, which answers.\n"
+		"Setting replies `options <name> <n> (was <m>)`, with ` - from the next\n"
+		"mission` when one is running. It is the host's, or a captain's while\n"
+		"Captain.Allow lists options; anyone else gets `options: not yours to\n"
+		"set - that is the host's, or a captain's`. A value out of range gets\n"
+		"`options: <name> takes 0 to 255 (128 is the game's own)`." },
+	{ "captain", "who is captain, and the operator's say over it",
+		"captain\n"
+		"captain <id|name>\n"
+		"captain none\n"
+		"captain veto\n"
+		"captain sign\n"
+		"captain key [new]\n"
 		"captain standing <...>",
-		"`key` shows the public half as pk:<base64>, or says there is none.\n"
-		"`key new` rotates it; rejoin for the new one to count.\n"
-		"`captain standing ...` is the `standing` verb under another spelling and\n"
-		"is checked against `standing`'s rights, not captain's." },
+		"Alone, anyone's: a `captain: #<id> <name> (standing)` or `(the chair)`\n"
+		"line per player holding a captain's rights, or `captain: nobody`, then\n"
+		"the open vote if there is one. On a client the host is asked.\n"
+		"A captain runs what Captain.Allow lists. A standing captain (`man\n"
+		"standing`) holds that from the moment they join. The chair is one player\n"
+		"the crew voted in (`man nominate`) or the operator appointed, and it\n"
+		"counts only while no standing captain is connected.\n"
+		"`captain <id|name>`, none, veto and sign are the operator's, from the\n"
+		"server's terminal or the host's own chat line: anyone else, the intercom\n"
+		"included, gets `captain <sub>: not yours to run - appointing, none, veto\n"
+		"and sign are the operator's`.\n"
+		"`captain <id|name>` seats a connected player with no vote and tells the\n"
+		"room `the operator appointed <name> captain`. It is refused while a\n"
+		"standing captain is aboard, and for a player who is one." },
 	{ "captain key", "show or rotate this machine's captain key",
 		"captain key\n"
 		"captain key new",
@@ -133,6 +164,51 @@ static const struct netconpage s_conPages[] = {
 		"Hands the rest of the line to `standing` after checking the issuer\n"
 		"against `standing`'s rights: `standing: not yours to run` when they\n"
 		"fall short. `man standing` has the sub-commands." },
+	{ "captain none", "strike the colours: nobody is captain",
+		"captain none",
+		"The operator's. Empties the chair, ends the open vote and suspends every\n"
+		"standing captain's rights until the server restarts. The room is told\n"
+		"`the operator struck the colours - nobody is captain`. Where\n"
+		"Captain.Elect is on the crew may vote again, and `captain <id|name>`\n"
+		"still appoints." },
+	{ "captain veto", "end the open vote",
+		"captain veto",
+		"The operator's. The room is told `the vote for <name> was vetoed by the\n"
+		"operator (<y> yes, <n> no of <crew>)`, and the nominee cannot be put up\n"
+		"again for Captain.VetoCooldown seconds (300 unless set).\n"
+		"`captain veto: no vote is open` when there is none." },
+	{ "captain sign", "seat the winner of a vote that is waiting",
+		"captain sign",
+		"The operator's, for a server with Captain.Cosign=1: a vote that passed\n"
+		"waits there for this line, and runs out unsigned on the vote's own clock\n"
+		"(Captain.VoteSecs). Signed, the room is told `<name> is captain (<y>\n"
+		"yes, <n> no of <crew>)`.\n"
+		"`captain sign: no passed vote is waiting` otherwise." },
+	{ "nominate", "put a player up for captain",
+		"nominate <id|name>",
+		"The crew's verb, on a server with Captain.Elect=1. Opens a vote on\n"
+		"making a connected player captain; the nominator's own vote is a yes.\n"
+		"The room is told `<a> nominates <b> for captain - /vote yes or /vote\n"
+		"no, <n> s`. <id|name> is as `players` shows them.\n"
+		"One vote at a time. Refused, with the reason: when Captain.Elect is off,\n"
+		"while a standing captain is aboard, while a vote is open, for the\n"
+		"sitting captain, for a name nobody has, and for a nominee the operator\n"
+		"vetoed within Captain.VetoCooldown.\n"
+		"Putting up someone other than the sitting captain is how a crew\n"
+		"replaces one. The operator does not nominate: `captain <id|name>`\n"
+		"appoints. On a client the line goes to the host." },
+	{ "vote", "yes or no on the open nomination",
+		"vote yes\n"
+		"vote no",
+		"The crew's verb; y and n read too. The voter is told `vote: yes on\n"
+		"<name> (<y> yes, <n> no of <crew>)`, and a voter's last word is the one\n"
+		"counted. The host's own seat is not crew and has no vote.\n"
+		"The vote closes when yes is more than half of the crew connected (the\n"
+		"nominee is captain), when no is half or more, when the nominee leaves,\n"
+		"when a standing captain joins, or after Captain.VoteSecs (60 unless\n"
+		"set). A tie or a timeout fails.\n"
+		"With Captain.Cosign=1 a vote that passed waits for the operator's\n"
+		"`captain sign`. On a client the line goes to the host." },
 	{ "standing", "the standing-captain list",
 		"standing\n"
 		"standing list\n"
@@ -593,7 +669,7 @@ static void netConManWho(const char *verb)
 	}
 	// a standing captain is a remote player with more: say so where it adds
 	if (!c && netConCaptainVerb(verb)) {
-		netConPrintf("     and a standing captain on this host (Captain.Allow)");
+		netConPrintf("     and a captain on this host (Captain.Allow)");
 	}
 }
 
