@@ -69,6 +69,29 @@ static const struct netconpage s_conPages[] = {
 		"(host) on the host's own, and [standing captain] or [captain] (the\n"
 		"chair) on a player holding a captain's rights.\n"
 		"The id is what kick and standing add take." },
+	{ "servers", "the server list, with what each server is running",
+		"servers\n"
+		"servers refresh",
+		"The browser's rows, a line each, read on the machine it is typed on: a\n"
+		"client's own game answers, the host is not asked. The list is the file\n"
+		"Net.ServersFile names (servers.json in the save folder unless set); each\n"
+		"listed server is then asked directly and its answer fills the line in.\n"
+		"`#<n> <name> <host:port> - up <ms>ms, Team Missions, <mission>,\n"
+		"<difficulty>, seats <taken>/<all> (open: <roles>)`, or `Combat Simulator,\n"
+		"<arena>, players <n>/<max>`; then `captain <name> (standing)` or `(the\n"
+		"chair)` or `no captain (the crew votes)`, and `needs sign-in`, `in\n"
+		"progress`, `password` where they apply. A dedicated server's own seat\n"
+		"is not counted.\n"
+		"A row ends `[cannot join: <why>]` when a join would be turned away: a\n"
+		"different version, mods that are not this install's, a mission in\n"
+		"progress, full.\n"
+		"`no answer yet` right after opening - ask again in a moment. `not\n"
+		"answering` after three unanswered queries or a host that does not\n"
+		"resolve. A server that says nothing of its mode is one that sent only\n"
+		"the older reply.\n"
+		"refresh reads the file again and asks every server again; both also\n"
+		"happen by themselves while the list is being looked at.\n"
+		"Last line: `<n> listed (<the file>)`." },
 	{ "kick", "drop a client",
 		"kick <id|name>",
 		"Host only. The id is the number `players` shows; a name must match whole,\n"
