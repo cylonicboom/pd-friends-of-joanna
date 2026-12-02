@@ -3,7 +3,7 @@
 aa35a4e2479b56623f43639dbba215d9005460f6	port/src/net/netconsole.c
 544fddd0f21339dab6c8f08149607ff56463904f	port/src/net/netconworld.c
 7890a4b9c5c2680b88c4e1a41a997e6646ceb3c1	port/src/net/netconbody.c
-62eb84445850cc7a5f0fd3bd40d585f31d95373b	port/src/net/netverify.c
+44a566e62cacecb270a4512000acf22e0b49f573	port/src/net/netverify.c
 2353e389b71ea8666229045479a036ae4cfe6f5b	port/src/net/netcaptain.c
 f657d4762e3b910c008543ea464c6f5de4931aaa	port/src/net/netcaptainvote.c
 6bf5ba9362531d705b44b5d80164273fad22b6bd	port/src/net/netbrowse.c
