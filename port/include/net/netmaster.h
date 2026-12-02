@@ -21,6 +21,17 @@
 #include "net/netmsg.h" // NET_QF_* flag bits shared with the query summary
 #include "net/netbrowse.h" // fojo: the block a server adds to its reply, and the rows
 
+// fojo: kai's master-server interface is switched off for users (her
+// 2026-12-01 ruling: "we're abandoning that and switching to atproto based
+// web infra"). With this 0 the Net.Master.* keys are not registered, --master
+// is ignored, and nothing resolves a master: a server sends no heartbeat, the
+// master's list is never asked for, and kai's Host Online request fails at
+// once. The code stays for reference and for whoever ports it to something
+// else; set it to 1 in a build of your own to get kai's behaviour back.
+// The direct server query (PDQM) is not part of this and stays on: it is
+// what fojo's own browser asks each listed server (net/netbrowse.h).
+#define NET_MASTER_ENABLED 0
+
 #define NET_MASTER_MAGIC "PDMS\x01"
 #define NET_MASTER_DEFAULT_PORT 27100 // same number as the game port — one port to open/remember
 
@@ -30,7 +41,8 @@
 // a server advertises to nobody and kai's master browser lists nothing - a
 // hosted game no longer tells a third party's machine its name, port, mods
 // and player count every 15 seconds. Set Net.Master.Addr to point at a master
-// of your own. fojo's browser reads a file instead (net/netbrowse.h).
+// of your own - in a build with NET_MASTER_ENABLED 1; fojo's ships with the
+// whole interface off. fojo's browser reads a file instead (net/netbrowse.h).
 #define NET_MASTER_DEFAULT_ADDR ""
 
 // Master message type byte (follows the 5-byte magic).
