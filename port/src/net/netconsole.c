@@ -12,7 +12,8 @@
  * the host's own chat line are root and may run anything; a remote player's
  * line (CLC_CONSOLE) may run only the player verbs and what
  * `Net.ClientAllow` lists, plus what `Captain.Allow` lists when that player
- * is a standing captain (c-net-captain #526); the
+ * holds a captain's rights - on the standing list, or in the chair the crew
+ * voted them into (netCaptainRights, c-net-captain #526); the
  * intercom (c-net-api-port) may run only what `Api.Allow` lists, and a few
  * verbs are a hard floor no allow-list opens (lua, quit). netConAllowed()
  * is the one place that rule lives. Replies follow the origin: broadcast as
@@ -70,11 +71,11 @@ char g_NetConApiAllow[128] = "verdict,standing,state,list,squad";
 // limits it to chrs on that player's side; teleport is a host's call.
 char g_NetConClientAllow[128] = "order";
 
-// Captain.Allow: the verbs a standing captain's line may run on the host on
-// top of a player's (c-net-captain #526, her 2026-10-27 ruling: a captain
-// holds lobby rights - stage, difficulty, roles, options, kick). The default
-// is the verbs that exist for those today; options has none yet. start is
-// not in it: the ready-up starts a mission, and skipping it is a host's call.
+// Captain.Allow: the verbs a captain's line may run on the host on top of a
+// player's (c-net-captain #526, her 2026-10-27 ruling: a captain holds lobby
+// rights - stage, difficulty, roles, options, kick). The default is the verbs
+// that exist for those today; options has none yet. start is not in it: the
+// ready-up starts a mission, and skipping it is a host's call.
 // Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut,
 // and a captain's kick keeps its own floor (netConCaptainKickRefusal).
 char g_NetConCaptainAllow[128] = "stage,diff,roles,kick";
@@ -104,7 +105,9 @@ static const struct netconverb s_conVerbs[] = {
 	{ "diff",       CONV_FORWARDSET },
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
-	{ "captain",    CONV_PLAYER }, // `captain key [new]` is the player's own; `captain standing ...` re-checks as `standing`
+	{ "captain",    CONV_PLAYER }, // bare: who holds rights; `key [new]` is the player's own; `standing ...` re-checks as `standing`; the rest is root's
+	{ "nominate",   CONV_PLAYER | CONV_FORWARD }, // the crew's: open a vote on a captain (netcaptainvote.c)
+	{ "vote",       CONV_PLAYER | CONV_FORWARD }, // the crew's: yes | no on the open nomination
 	{ "standing",   CONV_NOCAPTAIN }, // list | reload | add <who> | rm <who>; Api.Allow's default opens it for the sidecar
 	{ "start",      CONV_FORWARD },    // not in Captain.Allow's default; forwarded so an operator who lists it gets what they asked for
 	{ "verdict",    CONV_NOCAPTAIN },
@@ -167,15 +170,16 @@ s32 netConCaptainVerb(const char *verb)
 	return netConListHas(g_NetConCaptainAllow, verb);
 }
 
-// the standing captain a line came from, or NULL. Asked of the client every
-// time, never remembered: a captain is one for as long as they are on the
-// standing list and connected - in the lobby, in a mission and back again.
+// the captain a line came from, or NULL. Asked of the client every time,
+// never remembered: a captain is one for as long as netCaptainRights says so
+// (on the standing list, or in the chair) - in the lobby, in a mission and
+// back again.
 static const struct netclient *netConCaptainFrom(const struct netconorigin *from)
 {
 	if (g_NetMode != NETMODE_SERVER || !from || from->kind != NETCON_CLIENT || !from->cl || from->cl == g_NetLocalClient) {
 		return NULL;
 	}
-	return netCaptainIsStanding(from->cl) ? from->cl : NULL;
+	return netCaptainRights(from->cl) != NETCAPTAIN_NONE ? from->cl : NULL;
 }
 
 /**
@@ -344,7 +348,7 @@ static s32 netConClientIs(const struct netclient *cl, const char *arg)
 	return byid ? (cl->id == (u32)id) : (strcasecmp(cl->settings.name, arg) == 0);
 }
 
-static struct netclient *netConFindClient(const char *arg)
+struct netclient *netConFindClient(const char *arg)
 {
 	for (s32 i = 1; i < NET_MAX_CLIENTS; i++) {
 		struct netclient *cl = &g_NetClients[i];
@@ -377,8 +381,11 @@ const char *netConCaptainKickRefusal(const struct netclient *by, const struct ne
 	if (target == g_NetLocalClient || target == &g_NetClients[0]) {
 		return "the host's seat is not a captain's to kick";
 	}
+	if (target == by) {
+		return "a captain does not kick themselves";
+	}
 	if (netCaptainIsStanding(target)) {
-		return target == by ? "a captain does not kick themselves" : "a standing captain is not another's to kick";
+		return "a standing captain is not another's to kick";
 	}
 	return NULL;
 }
@@ -398,6 +405,7 @@ static void netConHelp(void)
 {
 	netConPrintf("status | players | kick <id|name> | say <text>");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
+	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
 	netConPrintf("captain key [new] | standing [list|reload|add <id|name|principal>|rm <principal>]");
 	netConPrintf("mark <text>  - a marker in the --profdump trace and pd.log");
@@ -475,11 +483,15 @@ static void netConStanding(const char *arg)
 	netConPrintf("standing: list | reload | add <id|name|principal> | rm <principal>");
 }
 
-// `captain key [new]`: show or rotate this machine's captain key. The rest of
-// the captain verbs (appoint, veto, standing ...) land with c-net-captain.
+// `captain`: bare, who holds a captain's rights and the open vote
+// (netcaptainvote.c). `captain key [new]` shows or rotates this machine's
+// captain key. `captain standing ...` is `standing`. Anything else is the
+// operator's thumb - `captain <id|name>` appoints, `captain none | veto |
+// sign` - and is root's alone: the terminal or the host's chat line, never
+// a player and never the intercom (her 2026-10-28 ruling).
 static void netConCaptain(const char *arg)
 {
-	char sub[16], rest[32];
+	char sub[NET_MAX_NAME + 1], rest[NET_MAX_NAME + 1];
 	s32 n = 0;
 
 	while (*arg && *arg != ' ' && n < (s32)sizeof(sub) - 1) {
@@ -503,8 +515,17 @@ static void netConCaptain(const char *arg)
 		netConStanding(arg);
 		return;
 	}
+	if (!*sub) {
+		netCaptainShow();
+		return;
+	}
 	if (strcmp(sub, "key") != 0) {
-		netConPrintf("captain: `captain key [new]` or `captain standing ...`");
+		if (s_conFrom && s_conFrom->kind != NETCON_ROOT) {
+			s_conFrom->ok = 0;
+			netConPrintf("captain %s: not yours to run - appointing, none, veto and sign are the operator's", sub);
+			return;
+		}
+		netCaptainOperator(sub, rest);
 		return;
 	}
 	if (strcmp(rest, "new") == 0) {
@@ -571,7 +592,7 @@ static void netConPlayers(void)
 		netConPrintf("#%u %s - %s, seat %d, %ums%s%s", cl->id, cl->settings.name,
 				netConStateName(cl->state), cl->playernum, ping,
 				cl == g_NetLocalClient ? " (host)" : "",
-				g_NetMode == NETMODE_SERVER && cl != g_NetLocalClient && netCaptainIsStanding(cl) ? " [standing captain]" : "");
+				netCaptainRights(cl) == NETCAPTAIN_STANDING ? " [standing captain]" : netCaptainRights(cl) == NETCAPTAIN_ELECTED ? " [captain]" : "");
 		any = 1;
 	}
 
@@ -815,10 +836,12 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 	// them (c-net-captain #526): this machine cannot know whether the host
 	// has it down as a standing captain, so the host's rules decide and its
 	// answer, a refusal included, comes back as chat.
+	// `captain` goes too, all but `captain key`, which is this machine's own.
 	const s32 forward = g_NetMode == NETMODE_CLIENT && fwd
-		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg));
+		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg)
+			|| (strcmp(cmd, "captain") == 0 && strncasecmp(arg, "key", 3) != 0));
 	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !forward) {
-		netChatLogPush("commands are host only - /ready, /unready, /order and /teleport are yours; /stage, /roles, /diff and /kick are a captain's");
+		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /captain, /nominate and /vote are yours; /stage, /roles, /diff and /kick are a captain's");
 		return 1;
 	}
 
@@ -836,7 +859,7 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 			netConCaptainDiary("refused", "%s%s%s - not a captain's verb", cmd, *arg ? " " : "", arg);
 			netConPrintf("%s: not yours to run - not one of a captain's verbs here", cmd);
 		} else if (fwd && from->kind == NETCON_CLIENT && netConCaptainVerb(cmd)) {
-			netConPrintf("%s: not yours to run - that is the host's, or a standing captain's", cmd);
+			netConPrintf("%s: not yours to run - that is the host's, or a captain's", cmd);
 		} else if (fwd) {
 			netConPrintf("%s: not yours to run", cmd);
 		} else {
@@ -927,6 +950,10 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConDiff(arg);
 	} else if (strcmp(cmd, "captain") == 0) {
 		netConCaptain(arg);
+	} else if (strcmp(cmd, "nominate") == 0) {
+		netConNominate(arg);
+	} else if (strcmp(cmd, "vote") == 0) {
+		netConVote(arg);
 	} else if (strcmp(cmd, "standing") == 0) {
 		netConStanding(arg);
 	} else if (playercmd) {
