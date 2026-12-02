@@ -83,9 +83,11 @@ static u8 s_detailsAddrValid = 0;
 
 PD_CONSTRUCTOR static void netMasterConfigInit(void)
 {
+#if NET_MASTER_ENABLED
 	configRegisterString("Net.Master.Addr", g_NetMasterAddr, sizeof(g_NetMasterAddr) - 1);
 	configRegisterUInt("Net.Master.Port", &g_NetMasterPort, 0, 0xFFFF);
 	configRegisterInt("Net.Master.Advertise", &g_NetMasterAdvertise, 0, 1);
+#endif
 }
 
 /* helpers */
@@ -114,6 +116,12 @@ static s32 netAddrEqual(const ENetAddress *a, const ENetAddress *b)
 // but only on the first use per session. Returns 1 on success.
 static u8 netMasterResolve(void)
 {
+	// the one door every use of a master goes through: the heartbeat, the
+	// list request and the Host Online request. Shut, whatever --master or
+	// an old pd.ini says.
+	if (!NET_MASTER_ENABLED) {
+		return 0;
+	}
 	if (s_masterResolved) {
 		return 1;
 	}
@@ -138,7 +146,7 @@ static u8 netMasterResolve(void)
 
 void netMasterTick(void)
 {
-	if (g_NetMode != NETMODE_SERVER) {
+	if (!NET_MASTER_ENABLED || g_NetMode != NETMODE_SERVER) {
 		return;
 	}
 	if (!g_NetMasterAdvertise) {

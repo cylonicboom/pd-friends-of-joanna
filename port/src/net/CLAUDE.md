@@ -195,9 +195,9 @@ Net.Server.InRate          # server bandwidth in
 Net.Server.OutRate         # server bandwidth out
 Net.Server.UpdateFrames    # server update interval (1 = every tick; 2 = every other)
 Net.Server.AllowInfoQuery  # respond to server query packets (0/1)
-Net.Master.Addr            # a master server of your own; empty (the default) = none: fojo bakes in no master, so nothing is advertised and kai's master browser is empty. fojo's browser reads Net.ServersFile and asks each server directly (net/netbrowse.h)
-Net.Master.Port            # master-server UDP port (default 27100, same as the game port)
-Net.Master.Advertise       # server registers with the master (0/1, default 1)
+Net.Master.Addr            # NOT REGISTERED in fojo: kai's master interface is compiled off (NET_MASTER_ENABLED 0 in net/netmaster.h; her 2026-12-01 ruling). No heartbeat, no master list, no Host Online. fojo's browser reads Net.ServersFile and asks each server directly (net/netbrowse.h)
+Net.Master.Port            # not registered (see Net.Master.Addr)
+Net.Master.Advertise       # not registered (see Net.Master.Addr)
 Net.UPnP.Enabled           # UPnP-forward the server port on the router when hosting (0/1, default 1; see docs/PORT_UPNP.md)
 Server.Password            # host join password (empty = open server)
 Net.ClientAllow            # console verbs a remote player may run on the host beyond the player verbs (default `order`; add `teleport` on a dev box)
@@ -229,7 +229,7 @@ Game.Egg                   # vanity-egg auto-enable on boot (written as `Egg=` u
                     neutral input. See docs/PORT_NET_SOAK.md "Headless client".
 --port <n>          server port override
 --maxclients <n>    max client cap
---master <addr>     master-server host/IP override (Net.Master.Addr)
+--master <addr>     ignored in fojo (kai's master interface is compiled off)
 --no-advertise      don't register this server with the master
 --no-upnp           don't UPnP-forward the server port on the router
                     (Net.UPnP.Enabled; see docs/PORT_UPNP.md)
