@@ -398,8 +398,12 @@ static void netBrowserParseQuery(const u8 *data, s32 len, const ENetAddress *fro
 		e->num_sims = ns;
 		e->stagenum = stage;
 		e->scenario = scen;
-		strncpy(e->name, name ? name : "", NET_BROWSER_NAME_LEN - 1);
-		e->name[NET_BROWSER_NAME_LEN - 1] = '\0';
+		// on the list file the row keeps the file's name: every dedicated
+		// server calls itself the same thing until its operator says otherwise
+		if (!s_listMode) {
+			strncpy(e->name, name ? name : "", NET_BROWSER_NAME_LEN - 1);
+			e->name[NET_BROWSER_NAME_LEN - 1] = '\0';
+		}
 		const u32 sent = s_entryQueryMs[idx];
 		const u32 rtt = (sent && now >= sent) ? (now - sent) : 0u;
 		e->ping = (rtt >= NET_PING_PENDING) ? (u16)(NET_PING_PENDING - 1) : (u16)rtt;
@@ -559,10 +563,9 @@ static void netBrowseSeed(void)
 			snprintf(e->addr, sizeof(e->addr), "%s", addr);
 			e->ping = NET_PING_PENDING;
 		}
-		// what the file says is the file's to change; a name the server
-		// gave for itself stays until the server says otherwise
+		// the name is the file's; the version is the server's once it has said
+		snprintf(e->name, sizeof(e->name), "%s", row->name);
 		if (!e->answered) {
-			snprintf(e->name, sizeof(e->name), "%s", row->name);
 			e->proto = row->proto;
 		}
 		snprintf(e->listcaptain, sizeof(e->listcaptain), "%s", row->captain);

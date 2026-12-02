@@ -6133,6 +6133,11 @@ u32 netmsgQuerySummaryWrite(struct netbuf *dst)
 	{
 		s32 ncombatants = 0;
 		for (s32 i = 0; i < g_NetMaxClients; i++) {
+			// fojo: a --dedicated host sits in a ghost seat of its own
+			// (g_NetHostGhost), not kai's spectator slot. It is not a player.
+			if (g_NetDedicatedLatch && &g_NetClients[i] == g_NetLocalClient) {
+				continue;
+			}
 			if (g_NetClients[i].state >= CLSTATE_LOBBY
 					&& g_NetClients[i].playernum != NET_PLAYERNUM_SPECTATOR) {
 				ncombatants++;
@@ -6147,7 +6152,7 @@ u32 netmsgQuerySummaryWrite(struct netbuf *dst)
 	// true 8 player slots. Combatant (listen) hosts are unaffected (host is a player).
 	{
 		s32 maxcombatants = g_NetMaxClients;
-		if (g_NetLocalClient && g_NetLocalClient->is_spectator && maxcombatants > 0) {
+		if (g_NetLocalClient && (g_NetLocalClient->is_spectator || g_NetDedicatedLatch) && maxcombatants > 0) {
 			maxcombatants -= 1;
 		}
 		netbufWriteU8(dst, (u8)maxcombatants);

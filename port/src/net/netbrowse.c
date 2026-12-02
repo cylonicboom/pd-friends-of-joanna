@@ -102,10 +102,16 @@ void netBrowseDescribe(struct netbrowseinfo *out)
 			if (!letter) {
 				continue;
 			}
+			s32 ghost = 0;
 			for (s32 c = 0; c < g_NetTeamLobby.numclients; c++) {
 				if (g_NetTeamLobby.clients[c].seat == i) {
 					taken = NETBROWSE_SEAT_TAKEN;
+					// a --dedicated host holds a seat nobody plays from
+					ghost = g_NetDedicatedLatch && g_NetLocalClient && g_NetTeamLobby.clients[c].id == g_NetLocalClient->id;
 				}
+			}
+			if (ghost) {
+				continue;
 			}
 			out->seatrole[out->numseats] = letter;
 			out->seattaken[out->numseats] = taken;
