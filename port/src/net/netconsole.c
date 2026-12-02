@@ -86,6 +86,7 @@ char g_NetConCaptainAllow[128] = "stage,diff,roles,kick";
 #define CONV_FLOOR   0x2
 #define CONV_FORWARD 0x4 // on a client, sent to the host as CLC_CONSOLE and run there
 #define CONV_NOCAPTAIN 0x8 // never a captain's, whatever Captain.Allow says: promoting and admitting stay the operator's
+#define CONV_FORWARDSET 0x10 // as CONV_FORWARD, but only with an argument: bare, it reads this machine's own
 struct netconverb {
 	const char *name;
 	u32 flags;
@@ -96,16 +97,16 @@ static const struct netconverb s_conVerbs[] = {
 	{ "mark",       CONV_PLAYER }, // `mark <text>`: a marker in the --profdump trace and pd.log
 	{ "status",     0 },
 	{ "players",    0 },
-	{ "kick",       0 },
+	{ "kick",       CONV_FORWARD },    // root's on the host; a client's goes there for Captain.Allow to judge
 	{ "say",        0 },
-	{ "stage",      0 },
-	{ "roles",      0 },
-	{ "diff",       0 },
+	{ "stage",      CONV_FORWARDSET }, // a pick, or `stage list` (the host's save decides what is unlocked)
+	{ "roles",      CONV_FORWARDSET },
+	{ "diff",       CONV_FORWARDSET },
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
 	{ "captain",    CONV_PLAYER }, // `captain key [new]` is the player's own; `captain standing ...` re-checks as `standing`
 	{ "standing",   CONV_NOCAPTAIN }, // list | reload | add <who> | rm <who>; Api.Allow's default opens it for the sidecar
-	{ "start",      0 },
+	{ "start",      CONV_FORWARD },    // not in Captain.Allow's default; forwarded so an operator who lists it gets what they asked for
 	{ "verdict",    CONV_NOCAPTAIN },
 	{ "state",      0 },           // netconworld.c: who is where, paged
 	{ "list",       0 },           // rooms | pads | chrs | weapons, paged
@@ -810,8 +811,14 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 	// ready / unready are the player's own; everything else is the host's
 	const s32 playercmd = strcmp(cmd, "ready") == 0 || strcmp(cmd, "unready") == 0;
 	const struct netconverb *fwd = netConFindVerb(cmd);
-	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !(fwd && (fwd->flags & CONV_FORWARD))) {
-		netChatLogPush("commands are host only - /ready, /unready, /order and /teleport are yours");
+	// the verbs a client hands to the host whole. The lobby verbs are among
+	// them (c-net-captain #526): this machine cannot know whether the host
+	// has it down as a standing captain, so the host's rules decide and its
+	// answer, a refusal included, comes back as chat.
+	const s32 forward = g_NetMode == NETMODE_CLIENT && fwd
+		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg));
+	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !forward) {
+		netChatLogPush("commands are host only - /ready, /unready, /order and /teleport are yours; /stage, /roles, /diff and /kick are a captain's");
 		return 1;
 	}
 
@@ -850,11 +857,10 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		}
 	}
 
-	// a client's world verbs act on the host's world: send the whole line
+	// a client's world and lobby verbs act on the host's: send the whole line
 	// there (CLC_CONSOLE) and let the host's rules decide. Its answer comes
 	// back as chat, which the intercom's subscriber also gets as an event.
-	const struct netconverb *verb = netConFindVerb(cmd);
-	if (verb && (verb->flags & CONV_FORWARD) && g_NetMode == NETMODE_CLIENT) {
+	if (forward) {
 		if (netClientSendConsole(line)) {
 			netConPrintf("%s: sent to the host", cmd);
 		} else {
