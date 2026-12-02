@@ -306,8 +306,13 @@ void netConServers(const char *arg)
 	struct netbrowserow row;
 	char line[300];
 
+	if (strcmp(arg, "menu") == 0) {
+		const char *why = netMenuOpenOnline();
+		netConPrintf(why ? "servers: no menu - %s" : "servers: the Online menu is up%s", why ? why : "");
+		return;
+	}
 	if (*arg && strcmp(arg, "refresh") != 0) {
-		netConPrintf("servers: `servers` or `servers refresh`");
+		netConPrintf("servers: `servers`, `servers refresh` or `servers menu`");
 		return;
 	}
 	netBrowseOpen();

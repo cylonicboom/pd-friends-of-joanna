@@ -51,6 +51,9 @@
 #include "game/filelist.h"
 #include "romdata.h"
 #endif
+// port/src/net/netmenu.c: the online screens (kai's, list from servers.json)
+extern struct menudialogdef g_NetMenuDialog;
+extern struct menudialogdef g_NetCoopMenuDialog;
 
 u8 g_InventoryWeapon;
 extern struct menuitem g_MpPlayerSetup4MbMenuItems[];
@@ -3302,7 +3305,15 @@ struct menuitem g_TeamMissionsHubMenuItems[] = {
         (uintptr_t)"Start Mission",
         0,
         menuhandlerTeamStartMission,
-    }, // ""
+    },
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Online",
+        0,
+        (void *)&g_NetCoopMenuDialog,
+    },
     {MENUITEMTYPE_SEPARATOR},
     {
         MENUITEMTYPE_MARQUEE,
@@ -7182,6 +7193,14 @@ struct menuitem g_MainMenuMenuItems[] = {
         0x00000005,
         menuhandlerMainMenuTeamMissions,
     },
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_BIGFONT | MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Online",
+		0x00000006,
+		(void *)&g_NetMenuDialog,
+	},
 #endif
     {
         MENUITEMTYPE_SELECTABLE,
