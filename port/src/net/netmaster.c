@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <strings.h> // strcasecmp (POSIX) — mirrors net.c/netmsg.c; MinGW gets
                      // it transitively but the Linux dedicated build does not.
 // netenet.h must precede types.h: types.h does `#define bool s32`, and
@@ -577,6 +578,7 @@ static void netBrowseSeed(void)
 			e->proto = row->proto;
 		}
 		snprintf(e->listcaptain, sizeof(e->listcaptain), "%s", row->captain);
+		snprintf(e->updated, sizeof(e->updated), "%s", row->updated);
 	}
 	g_NetBrowserState = NETBROWSER_LISTED;
 }
@@ -625,6 +627,8 @@ s32 netBrowseRow(s32 i, struct netbrowserow *out)
 	snprintf(out->name, sizeof(out->name), "%s", e->name);
 	snprintf(out->addr, sizeof(out->addr), "%s", e->addr);
 	snprintf(out->listcaptain, sizeof(out->listcaptain), "%s", e->listcaptain);
+	snprintf(out->updated, sizeof(out->updated), "%s", e->updated);
+	out->stale = netBrowseIsStale(e->updated, (s64)time(NULL), g_NetBrowseStaleHours);
 	out->proto = e->proto;
 	if (s_entrySilent[i] >= NET_BROWSE_SILENT_AFTER || (s_entryResolveTried[i] && !s_entryAddrValid[i])) {
 		out->state = NETBROWSE_SILENT;

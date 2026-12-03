@@ -139,6 +139,91 @@ int main(void)
 		check("name and version do not run together", netBrowseModsDigestAdd(0, "mod_one", "1.0") != d);
 	}
 
+	// ---- which rows show (2026-12-03: liveness as row states plus filters)
+
+	// the time the directory writes
+	{
+		s64 t = 0;
+		check("a JS toISOString time reads", netBrowseParseTime("2026-12-03T20:37:39.273Z", &t) && t == 1796330259);
+		check("no fraction reads the same second", netBrowseParseTime("2026-12-03T20:37:39Z", &t) && t == 1796330259);
+		check("an offset is taken back to UTC", netBrowseParseTime("2026-12-03T12:37:39-08:00", &t) && t == 1796330259);
+		check("the epoch is 0", netBrowseParseTime("1970-01-01T00:00:00Z", &t) && t == 0);
+		check("a leap day reads", netBrowseParseTime("2028-02-29T00:00:00Z", &t) && t == 1835395200);
+		check("no zone is refused", !netBrowseParseTime("2026-12-03T20:37:39", &t));
+		check("a date alone is refused", !netBrowseParseTime("2026-12-03", &t));
+		check("month 13 is refused", !netBrowseParseTime("2026-13-03T20:37:39Z", &t));
+		check("trailing junk is refused", !netBrowseParseTime("2026-12-03T20:37:39Zjunk", &t));
+		check("empty and NULL are refused", !netBrowseParseTime("", &t) && !netBrowseParseTime(NULL, &t));
+	}
+
+	// stale
+	{
+		const s64 now = 1796330259; // 2026-12-03T20:37:39Z
+		check("a week old at a week's limit is not stale", !netBrowseIsStale("2026-11-26T20:37:39Z", now, 168));
+		check("a second past it is", netBrowseIsStale("2026-11-26T20:37:38Z", now, 168));
+		check("an hour old is not", !netBrowseIsStale("2026-12-03T19:37:39Z", now, 168));
+		check("no time is never stale", !netBrowseIsStale("", now, 168) && !netBrowseIsStale(NULL, now, 168));
+		check("an unreadable time is never stale", !netBrowseIsStale("last tuesday", now, 1));
+		check("0 hours turns staleness off", !netBrowseIsStale("2001-01-01T00:00:00Z", now, 0));
+	}
+
+	// the filter
+	{
+		struct netbrowsefilter def, f;
+		struct netbrowserow up, silent, asking, stale, cs, full, sign, theirs, packed;
+		memset(&def, 0, sizeof(def));
+
+		memset(&up, 0, sizeof(up));
+		up.state = NETBROWSE_UP;
+		up.hasinfo = 1;
+		up.modsmatch = 1;
+		up.info = team(); // seats b taken, c open, c buddy, a open; needs sign-in
+		silent = up; silent.state = NETBROWSE_SILENT; silent.hasinfo = 0;
+		asking = up; asking.state = NETBROWSE_ASKING; asking.hasinfo = 0;
+		stale = up; stale.stale = 1;
+		cs = up; cs.info.mode = NETBROWSE_MODE_COMBAT; cs.players = 2; cs.maxplayers = 4;
+		full = cs; full.players = 4;
+		sign = up;
+		up.info.flags &= ~NETBROWSE_F_SIGNIN;
+		theirs = up; theirs.modsmatch = 0;
+		packed = up;
+		for (int i = 0; i < packed.info.numseats; i++) {
+			packed.info.seattaken[i] = NETBROWSE_SEAT_TAKEN;
+		}
+
+		check("by default an answering row shows", netBrowseRowShown(&up, &def));
+		check("by default a row still being asked shows", netBrowseRowShown(&asking, &def));
+		check("by default a silent row is hidden", !netBrowseRowShown(&silent, &def));
+		check("by default a stale row is hidden", !netBrowseRowShown(&stale, &def));
+		f = def; f.showsilent = 1;
+		check("showsilent brings it back", netBrowseRowShown(&silent, &f));
+		f = def; f.showstale = 1;
+		check("showstale brings it back", netBrowseRowShown(&stale, &f));
+		f = def; f.showsilent = 1;
+		check("showing silent rows does not show stale ones", !netBrowseRowShown(&stale, &f));
+
+		f = def; f.mode = NETBROWSE_MODE_TEAM;
+		check("mode team keeps a team row", netBrowseRowShown(&up, &f));
+		check("and drops a combat one", !netBrowseRowShown(&cs, &f));
+		check("and a row that has not said its mode", !netBrowseRowShown(&asking, &f));
+		f = def; f.mode = NETBROWSE_MODE_COMBAT;
+		check("mode combat keeps a combat row", netBrowseRowShown(&cs, &f) && !netBrowseRowShown(&up, &f));
+
+		f = def; f.mymods = 1;
+		check("my mods keeps a matching set", netBrowseRowShown(&up, &f));
+		check("and drops another", !netBrowseRowShown(&theirs, &f));
+
+		f = def; f.openseats = 1;
+		check("a free seat: a team row with an open seat shows", netBrowseRowShown(&up, &f));
+		check("a buddy's seat is not free", !netBrowseRowShown(&packed, &f));
+		check("a combat row under its cap shows, one at it does not", netBrowseRowShown(&cs, &f) && !netBrowseRowShown(&full, &f));
+		check("a row with no answer has no known seat", !netBrowseRowShown(&asking, &f));
+
+		f = def; f.nosignin = 1;
+		check("no sign-in drops a row that needs it", !netBrowseRowShown(&sign, &f));
+		check("and keeps one that does not", netBrowseRowShown(&up, &f));
+	}
+
 	printf("%d failed\n", s_fail);
 	return s_fail ? 1 : 0;
 }

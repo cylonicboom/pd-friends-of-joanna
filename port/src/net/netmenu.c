@@ -2016,6 +2016,7 @@ static u32 g_NetBrowserMarquee = 0; // frame counter; scrolls the focused row's 
 static struct menudialogdef g_NetBrowserDialog;
 static struct menudialogdef g_NetBrowserActionDialog;
 static struct menudialogdef g_NetBrowserDetailsDialog;
+static struct menudialogdef g_NetBrowserFiltersDialog;
 static struct menudialogdef g_NetJoinPasswordDialog;
 static MenuItemHandlerResult menuhandlerBrowserConnect(s32 operation, struct menuitem *item, union handlerdata *data);
 static void netBrowserBeginConnect(void);
@@ -2044,6 +2045,24 @@ static const char *netBrowserMapName(u8 stagenum)
 	return "?";
 }
 
+// fojo: the list shows the rows g_NetBrowseFilter lets through
+// (net/netbrowse.h); g_NetBrowserSelected stays a real row index. With no
+// list file open (kai's master list, which is off) every row shows.
+static s32 netBrowserListCount(void)
+{
+	return netBrowseCount() ? netBrowseShownCount() : g_NetServerCount;
+}
+
+static s32 netBrowserListRow(s32 k)
+{
+	return netBrowseCount() ? netBrowseShownRow(k) : (k >= 0 && k < g_NetServerCount ? k : -1);
+}
+
+static s32 netBrowserListPos(s32 row)
+{
+	return netBrowseCount() ? netBrowseShownPos(row) : row;
+}
+
 static const char *menutextBrowserHeader(struct menuitem *item)
 {
 	static char tmp[96];
@@ -2054,8 +2073,14 @@ static const char *menutextBrowserHeader(struct menuitem *item)
 	if (g_NetServerCount == 0) {
 		return "No servers listed (servers.json)\n";
 	}
-	snprintf(tmp, sizeof(tmp), "%d server%s listed:\n",
-			g_NetServerCount, g_NetServerCount == 1 ? "" : "s");
+	const s32 shown = netBrowserListCount();
+	if (shown < g_NetServerCount) {
+		snprintf(tmp, sizeof(tmp), "%d of %d servers shown (%d hidden by Filters):\n",
+				shown, g_NetServerCount, g_NetServerCount - shown);
+	} else {
+		snprintf(tmp, sizeof(tmp), "%d server%s listed:\n",
+				g_NetServerCount, g_NetServerCount == 1 ? "" : "s");
+	}
 	return tmp;
 }
 
@@ -2137,7 +2162,7 @@ static Gfx *netBrowserRenderRow(union handlerdata *data)
 {
 	Gfx *gdl = data->type19.gdl;
 	struct menuitemrenderdata *rd = data->type19.renderdata2;
-	const s32 row = (s32)data->list.unk04;
+	const s32 row = netBrowserListRow((s32)data->list.unk04);
 	if (!rd || row < 0 || row >= g_NetServerCount) {
 		return gdl;
 	}
@@ -2164,8 +2189,9 @@ static Gfx *netBrowserRenderRow(union handlerdata *data)
 	if (netBrowseRow(row, &view)) {
 		netBrowseWhyNot(&view, why, sizeof(why));
 	}
-	// a row that cannot be joined, or is not answering, is drawn faint
-	if (why[0] || view.state != NETBROWSE_UP) {
+	// a row that cannot be joined, is not answering, or whose directory
+	// entry has gone stale (shown only when Filters says so) is drawn faint
+	if (why[0] || view.state != NETBROWSE_UP || view.stale) {
 		rowcol = (col & 0xffffff00) | 0x70;
 	}
 
@@ -2255,20 +2281,23 @@ static MenuItemHandlerResult menuhandlerBrowserList(s32 operation, struct menuit
 {
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
-		data->list.value = g_NetServerCount;
+		data->list.value = netBrowserListCount();
 		break;
 	case MENUOP_GETOPTIONHEIGHT:
 		data->list.value = 9;
 		break;
-	case MENUOP_GETSELECTEDINDEX:
-		data->list.value = (g_NetBrowserSelected >= 0 && g_NetBrowserSelected < g_NetServerCount)
-				? g_NetBrowserSelected : 0;
+	case MENUOP_GETSELECTEDINDEX: {
+		// a selected row the filters now hide puts the focus on the first shown
+		const s32 pos = netBrowserListPos(g_NetBrowserSelected);
+		data->list.value = pos >= 0 ? pos : 0;
 		break;
+	}
 	case MENUOP_RENDER:
 		return (intptr_t)netBrowserRenderRow(data);
 	case MENUOP_SET:
 		// g_NetBrowserSelected is kept current by the focused row's render.
-		if (g_NetBrowserSelected >= 0 && g_NetBrowserSelected < g_NetServerCount) {
+		if (g_NetBrowserSelected >= 0 && g_NetBrowserSelected < g_NetServerCount
+				&& netBrowserListPos(g_NetBrowserSelected) >= 0) {
 			menuPushDialog(&g_NetBrowserActionDialog);
 		}
 		break;
@@ -2327,6 +2356,14 @@ static struct menuitem g_NetBrowserMenuItems[] = {
 	{
 		MENUITEMTYPE_SELECTABLE,
 		0,
+		MENUITEMFLAG_SELECTABLE_OPENSDIALOG | MENUITEMFLAG_LITERAL_TEXT,
+		(uintptr_t)"Filters\n",
+		0,
+		(void *)&g_NetBrowserFiltersDialog,
+	},
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
 		MENUITEMFLAG_LITERAL_TEXT,
 		(uintptr_t)"Refresh\n",
 		0,
@@ -2349,6 +2386,115 @@ static struct menudialogdef g_NetBrowserDialog = {
 	g_NetBrowserMenuItems,
 	netBrowserDialogHandler,
 	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+/* browser: Filters (fojo, net/netbrowse.h). One g_NetBrowseFilter for this
+ * menu and the fojOS tab, kept in pd.ini. */
+
+#define NETBROWSER_FILTER_SILENT   1
+#define NETBROWSER_FILTER_STALE    2
+#define NETBROWSER_FILTER_MYMODS   3
+#define NETBROWSER_FILTER_OPEN     4
+#define NETBROWSER_FILTER_NOSIGNIN 5
+
+static s32 *netBrowserFilterField(uintptr_t which)
+{
+	switch (which) {
+	case NETBROWSER_FILTER_SILENT:   return &g_NetBrowseFilter.showsilent;
+	case NETBROWSER_FILTER_STALE:    return &g_NetBrowseFilter.showstale;
+	case NETBROWSER_FILTER_MYMODS:   return &g_NetBrowseFilter.mymods;
+	case NETBROWSER_FILTER_OPEN:     return &g_NetBrowseFilter.openseats;
+	case NETBROWSER_FILTER_NOSIGNIN: return &g_NetBrowseFilter.nosignin;
+	}
+	return NULL;
+}
+
+static MenuItemHandlerResult menuhandlerBrowserFilterCheck(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	s32 *field = netBrowserFilterField(item->param3);
+
+	if (!field) {
+		return 0;
+	}
+	switch (operation) {
+	case MENUOP_GET:
+		return *field != 0;
+	case MENUOP_SET:
+		*field = data->checkbox.value ? 1 : 0;
+		netBrowseFilterChanged();
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerBrowserFilterMode(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "Any", "Team Missions", "Combat Simulator" };
+	static const u8 modes[] = { 0, NETBROWSE_MODE_TEAM, NETBROWSE_MODE_COMBAT };
+
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = sizeof(opts) / sizeof(opts[0]);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value];
+	case MENUOP_SET:
+		if (data->checkbox.value < sizeof(modes)) {
+			g_NetBrowseFilter.mode = modes[data->checkbox.value];
+			netBrowseFilterChanged();
+		}
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = 0;
+		for (u32 i = 0; i < sizeof(modes); i++) {
+			if (modes[i] == g_NetBrowseFilter.mode) {
+				data->dropdown.value = i;
+			}
+		}
+		break;
+	}
+	return 0;
+}
+
+static const char *menutextBrowserFiltersNote(struct menuitem *item)
+{
+	static char tmp[96];
+	if (g_NetBrowseStaleHours > 0) {
+		snprintf(tmp, sizeof(tmp), "Stale: its directory entry is older than %d hours\n", g_NetBrowseStaleHours);
+	} else {
+		snprintf(tmp, sizeof(tmp), "Stale: off (Net.Browse.StaleHours is 0)\n");
+	}
+	return tmp;
+}
+
+static struct menuitem g_NetBrowserFiltersMenuItems[] = {
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Show servers not answering", NETBROWSER_FILTER_SILENT,   menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Show stale servers",         NETBROWSER_FILTER_STALE,    menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mode", 0, menuhandlerBrowserFilterMode },
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Only my mods",               NETBROWSER_FILTER_MYMODS,   menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Only with a free seat",      NETBROWSER_FILTER_OPEN,     menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Hide ones needing sign-in",  NETBROWSER_FILTER_NOSIGNIN, menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextBrowserFiltersNote, 0, NULL },
+	{
+		MENUITEMTYPE_SELECTABLE,
+		0,
+		MENUITEMFLAG_SELECTABLE_CLOSESDIALOG,
+		L_OPTIONS_213, // "Back"
+		0,
+		NULL,
+	},
+	{ MENUITEMTYPE_END },
+};
+
+static struct menudialogdef g_NetBrowserFiltersDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Filters",
+	g_NetBrowserFiltersMenuItems,
+	NULL,
+	MENUDIALOGFLAG_LITERAL_TEXT,
 	NULL,
 };
 
