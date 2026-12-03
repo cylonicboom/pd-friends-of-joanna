@@ -1854,10 +1854,14 @@ u32 netmsgSvcStageStartRead(struct netbuf *src, struct netclient *srccl)
 				return 3;
 			}
 		} else {
-			// skip our own settings except for the team and player number
+			// skip our own settings except for the team and player number.
+			// fojo: body and head are slots since proto 95 (a byte and a
+			// name each); this skip still stepped over two bytes, so every
+			// Combat Simulator start was misread from here on and dropped
+			// as malformed - a joiner sat in the hub while the match ran.
 			netbufReadU16(src);
-			netbufReadU8(src);
-			netbufReadU8(src);
+			(void)netbufReadBodySlot(src);
+			(void)netbufReadHeadSlot(src);
 			netbufReadF32(src);
 			netbufReadF32(src);
 			netbufReadStr(src);
