@@ -1,7 +1,11 @@
 #!/bin/bash
 # flaggrid: the flag run over a set of retail stages, one after another.
 #
-#   tools/nettest/flaggrid [--stages 0-20] [--diffs "0"] [--secs 110] --build DIR --basedir DIR
+#   tools/nettest/flaggrid [--stages 0-19] [--diffs "0"] [--secs 110] --build DIR --basedir DIR
+#
+# stages are solo stage indices. 0-19 is every co-op stage: The Duel (20) is
+# not one and is left out. Perfect Dark difficulty asks the same objectives as
+# Perfect Agent (objectives.json), so --diffs "0 1 2" is the whole grid.
 #
 # every cell is one `nettest run flagrun --stage N --diff D`; when they are
 # done, grid.json and grid.txt in the runs folder say, per cell, which checks
@@ -10,7 +14,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 RUNS=${NETTEST_RUNS:-$HERE/runs}
-STAGES="0-20"; DIFFS="0"; SECS=110; AGAIN=0; PASS=()
+STAGES="0-19"; DIFFS="0"; SECS=110; AGAIN=0; PASS=()
 while [ $# -gt 0 ]; do
   case "$1" in
   --stages) STAGES=$2; shift 2 ;;
