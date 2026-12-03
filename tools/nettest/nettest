@@ -68,7 +68,7 @@ WATCHDOG=25
 # another session on the same box may hold :90 and the port (the X socket is
 # abstract, so it clashes across pid namespaces even with no lock file)
 D0=${NETTEST_DISPLAY:-90}
-[ -n "$NETTEST_PORT" ] && PORT=$NETTEST_PORT
+[ -n "${NETTEST_PORT:-}" ] && PORT=$NETTEST_PORT
 
 # ---- binary + basedir --------------------------------------------------------
 if [ -z "$BUILD" ]; then
@@ -79,6 +79,11 @@ fi
 BIN=$(ls "$BUILD"/pd.* 2>/dev/null | grep -v '\.dSYM\|\.debug' | head -1)
 [ -x "${BIN:-/nonexistent}" ] || { echo "no pd binary under ${BUILD:-?} (--build DIR)"; exit 2; }
 [ -n "$BASEDIR" ] || { echo "need --basedir DIR (or NETTEST_BASEDIR): the data dir with the rom + mods"; exit 2; }
+
+# a --dedicated host is blind: no window, no GL, so it gets no display at all
+# and nothing is grabbed from it (the verdict SKIPs its frame check)
+HOST_BLIND=0
+case " $EXTRA_HOST_ARGS " in *" --dedicated "*) HOST_BLIND=1 ;; esac
 
 if [ "$XVFB" = auto ]; then
   if [ "$(uname)" = Linux ] && command -v Xvfb >/dev/null; then XVFB=yes; else XVFB=no; fi
@@ -118,7 +123,7 @@ PY
 cat > "$RUN/run.json" <<JSON
 {"scenario":"$SCENARIO","started":$(date +%s),"secs":$RUN_SECS,"sha":"$SHA","clients":$CLIENTS,
  "stageindex":$TEAM_STAGE,"stagenum":"$STAGENUM","roles":$ROLES_JSON,"difficulty":$TEAM_DIFF,
- "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","expect_loop":$EXPECT_LOOP,"expect_rejoin":$EXPECT_REJOIN}
+ "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"expect_rejoin":$EXPECT_REJOIN}
 JSON
 
 launch() { # name display secs driver args...
@@ -132,7 +137,9 @@ launch() { # name display secs driver args...
     cd "$d" || exit 1
     export LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE-1} SDL_AUDIODRIVER=${SDL_AUDIODRIVER-dummy} LP_NUM_THREADS=${LP_NUM_THREADS-1}
     local xpid=""
-    if [ "$XVFB" = yes ]; then
+    if [ "$name" = host ] && [ "$HOST_BLIND" = 1 ]; then
+      unset DISPLAY
+    elif [ "$XVFB" = yes ]; then
       # our own Xvfb, not xvfb-run: xvfb-run mints an auth cookie, which keeps
       # the frame grab (import) out. a bare Xvfb takes local clients as is.
       Xvfb ":$disp" -screen 0 320x240x24 -nolisten tcp > "$d/xvfb.txt" 2>&1 &
@@ -187,7 +194,7 @@ if [ "$XVFB" = yes ] && command -v import >/dev/null; then
         sleep 2
       done
     }
-    grab "$RUN/host" "$D0"
+    [ "$HOST_BLIND" = 1 ] || grab "$RUN/host" "$D0"
     for i in $(seq 1 "$CLIENTS"); do grab "$RUN/cl$i" $((D0 + i)); done
   ) &
   # and one early, while the intro should be playing on every machine
@@ -196,7 +203,7 @@ if [ "$XVFB" = yes ] && command -v import >/dev/null; then
     for i in $(seq 1 "$CLIENTS"); do
       import -display :$((D0 + i)) -window root "$RUN/cl$i/frame-intro.png" 2>> "$RUN/cl$i/import.txt"
     done
-    import -display ":$D0" -window root "$RUN/host/frame-intro.png" 2>> "$RUN/host/import.txt"
+    [ "$HOST_BLIND" = 1 ] || import -display ":$D0" -window root "$RUN/host/frame-intro.png" 2>> "$RUN/host/import.txt"
   ) &
 fi
 wait
