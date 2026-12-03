@@ -5082,6 +5082,191 @@ static bool playerWantsRespawn(void)
 	return joyGetButtons(optionsGetContpadNum1(g_Vars.currentplayerstats->mpindex), 0xb000) != 0;
 }
 
+/**
+ * A dead player's way back: whether this seat may respawn (anti, co-op with
+ * its lives rules and the buddy's health to borrow, combat simulator) and, if
+ * it asked, dostartnewlife. Runs once the death fade is done.
+ *
+ * Lifted out of playerRenderHud unchanged so the blind dedicated server,
+ * which never calls that, can run the same rules from mainTick.
+ */
+void playerTickRespawnRules(void)
+{
+	bool canrestart = false;
+
+	if (g_Vars.mplayerisrunning) {
+		if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
+			// Coop or anti
+			struct chrdata *chr = g_Vars.currentplayer->prop->chr;
+
+			if (chr) {
+				chr->chrflags |= CHRCFLAG_HIDDEN;
+			}
+
+			if (g_Vars.antiplayernum >= 0 && g_Vars.currentplayer == g_Vars.anti) {
+				// Anti
+				if (playerWantsRespawn() && !mpIsPaused()) {
+					g_Vars.currentplayer->dostartnewlife = true;
+				}
+			} else {
+				// Coop
+			if (g_Vars.coopplayernum >= 0) {
+					// Check if we can respawn based on lives mode and other player health
+					bool needBuddyAlive = !(g_MissionConfig.isteam && g_MissionConfig.lives != 0);
+				// For team missions with non-standard lives, allow respawn
+					if (g_MissionConfig.isteam && g_MissionConfig.lives != 0) {
+						// Unlimited lives (-1): always allow respawn
+						// Counted lives (1-100): only allow if lives remain
+						if (g_MissionConfig.lives == -1 || g_Vars.currentplayer->livesremaining > 0) {
+							g_Vars.currentplayer->coopcanrestart = true;
+							canrestart = playerWantsRespawn() && !mpIsPaused();
+							if (canrestart) {
+								g_Vars.currentplayer->dostartnewlife = true;
+							}
+						} else {
+							// Out of lives - check if all allies are also out
+							bool any_ally_has_lives = false;
+							for (int i = 0; i < PLAYERCOUNT(); i++) {
+								if (!g_Vars.players[i]) continue;
+								if (g_Vars.antiplayers[i]) continue;
+								if (g_Vars.players[i] == g_Vars.currentplayer) continue;
+								if (!g_Vars.players[i]->isdead || g_Vars.players[i]->livesremaining > 0) {
+									any_ally_has_lives = true;
+									break;
+								}
+							}
+							if (!any_ally_has_lives) {
+								mainEndStage();
+							}
+						}
+					}
+				else if (!needBuddyAlive || (!g_Vars.bond->isdead || !g_Vars.coop->isdead)) {
+					// Check for button press to respawn
+					canrestart = playerWantsRespawn() && !mpIsPaused();
+
+					f32 totalhealth;
+					u32 buddyplayernum = g_Vars.bondplayernum;
+					u32 prevplayernum = g_Vars.currentplayernum;
+					f32 stealhealth;
+					f32 shield;
+					// Get ready to respawn.
+					// The other player's health will be halved.
+					buddyplayernum = g_Vars.currentplayer == g_Vars.coop ? g_Vars.bondplayernum : g_Vars.coopplayernum;
+
+					setCurrentPlayerNum(buddyplayernum);
+					shield = chrGetShield(g_Vars.currentplayer->prop->chr) * 0.125f;
+					totalhealth = g_Vars.currentplayer->bondhealth + shield;
+
+#if VERSION >= VERSION_NTSC_FINAL
+					// NTSC final prevents coop from being able to respawn
+					// in Deep Sea after the mid cutscene. Without this condition,
+					// the player could respawn on the other side of the exit trigger.
+					// Additionally, the logic for coopcanrestart is different.
+					if (totalhealth > 0.125f
+							&& !(mainGetStageNum() == STAGE_DEEPSEA && chrHasStageFlag(NULL, 0x00000200))) {
+						if (canrestart) {
+							playerDisplayHealth();
+
+							stealhealth = totalhealth * 0.5f;
+
+							if (stealhealth < shield) {
+								chrSetShield(g_Vars.currentplayer->prop->chr, (shield - stealhealth) * 8.0f);
+							} else {
+								chrSetShield(g_Vars.currentplayer->prop->chr, 0);
+								g_Vars.currentplayer->bondhealth -= stealhealth - shield;
+							}
+
+							// Back to the player who died
+							setCurrentPlayerNum(prevplayernum);
+							g_Vars.currentplayer->dostartnewlife = true;
+							g_Vars.currentplayer->oldhealth = 0;
+							g_Vars.currentplayer->oldarmour = 0;
+							g_Vars.currentplayer->apparenthealth = 0;
+							g_Vars.currentplayer->apparentarmour = 0;
+							g_Vars.currentplayer->stealhealth = stealhealth;
+						} else {
+							setCurrentPlayerNum(prevplayernum);
+						}
+
+						g_Vars.currentplayer->coopcanrestart = true;
+					} else {
+						// Can't respawn
+						setCurrentPlayerNum(prevplayernum);
+					}
+#else
+					if (totalhealth > 0.125f && canrestart) {
+						playerDisplayHealth();
+
+						stealhealth = totalhealth * 0.5f;
+
+						if (stealhealth < shield) {
+							chrSetShield(g_Vars.currentplayer->prop->chr, (shield - stealhealth) * 8.0f);
+						} else {
+							chrSetShield(g_Vars.currentplayer->prop->chr, 0);
+							g_Vars.currentplayer->bondhealth -= stealhealth - shield;
+						}
+
+						// Back to the player who died
+						setCurrentPlayerNum(prevplayernum);
+						g_Vars.currentplayer->dostartnewlife = true;
+						g_Vars.currentplayer->oldhealth = 0;
+						g_Vars.currentplayer->oldarmour = 0;
+						g_Vars.currentplayer->apparenthealth = 0;
+						g_Vars.currentplayer->apparentarmour = 0;
+						g_Vars.currentplayer->stealhealth = stealhealth;
+					} else {
+						setCurrentPlayerNum(prevplayernum);
+					}
+
+					if ((g_MissionConfig.isteam && g_MissionConfig.lives != 0) || totalhealth > 0.125f) {
+						g_Vars.currentplayer->coopcanrestart = true;
+					}
+#endif
+				}
+				}
+			}
+		} else {
+			u32 playernum = g_Vars.currentplayernum;
+			s32 playercount = PLAYERCOUNT();
+			struct chrdata *chr = g_Vars.currentplayer->prop->chr;
+			s32 numdeaths = 0;
+			s32 i;
+
+			if (chr) {
+				chr->chrflags |= CHRCFLAG_HIDDEN;
+			}
+
+			for (i = 0; i < playercount; i++) {
+				numdeaths += g_Vars.playerstats[i].kills[playernum];
+			}
+
+			if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
+				if (g_Vars.currentplayer->deadtimer < 0) {
+					g_Vars.currentplayer->deadtimer = TICKS(600);
+				}
+
+				if (g_Vars.currentplayer->deadtimer >= 0) {
+					g_Vars.currentplayer->deadtimer -= g_Vars.lvupdate60;
+
+					if (g_Vars.currentplayer->deadtimer < 0) {
+						canrestart = true;
+					}
+				}
+			}
+
+			if (playerWantsRespawn()
+					&& !mpIsPaused()
+					&& g_NumReasonsToEndMpMatch == 0) {
+				canrestart = true;
+			}
+
+			if (canrestart) {
+				g_Vars.currentplayer->dostartnewlife = true;
+			}
+		}
+	}
+}
+
 Gfx *playerRenderHud(Gfx *gdl)
 {
 	if (g_Vars.currentplayer->cameramode == CAMERAMODE_THIRDPERSON) {
@@ -5243,179 +5428,7 @@ Gfx *playerRenderHud(Gfx *gdl)
 			}
 
 			if (playerIsFadeComplete()) {
-				bool canrestart = false;
-
-				if (g_Vars.mplayerisrunning) {
-					if (g_Vars.coopplayernum >= 0 || g_Vars.antiplayernum >= 0) {
-						// Coop or anti
-						struct chrdata *chr = g_Vars.currentplayer->prop->chr;
-
-						if (chr) {
-							chr->chrflags |= CHRCFLAG_HIDDEN;
-						}
-
-						if (g_Vars.antiplayernum >= 0 && g_Vars.currentplayer == g_Vars.anti) {
-							// Anti
-							if (playerWantsRespawn() && !mpIsPaused()) {
-								g_Vars.currentplayer->dostartnewlife = true;
-							}
-						} else {
-							// Coop
-						if (g_Vars.coopplayernum >= 0) {
-								// Check if we can respawn based on lives mode and other player health
-								bool needBuddyAlive = !(g_MissionConfig.isteam && g_MissionConfig.lives != 0);
-							// For team missions with non-standard lives, allow respawn
-								if (g_MissionConfig.isteam && g_MissionConfig.lives != 0) {
-									// Unlimited lives (-1): always allow respawn
-									// Counted lives (1-100): only allow if lives remain
-									if (g_MissionConfig.lives == -1 || g_Vars.currentplayer->livesremaining > 0) {
-										g_Vars.currentplayer->coopcanrestart = true;
-										canrestart = playerWantsRespawn() && !mpIsPaused();
-										if (canrestart) {
-											g_Vars.currentplayer->dostartnewlife = true;
-										}
-									} else {
-										// Out of lives - check if all allies are also out
-										bool any_ally_has_lives = false;
-										for (int i = 0; i < PLAYERCOUNT(); i++) {
-											if (!g_Vars.players[i]) continue;
-											if (g_Vars.antiplayers[i]) continue;
-											if (g_Vars.players[i] == g_Vars.currentplayer) continue;
-											if (!g_Vars.players[i]->isdead || g_Vars.players[i]->livesremaining > 0) {
-												any_ally_has_lives = true;
-												break;
-											}
-										}
-										if (!any_ally_has_lives) {
-											mainEndStage();
-										}
-									}
-								}
-							else if (!needBuddyAlive || (!g_Vars.bond->isdead || !g_Vars.coop->isdead)) {
-								// Check for button press to respawn
-								canrestart = playerWantsRespawn() && !mpIsPaused();
-
-								f32 totalhealth;
-								u32 buddyplayernum = g_Vars.bondplayernum;
-								u32 prevplayernum = g_Vars.currentplayernum;
-								f32 stealhealth;
-								f32 shield;
-								// Get ready to respawn.
-								// The other player's health will be halved.
-								buddyplayernum = g_Vars.currentplayer == g_Vars.coop ? g_Vars.bondplayernum : g_Vars.coopplayernum;
-
-								setCurrentPlayerNum(buddyplayernum);
-								shield = chrGetShield(g_Vars.currentplayer->prop->chr) * 0.125f;
-								totalhealth = g_Vars.currentplayer->bondhealth + shield;
-
-#if VERSION >= VERSION_NTSC_FINAL
-								// NTSC final prevents coop from being able to respawn
-								// in Deep Sea after the mid cutscene. Without this condition,
-								// the player could respawn on the other side of the exit trigger.
-								// Additionally, the logic for coopcanrestart is different.
-								if (totalhealth > 0.125f
-										&& !(mainGetStageNum() == STAGE_DEEPSEA && chrHasStageFlag(NULL, 0x00000200))) {
-									if (canrestart) {
-										playerDisplayHealth();
-
-										stealhealth = totalhealth * 0.5f;
-
-										if (stealhealth < shield) {
-											chrSetShield(g_Vars.currentplayer->prop->chr, (shield - stealhealth) * 8.0f);
-										} else {
-											chrSetShield(g_Vars.currentplayer->prop->chr, 0);
-											g_Vars.currentplayer->bondhealth -= stealhealth - shield;
-										}
-
-										// Back to the player who died
-										setCurrentPlayerNum(prevplayernum);
-										g_Vars.currentplayer->dostartnewlife = true;
-										g_Vars.currentplayer->oldhealth = 0;
-										g_Vars.currentplayer->oldarmour = 0;
-										g_Vars.currentplayer->apparenthealth = 0;
-										g_Vars.currentplayer->apparentarmour = 0;
-										g_Vars.currentplayer->stealhealth = stealhealth;
-									} else {
-										setCurrentPlayerNum(prevplayernum);
-									}
-
-									g_Vars.currentplayer->coopcanrestart = true;
-								} else {
-									// Can't respawn
-									setCurrentPlayerNum(prevplayernum);
-								}
-#else
-								if (totalhealth > 0.125f && canrestart) {
-									playerDisplayHealth();
-
-									stealhealth = totalhealth * 0.5f;
-
-									if (stealhealth < shield) {
-										chrSetShield(g_Vars.currentplayer->prop->chr, (shield - stealhealth) * 8.0f);
-									} else {
-										chrSetShield(g_Vars.currentplayer->prop->chr, 0);
-										g_Vars.currentplayer->bondhealth -= stealhealth - shield;
-									}
-
-									// Back to the player who died
-									setCurrentPlayerNum(prevplayernum);
-									g_Vars.currentplayer->dostartnewlife = true;
-									g_Vars.currentplayer->oldhealth = 0;
-									g_Vars.currentplayer->oldarmour = 0;
-									g_Vars.currentplayer->apparenthealth = 0;
-									g_Vars.currentplayer->apparentarmour = 0;
-									g_Vars.currentplayer->stealhealth = stealhealth;
-								} else {
-									setCurrentPlayerNum(prevplayernum);
-								}
-
-								if ((g_MissionConfig.isteam && g_MissionConfig.lives != 0) || totalhealth > 0.125f) {
-									g_Vars.currentplayer->coopcanrestart = true;
-								}
-#endif
-							}
-							}
-						}
-					} else {
-						u32 playernum = g_Vars.currentplayernum;
-						s32 playercount = PLAYERCOUNT();
-						struct chrdata *chr = g_Vars.currentplayer->prop->chr;
-						s32 numdeaths = 0;
-						s32 i;
-
-						if (chr) {
-							chr->chrflags |= CHRCFLAG_HIDDEN;
-						}
-
-						for (i = 0; i < playercount; i++) {
-							numdeaths += g_Vars.playerstats[i].kills[playernum];
-						}
-
-						if (g_BossFile.locktype == MPLOCKTYPE_CHALLENGE) {
-							if (g_Vars.currentplayer->deadtimer < 0) {
-								g_Vars.currentplayer->deadtimer = TICKS(600);
-							}
-
-							if (g_Vars.currentplayer->deadtimer >= 0) {
-								g_Vars.currentplayer->deadtimer -= g_Vars.lvupdate60;
-
-								if (g_Vars.currentplayer->deadtimer < 0) {
-									canrestart = true;
-								}
-							}
-						}
-
-						if (playerWantsRespawn()
-								&& !mpIsPaused()
-								&& g_NumReasonsToEndMpMatch == 0) {
-							canrestart = true;
-						}
-
-						if (canrestart) {
-							g_Vars.currentplayer->dostartnewlife = true;
-						}
-					}
-				}
+				playerTickRespawnRules();
 			}
 		}
 	}
