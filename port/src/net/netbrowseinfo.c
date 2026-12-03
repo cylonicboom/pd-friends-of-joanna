@@ -13,6 +13,7 @@ typedef uint8_t u8;
 typedef uint16_t u16;
 typedef uint32_t u32;
 typedef int32_t s32;
+typedef int64_t s64;
 #else
 #include "platform.h"
 #include "types.h"
@@ -176,4 +177,121 @@ u32 netBrowseModsDigestAdd(u32 digest, const char *name, const char *version)
 		h = (h ^ (u8)*p) * 16777619u;
 	}
 	return digest + h;
+}
+
+// ---------------------------------------------------------------- which rows show
+
+static s32 timeDigits(const char **p, s32 n, s32 *out)
+{
+	s32 v = 0;
+	for (s32 i = 0; i < n; i++) {
+		const char c = (*p)[i];
+		if (c < '0' || c > '9') {
+			return 0;
+		}
+		v = v * 10 + (c - '0');
+	}
+	*p += n;
+	*out = v;
+	return 1;
+}
+
+// days since 1970-01-01 of a civil date (Howard Hinnant's days_from_civil)
+static s64 timeDays(s32 y, s32 m, s32 d)
+{
+	y -= m <= 2;
+	const s64 era = (y >= 0 ? y : y - 399) / 400;
+	const s64 yoe = y - era * 400;
+	const s64 doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+	const s64 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+	return era * 146097 + doe - 719468;
+}
+
+s32 netBrowseParseTime(const char *iso, s64 *out)
+{
+	const char *p = iso;
+	s32 y, mo, d, h, mi, sec, oh = 0, om = 0, sign = 0;
+
+	if (!p || !timeDigits(&p, 4, &y) || *p++ != '-' || !timeDigits(&p, 2, &mo) || *p++ != '-'
+			|| !timeDigits(&p, 2, &d) || (*p != 'T' && *p != 't' && *p != ' ')) {
+		return 0;
+	}
+	p++;
+	if (!timeDigits(&p, 2, &h) || *p++ != ':' || !timeDigits(&p, 2, &mi) || *p++ != ':' || !timeDigits(&p, 2, &sec)) {
+		return 0;
+	}
+	if (*p == '.') { // fractions of a second: read past them
+		p++;
+		if (*p < '0' || *p > '9') {
+			return 0;
+		}
+		while (*p >= '0' && *p <= '9') {
+			p++;
+		}
+	}
+	if (*p == 'Z' || *p == 'z') {
+		p++;
+	} else if (*p == '+' || *p == '-') {
+		sign = *p++ == '-' ? -1 : 1;
+		if (!timeDigits(&p, 2, &oh) || *p++ != ':' || !timeDigits(&p, 2, &om) || oh > 23 || om > 59) {
+			return 0;
+		}
+	} else {
+		return 0; // no zone: not a time anyone can compare
+	}
+	if (*p || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 60) {
+		return 0;
+	}
+	*out = timeDays(y, mo, d) * 86400 + h * 3600 + mi * 60 + sec - sign * (oh * 3600 + om * 60);
+	return 1;
+}
+
+s32 netBrowseIsStale(const char *updated, s64 now, s32 hours)
+{
+	s64 t;
+
+	if (hours <= 0 || !updated || !updated[0] || !netBrowseParseTime(updated, &t)) {
+		return 0;
+	}
+	return now - t > (s64)hours * 3600;
+}
+
+s32 netBrowseRowShown(const struct netbrowserow *row, const struct netbrowsefilter *f)
+{
+	const s32 up = row->state == NETBROWSE_UP;
+
+	if (row->state == NETBROWSE_SILENT && !f->showsilent) {
+		return 0;
+	}
+	if (row->stale && !f->showstale) {
+		return 0;
+	}
+	// the rest asks what the server said: a row that has not said it is not
+	// shown under a filter that needs it, and turns up once it has
+	if (f->mode && !(up && row->hasinfo && row->info.mode == f->mode)) {
+		return 0;
+	}
+	if (f->mymods && !(up && row->hasinfo && row->modsmatch)) {
+		return 0;
+	}
+	if (f->nosignin && up && row->hasinfo && (row->info.flags & NETBROWSE_F_SIGNIN)) {
+		return 0;
+	}
+	if (f->openseats) {
+		s32 room = 0;
+		if (!up) {
+			return 0;
+		}
+		if (row->hasinfo && row->info.mode == NETBROWSE_MODE_TEAM) {
+			for (s32 i = 0; i < row->info.numseats; i++) {
+				room |= row->info.seattaken[i] == NETBROWSE_SEAT_OPEN;
+			}
+		} else {
+			room = !row->maxplayers || row->players < row->maxplayers;
+		}
+		if (!room) {
+			return 0;
+		}
+	}
+	return 1;
 }

@@ -464,6 +464,53 @@ static void imguiNetplayDrawServers(void)
 		ImGui::SetTooltip("Sent to the server you join. Leave empty for an open one.");
 	}
 
+	// the filters both faces share (net/netbrowse.h, g_NetBrowseFilter)
+	{
+		struct netbrowsefilter *f = &g_NetBrowseFilter;
+		const auto check = [](const char *label, s32 *field, const char *tip) {
+			bool v = *field != 0;
+			if (ImGui::Checkbox(label, &v)) {
+				*field = v ? 1 : 0;
+				netBrowseFilterChanged();
+			}
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("%s", tip);
+			}
+		};
+		static const char *const modes[] = { "Any mode", "Team Missions", "Combat Simulator" };
+		static const s32 modeval[] = { 0, NETBROWSE_MODE_TEAM, NETBROWSE_MODE_COMBAT };
+		int modeidx = 0;
+		for (int k = 0; k < 3; k++) {
+			if (modeval[k] == f->mode) {
+				modeidx = k;
+			}
+		}
+		check("Not answering", &f->showsilent, "Show servers that stopped answering.");
+		ImGui::SameLine();
+		char staletip[128];
+		if (g_NetBrowseStaleHours > 0) {
+			snprintf(staletip, sizeof(staletip), "Show servers whose directory entry is older than %d hours (Net.Browse.StaleHours).", (int)g_NetBrowseStaleHours);
+		} else {
+			snprintf(staletip, sizeof(staletip), "Stale is off: Net.Browse.StaleHours is 0.");
+		}
+		check("Stale", &f->showstale, staletip);
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(150.0f);
+		if (ImGui::Combo("##mode", &modeidx, modes, 3)) {
+			f->mode = modeval[modeidx];
+			netBrowseFilterChanged();
+		}
+		check("My mods", &f->mymods, "Only servers running this install's mods.");
+		ImGui::SameLine();
+		check("Free seat", &f->openseats, "Only servers with room for one more.");
+		ImGui::SameLine();
+		check("No sign-in", &f->nosignin, "Hide servers that need sign-in.");
+	}
+	const s32 shown = netBrowseShownCount();
+	if (shown < count) {
+		ImGui::TextDisabled("%d of %d shown; %d hidden by the filters above.", (int)shown, (int)count, (int)(count - shown));
+	}
+
 	if (ImGui::BeginTable("##netservers", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
 		ImGui::TableSetupColumn("Server", ImGuiTableColumnFlags_WidthStretch, 2.0f);
 		ImGui::TableSetupColumn("Playing", ImGuiTableColumnFlags_WidthStretch, 3.0f);
@@ -475,7 +522,7 @@ static void imguiNetplayDrawServers(void)
 		for (s32 i = 0; i < count; i++) {
 			struct netbrowserow row;
 			char why[96], stage[96];
-			if (!netBrowseRow(i, &row)) {
+			if (!netBrowseRow(i, &row) || !netBrowseRowShown(&row, &g_NetBrowseFilter)) {
 				continue;
 			}
 			netBrowseWhyNot(&row, why, sizeof(why));
@@ -491,10 +538,18 @@ static void imguiNetplayDrawServers(void)
 			};
 			ImGui::BeginDisabled(why[0] != '\0');
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(row.name[0] ? row.name : "(no name)");
+			if (row.stale) {
+				ImGui::TextDisabled("%s (stale)", row.name[0] ? row.name : "(no name)");
+			} else {
+				ImGui::TextUnformatted(row.name[0] ? row.name : "(no name)");
+			}
 			whynot();
 			if (ImGui::IsItemHovered() && !why[0]) {
-				ImGui::SetTooltip("%s", row.addr);
+				if (row.updated[0]) {
+					ImGui::SetTooltip("%s\nlisted %s", row.addr, row.updated);
+				} else {
+					ImGui::SetTooltip("%s", row.addr);
+				}
 			}
 
 			ImGui::TableNextColumn();

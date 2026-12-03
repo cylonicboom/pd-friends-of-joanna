@@ -97,7 +97,37 @@ struct netbrowserow {
 	u8 hasinfo;          // the answer carried a block: info is filled
 	struct netbrowseinfo info;
 	u8 modsmatch;        // hasinfo && its mod set is this install's
+	char updated[32];    // the list file's updated_at: when the directory entry was last written
+	u8 stale;            // updated is older than Net.Browse.StaleHours
 };
+
+// ---- which rows a browser shows (Catherine, 2026-12-03: liveness is row
+// states plus filters, not one source picked over another). A server that
+// is not answering, or whose directory entry has not been rewritten in a
+// while, is hidden by default and one switch away.
+
+#define NETBROWSE_STALE_HOURS 168 // a week, the default for Net.Browse.StaleHours
+
+// kept in pd.ini as Net.Browse.ShowSilent, ShowStale, Mode, MyMods,
+// FreeSeat and NoSignin (Catherine, 2026-12-03: filters persist)
+struct netbrowsefilter {
+	s32 showsilent; // show rows that stopped answering (off: hidden)
+	s32 showstale;  // show rows whose entry is older than Net.Browse.StaleHours (off: hidden)
+	s32 mode;       // 0 any, else NETBROWSE_MODE_TEAM or NETBROWSE_MODE_COMBAT
+	s32 mymods;     // only servers running this install's mod set
+	s32 openseats;  // only servers with room for one more
+	s32 nosignin;   // hide servers that need sign-in
+};
+
+// seconds since 1970 from an ISO 8601 time ("2026-12-03T20:37:39.273Z", or
+// with a +hh:mm / -hh:mm offset). 1 when it read one, else 0
+s32 netBrowseParseTime(const char *iso, s64 *out);
+// 1 when updated reads and is more than hours old at now. An absent or
+// unreadable time is never stale (the directory said nothing), and hours 0
+// turns staleness off
+s32 netBrowseIsStale(const char *updated, s64 now, s32 hours);
+// 1 when the filter lets the row through
+s32 netBrowseRowShown(const struct netbrowserow *row, const struct netbrowsefilter *f);
 
 #if !defined(NETBROWSE_TEST) && !defined(NETSERVERS_TEST)
 // open the browser on the list file (no master server), or keep it open:
@@ -124,6 +154,17 @@ void netBrowseDescribe(struct netbrowseinfo *out);
 u32 netBrowseModsDigest(u8 *outcount);
 // the `servers` console verb
 void netConServers(const char *arg);
+
+// the filter both faces share, kept in pd.ini, and the stale threshold,
+// Net.Browse.StaleHours
+extern struct netbrowsefilter g_NetBrowseFilter;
+extern s32 g_NetBrowseStaleHours;
+// a face changed g_NetBrowseFilter: queue pd.ini to be written
+void netBrowseFilterChanged(void);
+// the rows g_NetBrowseFilter lets through, in list order
+s32 netBrowseShownCount(void);
+s32 netBrowseShownRow(s32 k);   // the row index of the k-th shown row, -1 past the end
+s32 netBrowseShownPos(s32 row); // where a row sits among the shown, -1 when it is hidden
 
 // netmenu.c: `servers menu`. NULL when the Online menu went up, else why not.
 const char *netMenuOpenOnline(void);

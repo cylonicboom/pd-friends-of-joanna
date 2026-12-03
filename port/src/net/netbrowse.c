@@ -16,6 +16,8 @@
 #ifndef _WIN32
 #include <strings.h>
 #endif
+#include "platform.h"
+#include "config.h"
 #include "types.h"
 #include "constants.h"
 #include "data.h"
@@ -29,8 +31,73 @@
 #include "net/netmods.h"
 #include "net/netservers.h"
 #include "net/netbrowse.h"
+#include "savequeue.h"
 
 extern s32 g_MainChangeToStageNum; // pdmain.c
+
+// what the browser hides (net/netbrowse.h). Both faces read and set this
+// one, so the native menu and the fojOS tab agree; it is kept in pd.ini.
+struct netbrowsefilter g_NetBrowseFilter;
+s32 g_NetBrowseStaleHours = NETBROWSE_STALE_HOURS;
+
+PD_CONSTRUCTOR static void netBrowseConfigInit(void)
+{
+	configRegisterInt("Net.Browse.StaleHours", &g_NetBrowseStaleHours, 0, 24 * 365);
+	configRegisterInt("Net.Browse.ShowSilent", &g_NetBrowseFilter.showsilent, 0, 1);
+	configRegisterInt("Net.Browse.ShowStale", &g_NetBrowseFilter.showstale, 0, 1);
+	configRegisterInt("Net.Browse.Mode", &g_NetBrowseFilter.mode, 0, NETBROWSE_MODE_TEAM);
+	configRegisterInt("Net.Browse.MyMods", &g_NetBrowseFilter.mymods, 0, 1);
+	configRegisterInt("Net.Browse.FreeSeat", &g_NetBrowseFilter.openseats, 0, 1);
+	configRegisterInt("Net.Browse.NoSignin", &g_NetBrowseFilter.nosignin, 0, 1);
+}
+
+void netBrowseFilterChanged(void)
+{
+	saveQueueMarkConfig();
+}
+
+s32 netBrowseShownCount(void)
+{
+	struct netbrowserow row;
+	const s32 n = netBrowseCount();
+	s32 shown = 0;
+
+	for (s32 i = 0; i < n; i++) {
+		shown += netBrowseRow(i, &row) && netBrowseRowShown(&row, &g_NetBrowseFilter);
+	}
+	return shown;
+}
+
+s32 netBrowseShownRow(s32 k)
+{
+	struct netbrowserow row;
+	const s32 n = netBrowseCount();
+
+	for (s32 i = 0; i < n && k >= 0; i++) {
+		if (netBrowseRow(i, &row) && netBrowseRowShown(&row, &g_NetBrowseFilter) && k-- == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+s32 netBrowseShownPos(s32 want)
+{
+	struct netbrowserow row;
+	const s32 n = netBrowseCount();
+	s32 k = 0;
+
+	for (s32 i = 0; i < n; i++) {
+		if (!netBrowseRow(i, &row) || !netBrowseRowShown(&row, &g_NetBrowseFilter)) {
+			continue;
+		}
+		if (i == want) {
+			return k;
+		}
+		k++;
+	}
+	return -1;
+}
 
 // ---------------------------------------------------------------- the host
 
@@ -307,8 +374,14 @@ void netBrowseLine(const struct netbrowserow *row, s32 n, char *out, u32 outlen)
 			ADD(", password");
 		}
 	}
+	if (row->stale) {
+		ADD(", stale (listed %s)", row->updated);
+	}
 	if (why[0]) {
 		ADD(" [cannot join: %s]", why);
+	}
+	if (!netBrowseRowShown(row, &g_NetBrowseFilter)) {
+		ADD(" [hidden by Filters]");
 	}
 #undef ADD
 }

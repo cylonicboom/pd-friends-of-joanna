@@ -97,6 +97,7 @@ struct netserverentry {
 	// fojo (net/netbrowse.h): a row seeded from the list file, and what the
 	// server's reply said beyond kai's summary
 	char listcaptain[NET_BROWSER_NAME_LEN]; // the file's captain column
+	char updated[32];            // the file's updated_at, "" when it has none
 	u32 proto;                   // the reply's, else the file's, else 0
 	u8  answered;                // a reply has landed
 	u8  hasinfo;                 // ... and it carried the fojo block
