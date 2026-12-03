@@ -1323,6 +1323,8 @@ static void netHostOnlineJoiningTick(void)
 
 #endif // NETMENU_KAI_HOSTING
 
+extern struct menudialogdef g_NetTeamLobbyDialog; // the Team Missions lobby, below
+
 static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
 	if (operation == MENUOP_TICK) {
@@ -1345,7 +1347,10 @@ static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogde
 		// for good. The menus have done their job: close them; the lobby
 		// window is where the seats and the ready-up are.
 		if (g_NetTeamLobby.valid && g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
-			menuClose();
+			// ...and what they are in is the lobby: show it (it used to
+			// close every menu, and nothing on screen said "you are in")
+			menuPopDialog();
+			menuPushDialog(&g_NetTeamLobbyDialog);
 			return 0;
 		}
 #if NETMENU_KAI_HOSTING
@@ -3383,6 +3388,191 @@ static MenuItemHandlerResult menuhandlerSignin(s32 operation, struct menuitem *i
 	return 0;
 }
 
+/* ------------------------------------------------------------------------
+ * The Team Missions lobby (fojo). What a joiner sees once the server has let
+ * them in: the mission the host picked, who sits where and who is ready, the
+ * ready-up, the last lines of chat, and the way out. It draws what
+ * SVC_TEAM_LOBBY already carries (g_NetTeamLobby) - the same state the fojOS
+ * lobby window shows - and changes nothing on the wire. A client's view only:
+ * picking the stage, the difficulty and the roles is still the host's.
+ * ---------------------------------------------------------------------- */
+
+#define NETLOBBY_CHATLINES 4
+#define NETLOBBY_CHATCOLS  46
+
+// one line of a langGet or wire string: both carry '\n' the menus would break on
+static void netLobbyOneLine(char *dst, u32 len, const char *src)
+{
+	u32 n = 0;
+	for (; src && *src && *src != '\n' && n + 1 < len; src++) {
+		dst[n++] = *src;
+	}
+	dst[n] = '\0';
+}
+
+static const char *menutextTeamLobbyMission(struct menuitem *item)
+{
+	static const char *const diffs[] = { "Agent", "Special Agent", "Perfect Agent", "Perfect Dark" };
+	static char tmp[160];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	if (!lb->valid) {
+		return "Waiting for the server...\n";
+	}
+	if (lb->stageindex < 0 || lb->stageindex >= NUM_SOLOSTAGES) {
+		return "No mission picked yet\n";
+	}
+	char a[48], b[48];
+	netLobbyOneLine(a, sizeof(a), langGet(g_SoloStages[lb->stageindex].name1));
+	netLobbyOneLine(b, sizeof(b), langGet(g_SoloStages[lb->stageindex].name2));
+	// name2 brings its own dash ("- Defection")
+	snprintf(tmp, sizeof(tmp), "%s%s%s  (%s)\n", a, b[0] ? " " : "", b, diffs[lb->difficulty & 3]);
+	return tmp;
+}
+
+// seat n: who sits there, as what, and whether they are ready. A seat with a
+// role and nobody in it is open; a seat with no role is not shown.
+static const char *menutextTeamLobbySeat(struct menuitem *item)
+{
+	static const char *const roles[] = { "", "co-op", "counter-op", "operative", "buddy" };
+	static char tmp[MAX_PLAYERS][96];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const s32 seat = item->param;
+	if (!lb->valid || seat < 0 || seat >= MAX_PLAYERS) {
+		return "";
+	}
+	const u8 role = lb->roles[seat];
+	const char *rolename = role < ARRAYCOUNT(roles) ? roles[role] : "";
+	for (s32 i = 0; i < lb->numclients && i < NET_MAX_CLIENTS; i++) {
+		const struct netteamlobbyclient *c = &lb->clients[i];
+		if (c->seat != seat) {
+			continue;
+		}
+		char name[NET_MAX_NAME + 1];
+		netLobbyOneLine(name, sizeof(name), c->name);
+		const s32 me = g_NetLocalClient && c->id == g_NetLocalClient->id;
+		snprintf(tmp[seat], sizeof(tmp[seat]), "%d  %s%s  %s  %s\n", seat + 1, name,
+				me ? " (you)" : c->id == 0 ? " (host)" : "", rolename,
+				c->id == 0 ? "" : c->ready ? "READY" : "not ready");
+		return tmp[seat];
+	}
+	if (!rolename[0]) {
+		return "";
+	}
+	snprintf(tmp[seat], sizeof(tmp[seat]), "%d  open  %s\n", seat + 1, rolename);
+	return tmp[seat];
+}
+
+static const char *menutextTeamLobbyStatus(struct menuitem *item)
+{
+	if (!g_NetTeamLobby.valid) {
+		return "";
+	}
+	return netTeamLocalReady() ? "Waiting for the others.\n" : "The mission starts when everyone is ready.\n";
+}
+
+// the last NETLOBBY_CHATLINES lines of chat, oldest first; item->param is the row
+static const char *menutextTeamLobbyChat(struct menuitem *item)
+{
+	static char tmp[NETLOBBY_CHATLINES][NETLOBBY_CHATCOLS + 8];
+	const s32 row = item->param;
+	const s32 count = netChatLogCount();
+	const s32 shown = count < NETLOBBY_CHATLINES ? count : NETLOBBY_CHATLINES;
+	if (row < 0 || row >= shown) {
+		return "";
+	}
+	const char *line = netChatLogGet(count - shown + row);
+	char one[NET_CHATLOG_LEN];
+	netLobbyOneLine(one, sizeof(one), line);
+	if (strlen(one) > NETLOBBY_CHATCOLS) {
+		strcpy(one + NETLOBBY_CHATCOLS - 3, "...");
+	}
+	snprintf(tmp[row], sizeof(tmp[row]), "%s\n", one);
+	return tmp[row];
+}
+
+static const char *menutextTeamLobbyReady(struct menuitem *item)
+{
+	return netTeamLocalReady() ? "Not ready\n" : "Ready\n";
+}
+
+static MenuItemHandlerResult menuhandlerTeamLobbyReady(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKDISABLED) {
+		return !g_NetTeamLobby.valid;
+	}
+	if (operation == MENUOP_SET) {
+		netTeamSetReady(!netTeamLocalReady());
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerTeamLobbyLeave(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET && menuIsDialogOpen(&g_NetTeamLobbyDialog)) {
+		netDisconnect();
+		menuPopDialog();
+	}
+	return 0;
+}
+
+// the session can end under the dialog (kicked, the server went away): the
+// Online menu beneath says why
+static s32 netTeamLobbyDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation == MENUOP_TICK && g_NetMode == NETMODE_NONE && menuIsDialogOpen(&g_NetTeamLobbyDialog)) {
+		menuPopDialog();
+	}
+	return 0;
+}
+
+#define LOBBYSEAT(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbySeat, 0, NULL }
+#define LOBBYCHAT(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyChat, 0, NULL }
+
+static struct menuitem g_NetTeamLobbyMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, 0, (uintptr_t)&menutextTeamLobbyMission, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	LOBBYSEAT(0),
+	LOBBYSEAT(1),
+	LOBBYSEAT(2),
+	LOBBYSEAT(3),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, 0, (uintptr_t)&menutextTeamLobbyReady, 0, menuhandlerTeamLobbyReady },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyStatus, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	LOBBYCHAT(0),
+	LOBBYCHAT(1),
+	LOBBYCHAT(2),
+	LOBBYCHAT(3),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Leave the server\n", 0, menuhandlerTeamLobbyLeave },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back": still in the lobby
+	{ MENUITEMTYPE_END },
+};
+
+#undef LOBBYSEAT
+#undef LOBBYCHAT
+
+struct menudialogdef g_NetTeamLobbyDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Lobby",
+	g_NetTeamLobbyMenuItems,
+	netTeamLobbyDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+// the Online menu's way back to it, shown only while in a team server's lobby
+static MenuItemHandlerResult menuhandlerOnlineLobby(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !(g_NetMode == NETMODE_CLIENT && g_NetTeamLobby.valid);
+	}
+	if (operation == MENUOP_SET) {
+		menuPushDialog(&g_NetTeamLobbyDialog);
+	}
+	return 0;
+}
+
 // "Couldn't join: Connection timed out", under the Online menu's entries:
 // the Joining dialog is gone by the time there is a reason to show
 static const char *menutextLastDisconnect(struct menuitem *item)
@@ -3405,6 +3595,7 @@ static struct menuitem g_NetOnlineMenuItems[] = {
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign In\n", 0, menuhandlerSignin },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Lobby\n", 0, menuhandlerOnlineLobby },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextLastDisconnect, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
