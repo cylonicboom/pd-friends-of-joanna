@@ -402,7 +402,9 @@ def run(rundir):
     for p in procs.values():
         fp = os.path.join(p.dir, "frame.png")
         if not os.path.exists(fp):
-            check(results, f"{p.name}: frame drawn", False, "no frame.png (no xvfb / no ImageMagick)", skip=True)
+            blind = p.name == "host" and meta.get("host_blind")
+            check(results, f"{p.name}: frame drawn", False,
+                  "blind host, nothing is drawn" if blind else "no frame.png (no xvfb / no ImageMagick)", skip=True)
             continue
         try:
             from PIL import Image

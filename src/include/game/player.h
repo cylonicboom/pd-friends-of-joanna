@@ -64,6 +64,7 @@ Gfx *playerUpdateShootRot(Gfx *gdl);
 void playerDisplayShield(void);
 Gfx *playerRenderShield(Gfx *gdl);
 Gfx *playerRenderHud(Gfx *gdl);
+void playerTickRespawnRules(void);
 void playerDie(bool force);
 void playerDieByShooter(u32 shooter, bool force);
 void playerCheckIfShotInBack(s32 attackerplayernum, f32 x, f32 z);

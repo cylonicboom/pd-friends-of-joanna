@@ -22,6 +22,8 @@ extern u16 optionsGetMusicVolume(void);
 extern s32 lvIsPaused(void);
 
 static SDL_AudioDeviceID dev;
+
+extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
 static const s16 *nextBuf;
 static u32 nextSize = 0;
 
@@ -723,6 +725,13 @@ s32 audioExternalVoiceCount(void)
 
 s32 audioInit(void)
 {
+	// the blind server (kai): no audio device. main.c sets g_SndDisabled for
+	// it, so schedAudioFrame never reaches the mixer; dev stays 0.
+	if (g_NetDedicatedMode == 1) {
+		sysLogPrintf(LOG_NOTE, "audio: blind dedicated server, skipping init");
+		return 0;
+	}
+
 	if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
 		sysLogPrintf(LOG_ERROR, "SDL audio init error: %s", SDL_GetError());
 		return -1;

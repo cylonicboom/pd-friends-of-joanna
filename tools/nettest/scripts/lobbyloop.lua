@@ -17,7 +17,9 @@ pd.on("tick", function()
   end
   frames = frames + 1
   local buttons = 0
-  if st ~= HUB and NETTEST.host and frames > 300 and (frames % 300) < 3 then
+  -- only early in the stage: a host that holds 60 fps (a blind one) would
+  -- otherwise land a press on the endscreen and accept the mission again
+  if st ~= HUB and NETTEST.host and frames > 300 and frames < 60 * 30 and (frames % 300) < 3 then
     buttons = buttons | A -- the host skips the cutscene; clients follow SVC_CUTSCENE
   end
   pd.pad(0, { x = 0, y = 0, rx = 0, ry = 0, buttons = buttons })

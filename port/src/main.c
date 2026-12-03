@@ -143,7 +143,11 @@ static void cleanup(void)
 	netDisconnect();
 	netUpnpShutdown();
 	nameTraceDumpSeats("cleanup before flush");
-	inputSaveBinds();
+	// the blind server never loaded binds (inputInit returned early); saving
+	// them would write empty bind strings into a pd.ini a client may share
+	if (g_NetDedicatedMode != 1) {
+		inputSaveBinds();
+	}
 	// inputSaveBinds only refreshes the in-memory bind strings the config
 	// table points at, so nothing has marked pd.ini dirty. Shutdown has
 	// always written it unconditionally; keep that.
@@ -216,6 +220,21 @@ int main(int argc, const char **argv)
 	configInit();
 	// before inputInit parses the binds it moves
 	seatProfileMigrateLegacy();
+
+	// --dedicated is the blind runtime (kai): no window, no GL, no audio
+	// device, no input, and mainTick mirrors lvRender's gameplay instead of
+	// calling it. Peeked at here because netInit, which owns the latch, runs
+	// after these inits. --dedicated-windowed is the host that still draws.
+	if (sysArgCheck("--dedicated")) {
+		g_NetDedicatedMode = 1;
+	} else if (sysArgCheck("--dedicated-windowed")) {
+		g_NetDedicatedMode = 2;
+	}
+	if (g_NetDedicatedMode) {
+		sysLogPrintf(LOG_NOTE, "starting dedicated server (mode %d: %s)",
+				g_NetDedicatedMode, g_NetDedicatedMode == 1 ? "blind" : "windowed");
+	}
+
 	videoInit();
 	inputInit();
 	mpkInit();
@@ -258,7 +277,8 @@ int main(int argc, const char **argv)
 	sysLogPrintf(LOG_NOTE, "memp heap at %p - %p", g_MempHeap, g_MempHeap + g_MempHeapSize);
 	sysLogPrintf(LOG_NOTE, "rom  file at %p - %p", g_RomFile, g_RomFile + g_RomFileSize);
 
-	g_SndDisabled = sysArgCheck("--no-sound");
+	// the blind server has no audio device: the mixer stays off
+	g_SndDisabled = sysArgCheck("--no-sound") || g_NetDedicatedMode == 1;
 
 	if (getenv("PD_DEBUG_ENDSCREEN")) {
 		g_DebugEndscreen = true;
