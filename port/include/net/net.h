@@ -774,6 +774,7 @@ s32 netVerifyRequired(void);
 void netVerifyLoadTicket(const char *path); // --ticket at launch
 void netVerifyRefreshTicket(void);          // read --ticket's file, else Net.TicketFile, again: before every join
 s32 netVerifyHaveTicket(void);              // this machine has a ticket to offer (not: that it is still good)
+const char *netVerifySignedInAs(s32 *signedin); // the pass's handle for a menu ("" if none); *signedin = a pass that has not run out
 extern char g_NetTicketFile[256];           // Net.TicketFile, default $S/ticket.json
 extern char g_NetPassFile[256];             // Net.PassFile, default "": pass.json beside the ticket file
 s32 netVerifyJoinToken(char *out, s32 outlen); // CLC_AUTH's ticket field: pass+proof (2), ticket (1) or nothing (0)

@@ -3380,10 +3380,53 @@ static void netSigninMenuOpen(s32 thenconnect)
 	}
 }
 
+// fojo: Sign In is for someone who is not signed in. With a pass on this
+// machine the menu says whose it is and offers the way out instead - it
+// used to offer Sign In regardless, and read as "you have to, every time".
+static s32 netMenuSignedIn(void)
+{
+	s32 in = 0;
+	netVerifySignedInAs(&in);
+	return in;
+}
+
 static MenuItemHandlerResult menuhandlerSignin(s32 operation, struct menuitem *item, union handlerdata *data)
 {
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return netMenuSignedIn();
+	}
 	if (operation == MENUOP_SET) {
 		netSigninMenuOpen(0);
+	}
+	return 0;
+}
+
+static const char *menutextSignedInAs(struct menuitem *item)
+{
+	static char tmp[120];
+	s32 in = 0;
+	const char *who = netVerifySignedInAs(&in);
+	if (!in) {
+		return "";
+	}
+	if (who[0]) {
+		snprintf(tmp, sizeof(tmp), "Signed in as %s\n", who);
+	} else {
+		snprintf(tmp, sizeof(tmp), "Signed in\n");
+	}
+	return tmp;
+}
+
+static MenuItemHandlerResult menuhandlerSignOut(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !netMenuSignedIn();
+	}
+	if (operation == MENUOP_SET) {
+		char why[NET_CHATLOG_LEN];
+		if (!netSigninSignOut(why, sizeof(why)) && g_NetMode == NETMODE_NONE) {
+			snprintf(g_NetLastDisconnect, sizeof(g_NetLastDisconnect), "Couldn't sign out: %s", why);
+		}
 	}
 	return 0;
 }
@@ -3545,7 +3588,8 @@ static struct menuitem g_NetTeamLobbyMenuItems[] = {
 	LOBBYCHAT(3),
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Leave the server\n", 0, menuhandlerTeamLobbyLeave },
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back": still in the lobby
+	// not "Back": beside "Leave the server" the two read as one thing
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG | MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Close this, stay in the lobby\n", 0, NULL },
 	{ MENUITEMTYPE_END },
 };
 
@@ -3595,7 +3639,9 @@ static struct menuitem g_NetOnlineMenuItems[] = {
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign In\n", 0, menuhandlerSignin },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign Out\n", 0, menuhandlerSignOut },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Lobby\n", 0, menuhandlerOnlineLobby },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextSignedInAs, 0, NULL },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextLastDisconnect, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"

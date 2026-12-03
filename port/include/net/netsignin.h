@@ -53,6 +53,7 @@ const struct netsignin *netSigninGet(void);
 s32 netSigninBusy(void);               // STARTING or WAITING
 s32 netSigninOpenBrowser(void);        // open the address on this machine; 0 when there is none to open
 s32 netSigninSecondsLeft(void);        // for the code; -1 unknown
+s32 netSigninSignOut(char *why, u32 whylen); // `fojo-helper logout`: the pass and its key go; 0 and why when it could not
 void netConSignin(const char *arg);    // the `signin` verb
 
 #endif
