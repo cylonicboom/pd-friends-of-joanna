@@ -3424,7 +3424,16 @@ static MenuItemHandlerResult menuhandlerSignOut(s32 operation, struct menuitem *
 	}
 	if (operation == MENUOP_SET) {
 		char why[NET_CHATLOG_LEN];
-		if (!netSigninSignOut(why, sizeof(why)) && g_NetMode == NETMODE_NONE) {
+		const s32 out = netSigninSignOut(why, sizeof(why));
+		// signed out is out of the server too: the seat was got with that
+		// sign-in, and sitting on in it read as still being signed in
+		if (out && g_NetMode == NETMODE_CLIENT) {
+			sysLogPrintf(LOG_NOTE, "NET: signed out, leaving the server");
+			netDisconnect();
+		}
+		if (out) {
+			snprintf(g_NetLastDisconnect, sizeof(g_NetLastDisconnect), "Signed out");
+		} else {
 			snprintf(g_NetLastDisconnect, sizeof(g_NetLastDisconnect), "Couldn't sign out: %s", why);
 		}
 	}
