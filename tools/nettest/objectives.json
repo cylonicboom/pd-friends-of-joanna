@@ -1,0 +1,2904 @@
+{
+ "source": "src/setups (retail, as built; mod patches not seen)",
+ "stages": [
+  {
+   "index": 0,
+   "stage": "STAGE_DEFECTION",
+   "stagenum": "0x30",
+   "setup": "src/setups/setupame.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Disable internal security hub",
+     "lang": "L_AME_016",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SECURITYHUB_COMPLETE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_SECURITYHUB_MINES_WASTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_SECURITYHUB_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Obtain keycode necklace",
+     "lang": "L_AME_017",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_NECKLACE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DOORSWITCH_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CIVILIANS_KILLED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Download project files",
+     "lang": "L_AME_018",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_DOWNLOAD_COMPLETE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PROGRAMMER_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DELETED_WITHOUT_DOWNLOAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PC_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Disable external comms hub",
+     "lang": "L_AME_019",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_EXTCOMMSHUB_COMPLETE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_EXTCOMMSHUB_MINES_WASTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_EXTCOMMSHUB_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Gain entrance to laboratory",
+     "lang": "L_AME_020",
+     "difficulties": [
+      "A"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LAB_LIFT_LOCATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CIVILIANS_KILLED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Gain entrance to laboratory",
+     "lang": "L_AME_020",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LAB_LIFT_LOCATED"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 1,
+   "stage": "STAGE_INVESTIGATION",
+   "stagenum": "0x33",
+   "setup": "src/setups/setupear.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Holograph radioactive isotope",
+     "lang": "L_EAR_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "holograph",
+       "args": [
+        "0x39"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CAMSPY_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Start security maintenance cycle",
+     "lang": "L_EAR_011",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BOT_ACTIVE_MAINTENANCE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOT_ACTIVATION_TERMINAL_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOT_PROGRAMMING_TERMINAL_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Shut down experiments",
+     "lang": "L_EAR_010",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SHUT_DOWN_EXPERIMENT1"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SHUT_DOWN_EXPERIMENT2"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SHUT_DOWN_EXPERIMENT3"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_GOODTERM_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_UNACCEPTABLE_CASUALTIES"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_00000008"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Obtain experimental technologies",
+     "lang": "L_EAR_012",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ALL_ITEMS_COLLECTED"
+       ]
+      },
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_K7AVENGER"
+       ]
+      },
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_NIGHTVISION"
+       ]
+      },
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_SHIELD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Locate Dr. Caroll",
+     "lang": "L_EAR_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_DRCAROLL_LOCATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_UPLINKPC_DESTROYED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 2,
+   "stage": "STAGE_EXTRACTION",
+   "stagenum": "0x22",
+   "setup": "src/setups/setupark.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Access foyer elevator",
+     "lang": "L_ARK_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ACCESSED_FOYER_ELEVATOR"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Reactivate office elevator",
+     "lang": "L_ARK_010",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ELEVATOR_UNLOCKED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELEVATOR_PC_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Destroy dataDyne hovercopter",
+     "lang": "L_ARK_011",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_HOVERCOPTER_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Defeat Cassandra's bodyguards",
+     "lang": "L_ARK_012",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_OBJECTIVE_BODYGUARDS_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Rendezvous at helipad",
+     "lang": "L_ARK_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_REACHED_HELIPAD"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DRCAROLL_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 3,
+   "stage": "STAGE_VILLA",
+   "stagenum": "0x2c",
+   "setup": "src/setups/setupeld.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Save the negotiator",
+     "lang": "L_ELD_005",
+     "difficulties": [
+      "A",
+      "SA"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_NEGOTIATOR_ESCAPED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_NEGOTIATOR_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Eliminate rooftop snipers",
+     "lang": "L_ELD_006",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SNIPERS_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Activate wind generator",
+     "lang": "L_ELD_007",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_WINDMILL_ACTIVATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_WINDMILL_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Locate and eliminate dataDyne hackers",
+     "lang": "L_ELD_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_HACKERS_DEAD"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_HACKERS_SUCCEEDED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_HACKER_PC_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Capture dataDyne guard",
+     "lang": "L_ELD_010",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_GUARD_CAPTURED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_FORGOT_TO_KO_GUARD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Rescue Carrington",
+     "lang": "L_ELD_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_CARRINGTON_RESCUED"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 4,
+   "stage": "STAGE_CHICAGO",
+   "stagenum": "0x1d",
+   "setup": "src/setups/setuppete.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Retrieve drop point equipment",
+     "lang": "L_PETE_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_BRIEFCASE1"
+       ]
+      },
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_BRIEFCASE2"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Attach tracer to limousine",
+     "lang": "L_PETE_010",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_TRACERBUG_PLACED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TRACERBUG_WASTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LIMO_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LIMO_ESCAPED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TRACERBUG_SPOTTED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Prepare escape route",
+     "lang": "L_PETE_011",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MINE_PLACED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_MINE_WASTED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Create vehicular diversion",
+     "lang": "L_PETE_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_DIVERSION_CREATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TAXI_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ROBOT_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Gain entry to G5 building",
+     "lang": "L_PETE_014",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_IN_ELEVATOR"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CIVILIAN_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELEVATOR_SEALED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 5,
+   "stage": "STAGE_G5BUILDING",
+   "stagenum": "0x1e",
+   "setup": "src/setups/setupdepo.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Disable damping field generator",
+     "lang": "L_DEPO_009",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_GENERATOR_SHUT_DOWN"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_GENERATOR_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Deactivate laser grid systems",
+     "lang": "L_DEPO_010",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ALL_LASERS_DISABLED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LASERSET1_DISABLED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LASERSET2_DISABLED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LASERSET3_DISABLED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LASERSET4_DISABLED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LASERSWITCH1_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LASERSWITCH2_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LASERSWITCH3_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LASERSWITCH4_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Holograph meeting conspirators",
+     "lang": "L_DEPO_011",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MEETING_HOLOGRAPHED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_20000000"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CONSPIRATORS_ALERTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_00002000"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Retrieve Dr. Caroll backup from safe",
+     "lang": "L_DEPO_012",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BACKUP_COLLECTED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_SAFEKEYPAD_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Exit building",
+     "lang": "L_DEPO_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_EXITED_BUILDING"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 6,
+   "stage": "STAGE_INFILTRATION",
+   "stagenum": "0x2f",
+   "setup": "src/setups/setuplue.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Shut down air intercept radar",
+     "lang": "L_LUE_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_RADAR_SHUT_DOWN"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Plant comms device on antenna",
+     "lang": "L_LUE_010",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_COMMSBUG_PLACED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_COMMSBUG_MISPLACED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ANTENNA_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Disable all robot interceptors",
+     "lang": "L_LUE_011",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_INTERCEPTOR1_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_INTERCEPTOR2_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_INTERCEPTOR3_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Gain access to hangar lift",
+     "lang": "L_LUE_012",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_HANGAR_ACCESSED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LIFT_SWITCHES_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Make contact with CI spy",
+     "lang": "L_LUE_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MET_JON"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 7,
+   "stage": "STAGE_RESCUE",
+   "stagenum": "0x35",
+   "setup": "src/setups/setuplip.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Destroy computer records",
+     "lang": "L_LIP_010",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_RECORDS_DESTROYED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_UPLINK_TERMINAL_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Locate conspiracy evidence",
+     "lang": "L_LIP_011",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_XRAY_DONE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CHAMBER_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Obtain and use lab technician disguise",
+     "lang": "L_LIP_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_USED_DISGUISE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DISGUISE_UNCOVERED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Gain access to autopsy lab",
+     "lang": "L_LIP_012",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ENTERED_LAB"
+       ]
+      },
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_KEYCARD"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DOORMAN_REJECTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DOORMAN_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Rescue the crash Survivor",
+     "lang": "L_LIP_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_RESCUED_ELVIS"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELVIS_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CRATE_DESTROYED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 8,
+   "stage": "STAGE_ESCAPE",
+   "stagenum": "0x19",
+   "setup": "src/setups/setuptra.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Locate alien tech medpack",
+     "lang": "L_TRA_009",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_COLLECTED_MEDPACK"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_00000200"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_MEDPACK_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Rendezvous with CI spy",
+     "lang": "L_TRA_010",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MET_JON"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_JON_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Locate secret hangar",
+     "lang": "L_TRA_012",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ENTERED_HANGAR"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Revive Maian Bodyguard",
+     "lang": "L_TRA_011",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ELVIS_REVIVED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Escape from Area 51",
+     "lang": "L_TRA_013",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ESCAPED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_HANGAR_TERMINAL_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELVIS_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 9,
+   "stage": "STAGE_AIRBASE",
+   "stagenum": "0x27",
+   "setup": "src/setups/setupcave.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Obtain disguise and enter base",
+     "lang": "L_CAVE_005",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_DISGUISED2"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ENTERED_BASE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CIVILIANS_KILLED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_DISGUISE_UNCOVERED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_STEWARDESS_ENTERED_BASE"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_RECEPTIONIST_CALLED_SECURITY"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TOO_MANY_NEUTRALS_KILLED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_SECRETARY_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Check in equipment",
+     "lang": "L_CAVE_006",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SUITCASE_DEPOSITED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_WEAPONS_DETECTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TROLLEY_SHUT_DOWN_WITHOUT_BRIEFCASE"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Subvert security monitoring system",
+     "lang": "L_CAVE_007",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SECURITY_SHUT_DOWN"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_SUITCASE_SCANNED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CONSOLE_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Obtain flight plans from safe",
+     "lang": "L_CAVE_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_FLIGHTPLANS"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Board Air Force One",
+     "lang": "L_CAVE_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BOARDED_PLANE"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 10,
+   "stage": "STAGE_AIRFORCEONE",
+   "stagenum": "0x31",
+   "setup": "src/setups/setuprit.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Locate and retrieve equipment",
+     "lang": "L_RIT_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_EQUIPMENT"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_EQUIPMENT_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Locate President",
+     "lang": "L_RIT_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_STARTED_RUNNING"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_CALLED_SECURITY"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Get President to escape capsule",
+     "lang": "L_RIT_007",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_AT_POD"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_KILLED_NEUTRALS"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_POD_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Secure Air Force One flight path",
+     "lang": "L_RIT_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PLANE_STABILIZED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_AUTOPILOT_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Detach UFO from Air Force One",
+     "lang": "L_RIT_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_UFO_ATTACHMENT_DAMAGED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOTH_MINES_WASTED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PLANE_CRASHED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 11,
+   "stage": "STAGE_CRASHSITE",
+   "stagenum": "0x1c",
+   "setup": "src/setups/setupazt.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Retrieve Presidential medical scanner",
+     "lang": "L_AZT_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_MEDICALSCANNER"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Activate distress beacon",
+     "lang": "L_AZT_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BEACON_ACTIVATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ESCAPEPOD_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Shut down enemy jamming device",
+     "lang": "L_AZT_007",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SKEDAR_SHUTTLE_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Retire Presidential clone",
+     "lang": "L_AZT_008",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_CLONE_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Locate and rescue President",
+     "lang": "L_AZT_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_RESCUED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PRESIDENT_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 12,
+   "stage": "STAGE_PELAGIC",
+   "stagenum": "0x21",
+   "setup": "src/setups/setupdam.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Disable primary power source",
+     "lang": "L_DAM_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_REACTOR_SHUT_DOWN"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_REACTOR_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Secure laboratories and research data",
+     "lang": "L_DAM_007",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_COLLECTED_RESEARCH_DATA"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LABTECH_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Deactivate GPS and autopilot",
+     "lang": "L_DAM_005",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_GPS_DISABLED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_AUTOPILOT_DISABLED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_00000400"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_PILOT_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_JO_KILLED_A_PILOT"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Activate Moon Pool lift",
+     "lang": "L_DAM_008",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MOONPOOL_ACTIVATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_MOONPOOL_SWITCH_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Rendezvous and escape with Elvis",
+     "lang": "L_DAM_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_LOCATED_DIVING_AREA"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELVIS_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 13,
+   "stage": "STAGE_DEEPSEA",
+   "stagenum": "0x38",
+   "setup": "src/setups/setuppam.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Reactivate teleportals",
+     "lang": "L_PAM_005",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_TELEPORTALS_ACTIVATED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Disable Cetan megaweapon",
+     "lang": "L_PAM_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_MEGAWEAPON_DISABLED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_FARSIGHT_AMMO_WASTED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Secure control room",
+     "lang": "L_PAM_007",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BLONDES_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Restore Dr. Caroll's personality",
+     "lang": "L_PAM_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_DRCAROLL_RESTORED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Escape from Cetan ship",
+     "lang": "L_PAM_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ESCAPED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ALLY_DEAD"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TIMER_EXPIRED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 14,
+   "stage": "STAGE_DEFENSE",
+   "stagenum": "0x2d",
+   "setup": "src/setups/setupimp.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Reactivate automatic defenses",
+     "lang": "L_IMP_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_AUTOGUN1_ACTIVE"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_AUTOGUN2_ACTIVE"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_AUTOGUN3_ACTIVE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_AUTOGUN_SWITCH_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_00000001"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Release hostages",
+     "lang": "L_IMP_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ENOUGH_HOSTAGES_SAVED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TOO_MANY_HOSTAGES_KILLED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Retrieve experimental weapon",
+     "lang": "L_IMP_007",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "collect",
+       "args": [
+        "OBJ_RCP120"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_FR_PC_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Destroy sensitive information",
+     "lang": "L_IMP_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SAFEINFO_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Deactivate bomb",
+     "lang": "L_IMP_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BOMB_AIRBORNE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOMB_EXPLODING_ON_GROUND"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CARRINGTON_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 15,
+   "stage": "STAGE_ATTACKSHIP",
+   "stagenum": "0x34",
+   "setup": "src/setups/setuplee.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Disable shield system",
+     "lang": "L_LEE_005",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SHIELDS_DISABLED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_AMMO_WASTED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Open hangar doors",
+     "lang": "L_LEE_006",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_HANGAR_DOORS_OPEN"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_HANGAR_DOOR_CONSOLE_DESTROYED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Access navigational systems",
+     "lang": "L_LEE_007",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_NAVIGATION_ROOM_DONE"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_ELVIS_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Sabotage engine systems",
+     "lang": "L_LEE_008",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ENGINES_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Gain control of bridge",
+     "lang": "L_LEE_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BRIDGE_CAPTURED"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 16,
+   "stage": "STAGE_SKEDARRUINS",
+   "stagenum": "0x2a",
+   "setup": "src/setups/setupsho.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Identify temple targets",
+     "lang": "L_SHO_005",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PILLAR1_MARKED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PILLAR2_MARKED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_PILLAR3_MARKED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BUG_WASTED"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Activate bridge",
+     "lang": "L_SHO_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BRIDGE_EXTENDED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Gain access to Inner Sanctum",
+     "lang": "L_SHO_007",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ACCESSED_SANCTUM"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 3,
+     "text": "Destroy secret Skedar army",
+     "lang": "L_SHO_008",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_ARMY_DEFEATED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 4,
+     "text": "Assassinate Skedar leader",
+     "lang": "L_SHO_009",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SPIKE1_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SPIKE2_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SPIKE3_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SPIKE4_DESTROYED"
+       ]
+      },
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SPIKE5_DESTROYED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_GRENADES_WASTED"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 17,
+   "stage": "STAGE_MBR",
+   "stagenum": "0x37",
+   "setup": "src/setups/setupwax.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Plant explosive device in lab lift",
+     "lang": "L_WAX_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_BOMB_PLANTED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOMB_EXPIRED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_BOMB_UNPLANTABLE"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Eliminate dataDyne Captain",
+     "lang": "L_WAX_006",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_CHIEF_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Locate and escort Cassandra to helipad",
+     "lang": "L_WAX_004",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_CASS_CAPTURED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CASS_DEAD"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 18,
+   "stage": "STAGE_MAIANSOS",
+   "stagenum": "0x09",
+   "setup": "src/setups/setupsev.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Sabotage enemy medical experiment",
+     "lang": "L_SEV_004",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_EXPERIMENT_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Destroy captured Maian saucer",
+     "lang": "L_SEV_005",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_SAUCER_DESTROYED"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Activate distress signal",
+     "lang": "L_SEV_006",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_CONSOLE_ACTIVATED"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_CONSOLE_DESTROYED"
+       ]
+      },
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_TRAPPED_AT_START"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "index": 19,
+   "stage": "STAGE_WAR",
+   "stagenum": "0x16",
+   "setup": "src/setups/setupstat.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Kill Skedar King.",
+     "lang": "L_STAT_004",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_KING1_DEAD"
+       ]
+      }
+     ],
+     "fail": [
+      {
+       "kind": "fail_flag",
+       "args": [
+        "STAGEFLAG_LEADER_DEAD"
+       ]
+      }
+     ]
+    },
+    {
+     "n": 1,
+     "text": "Kill Skedar King 2.",
+     "lang": "L_STAT_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_KING2_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Kill Skedar King 3.",
+     "lang": "L_STAT_006",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_KING3_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  },
+  {
+   "index": 20,
+   "stage": "STAGE_DUEL",
+   "stagenum": "0x4f",
+   "setup": "src/setups/setupate.c",
+   "objectives": [
+    {
+     "n": 0,
+     "text": "Defeat dataDyne guard",
+     "lang": "L_ATE_004",
+     "difficulties": [
+      "A",
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_GUARD_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 1,
+     "text": "Defeat Jonathan Dark",
+     "lang": "L_ATE_005",
+     "difficulties": [
+      "SA",
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_JONATHAN_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    },
+    {
+     "n": 2,
+     "text": "Defeat Trent Easton",
+     "lang": "L_ATE_006",
+     "difficulties": [
+      "PA",
+      "PD"
+     ],
+     "complete": [
+      {
+       "kind": "flag",
+       "args": [
+        "STAGEFLAG_TRENT_DEAD"
+       ]
+      }
+     ],
+     "fail": []
+    }
+   ]
+  }
+ ]
+}
