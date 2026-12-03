@@ -14,6 +14,10 @@
 #include "types.h"
 #include "platform.h"
 
+#ifndef PLATFORM_N64
+extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
+#endif
+
 /**
  * This file handles memory usage for graphics related tasks.
  *
@@ -118,9 +122,25 @@ void gfxReset(void)
 	g_GfxBuffers[2] = g_GfxBuffers[1] + g_GfxSizesByPlayerCount[playermgrBudgetCount() - 1];
 
 	// Allocating %d bytes for mtxvtx space\n
-	g_VtxBuffers[0] = mempAlloc(g_VtxSizesByPlayerCount[playermgrBudgetCount() - 1] * NUM_GFXTASKS, MEMPOOL_STAGE);
-	g_VtxBuffers[1] = g_VtxBuffers[0] + g_VtxSizesByPlayerCount[playermgrBudgetCount() - 1];
-	g_VtxBuffers[2] = g_VtxBuffers[1] + g_VtxSizesByPlayerCount[playermgrBudgetCount() - 1];
+	{
+		u32 vtxsize = g_VtxSizesByPlayerCount[playermgrBudgetCount() - 1];
+
+#ifndef PLATFORM_N64
+		// the blind server builds matrices for every chr in the level, for
+		// every seat, every frame (nothing is ever off screen to it), where a
+		// drawing host builds them for what one view can see. Defection with
+		// two seats wanted 0x199d0 of a 0x18000 buffer. Overflow is served
+		// from a shared scratch block, which only draws wrong on a client but
+		// is a wrong hit test on a server, so give it room instead.
+		if (g_NetDedicatedMode == 1) {
+			vtxsize *= 4;
+		}
+#endif
+
+		g_VtxBuffers[0] = mempAlloc(vtxsize * NUM_GFXTASKS, MEMPOOL_STAGE);
+		g_VtxBuffers[1] = g_VtxBuffers[0] + vtxsize;
+		g_VtxBuffers[2] = g_VtxBuffers[1] + vtxsize;
+	}
 
 
 	g_GfxActiveBufferIndex = 0;

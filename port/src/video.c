@@ -10,6 +10,8 @@
 #include "video.h"
 #include "textrace.h"
 
+extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
+
 #include "../fast3d/gfx_api.h"
 #include "../fast3d/gfx_sdl.h"
 #include "../fast3d/gfx_opengl.h"
@@ -78,6 +80,14 @@ void optionsMenuInit(void);
 
 s32 videoInit(void)
 {
+	// the blind server (kai): no SDL window, no GL context. wmAPI stays NULL
+	// and initDone false; every entry point below that reaches the window
+	// manager or fast3d checks one of them.
+	if (g_NetDedicatedMode == 1) {
+		sysLogPrintf(LOG_NOTE, "video: blind dedicated server, skipping init");
+		return 0;
+	}
+
 	wmAPI = &gfx_sdl;
 	renderingAPI = &gfx_opengl_api;
 
@@ -189,6 +199,9 @@ void *videoGetWindowHandle(void)
 
 void videoUpdateNativeResolution(s32 w, s32 h)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	gfx_current_native_viewport.width = w;
 	gfx_current_native_viewport.height = h;
 	gfx_current_native_aspect = (float)w / (float)h;
@@ -216,18 +229,27 @@ s32 videoGetHeight(void)
 
 s32 videoGetFullscreen(void)
 {
+	if (!wmAPI) {
+		return vidFullscreen; // blind server: no window, no fast3d
+	}
 	vidFullscreen = wmAPI->get_fullscreen_state();
 	return vidFullscreen;
 }
 
 s32 videoGetFullscreenMode(void)
 {
+	if (!wmAPI) {
+		return vidFullscreenExclusive; // blind server: no window, no fast3d
+	}
 	vidFullscreenExclusive = wmAPI->get_fullscreen_flag_mode();
 	return vidFullscreenExclusive;
 }
 
 s32 videoGetMaximizeWindow(void)
 {
+	if (!wmAPI) {
+		return vidMaximize; // blind server: no window, no fast3d
+	}
 	vidMaximize = wmAPI->get_maximized_state();
 	return vidMaximize;
 }
@@ -262,12 +284,18 @@ s32 videoGetMSAA(void)
 
 s32 videoGetVsync(void)
 {
+	if (!wmAPI) {
+		return vidVsync; // blind server: no window, no fast3d
+	}
 	vidVsync = wmAPI->get_swap_interval();
 	return vidVsync;
 }
 
 s32 videoGetFramerateLimit(void)
 {
+	if (!wmAPI) {
+		return vidFramerateLimit; // blind server: no window, no fast3d
+	}
 	if (vidFpsOverride > 0) {
 		// the backend holds the override; report the user's own limit
 		return vidFramerateLimit;
@@ -346,6 +374,9 @@ s32 videoGetNumDisplayModes(void)
 
 void videoSetDisplayMode(const s32 index)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	const displaymode dm = vidModes[index];
 
 	if (index == 0) {
@@ -390,6 +421,9 @@ u32 videoGetAnisotropicFilter(void)
 
 u32 videoGetMaxAnisotropyLevel(void)
 {
+	if (!wmAPI) {
+		return 1; // blind server: no window, no fast3d
+	}
 	return renderingAPI->get_max_anisotropy_level();
 }
 
@@ -421,6 +455,9 @@ void videoSetWindowOffset(s32 x, s32 y)
 
 void videoSetFullscreen(s32 fs)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	if (fs != vidFullscreen) {
 		vidFullscreen = !!fs;
 		wmAPI->set_closest_resolution(vidWidth, vidHeight, vidCenter);
@@ -434,6 +471,9 @@ void videoSetFullscreen(s32 fs)
 
 void videoSetFullscreenMode(s32 mode)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	vidFullscreenExclusive = mode;
 	wmAPI->set_fullscreen_flag(mode);
 	if (vidFullscreen) {
@@ -444,6 +484,9 @@ void videoSetFullscreenMode(s32 mode)
 
 void videoSetMaximizeWindow(s32 fs)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	if (fs != vidMaximize) {
 		vidMaximize = !!fs;
 		wmAPI->set_maximize(vidMaximize);
@@ -458,6 +501,9 @@ void videoSetMaximizeWindow(s32 fs)
 
 void videoSetCenterWindow(s32 center)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	vidCenter = center;
 	if (vidCenter && !vidMaximize) {
 		s32 posX = 0;
@@ -469,6 +515,9 @@ void videoSetCenterWindow(s32 center)
 
 void videoSetTextureFilter(u32 filter)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	if (filter > FILTER_THREE_POINT) filter = FILTER_THREE_POINT;
 	if (texFilter == filter) return;
 	texFilter = filter;
@@ -482,6 +531,9 @@ void videoSetTextureFilter2D(s32 filter)
 
 void videoSetAnisotropicFilter(u32 level)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	texAnisotropicFilter = level;
 	renderingAPI->set_anisotropy_level(level);
 }
@@ -510,6 +562,9 @@ void videoSetOverexposureScale(f32 scale)
 
 s32 videoCreateFramebuffer(u32 w, u32 h, s32 upscale, s32 autoresize)
 {
+	if (!wmAPI) {
+		return -1; // blind server: no window, no fast3d
+	}
 	return gfx_create_framebuffer(w, h, upscale, autoresize);
 }
 
@@ -521,6 +576,9 @@ void videoSetMSAA(const s32 msaa)
 
 void videoSetVsync(const s32 vsync)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	vidVsync = wmAPI->set_swap_interval(vsync) ? vsync : 0;
 
 	if (vidVsync == 0 && vidFramerateLimit == 0) {
@@ -531,6 +589,9 @@ void videoSetVsync(const s32 vsync)
 
 void videoSetFramerateLimit(const s32 limit)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	vidFramerateLimit = (vidVsync == 0 && limit == 0) ? VIDEO_MAX_FPS : limit;
 	if (vidFpsOverride > 0) {
 		// pd.fps_cap wins; the new limit applies when it is lifted
@@ -597,11 +658,17 @@ void videoSetDisplayFPS(const s32 displayfps)
 
 void videoSetFramebuffer(s32 target)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	return gfx_set_framebuffer(target, 1.f);
 }
 
 void videoResetFramebuffer(void)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	return gfx_reset_framebuffer();
 }
 
@@ -612,28 +679,43 @@ s32 videoFramebuffersSupported(void)
 
 void videoResizeFramebuffer(s32 target, u32 w, u32 h, s32 upscale, s32 autoresize)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	gfx_resize_framebuffer(target, w, h, upscale, autoresize);
 }
 
 void videoCopyFramebuffer(s32 dst, s32 src, s32 left, s32 top)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	// assume immediate copies always read the front buffer
 	gfx_copy_framebuffer(dst, src, left, top, false);
 }
 
 void videoResetTextureCache(void)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	TEXTRACE(TEXTRACE_CACHECLR, 0, 0, 0, 0, 0);
 	gfx_texture_cache_clear();
 }
 
 void videoFreeCachedTexture(const void *texptr)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	gfx_texture_cache_delete(texptr);
 }
 
 void videoFreeCachedTextures(const void *start, const void *end)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	gfx_texture_cache_delete_range(start, end);
 }
 
@@ -649,11 +731,17 @@ void videoSetTexLabelsMax(s32 n)
 
 void videoRequestTexLabels(void)
 {
+	if (!wmAPI) {
+		return; // blind server: no window, no fast3d
+	}
 	gfx_texlabels_request();
 }
 
 s32 videoCollectTexLabels(struct videotexlabel *out, s32 max)
 {
+	if (!wmAPI) {
+		return 0; // blind server: no window, no fast3d
+	}
 	struct GfxTexLabel tmp[64];
 	s32 n, i;
 
@@ -677,6 +765,9 @@ s32 videoCollectTexLabels(struct videotexlabel *out, s32 max)
 
 void videoShutdown(void)
 {
+	if (!initDone) {
+		return; // blind server: vidModes was never allocated
+	}
 	free(vidModes);
 }
 

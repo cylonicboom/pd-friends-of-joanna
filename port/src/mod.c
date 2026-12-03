@@ -4,6 +4,8 @@
 #include <PR/ultratypes.h>
 #include "platform.h"
 #include "system.h"
+
+extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
 #include "fs.h"
 #include "utils.h"
 #include "romdata.h"
@@ -4514,6 +4516,14 @@ s32 modTextureResolveFile(s32 modNum, s32 modelFileNum, u16 textureId,
 
 s32 modTextureLoad(u16 num, void *dst, u32 dstSize)
 {
+	// the blind server never draws, so a mod's external textures are pure
+	// waste there, and (kai's finding) a heavy set can exhaust a texture pool
+	// during stage load before the server ever binds its port. -1 is the "no
+	// mod texture" answer; the caller falls back to the ROM texture.
+	if (g_NetDedicatedMode == 1) {
+		return -1;
+	}
+
 	// Only attempt mod texture loading when we have an explicit model-level mod context
 	// (g_TexModNum is set by modeldef during a mod-owned model's load/process). Without
 	// this gate, vanilla model loads would probe mod filetables and accidentally pick up

@@ -1397,15 +1397,11 @@ s32 netStartServer(u16 port, s32 maxclients)
 	netClientReadConfig(g_NetLocalClient, 0);
 	g_NetLocalProfileBackup = g_PlayerConfigsArray[0];
 
-	// Dedicated server: the host doesn't participate as a combatant. Force
-	// is_spectator=1 so netPlayersAllocate skips slot 0 for the host
-	// (combatants take 0..N-1), and force panel count to 0 — dedicated has
-	// no local viewports. spectatorAllocatePanels respects the 0 (won't
-	// clamp to 1) so no phantom player chr/prop spawns in the world.
-	if (g_NetDedicatedMode) {
-		g_NetLocalClient->is_spectator = 1;
-		g_SpectatorPanelCount = 0;
-	}
+	// kai's dedicated host is a pawnless spectator (is_spectator, zero panels).
+	// fojo's is not: the host keeps seat 0 and its pawn is a ghost (proto 90,
+	// netGhostTick), in a team mission and in a combat simulator lobby alike,
+	// and the spectator-host seating is on the cut list. So nothing is marked
+	// here; the blind mirror in mainTick ticks the ghost like any other seat.
 
 	// Combatant-capacity cap (NET_MAX_CLIENTS = MAX_PLAYERS + 1). The host
 	// always holds client slot 0; whether it can host MAX_PLAYERS *remote*

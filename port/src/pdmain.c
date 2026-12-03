@@ -94,6 +94,17 @@
 #include <ultra64.h>
 #include "watchdog.h"
 #include "net/net.h"
+#include "headless.h"
+#include "game/prop.h"
+#include "game/bg.h"
+#include "game/bondgun.h"
+#include "game/bondmove.h"
+#include "game/camera.h"
+#include "game/game_0b0fd0.h"
+#include "game/mplayer/scenarios.h"
+#include "lib/mtx.h"
+
+extern s32 g_CamRoom; // bg.c: the room bgTickPortals floods from
 #include "prof.h"
 
 extern u32 g_NumModDirs;
@@ -1267,6 +1278,256 @@ void mainLoop(void)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * The blind dedicated server's stand-in for lvRender (--dedicated,
+ * g_NetDedicatedMode == 1).
+ *
+ * lvRender is not only drawing. Its per-player loop owns gameplay: the prop
+ * tick (which is where chrs, objs and the AI behind them advance), the attack
+ * dispatch, pickups, interact and reload, and through playerRenderHud the
+ * objective check and a dead player's way back. A server that does not draw
+ * still owes all of that, so it runs here, once per seat, with no display
+ * list kept.
+ *
+ * The shape and most of the reasoning are Kai's (murkantor/Perfect-Dark-Kai,
+ * port/src/pdmain.c, and docs/PORT_HEADLESS_BLIND_SERVER.md there, which is
+ * the map of what a sighted host provides). What is fojo's:
+ *
+ * - the host has a pawn. Kai's dedicated host is a pawnless spectator and
+ *   every seat is remote; fojo's host keeps seat 0 as a ghost (netGhostTick),
+ *   so this loop ticks a local seat too. The ghost is invincible, so only a
+ *   remote seat needs its death advanced here.
+ * - the host runs a mission, not only a combat simulator match: the
+ *   objective check comes along (objectivesCheckAll), and respawn goes
+ *   through playerTickRespawnRules, which is the team mission lives rules
+ *   and the buddy's health to borrow, not Kai's copy of vanilla co-op.
+ * - lookingatprop is worked out for every co-op and counter-op seat, as
+ *   lvRender does, because mission scripts ask what a player is looking at.
+ *
+ * Left out on purpose, all draw-tier: envTick, the sky, bgTick's room
+ * graphics load/unload, lightsTick, autoaim, glares, the drug blur's decay,
+ * the first-frames lock screen, artifactsTick, the eyespy camera button.
+ */
+static Gfx *mainTickBlind(Gfx *gdl)
+{
+	const s32 playercount = PLAYERCOUNT();
+	s32 j;
+
+	// the engine's own escape hatch for "nothing is on screen": every active
+	// prop counts as foreground in propsTickPlayer, so chrs and objs tick
+	// without ROOMFLAG_ONSCREEN ever having been set by a draw
+	g_Vars.alwaystick = 1;
+
+	for (j = 0; j < playercount; j++) {
+		struct player *pl;
+		bool cam_primed = false;
+
+		setCurrentPlayerNum(playermgrGetPlayerAtOrder(j));
+		pl = g_Vars.currentplayer;
+
+		// a remote pawn can be torn down between tick and here (round
+		// transition, a wire free); lvRender skips the slot the same way
+		if (!pl || !pl->prop || !pl->prop->chr) {
+			continue;
+		}
+
+		// an open modal menu stops the per-player gameplay on a drawing
+		// host as well
+		if (g_IsModalMenuMode) {
+			continue;
+		}
+
+		// the gun-load kick. bgunLoadAll's only caller is lvRender; without
+		// it loadall stays set, the master load never claims the gun memory
+		// and no fire state machine runs for the seat (kai's "client shoots
+		// nothing" root).
+		if (pl->gunctrl.loadall
+				&& pl->cameramode != CAMERAMODE_THIRDPERSON
+				&& pl->cameramode != CAMERAMODE_EYESPY) {
+			pl->gunctrl.loadall = bgunLoadAll();
+		}
+
+		// this seat's camera, for real: playerTick (tick path) keeps
+		// cam_pos / cam_look / cam_up / cam_room per pawn, so the same four
+		// calls lvRender makes build true matrices, and bgTickPortals floods
+		// room visibility from them. vi0000b1d0 must come before
+		// playerAllocateMatrices. Its display list lands in the master list,
+		// which is never submitted.
+		if (pl->cam_room >= 1 && pl->cam_room < g_Vars.roomcount) {
+			viSetViewPosition(pl->viewleft, pl->viewtop);
+			viSetFovAspectAndSize(pl->fovy, pl->aspect, pl->viewwidth, pl->viewheight);
+			mtx00016748(g_Vars.currentplayerstats->scale_bg2gfx);
+			gdl = vi0000b1d0(gdl);
+			playerAllocateMatrices(&pl->cam_pos, &pl->cam_look, &pl->cam_up);
+			g_CamRoom = pl->cam_room;
+			bgTickPortals();
+			cam_primed = true;
+		}
+
+		PROF_BEGIN(PROF_Z_PROPSTICK);
+		propsTickPlayer(j == playercount - 1);
+		PROF_END();
+		scenarioTickChr(NULL);
+		propsSort();
+
+		// the gun-load ticker and the per-hand housekeeping (muzzle position)
+		// live in bgunTickGameplay2, whose only caller is playerRenderHud. It
+		// transforms through this seat's projection, hence the prime.
+		if (cam_primed
+				&& pl->cameramode != CAMERAMODE_THIRDPERSON
+				&& pl->cameramode != CAMERAMODE_EYESPY) {
+			bgunTickGameplay2();
+		}
+
+		if (cam_primed) {
+			s32 pj;
+
+			// every pawn's body matrices in this seat's camera space. chrTick
+			// builds them for chrs inside propsTickPlayer, but a PLAYER prop
+			// gets its from chrRender, which never runs here; hit traces and
+			// the lag-comp rewind against a player would read an unbuilt
+			// pointer.
+			for (pj = 0; pj < playercount; pj++) {
+				struct player *pp = g_Vars.players[pj];
+				struct model *bodymodel;
+				struct modelrenderdata mrd = {0, 1, 3};
+
+				if (!pp || !pp->haschrbody || !pp->prop || !pp->prop->chr) {
+					continue;
+				}
+
+				bodymodel = pp->prop->chr->model;
+
+				if (!bodymodel || !bodymodel->definition) {
+					continue;
+				}
+
+				mrd.unk10 = gfxAllocate(bodymodel->definition->nummatrices * sizeof(Mtxf));
+
+				if (!mrd.unk10) {
+					continue;
+				}
+
+				mrd.unk00 = camGetWorldToScreenMtxf();
+				modelSetMatricesWithAnim(&mrd, bodymodel);
+			}
+
+			// the attack dispatcher: thrown and fired projectiles are host
+			// spawns, so without this a client's grenade exists only for the
+			// client. The shot trace projects through this seat's matrices.
+			PROF_BEGIN(PROF_Z_HANDSATTACK);
+			handsTickAttack();
+			PROF_END();
+
+			// what this seat is looking at, as lvRender works it out
+			if (playercount == 1
+					|| g_Vars.currentcoopplayernum >= 0
+					|| g_Vars.currentantiplayernum >= 0
+					|| (weaponHasFlag(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG_AIMTRACK) && bmoveIsInSightAimMode())) {
+				pl->lookingatprop.prop = propFindAimingAt(HAND_RIGHT, false, FINDPROPCONTEXT_QUERY);
+
+				if (pl->lookingatprop.prop) {
+					struct prop *lp = pl->lookingatprop.prop;
+
+					if (lp->type == PROPTYPE_CHR || lp->type == PROPTYPE_PLAYER) {
+						if (lp->chr && (lp->chr->hidden & CHRHFLAG_CLOAKED) && !USINGDEVICE(DEVICE_IRSCANNER)) {
+							pl->lookingatprop.prop = NULL;
+						}
+					} else if (lp->type == PROPTYPE_OBJ || lp->type == PROPTYPE_WEAPON || lp->type == PROPTYPE_DOOR) {
+						struct defaultobj *obj = lp->obj;
+
+						if ((obj->flags3 & OBJFLAG3_REACTTOSIGHT) == 0) {
+							if (g_Vars.stagenum != STAGE_CITRAINING
+									|| (obj->modelnum != MODEL_TARGET
+										&& obj->modelnum != MODEL_CIHUB
+										&& obj->modelnum != MODEL_COMHUB)) {
+								pl->lookingatprop.prop = NULL;
+							}
+						}
+					} else {
+						pl->lookingatprop.prop = NULL;
+					}
+				}
+			} else {
+				pl->lookingatprop.prop = NULL;
+			}
+
+			// the lock-on slots a targeted rocket reads at fire time
+			if (weaponHasFlag(bgunGetWeaponNum(HAND_RIGHT), WEAPONFLAG_AIMTRACK)) {
+				s32 tj;
+
+				if (lvUpdateTrackedProp(&pl->lookingatprop, -1) == 0) {
+					pl->lookingatprop.prop = NULL;
+				}
+
+				for (tj = 0; tj < ARRAYCOUNT(pl->trackedprops); tj++) {
+					if (!lvUpdateTrackedProp(&pl->trackedprops[tj], tj)) {
+						pl->trackedprops[tj].x1 = -1;
+						pl->trackedprops[tj].x2 = -2;
+					}
+				}
+			}
+		}
+
+		// doors, lifts, pickup by activate, and reload
+		PROF_BEGIN(PROF_Z_INTERACT);
+		if (pl->bondactivateorreload & JO_ACTION_ACTIVATE) {
+			if (!currentPlayerInteract(false)) {
+				if (!PLAYER_EXTCFG().extcontrols || PLAYER_EXTCFG().usereloads) {
+					pl->bondactivateorreload &= ~JO_ACTION_RELOAD;
+				}
+			}
+		}
+
+		if (pl->bondactivateorreload & JO_ACTION_RELOAD) {
+			if (pl->hands[HAND_RIGHT].state != HANDSTATE_RELOAD) {
+				bgunReloadIfPossible(HAND_RIGHT);
+			}
+			if (pl->hands[HAND_LEFT].state != HANDSTATE_RELOAD) {
+				bgunReloadIfPossible(HAND_LEFT);
+			}
+			pl->bondactivateorreload &= ~JO_ACTION_RELOAD;
+		}
+
+		propsTestForPickup();
+		PROF_END();
+
+		// from playerRenderHud: a mission's objectives are checked per seat
+		if (g_Vars.normmplayerisrunning == false) {
+			objectivesCheckAll();
+		}
+
+		// from playerRenderHud: the death machine. There is no death
+		// animation or fade to wait out here, so a remote seat's terminal
+		// state is set at once; lvTickPlayer counts a dead player whose
+		// flags have not advanced as still dying and never ends the stage.
+		// Then the same respawn rules a drawing host runs.
+		if (pl->isdead) {
+			pl->coopcanrestart = false;
+
+			if (pl->isremote) {
+				if (pl->isdead == 1) {
+					pl->isdead = 2;
+				}
+				pl->deathanimfinished = true;
+				pl->redbloodfinished = true;
+				if (pl->colourfadetimemax60 >= 0) {
+					pl->colourfadetimemax60 = -1;
+				}
+				playerTickRespawnRules();
+			}
+		}
+
+		if (pl->dostartnewlife) {
+			playerStartNewLife();
+		}
+	}
+
+	return gdl;
+}
+#endif
+
 void mainTick(void)
 {
 	Gfx *gdl = NULL;
@@ -1333,27 +1594,49 @@ void mainTick(void)
       detEndTick();
 
       PROF_BEGIN(PROF_Z_LVRENDER);
-			gdl = lvRender(gdl);
+			if (g_NetDedicatedMode == 1) {
+				// the blind server: lvRender's gameplay without lvRender. Only
+				// a normal stage has any; the title and credits are all draw.
+				if (g_StageNum < STAGE_TITLE) {
+					gdl = mainTickBlind(gdl);
+				}
+			} else {
+				gdl = lvRender(gdl);
+			}
       PROF_END();
 
-			if (debugGetProfileMode() >= 2) {
-				gdl = profileRender(gdl);
-			}
+			if (g_NetDedicatedMode != 1) {
+				if (debugGetProfileMode() >= 2) {
+					gdl = profileRender(gdl);
+				}
 
-      gdl = luaHudRender(gdl); // Lua overlays; returns at once when Lua is off
+				gdl = luaHudRender(gdl); // Lua overlays; returns at once when Lua is off
+			}
 
 			gDPFullSync(gdl++);
 			gSPEndDisplayList(gdl++);
 		}
 
 		if (g_MainGameLogicEnabled) {
+			// resets the per-frame gfx pool, which tick-path code allocates
+			// from (matrices): it runs on the blind server too
 			gfxSwapBuffers();
-			viUpdateMode();
+			if (g_NetDedicatedMode != 1) {
+				viUpdateMode();
+			}
 		}
 
-		rdpCreateTask(gdlstart, gdl, 0, (uintptr_t) &msg);
+		if (g_NetDedicatedMode != 1) {
+			rdpCreateTask(gdlstart, gdl, 0, (uintptr_t) &msg);
+		}
 		memaPrint();
 		profileSetMarker(PROFILE_MAINTICK_END);
+	}
+
+	if (g_NetDedicatedMode == 1) {
+		// nothing swaps, so nothing paces: hold the loop to the 60 Hz the
+		// net tick advances at
+		headlessPace(60);
 	}
 }
 

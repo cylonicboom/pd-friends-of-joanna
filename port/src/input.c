@@ -11,6 +11,8 @@
 #include "config.h"
 #include "utils.h"
 #include "system.h"
+
+extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
 #include "fs.h"
 
 // game side: seat liveness and seat -> pad (hotjoin.c)
@@ -858,6 +860,18 @@ static inline void inputLoadBinds(void)
 
 s32 inputInit(void)
 {
+	// the blind server (kai): no input devices, no event watcher. SDL is
+	// never initialised there at all, so inputUpdate returns early too.
+	if (g_NetDedicatedMode == 1) {
+		sysLogPrintf(LOG_NOTE, "input: blind dedicated server, skipping init");
+		// the first controller always reads as connected on a sighted run
+		// too. Nothing is plugged in here, but the pad source (pd.pad, the
+		// harness, a server-side "skip the cutscene") drives seat 0 through
+		// it, and joy drops a pad that is not connected.
+		connectedMask = 1;
+		return 0;
+	}
+
 	// Set SDL hints before initializing the controller subsystem.
 	if (useHIDAPI) {
 #if SDL_VERSION_ATLEAST(2, 0, 12)
@@ -1310,6 +1324,10 @@ static inline void inputUpdateMouse(void)
 
 void inputUpdate(void)
 {
+	if (g_NetDedicatedMode == 1) {
+		return;
+	}
+
 	SDL_GameControllerUpdate();
 
 	if (mouseEnabled) {
