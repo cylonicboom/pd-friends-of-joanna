@@ -238,6 +238,62 @@ def run(rundir):
                         break
             check(results, f"{p.name}: mission, lobby, mission", ok, f"stages {' -> '.join(seq)}")
 
+    # 4e. the mission finishes (EXPECT_COMPLETE, the flag run): the host's
+    # driver completes every objective a flag can; each machine must see the
+    # same objectives turn, the same stage flags, an endscreen, and the hub.
+    if meta.get("expect_complete"):
+        def atstage(p):
+            return [(t, f) for t, _, f in p.diag.get("team", []) if f.get("stage") == expect_stage and f.get("objs")]
+        def turns(rows):
+            seq = []
+            for _, f in rows:
+                o = f.get("objs")
+                if o and o != "none" and (not seq or seq[-1] != o):
+                    seq.append(o)
+            return seq
+        hrows = atstage(host) if host else []
+        hseq = turns(hrows)
+        if not hseq:
+            check(results, "host: objectives complete", False, "the host's diag has no objs field (a build before the flag run?)", skip=True)
+        else:
+            last = hseq[-1]
+            # an objective that needs an object collected or holographed is
+            # beyond the flag driver: it is named, not judged (objectives.json)
+            beyond = set()
+            try:
+                inv = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "objectives.json")))
+                for st in inv["stages"]:
+                    if st.get("stagenum") and int(st["stagenum"], 16) == int(expect_stage, 16):
+                        for o in st["objectives"]:
+                            if any(c["kind"] != "flag" or "value" not in c for c in o["complete"]) or not o["complete"]:
+                                beyond.add(o["n"])
+            except Exception:
+                pass
+            judged = [c for i, c in enumerate(last) if c != "-" and i not in beyond]
+            left = [i for i, c in enumerate(last) if c != "-" and i in beyond and c != "1"]
+            check(results, "host: objectives complete", bool(judged) and all(c == "1" for c in judged),
+                  f"objectives went {' -> '.join(hseq)}" + (f"; objective(s) {left} need more than a flag, not judged" if left else ""),
+                  skip=not judged)
+            hflags = [f.get("flags") for _, f in hrows if f.get("flags")]
+            for p in procs.values():
+                if p.ishost:
+                    continue
+                rows = atstage(p)
+                seq = turns(rows)
+                check(results, f"{p.name}: objectives agree with the host", bool(seq) and seq[-1] == last and set(seq) <= set(hseq),
+                      f"client {' -> '.join(seq) or 'nothing'}; host {' -> '.join(hseq)}")
+                cflags = [f.get("flags") for _, f in rows if f.get("flags")]
+                check(results, f"{p.name}: stage flags agree with the host", bool(cflags) and bool(hflags) and cflags[-1] == hflags[-1],
+                      f"client ended on {cflags[-1] if cflags else 'nothing'}, host on {hflags[-1] if hflags else 'nothing'}")
+        for p in procs.values():
+            seq = []
+            for _, _, f in p.diag.get("team", []):
+                st = f.get("stage")
+                if st and (not seq or seq[-1] != st):
+                    seq.append(st)
+            ok = expect_stage in seq and "0x26" in seq[seq.index(expect_stage) + 1:]
+            check(results, f"{p.name}: back in the lobby after the mission", ok, f"stages {' -> '.join(seq)}")
+
     # 4c. --dedicated: the host's pawn is a ghost on every machine - hidden
     # (no render, no collision) and never hurt - for the whole of gameplay.
     # the host's seat is 0 (it is wire client 0).
@@ -358,7 +414,7 @@ def run(rundir):
     for p in procs.values():
         ends = [f for _, _, f in p.diag.get("team", []) if f.get("endscreen") not in (None, "0")
                 and (expect_stage is None or f.get("stage") == expect_stage)]
-        if meta.get("expect_loop"):
+        if meta.get("expect_loop") or meta.get("expect_complete"):
             # the loop ends the mission on purpose; it must show an endscreen
             check(results, f"{p.name}: endscreen shown", bool(ends), f"{len(ends)} endscreen second(s)")
             continue

@@ -1,0 +1,71 @@
+#!/bin/bash
+# flaggrid: the flag run over a set of retail stages, one after another.
+#
+#   tools/nettest/flaggrid [--stages 0-19] [--diffs "0"] [--secs 110] --build DIR --basedir DIR
+#
+# stages are solo stage indices. 0-19 is every co-op stage: The Duel (20) is
+# not one and is left out. Perfect Dark difficulty asks the same objectives as
+# Perfect Agent (objectives.json), so --diffs "0 1 2" is the whole grid.
+#
+# every cell is one `nettest run flagrun --stage N --diff D`; when they are
+# done, grid.json and grid.txt in the runs folder say, per cell, which checks
+# did not pass. it starts, runs and stops: nothing stays behind, and a cell
+# that is already in grid.json is run again only with --again.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+RUNS=${NETTEST_RUNS:-$HERE/runs}
+STAGES="0-19"; DIFFS="0"; SECS=110; AGAIN=0; PASS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --stages) STAGES=$2; shift 2 ;;
+  --diffs) DIFFS=$2; shift 2 ;;
+  --secs) SECS=$2; shift 2 ;;
+  --again) AGAIN=1; shift ;;
+  *) PASS+=("$1"); shift ;;
+  esac
+done
+lo=${STAGES%-*}; hi=${STAGES#*-}
+mkdir -p "$RUNS"
+for d in $DIFFS; do
+  for n in $(seq "$lo" "$hi"); do
+    if [ "$AGAIN" = 0 ] && [ -f "$RUNS/grid.json" ] && python3 - "$RUNS/grid.json" "$n" "$d" <<'P'
+import json, sys
+g = json.load(open(sys.argv[1]))
+sys.exit(0 if f"{sys.argv[2]}/{sys.argv[3]}" in g.get("cells", {}) else 1)
+P
+    then continue; fi
+    out=$("$HERE/nettest" run flagrun --stage "$n" --diff "$d" --secs "$SECS" "${PASS[@]}" 2>&1)
+    run=$(printf '%s\n' "$out" | sed -n 's/^nettest: flagrun -> \([^ ]*\) .*/\1/p' | head -1)
+    python3 - "$RUNS/grid.json" "$n" "$d" "${run:-}" "$HERE/objectives.json" <<'P'
+import json, os, sys, time
+path, n, d, run, inv = sys.argv[1:6]
+g = json.load(open(path)) if os.path.exists(path) else {"cells": {}}
+stages = json.load(open(inv))["stages"]
+cell = {"stage": stages[int(n)]["stage"], "difficulty": int(d), "run": run, "at": int(time.time())}
+try:
+    v = json.load(open(os.path.join(run, "verdict.json")))
+    checks = v.get("checks") or v.get("results") or []
+    cell["verdict"] = v.get("verdict")
+    cell["not_pass"] = [{"check": c["check"], "verdict": c["verdict"], "detail": c["detail"]} for c in checks if c["verdict"] == "FAIL"]
+    cell["passed"] = sum(1 for c in checks if c["verdict"] == "PASS")
+except Exception as e:
+    cell["verdict"] = "NO VERDICT"
+    cell["not_pass"] = [{"check": "run", "verdict": "FAIL", "detail": str(e)}]
+g["cells"][f"{n}/{d}"] = cell
+json.dump(g, open(path + ".new", "w"), indent=1)
+os.replace(path + ".new", path)
+P
+  done
+done
+python3 - "$RUNS/grid.json" > "$RUNS/grid.txt" <<'P'
+import json, sys
+g = json.load(open(sys.argv[1]))
+names = ["A", "SA", "PA", "PD"]
+for key in sorted(g["cells"], key=lambda k: tuple(int(x) for x in k.split("/"))):
+    c = g["cells"][key]
+    fails = c.get("not_pass", [])
+    print("%-5s %-20s %-2s %-10s %d passed, %d failed" % (key, c["stage"], names[c["difficulty"]], c.get("verdict"), c.get("passed", 0), len(fails)))
+    for f in fails:
+        print("        %s: %s" % (f["check"], f["detail"][:150]))
+P
+cat "$RUNS/grid.txt"
