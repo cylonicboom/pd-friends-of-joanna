@@ -35,6 +35,8 @@ stage "fojo-test-area" {
     # furniture unleashed: what can be pushed or grabbed is not leashed to its
     # pad, and a carried object follows the carrier's height
     unleashfurniture 1
+    # fojOS draws allies, enemies and killed over each view here
+    combatcounts 1
     # no text of its own yet; LUE is what the stage had before
     langbank LUE
     # no more characters are made while 200 are alive (players, the hidden

@@ -2693,7 +2693,9 @@ static float g_FojosFojoCombatCountsSize = 22.0f;
 
 static void fojosFojoDrawCombatCounts(void)
 {
+	// only on a stage whose modconfig block asks for it (`combatcounts 1`)
 	if (!g_FojosFojoCombatCounts || g_Vars.stagenum >= STAGE_TITLE || g_Vars.normmplayerisrunning
+			|| !modStageShowsCombatCounts(g_Vars.stagenum)
 			|| !g_Vars.currentplayer || PLAYERCOUNT() < 1) {
 		return;
 	}
@@ -2747,7 +2749,7 @@ static void fojosFojoRuntimeEditor(void)
 	}
 	if (ImGui::IsItemHovered()) {
 		ImGui::SetTooltip("Allies up, enemies up and enemies killed, in the top left of each\n"
-				"player's view. Not shown in the Combat Simulator.");
+				"player's view. Only on a stage whose modconfig says combatcounts 1.");
 	}
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(120.0f);

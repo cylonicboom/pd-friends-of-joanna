@@ -289,6 +289,7 @@ struct modoperative {
 	s32 ammo;             // rounds of her weapon's ammo everyone on her side
 	                      // carries while she is a Perfect Buddy; 0 = none
 };
+s32 modStageShowsCombatCounts(s32 stagenum);
 s32 modOperativeCount(void);
 const struct modoperative *modOperativeAt(s32 index);
 s32 modOperativeIndexForMpHead(s32 mpheadnum);

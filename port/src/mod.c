@@ -616,6 +616,23 @@ s32 modStageGetTerrainFileId(s32 stagenum)
 }
 
 /*
+ * A stage's `combatcounts`: whether fojOS draws its allies, enemies and
+ * killed readout over each player's view there (fojos_fojo.cpp). Off unless
+ * the stage asks: the numbers mean something on a stage that makes
+ * characters as it runs, and are clutter on one that does not.
+ */
+static u8 g_ModStageCombatCounts[NUM_STAGENUMS];
+
+s32 modStageShowsCombatCounts(s32 stagenum)
+{
+	if (stagenum < 0 || stagenum >= NUM_STAGENUMS) {
+		return false;
+	}
+
+	return g_ModStageCombatCounts[stagenum] != 0;
+}
+
+/*
  * A stage's `unleashfurniture`: furniture unleashed, from the experiment of
  * that name. On such a stage an object that can be pushed or grabbed
  * (OBJFLAG3_PUSHABLE, OBJFLAG3_GRABBABLE) is not leashed to its pad: vanilla
@@ -3865,6 +3882,13 @@ static char *modConfigParseStage(char *p, char *token, s32 modnum)
 				g_ModStageTerrainFileIds[stagenum] = tmp;
 			}
 			sysLogPrintf(LOG_NOTE, "modconfig: stage 0x%02x: terrainfile id 0x%08x", stagenum, (s32) tmp);
+		} else if (!strcmp(token, "combatcounts")) {
+			// combatcounts 0|1: see modStageShowsCombatCounts. Absolute, like
+			// alarm: a modconfig is parsed more than once.
+			PARSE_STAGE_INT("", "combatcounts", tmp, 0, 1);
+			if (stagenum >= 0 && stagenum < NUM_STAGENUMS) {
+				g_ModStageCombatCounts[stagenum] = tmp;
+			}
 		} else if (!strcmp(token, "unleashfurniture")) {
 			// unleashfurniture 0|1: see modStageFurnitureUnleashed. Absolute,
 			// like alarm: a modconfig is parsed more than once.
