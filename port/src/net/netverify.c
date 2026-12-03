@@ -95,6 +95,8 @@ static void netVerifyPassPath(char *out, size_t outlen)
  * Read pass.json again. Quiet unless what it found changed: this runs
  * before every join and once a second while a browser is asking.
  */
+static char s_passHandle[80]; // pass.json's "handle", "" when it has none
+
 static void netVerifyReadPass(void)
 {
 	static char lastnote[160];
@@ -114,6 +116,10 @@ static void netVerifyReadPass(void)
 			fclose(f);
 			buf[n] = '\0';
 			have = netPassParse(buf, &fresh, &why);
+			// who it is for, as the helper noted it: for the menus, never checked
+			if (!have || netFlatJsonString(buf, "handle", s_passHandle, sizeof(s_passHandle)) < 0) {
+				s_passHandle[0] = '\0';
+			}
 			memset(buf, 0, sizeof(buf)); // the key was in there
 			if (have) {
 				snprintf(note, sizeof(note), "NET: pass: found (%d bytes, good until %lld)", (s32)strlen(fresh.pass), (long long)fresh.expunix);
@@ -125,6 +131,9 @@ static void netVerifyReadPass(void)
 
 	netPassWipe(&s_pass);
 	s_havePass = have;
+	if (!have) {
+		s_passHandle[0] = '\0';
+	}
 	if (have) {
 		s_pass = fresh;
 		netPassWipe(&fresh);
@@ -141,6 +150,21 @@ static void netVerifyReadPass(void)
 static s32 netVerifyPassUsable(void)
 {
 	return s_havePass && (s_pass.expunix == 0 || (int64_t)time(NULL) < s_pass.expunix);
+}
+
+/**
+ * Who this machine is signed in as, for a menu to show: the handle the
+ * helper kept beside the pass, "" when there is no pass that has not run
+ * out (or the file names nobody). Looked up like netVerifyHaveTicket.
+ */
+const char *netVerifySignedInAs(s32 *signedin)
+{
+	netVerifyHaveTicket();
+	const s32 in = netVerifyPassUsable();
+	if (signedin) {
+		*signedin = in;
+	}
+	return in ? s_passHandle : "";
 }
 
 /**

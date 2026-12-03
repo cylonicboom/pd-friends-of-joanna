@@ -21,6 +21,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/types.h>
+#include <errno.h>
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -387,6 +388,57 @@ void netSigninTick(void)
 		signinStop();
 		signinFail("the code ran out before anyone signed in");
 	}
+}
+
+/**
+ * Sign out: the helper deletes the ticket, the pass and the device key in it
+ * (`fojo-helper logout`). It is the helper's store, so the helper empties it;
+ * pd waits for it (it touches two files) and reads the store again. Nothing
+ * is told to any server: a pass somebody copied first is still good until it
+ * runs out or its key is put on a revoked list.
+ */
+s32 netSigninSignOut(char *why, u32 whylen)
+{
+	if (why && whylen) {
+		why[0] = '\0';
+	}
+#ifdef _WIN32
+	snprintf(why, whylen, "not from inside the game on Windows yet - run `fojo-helper logout`");
+	return 0;
+#else
+	char helper[600], dir[560];
+
+	netSigninCancel();
+	signinHelperPath(helper, sizeof(helper));
+	if (access(helper, X_OK) != 0) {
+		snprintf(why, whylen, "no fojo-helper to sign out with; set Net.Helper in pd.ini");
+		return 0;
+	}
+	signinDataDir(dir, sizeof(dir));
+	char *argv[] = { helper, "--data-dir", dir, "logout", NULL };
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+	posix_spawn_file_actions_adddup2(&fa, 1, 2);
+	pid_t pid = 0;
+	const int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0) {
+		snprintf(why, whylen, "could not start fojo-helper: %s", strerror(rc));
+		return 0;
+	}
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+	}
+	netVerifyRefreshTicket();
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		snprintf(why, whylen, "fojo-helper logout did not finish");
+		return 0;
+	}
+	sysLogPrintf(LOG_NOTE, "NET: sign-in: signed out");
+	return 1;
+#endif
 }
 
 s32 netSigninOpenBrowser(void)
