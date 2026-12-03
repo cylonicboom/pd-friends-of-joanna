@@ -37,6 +37,7 @@
 #include "game/pdmode.h"
 #include "game/title.h"
 #include "game/lv.h"
+#include "game/objectives.h"
 #include "game/options.h"
 #include "lib/joy.h"
 #include "lib/anim.h"
@@ -300,10 +301,27 @@ void netTeamDiagTick(void)
 			}
 		}
 	}
-	netDiagLogf("team", "stage=0x%02x tickmode=%d cutscene=%d lvframe60=%d players=%d bond=%d coop=%d anti=%d isteam=%d endscreen=%d csanim=%d csframe=%d ghost=%d",
+	// objs: one character per objective as this machine has it - 0 incomplete,
+	// 1 complete, 2 failed, - not asked at this difficulty. the harness
+	// compares the string across machines (tools/nettest, "objectives agree")
+	char objs[12];
+	s32 nobj = 0;
+	if (g_MissionConfig.isteam && g_StageNum != STAGE_CITRAINING && g_StageNum != STAGE_TITLE) {
+		const s32 count = objectiveGetCount();
+		for (; nobj < count && nobj < (s32)sizeof(objs) - 1; nobj++) {
+			if (!((1 << lvGetDifficulty()) & objectiveGetDifficultyBits(nobj))) {
+				objs[nobj] = '-';
+			} else {
+				const s32 st = objectiveCheck(nobj);
+				objs[nobj] = st == OBJECTIVE_COMPLETE ? '1' : st == OBJECTIVE_FAILED ? '2' : '0';
+			}
+		}
+	}
+	objs[nobj] = '\0';
+	netDiagLogf("team", "stage=0x%02x tickmode=%d cutscene=%d lvframe60=%d players=%d bond=%d coop=%d anti=%d isteam=%d endscreen=%d csanim=%d csframe=%d ghost=%d objs=%s flags=0x%08x",
 			g_StageNum, g_Vars.tickmode, g_Vars.in_cutscene, g_Vars.lvframe60, PLAYERCOUNT(),
 			g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.antiplayernum, g_MissionConfig.isteam, g_MainIsEndscreen,
-			g_CutsceneAnimNum, g_CutsceneCurAnimFrame60, g_NetHostGhost);
+			g_CutsceneAnimNum, g_CutsceneCurAnimFrame60, g_NetHostGhost, nobj ? objs : "none", g_StageFlags);
 	for (s32 i = 0; i < g_NetMaxClients; i++) {
 		struct netclient *cl = &g_NetClients[i];
 		if (cl->state) {

@@ -21,7 +21,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SECURITYHUB_COMPLETE"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -29,13 +30,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_SECURITYHUB_MINES_WASTED"
-       ]
+       ],
+       "value": 1024
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_SECURITYHUB_DESTROYED"
-       ]
+       ],
+       "value": 134217728
       }
      ]
     },
@@ -53,7 +56,8 @@
        "kind": "collect",
        "args": [
         "OBJ_NECKLACE"
-       ]
+       ],
+       "value": 0
       }
      ],
      "fail": [
@@ -61,13 +65,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DOORSWITCH_DESTROYED"
-       ]
+       ],
+       "value": 536870912
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CIVILIANS_KILLED"
-       ]
+       ],
+       "value": 8192
       }
      ]
     },
@@ -84,7 +90,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_DOWNLOAD_COMPLETE"
-       ]
+       ],
+       "value": 8388608
       }
      ],
      "fail": [
@@ -92,19 +99,22 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PROGRAMMER_DEAD"
-       ]
+       ],
+       "value": 65536
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DELETED_WITHOUT_DOWNLOAD"
-       ]
+       ],
+       "value": 262144
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PC_DESTROYED"
-       ]
+       ],
+       "value": 67108864
       }
      ]
     },
@@ -122,7 +132,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_EXTCOMMSHUB_COMPLETE"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -130,13 +141,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_EXTCOMMSHUB_MINES_WASTED"
-       ]
+       ],
+       "value": 2048
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_EXTCOMMSHUB_DESTROYED"
-       ]
+       ],
+       "value": 268435456
       }
      ]
     },
@@ -152,7 +165,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_LAB_LIFT_LOCATED"
-       ]
+       ],
+       "value": 33554432
       }
      ],
      "fail": [
@@ -160,7 +174,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CIVILIANS_KILLED"
-       ]
+       ],
+       "value": 8192
       }
      ]
     },
@@ -178,7 +193,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_LAB_LIFT_LOCATED"
-       ]
+       ],
+       "value": 33554432
       }
      ],
      "fail": []
@@ -206,7 +222,8 @@
        "kind": "holograph",
        "args": [
         "0x39"
-       ]
+       ],
+       "value": 57
       }
      ],
      "fail": [
@@ -214,7 +231,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CAMSPY_DESTROYED"
-       ]
+       ],
+       "value": 8192
       }
      ]
     },
@@ -232,7 +250,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BOT_ACTIVE_MAINTENANCE"
-       ]
+       ],
+       "value": 262144
       }
      ],
      "fail": [
@@ -240,13 +259,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOT_ACTIVATION_TERMINAL_DESTROYED"
-       ]
+       ],
+       "value": 524288
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOT_PROGRAMMING_TERMINAL_DESTROYED"
-       ]
+       ],
+       "value": 1048576
       }
      ]
     },
@@ -264,19 +285,22 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SHUT_DOWN_EXPERIMENT1"
-       ]
+       ],
+       "value": 16384
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SHUT_DOWN_EXPERIMENT2"
-       ]
+       ],
+       "value": 32768
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SHUT_DOWN_EXPERIMENT3"
-       ]
+       ],
+       "value": 65536
       }
      ],
      "fail": [
@@ -284,19 +308,22 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_GOODTERM_DESTROYED"
-       ]
+       ],
+       "value": 2147483648
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_UNACCEPTABLE_CASUALTIES"
-       ]
+       ],
+       "value": 4096
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_00000008"
-       ]
+       ],
+       "value": 8
       }
      ]
     },
@@ -313,25 +340,29 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ALL_ITEMS_COLLECTED"
-       ]
+       ],
+       "value": 2048
       },
       {
        "kind": "collect",
        "args": [
         "OBJ_K7AVENGER"
-       ]
+       ],
+       "value": 4
       },
       {
        "kind": "collect",
        "args": [
         "OBJ_NIGHTVISION"
-       ]
+       ],
+       "value": 5
       },
       {
        "kind": "collect",
        "args": [
         "OBJ_SHIELD"
-       ]
+       ],
+       "value": 6
       }
      ],
      "fail": []
@@ -351,7 +382,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_DRCAROLL_LOCATED"
-       ]
+       ],
+       "value": 1
       }
      ],
      "fail": [
@@ -359,7 +391,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_UPLINKPC_DESTROYED"
-       ]
+       ],
+       "value": 268435456
       }
      ]
     }
@@ -386,7 +419,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ACCESSED_FOYER_ELEVATOR"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": []
@@ -404,7 +438,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ELEVATOR_UNLOCKED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -412,7 +447,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELEVATOR_PC_DESTROYED"
-       ]
+       ],
+       "value": 1
       }
      ]
     },
@@ -430,7 +466,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_HOVERCOPTER_DESTROYED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
@@ -450,7 +487,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_OBJECTIVE_BODYGUARDS_DEAD"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": []
@@ -470,7 +508,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_REACHED_HELIPAD"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": [
@@ -478,7 +517,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DRCAROLL_DEAD"
-       ]
+       ],
+       "value": 16384
       }
      ]
     }
@@ -503,7 +543,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_NEGOTIATOR_ESCAPED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -511,7 +552,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_NEGOTIATOR_DEAD"
-       ]
+       ],
+       "value": 256
       }
      ]
     },
@@ -529,7 +571,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SNIPERS_DEAD"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
@@ -549,7 +592,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_WINDMILL_ACTIVATED"
-       ]
+       ],
+       "value": 8192
       }
      ],
      "fail": [
@@ -557,7 +601,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_WINDMILL_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 16384
       }
      ]
     },
@@ -574,7 +619,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_HACKERS_DEAD"
-       ]
+       ],
+       "value": 32768
       }
      ],
      "fail": [
@@ -582,13 +628,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_HACKERS_SUCCEEDED"
-       ]
+       ],
+       "value": 65536
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_HACKER_PC_DESTROYED"
-       ]
+       ],
+       "value": 2097152
       }
      ]
     },
@@ -605,7 +653,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_GUARD_CAPTURED"
-       ]
+       ],
+       "value": 1048576
       }
      ],
      "fail": [
@@ -613,7 +662,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_FORGOT_TO_KO_GUARD"
-       ]
+       ],
+       "value": 67108864
       }
      ]
     },
@@ -632,7 +682,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_CARRINGTON_RESCUED"
-       ]
+       ],
+       "value": 131072
       }
      ],
      "fail": []
@@ -660,13 +711,15 @@
        "kind": "collect",
        "args": [
         "OBJ_BRIEFCASE1"
-       ]
+       ],
+       "value": 6
       },
       {
        "kind": "collect",
        "args": [
         "OBJ_BRIEFCASE2"
-       ]
+       ],
+       "value": 7
       }
      ],
      "fail": []
@@ -684,7 +737,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_TRACERBUG_PLACED"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": [
@@ -692,25 +746,29 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TRACERBUG_WASTED"
-       ]
+       ],
+       "value": 8192
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LIMO_DESTROYED"
-       ]
+       ],
+       "value": 16384
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LIMO_ESCAPED"
-       ]
+       ],
+       "value": 67108864
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TRACERBUG_SPOTTED"
-       ]
+       ],
+       "value": 8
       }
      ]
     },
@@ -728,7 +786,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MINE_PLACED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -736,7 +795,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_MINE_WASTED"
-       ]
+       ],
+       "value": 1024
       }
      ]
     },
@@ -755,7 +815,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_DIVERSION_CREATED"
-       ]
+       ],
+       "value": 1073741824
       }
      ],
      "fail": [
@@ -763,13 +824,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TAXI_DESTROYED"
-       ]
+       ],
+       "value": 32768
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ROBOT_DESTROYED"
-       ]
+       ],
+       "value": 65536
       }
      ]
     },
@@ -788,7 +851,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_IN_ELEVATOR"
-       ]
+       ],
+       "value": 131072
       }
      ],
      "fail": [
@@ -796,13 +860,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CIVILIAN_DEAD"
-       ]
+       ],
+       "value": 134217728
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELEVATOR_SEALED"
-       ]
+       ],
+       "value": 268435456
       }
      ]
     }
@@ -827,7 +893,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_GENERATOR_SHUT_DOWN"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -835,7 +902,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_GENERATOR_DESTROYED"
-       ]
+       ],
+       "value": 1024
       }
      ]
     },
@@ -853,31 +921,36 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ALL_LASERS_DISABLED"
-       ]
+       ],
+       "value": 524288
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_LASERSET1_DISABLED"
-       ]
+       ],
+       "value": 2048
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_LASERSET2_DISABLED"
-       ]
+       ],
+       "value": 4096
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_LASERSET3_DISABLED"
-       ]
+       ],
+       "value": 8388608
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_LASERSET4_DISABLED"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -885,25 +958,29 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LASERSWITCH1_DESTROYED"
-       ]
+       ],
+       "value": 32768
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LASERSWITCH2_DESTROYED"
-       ]
+       ],
+       "value": 65536
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LASERSWITCH3_DESTROYED"
-       ]
+       ],
+       "value": 131072
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LASERSWITCH4_DESTROYED"
-       ]
+       ],
+       "value": 262144
       }
      ]
     },
@@ -922,7 +999,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MEETING_HOLOGRAPHED"
-       ]
+       ],
+       "value": 268435456
       }
      ],
      "fail": [
@@ -930,19 +1008,22 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_20000000"
-       ]
+       ],
+       "value": 536870912
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CONSPIRATORS_ALERTED"
-       ]
+       ],
+       "value": 16
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_00002000"
-       ]
+       ],
+       "value": 8192
       }
      ]
     },
@@ -961,7 +1042,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BACKUP_COLLECTED"
-       ]
+       ],
+       "value": 134217728
       }
      ],
      "fail": [
@@ -969,7 +1051,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_SAFEKEYPAD_DESTROYED"
-       ]
+       ],
+       "value": 64
       }
      ]
     },
@@ -988,7 +1071,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_EXITED_BUILDING"
-       ]
+       ],
+       "value": 2147483648
       }
      ],
      "fail": []
@@ -1016,7 +1100,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_RADAR_SHUT_DOWN"
-       ]
+       ],
+       "value": 524288
       }
      ],
      "fail": []
@@ -1035,7 +1120,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_COMMSBUG_PLACED"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": [
@@ -1043,13 +1129,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_COMMSBUG_MISPLACED"
-       ]
+       ],
+       "value": 4096
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ANTENNA_DESTROYED"
-       ]
+       ],
+       "value": 8192
       }
      ]
     },
@@ -1066,19 +1154,22 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_INTERCEPTOR1_DESTROYED"
-       ]
+       ],
+       "value": 256
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_INTERCEPTOR2_DESTROYED"
-       ]
+       ],
+       "value": 512
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_INTERCEPTOR3_DESTROYED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
@@ -1098,7 +1189,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_HANGAR_ACCESSED"
-       ]
+       ],
+       "value": 131072
       }
      ],
      "fail": [
@@ -1106,7 +1198,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LIFT_SWITCHES_DESTROYED"
-       ]
+       ],
+       "value": 67108864
       }
      ]
     },
@@ -1125,7 +1218,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MET_JON"
-       ]
+       ],
+       "value": 262144
       }
      ],
      "fail": []
@@ -1151,7 +1245,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_RECORDS_DESTROYED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -1159,7 +1254,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_UPLINK_TERMINAL_DESTROYED"
-       ]
+       ],
+       "value": 128
       }
      ]
     },
@@ -1177,7 +1273,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_XRAY_DONE"
-       ]
+       ],
+       "value": 16777216
       }
      ],
      "fail": [
@@ -1185,7 +1282,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CHAMBER_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 33554432
       }
      ]
     },
@@ -1204,7 +1302,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_USED_DISGUISE"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -1212,7 +1311,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DISGUISE_UNCOVERED"
-       ]
+       ],
+       "value": 65536
       }
      ]
     },
@@ -1231,13 +1331,15 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ENTERED_LAB"
-       ]
+       ],
+       "value": 8192
       },
       {
        "kind": "collect",
        "args": [
         "OBJ_KEYCARD"
-       ]
+       ],
+       "value": 6
       }
      ],
      "fail": [
@@ -1245,13 +1347,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DOORMAN_REJECTED"
-       ]
+       ],
+       "value": 262144
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DOORMAN_DEAD"
-       ]
+       ],
+       "value": 524288
       }
      ]
     },
@@ -1270,7 +1374,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_RESCUED_ELVIS"
-       ]
+       ],
+       "value": 4194304
       }
      ],
      "fail": [
@@ -1278,13 +1383,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELVIS_DEAD"
-       ]
+       ],
+       "value": 8388608
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CRATE_DESTROYED"
-       ]
+       ],
+       "value": 134217728
       }
      ]
     }
@@ -1309,7 +1416,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_COLLECTED_MEDPACK"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -1317,13 +1425,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_00000200"
-       ]
+       ],
+       "value": 512
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_MEDPACK_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 128
       }
      ]
     },
@@ -1342,7 +1452,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MET_JON"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -1350,7 +1461,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_JON_DEAD"
-       ]
+       ],
+       "value": 524288
       }
      ]
     },
@@ -1369,7 +1481,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ENTERED_HANGAR"
-       ]
+       ],
+       "value": 8192
       }
      ],
      "fail": []
@@ -1388,7 +1501,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ELVIS_REVIVED"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": []
@@ -1408,7 +1522,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ESCAPED"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -1416,13 +1531,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_HANGAR_TERMINAL_DESTROYED"
-       ]
+       ],
+       "value": 2097152
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELVIS_DEAD"
-       ]
+       ],
+       "value": 4096
       }
      ]
     }
@@ -1449,13 +1566,15 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_DISGUISED2"
-       ]
+       ],
+       "value": 8388608
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_ENTERED_BASE"
-       ]
+       ],
+       "value": 67108864
       }
      ],
      "fail": [
@@ -1463,37 +1582,43 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CIVILIANS_KILLED"
-       ]
+       ],
+       "value": 1024
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_DISGUISE_UNCOVERED"
-       ]
+       ],
+       "value": 2048
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_STEWARDESS_ENTERED_BASE"
-       ]
+       ],
+       "value": 512
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_RECEPTIONIST_CALLED_SECURITY"
-       ]
+       ],
+       "value": 8192
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TOO_MANY_NEUTRALS_KILLED"
-       ]
+       ],
+       "value": 524288
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_SECRETARY_DEAD"
-       ]
+       ],
+       "value": 16777216
       }
      ]
     },
@@ -1511,7 +1636,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SUITCASE_DEPOSITED"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -1519,13 +1645,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_WEAPONS_DETECTED"
-       ]
+       ],
+       "value": 32768
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TROLLEY_SHUT_DOWN_WITHOUT_BRIEFCASE"
-       ]
+       ],
+       "value": 134217728
       }
      ]
     },
@@ -1544,7 +1672,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SECURITY_SHUT_DOWN"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -1552,13 +1681,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_SUITCASE_SCANNED"
-       ]
+       ],
+       "value": 65536
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CONSOLE_DESTROYED"
-       ]
+       ],
+       "value": 33554432
       }
      ]
     },
@@ -1575,7 +1706,8 @@
        "kind": "collect",
        "args": [
         "OBJ_FLIGHTPLANS"
-       ]
+       ],
+       "value": 3
       }
      ],
      "fail": []
@@ -1595,7 +1727,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BOARDED_PLANE"
-       ]
+       ],
+       "value": 131072
       }
      ],
      "fail": []
@@ -1622,7 +1755,8 @@
        "kind": "collect",
        "args": [
         "OBJ_EQUIPMENT"
-       ]
+       ],
+       "value": 0
       }
      ],
      "fail": [
@@ -1630,7 +1764,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_EQUIPMENT_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 33554432
       }
      ]
     },
@@ -1649,7 +1784,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_PRESIDENT_STARTED_RUNNING"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -1657,7 +1793,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PRESIDENT_CALLED_SECURITY"
-       ]
+       ],
+       "value": 524288
       }
      ]
     },
@@ -1676,7 +1813,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_PRESIDENT_AT_POD"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -1684,19 +1822,22 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PRESIDENT_DEAD"
-       ]
+       ],
+       "value": 65536
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_KILLED_NEUTRALS"
-       ]
+       ],
+       "value": 4096
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_POD_DESTROYED"
-       ]
+       ],
+       "value": 4
       }
      ]
     },
@@ -1713,7 +1854,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_PLANE_STABILIZED"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -1721,7 +1863,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_AUTOPILOT_DESTROYED"
-       ]
+       ],
+       "value": 32768
       }
      ]
     },
@@ -1740,7 +1883,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_UFO_ATTACHMENT_DAMAGED"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": [
@@ -1748,13 +1892,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOTH_MINES_WASTED"
-       ]
+       ],
+       "value": 67108864
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PLANE_CRASHED"
-       ]
+       ],
+       "value": 268435456
       }
      ]
     }
@@ -1780,7 +1926,8 @@
        "kind": "collect",
        "args": [
         "OBJ_MEDICALSCANNER"
-       ]
+       ],
+       "value": 2
       }
      ],
      "fail": []
@@ -1800,7 +1947,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BEACON_ACTIVATED"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -1808,7 +1956,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ESCAPEPOD_DESTROYED"
-       ]
+       ],
+       "value": 512
       }
      ]
     },
@@ -1825,7 +1974,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SKEDAR_SHUTTLE_DESTROYED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
@@ -1845,7 +1995,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_CLONE_DEAD"
-       ]
+       ],
+       "value": 8192
       }
      ],
      "fail": []
@@ -1865,7 +2016,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_PRESIDENT_RESCUED"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": [
@@ -1873,7 +2025,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PRESIDENT_DEAD"
-       ]
+       ],
+       "value": 2048
       }
      ]
     }
@@ -1900,7 +2053,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_REACTOR_SHUT_DOWN"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": [
@@ -1908,7 +2062,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_REACTOR_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 2147483648
       }
      ]
     },
@@ -1925,7 +2080,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_COLLECTED_RESEARCH_DATA"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -1933,7 +2089,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LABTECH_DEAD"
-       ]
+       ],
+       "value": 32768
       }
      ]
     },
@@ -1952,13 +2109,15 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_GPS_DISABLED"
-       ]
+       ],
+       "value": 256
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_AUTOPILOT_DISABLED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -1966,19 +2125,22 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_00000400"
-       ]
+       ],
+       "value": 1024
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_PILOT_DEAD"
-       ]
+       ],
+       "value": 262144
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_JO_KILLED_A_PILOT"
-       ]
+       ],
+       "value": 1073741824
       }
      ]
     },
@@ -1996,7 +2158,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MOONPOOL_ACTIVATED"
-       ]
+       ],
+       "value": 1048576
       }
      ],
      "fail": [
@@ -2004,7 +2167,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_MOONPOOL_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 4
       }
      ]
     },
@@ -2023,7 +2187,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_LOCATED_DIVING_AREA"
-       ]
+       ],
+       "value": 8192
       }
      ],
      "fail": [
@@ -2031,7 +2196,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELVIS_DEAD"
-       ]
+       ],
+       "value": 536870912
       }
      ]
     }
@@ -2058,7 +2224,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_TELEPORTALS_ACTIVATED"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": []
@@ -2078,7 +2245,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_MEGAWEAPON_DISABLED"
-       ]
+       ],
+       "value": 131072
       }
      ],
      "fail": [
@@ -2086,7 +2254,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_FARSIGHT_AMMO_WASTED"
-       ]
+       ],
+       "value": 4096
       }
      ]
     },
@@ -2104,7 +2273,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BLONDES_DEAD"
-       ]
+       ],
+       "value": 32768
       }
      ],
      "fail": []
@@ -2122,7 +2292,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_DRCAROLL_RESTORED"
-       ]
+       ],
+       "value": 1
       }
      ],
      "fail": []
@@ -2142,7 +2313,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ESCAPED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2150,13 +2322,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ALLY_DEAD"
-       ]
+       ],
+       "value": 2048
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TIMER_EXPIRED"
-       ]
+       ],
+       "value": 8192
       }
      ]
     }
@@ -2182,19 +2356,22 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_AUTOGUN1_ACTIVE"
-       ]
+       ],
+       "value": 256
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_AUTOGUN2_ACTIVE"
-       ]
+       ],
+       "value": 512
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_AUTOGUN3_ACTIVE"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2202,13 +2379,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_AUTOGUN_SWITCH_DESTROYED"
-       ]
+       ],
+       "value": 2097152
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_00000001"
-       ]
+       ],
+       "value": 1
       }
      ]
     },
@@ -2227,7 +2406,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ENOUGH_HOSTAGES_SAVED"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": [
@@ -2235,7 +2415,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TOO_MANY_HOSTAGES_KILLED"
-       ]
+       ],
+       "value": 4096
       }
      ]
     },
@@ -2254,7 +2435,8 @@
        "kind": "collect",
        "args": [
         "OBJ_RCP120"
-       ]
+       ],
+       "value": 5
       }
      ],
      "fail": [
@@ -2262,7 +2444,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_FR_PC_DESTROYED"
-       ]
+       ],
+       "value": 2147483648
       }
      ]
     },
@@ -2279,7 +2462,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SAFEINFO_DESTROYED"
-       ]
+       ],
+       "value": 8192
       }
      ],
      "fail": []
@@ -2299,7 +2483,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BOMB_AIRBORNE"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": [
@@ -2307,13 +2492,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOMB_EXPLODING_ON_GROUND"
-       ]
+       ],
+       "value": 8388608
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CARRINGTON_DEAD"
-       ]
+       ],
+       "value": 65536
       }
      ]
     }
@@ -2340,7 +2527,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SHIELDS_DISABLED"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": [
@@ -2348,7 +2536,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_AMMO_WASTED"
-       ]
+       ],
+       "value": 536870912
       }
      ]
     },
@@ -2365,7 +2554,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_HANGAR_DOORS_OPEN"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -2373,7 +2563,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_HANGAR_DOOR_CONSOLE_DESTROYED"
-       ]
+       ],
+       "value": 134217728
       }
      ]
     },
@@ -2392,7 +2583,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_NAVIGATION_ROOM_DONE"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2400,7 +2592,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_ELVIS_DEAD"
-       ]
+       ],
+       "value": 2048
       }
      ]
     },
@@ -2418,7 +2611,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ENGINES_DESTROYED"
-       ]
+       ],
+       "value": 65536
       }
      ],
      "fail": []
@@ -2438,7 +2632,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BRIDGE_CAPTURED"
-       ]
+       ],
+       "value": 1048576
       }
      ],
      "fail": []
@@ -2466,19 +2661,22 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_PILLAR1_MARKED"
-       ]
+       ],
+       "value": 256
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_PILLAR2_MARKED"
-       ]
+       ],
+       "value": 512
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_PILLAR3_MARKED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2486,7 +2684,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BUG_WASTED"
-       ]
+       ],
+       "value": 2048
       }
      ]
     },
@@ -2505,7 +2704,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BRIDGE_EXTENDED"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": []
@@ -2524,7 +2724,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ACCESSED_SANCTUM"
-       ]
+       ],
+       "value": 2097152
       }
      ],
      "fail": []
@@ -2542,7 +2743,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_ARMY_DEFEATED"
-       ]
+       ],
+       "value": 16384
       }
      ],
      "fail": []
@@ -2562,31 +2764,36 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SPIKE1_DESTROYED"
-       ]
+       ],
+       "value": 16777216
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SPIKE2_DESTROYED"
-       ]
+       ],
+       "value": 33554432
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SPIKE3_DESTROYED"
-       ]
+       ],
+       "value": 67108864
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SPIKE4_DESTROYED"
-       ]
+       ],
+       "value": 134217728
       },
       {
        "kind": "flag",
        "args": [
         "STAGEFLAG_SPIKE5_DESTROYED"
-       ]
+       ],
+       "value": 268435456
       }
      ],
      "fail": [
@@ -2594,7 +2801,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_GRENADES_WASTED"
-       ]
+       ],
+       "value": 1048576
       }
      ]
     }
@@ -2620,7 +2828,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_BOMB_PLANTED"
-       ]
+       ],
+       "value": 4096
       }
      ],
      "fail": [
@@ -2628,13 +2837,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOMB_EXPIRED"
-       ]
+       ],
+       "value": 8192
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_BOMB_UNPLANTABLE"
-       ]
+       ],
+       "value": 16384
       }
      ]
     },
@@ -2651,7 +2862,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_CHIEF_DEAD"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": []
@@ -2671,7 +2883,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_CASS_CAPTURED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2679,7 +2892,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CASS_DEAD"
-       ]
+       ],
+       "value": 512
       }
      ]
     }
@@ -2705,7 +2919,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_EXPERIMENT_DESTROYED"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": []
@@ -2723,7 +2938,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_SAUCER_DESTROYED"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": []
@@ -2743,7 +2959,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_CONSOLE_ACTIVATED"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": [
@@ -2751,13 +2968,15 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_CONSOLE_DESTROYED"
-       ]
+       ],
+       "value": 4096
       },
       {
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_TRAPPED_AT_START"
-       ]
+       ],
+       "value": 8192
       }
      ]
     }
@@ -2784,7 +3003,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_KING1_DEAD"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": [
@@ -2792,7 +3012,8 @@
        "kind": "fail_flag",
        "args": [
         "STAGEFLAG_LEADER_DEAD"
-       ]
+       ],
+       "value": 256
       }
      ]
     },
@@ -2810,7 +3031,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_KING2_DEAD"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
@@ -2828,7 +3050,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_KING3_DEAD"
-       ]
+       ],
+       "value": 2048
       }
      ],
      "fail": []
@@ -2856,7 +3079,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_GUARD_DEAD"
-       ]
+       ],
+       "value": 256
       }
      ],
      "fail": []
@@ -2875,7 +3099,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_JONATHAN_DEAD"
-       ]
+       ],
+       "value": 512
       }
      ],
      "fail": []
@@ -2893,7 +3118,8 @@
        "kind": "flag",
        "args": [
         "STAGEFLAG_TRENT_DEAD"
-       ]
+       ],
+       "value": 1024
       }
      ],
      "fail": []
