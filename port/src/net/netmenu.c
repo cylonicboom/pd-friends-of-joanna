@@ -1486,10 +1486,28 @@ static MenuItemHandlerResult menuhandlerJoinAddress(s32 operation, struct menuit
 	return 0;
 }
 
+// fojo: the menus can be reached with a session still up - a joiner the
+// Joining dialog let go into the hub opens Online again and picks another
+// server. netStartClient refuses while g_NetMode is set and says nothing, so
+// Connect did nothing at all. A join from the menus leaves the server it is
+// on first; a game this process is hosting is not thrown away for it.
+static s32 netMenuStartClient(const char *addr)
+{
+	if (g_NetMode == NETMODE_CLIENT) {
+		sysLogPrintf(LOG_NOTE, "NET: leaving the current server to join %s", addr);
+		netDisconnect();
+	}
+	const s32 rc = netStartClient(addr);
+	if (rc != 0 && g_NetMode == NETMODE_SERVER) {
+		snprintf(g_NetLastDisconnect, sizeof(g_NetLastDisconnect), "Couldn't join: this game is hosting");
+	}
+	return rc;
+}
+
 MenuItemHandlerResult menuhandlerJoinStart(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
-		if (netStartClient(g_NetJoinAddr) == 0) {
+		if (netMenuStartClient(g_NetJoinAddr) == 0) {
 			menuPushDialog(&g_NetJoiningDialog);
 		}
 	}
@@ -2746,7 +2764,7 @@ static void netBrowserBeginConnect(void)
 			|| menuIsDialogOpen(&g_NetBrowserDialog)) {
 		menuPopDialog();
 	}
-	if (netStartClient(g_NetJoinAddr) == 0) {
+	if (netMenuStartClient(g_NetJoinAddr) == 0) {
 		menuPushDialog(&g_NetJoiningDialog);
 	}
 }
@@ -3370,7 +3388,13 @@ static MenuItemHandlerResult menuhandlerSignin(s32 operation, struct menuitem *i
 static const char *menutextLastDisconnect(struct menuitem *item)
 {
 	static char tmp[200];
-	if (!g_NetLastDisconnect[0] || g_NetMode != NETMODE_NONE) {
+	// and while a session is up, which one: Connect would leave it
+	if (g_NetMode == NETMODE_CLIENT) {
+		snprintf(tmp, sizeof(tmp), "Connected to %s\n", g_NetJoinHidden ? "a server" : g_NetJoinAddr);
+		return tmp;
+	}
+	// a host sees only what netMenuStartClient just told it
+	if (!g_NetLastDisconnect[0]) {
 		return "";
 	}
 	snprintf(tmp, sizeof(tmp), "%s\n", g_NetLastDisconnect);
