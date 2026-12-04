@@ -20,6 +20,12 @@ that is the default). The host arms a Team Mission with `--team <stageindex>
 lobby; the clients `--connect` and follow the roles manifest in
 `SVC_STAGE_START`.
 
+Every process saves into its own `<run>/<proc>/save` (`--savedir`): `pd.ini`,
+`eeprom.bin` and `paks/` are the run's, never the machine's. `NETTEST_SAVE=DIR`
+copies a fixture save dir into each one first. Without a fixture the pak is
+empty, so no player or game file is loaded and the endscreen's save still
+reports "Error Saving Game".
+
 ## Without a ROM
 
 The `*_test.c` files here need no ROM, window or network. One script builds
