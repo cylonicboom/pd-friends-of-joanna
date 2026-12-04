@@ -51,4 +51,8 @@ void lvSetMpTeamScoreLimit(u32 limit);
 f32 lvGetStageTimeInSeconds(void);
 s32 lvGetStageTime60(void);
 
+#ifndef PLATFORM_N64
+extern bool g_LvViewDiscarded; // lvRender is building a view it will throw away (netplay, a remote seat)
+#endif
+
 #endif

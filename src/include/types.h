@@ -728,6 +728,12 @@ struct modelrwdata_dl { // type 0x18
 	Vtx *vertices;
 	Gfx *gdl;
 	Col *colours;
+#ifndef PLATFORM_N64
+	// the gfx swap in which the three above were pointed at this frame's
+	// gfx memory (a tv screen's list), 0 while they are the model's own.
+	// see modelDlNoteScratch (lib/model.c)
+	u32 scratchswap;
+#endif
 };
 
 union modelrwdata {

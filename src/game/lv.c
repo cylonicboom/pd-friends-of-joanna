@@ -1193,6 +1193,45 @@ Gfx *lvRenderFPS(Gfx *gdl)
  * - random static in the Infiltration intro cutscene
  * - combat boost activation and reverting
  */
+#ifndef PLATFORM_N64
+/**
+ * netplay: true while lvRender builds the view of a seat that is not this
+ * machine's. Every seat's view is built - the per-player sim lives in that
+ * loop - and all but the local one are rewound (gdl = savedgdl), so the next
+ * seat writes over them. Anything that hands out a pointer into the list it
+ * is building has to know.
+ */
+bool g_LvViewDiscarded = false;
+
+/**
+ * netplay: is the view lvRender is about to build - g_Vars.currentplayer, the
+ * order-th seat - the one this machine shows? The local pawn's is, wherever
+ * it sits (d-net-slot-identity); when nobody local is seated (a spectator, a
+ * client before its first pawn) the first view stands in.
+ *
+ * Asked once per seat and used for both rewinds below. It was asked twice,
+ * two ways: by the local client's player binding, falling back to "order 0"
+ * when there was none, and by currentplayer->isremote. The binding is cleared
+ * when the stage ends, so from the endscreen on a client at seat 1 kept the
+ * host's view by the first test, lost its own, and then lost the host's to
+ * the second: nothing was drawn (the black endscreen), and the model state
+ * the "kept" view had pointed at its list was written over (the Air Force One
+ * crash, see modelDlNoteScratch).
+ */
+static bool lvNetViewIsOurs(s32 order)
+{
+	if (g_Vars.currentplayer && !g_Vars.currentplayer->isremote) {
+		return true;
+	}
+	for (s32 p = 0; p < MAX_PLAYERS; p++) {
+		if (g_Vars.players[p] && !g_Vars.players[p]->isremote) {
+			return false; // the local pawn has a view of its own
+		}
+	}
+	return order == 0;
+}
+#endif
+
 Gfx *lvRender(Gfx *gdl)
 {
 	gSPSegment(gdl++, SPSEGMENT_PHYSICAL, 0x00000000);
@@ -1338,19 +1377,14 @@ Gfx *lvRender(Gfx *gdl)
 				continue;
 			}
 
-			// Which iteration is ours. Keyed on the local client's binding, not
-			// slot 0: fojo's role arrays are sparse by wire slot and a local
-			// player may sit at any of them (d-net-slot-identity). A client with
-			// no pawn yet keeps order 0.
+			// Which iteration is ours: lvNetViewIsOurs, the one place that says.
 			if (g_NetMode) {
-				bool islocaliter;
-				if (g_NetLocalClient && g_NetLocalClient->player) {
-					islocaliter = playermgrGetPlayerAtOrder(i) == g_NetLocalClient->playernum;
-				} else {
-					islocaliter = (i == 0);
-				}
-				viewdiscarded = !islocaliter;
+				viewdiscarded = !lvNetViewIsOurs(i);
 			}
+			// said out loud for the length of this seat's draw: whatever keeps
+			// a pointer into the display list it is building must not keep one
+			// into a list that is about to be thrown away (tvscreenRender)
+			g_LvViewDiscarded = viewdiscarded;
 #endif
 
 			// Calculate bluramount - this will be used later
@@ -1993,6 +2027,7 @@ Gfx *lvRender(Gfx *gdl)
 				PROF_COUNT(PROF_Z_GDL_DISCARDED, gdl - savedgdl);
 				gdl = savedgdl;
 			}
+			g_LvViewDiscarded = false;
 #endif
 
 			// shared viewport: only the first player's picture survives. under
@@ -2006,7 +2041,10 @@ Gfx *lvRender(Gfx *gdl)
 					&& ((g_InCutscene && !g_MainIsEndscreen) || menuGetRoot() == MENUROOT_COOPCONTINUE)
 #endif
 #ifndef PLATFORM_N64
-					&& (g_NetMode ? !netPlayerIsPrimaryLocal() : g_Vars.currentplayernum != 0)) {
+					// netplay: the same answer the top of this iteration gave.
+					// This used to ask again a different way, and the two
+					// disagreed once the stage ended (see lvNetViewIsOurs).
+					&& (g_NetMode ? viewdiscarded : g_Vars.currentplayernum != 0)) {
 #else
 					&& g_Vars.currentplayernum != 0) {
 #endif
