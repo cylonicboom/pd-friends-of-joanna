@@ -140,6 +140,10 @@ launch() { # name display secs driver args...
     [ -f "$HERE/scripts/$driver.data.lua" ] && cat "$HERE/scripts/$driver.data.lua";
     cat "$HERE/scripts/$driver.lua"; } > "$d/scripts/init.lua"
   ln -sfn "$BIN" "$d/pd"
+  # a save dir of its own: pd.ini, eeprom.bin and paks/ land in the run, not in
+  # whatever $HOME the machine has (shared by every process, and full on the VM)
+  mkdir -p "$d/save"
+  [ -n "${NETTEST_SAVE:-}" ] && [ -d "$NETTEST_SAVE" ] && cp -R "$NETTEST_SAVE"/. "$d/save"/
   (
     cd "$d" || exit 1
     export LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE-1} SDL_AUDIODRIVER=${SDL_AUDIODRIVER-dummy} LP_NUM_THREADS=${LP_NUM_THREADS-1}
@@ -154,7 +158,7 @@ launch() { # name display secs driver args...
       export DISPLAY=":$disp"
       sleep 1
     fi
-    timeout "$secs" ./pd --basedir "$BASEDIR" --no-sound --lua-ai --no-upnp --no-advertise \
+    timeout "$secs" ./pd --basedir "$BASEDIR" --savedir "$d/save" --no-sound --lua-ai --no-upnp --no-advertise \
       --log --netdiag "$d/diag.csv" --watchdog "$WATCHDOG" "$@" > "$d/out.txt" 2>&1
     echo "exit $?" > "$d/EXIT"
     [ -n "$xpid" ] && kill "$xpid" 2>/dev/null
