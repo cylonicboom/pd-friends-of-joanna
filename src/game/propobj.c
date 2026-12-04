@@ -3001,6 +3001,10 @@ bool func0f06bea0(struct model *model, struct modelnode *endnode, struct modelno
 				rodata = node->rodata;
 				rwdata = modelGetNodeRwData(model, node);
 
+#ifndef PLATFORM_N64
+				modelDlExpireScratch(&rodata->dl, rwdata); // a screen nobody drew lately
+#endif
+
 				if (rwdata->gdl != NULL) {
 					if (rwdata->gdl == rodata->dl.opagdl) {
 						s4 = (Gfx *)((uintptr_t)rodata->dl.colours + ((uintptr_t)UNSEGADDR(rodata->dl.opagdl) & 0xffffff));
@@ -13708,9 +13712,22 @@ Gfx *tvscreenRender(struct model *model, struct modelnode *node, struct tvscreen
 		}
 
 		// Set up everything for rendering
+#ifndef PLATFORM_N64
+		// netplay draws every seat's view and rewinds all but the local one:
+		// a list built for a seat that is not ours is written over by the
+		// next seat's, so the model is not pointed at it. The screen is
+		// still ticked and still drawn into the list that gets dropped.
+		if (!g_LvViewDiscarded) {
+			rwdata->dl.gdl = gdl;
+			rwdata->dl.vertices = vertices;
+			rwdata->dl.colours = colours;
+			modelDlNoteScratch(&rwdata->dl); // all three are this frame's gfx memory
+		}
+#else
 		rwdata->dl.gdl = gdl;
 		rwdata->dl.vertices = vertices;
 		rwdata->dl.colours = colours;
+#endif
 
 		vertices[0] = rodata->dl.vertices[0];
 		vertices[1] = rodata->dl.vertices[1];
@@ -15663,6 +15680,10 @@ bool func0f0849dc(struct model *model, struct modelnode *nodearg, struct coord *
 			{
 				struct modelrodata_dl *rodata = &node->rodata->dl;
 				struct modelrwdata_dl *rwdata = modelGetNodeRwData(model, node);
+
+#ifndef PLATFORM_N64
+				modelDlExpireScratch(rodata, rwdata); // a screen nobody drew lately
+#endif
 
 				if (rwdata->gdl != NULL) {
 					if (rwdata->gdl == rodata->opagdl) {

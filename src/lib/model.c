@@ -3529,6 +3529,42 @@ void modelRenderNodeGundl(struct modelrenderdata *renderdata, struct model *mode
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * A tv screen points its DL node's rwdata - the list, the vertices and the
+ * colours - at memory it took from this frame's gfx buffer (tvscreenRender),
+ * and does so again every frame it is drawn. That memory is good for the frame
+ * it was written in and the one after: gfxSwapBuffers alternates two buffers,
+ * so the third frame writes over it.
+ *
+ * Nothing told a reader outside the draw that the screen had stopped being
+ * drawn. The aiming test (propFindAimingAt -> bgTestHitOnObj) went on walking
+ * the list it was last given, by then some other frame's words; on a console
+ * that reads rubbish, on a 64-bit build the rubbish is taken for a pointer.
+ * Seen: the comms hub on Air Force One, the frame the endscreen went up and
+ * the stage stopped drawing, a client segfault every time.
+ *
+ * So the writer notes when, and a reader asks first: scratch older than one
+ * swap is dropped for the model's own list and vertices, which is what the
+ * node holds before a screen is ever drawn.
+ */
+void modelDlNoteScratch(struct modelrwdata_dl *rwdata)
+{
+	rwdata->scratchswap = g_GfxNumSwaps;
+}
+
+void modelDlExpireScratch(struct modelrodata_dl *rodata, struct modelrwdata_dl *rwdata)
+{
+	// unsigned: a wrapped or reset swap count reads as old, which is the safe side
+	if (rwdata->scratchswap && (u32)(g_GfxNumSwaps - rwdata->scratchswap) > 1) {
+		rwdata->vertices = rodata->vertices;
+		rwdata->gdl = rodata->opagdl;
+		rwdata->colours = (void *) ALIGN8((uintptr_t)(rodata->vertices + rodata->numvertices));
+		rwdata->scratchswap = 0;
+	}
+}
+#endif
+
 void modelRenderNodeDl(struct modelrenderdata *renderdata, struct model *model, struct modelnode *node)
 {
 	union modelrodata *rodata = node->rodata;
@@ -3539,6 +3575,11 @@ void modelRenderNodeDl(struct modelrenderdata *renderdata, struct model *model, 
 
 	if (renderdata->flags & MODELRENDERFLAG_OPA) {
 		union modelrwdata *rwdata = modelGetNodeRwData(model, node);
+
+#ifndef PLATFORM_N64
+		// a screen that was not rebuilt this frame is drawn as the model has it
+		modelDlExpireScratch(&rodata->dl, &rwdata->dl);
+#endif
 
 		if (rwdata->dl.gdl) {
 			gSPSegment(renderdata->gdl++, SPSEGMENT_MODEL_COL1, osVirtualToPhysical(rodata->dl.colours));
@@ -4481,6 +4522,9 @@ void modelInitRwData(struct model *model, struct modelnode *startnode)
 			rwdata->dl.vertices = rodata->dl.vertices;
 			rwdata->dl.gdl = rodata->dl.opagdl;
 			rwdata->dl.colours = (void *) ALIGN8((uintptr_t)(rodata->dl.vertices + rodata->dl.numvertices));
+#ifndef PLATFORM_N64
+			rwdata->dl.scratchswap = 0;
+#endif
 			if (rodata->dl.numvertices);
 			if (rodata->dl.numvertices);
 			if (rodata->dl.numvertices);

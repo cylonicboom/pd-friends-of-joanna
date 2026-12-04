@@ -122,6 +122,10 @@ void modelPromoteOffsetsToPointers(struct modeldef *modeldef, u32 arg1, uintptr_
 s32 modelCalculateRwDataIndexes(struct modelnode *node);
 void modelAllocateRwData(struct modeldef *modeldef);
 void modelInitRwData(struct model *model, struct modelnode *node);
+#ifndef PLATFORM_N64
+void modelDlNoteScratch(struct modelrwdata_dl *rwdata);
+void modelDlExpireScratch(struct modelrodata_dl *rodata, struct modelrwdata_dl *rwdata);
+#endif
 void modelInit(struct model *model, struct modeldef *modeldef, u32 *rwdatas, bool resetanim);
 void animInit(struct anim *anim);
 void modelAttachHead(struct model *model, struct modeldef *arg1, struct modelnode *node, struct modeldef *arg3);
