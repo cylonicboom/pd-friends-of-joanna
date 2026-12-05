@@ -99,6 +99,9 @@ struct netbrowserow {
 	u8 modsmatch;        // hasinfo && its mod set is this install's
 	char updated[32];    // the list file's updated_at: when the directory entry was last written
 	u8 stale;            // updated is older than Net.Browse.StaleHours
+	char game[16];       // the list file's game ("pd", "ge") and client ("fojo", "pdz", ...)
+	char client[24];
+	u8 foreign;          // another game or another port: this install cannot join it
 };
 
 // ---- which rows a browser shows (Catherine, 2026-12-03: liveness is row
@@ -117,6 +120,7 @@ struct netbrowsefilter {
 	s32 mymods;     // only servers running this install's mod set
 	s32 openseats;  // only servers with room for one more
 	s32 nosignin;   // hide servers that need sign-in
+	s32 showforeign; // show other games and ports (Net.Browse.ShowOtherPorts; off: hidden)
 };
 
 // seconds since 1970 from an ISO 8601 time ("2026-12-03T20:37:39.273Z", or
@@ -128,6 +132,14 @@ s32 netBrowseParseTime(const char *iso, s64 *out);
 s32 netBrowseIsStale(const char *updated, s64 now, s32 hours);
 // 1 when the filter lets the row through
 s32 netBrowseRowShown(const struct netbrowserow *row, const struct netbrowsefilter *f);
+
+// this install: Perfect Dark, run by fojo. A server whose list entry names
+// another game or another client is one this install cannot join: protocol
+// versions only compare within one client. An entry that names neither is
+// an operator's own file and is taken as fojo's, as before.
+#define NETBROWSE_GAME   "pd"
+#define NETBROWSE_CLIENT "fojo"
+s32 netBrowseIsForeign(const char *game, const char *client);
 
 #if !defined(NETBROWSE_TEST) && !defined(NETSERVERS_TEST)
 // open the browser on the list file (no master server), or keep it open:

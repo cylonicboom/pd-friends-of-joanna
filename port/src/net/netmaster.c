@@ -579,6 +579,8 @@ static void netBrowseSeed(void)
 		}
 		snprintf(e->listcaptain, sizeof(e->listcaptain), "%s", row->captain);
 		snprintf(e->updated, sizeof(e->updated), "%s", row->updated);
+		snprintf(e->game, sizeof(e->game), "%s", row->game);
+		snprintf(e->client, sizeof(e->client), "%s", row->client);
 	}
 	g_NetBrowserState = NETBROWSER_LISTED;
 }
@@ -628,6 +630,9 @@ s32 netBrowseRow(s32 i, struct netbrowserow *out)
 	snprintf(out->addr, sizeof(out->addr), "%s", e->addr);
 	snprintf(out->listcaptain, sizeof(out->listcaptain), "%s", e->listcaptain);
 	snprintf(out->updated, sizeof(out->updated), "%s", e->updated);
+	snprintf(out->game, sizeof(out->game), "%s", e->game);
+	snprintf(out->client, sizeof(out->client), "%s", e->client);
+	out->foreign = netBrowseIsForeign(e->game, e->client);
 	out->stale = netBrowseIsStale(e->updated, (s64)time(NULL), g_NetBrowseStaleHours);
 	out->proto = e->proto;
 	if (s_entrySilent[i] >= NET_BROWSE_SILENT_AFTER || (s_entryResolveTried[i] && !s_entryAddrValid[i])) {

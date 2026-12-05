@@ -130,6 +130,18 @@ int main(void)
 	netServersAddr(&e[2], addr, sizeof(addr));
 	check("addr: bracketed v6 is left alone", !strcmp(addr, "[::1]:5"));
 
+	// what the discovery bot writes: the open base record's game and client
+	n = parse("{\"version\":1,\"collections\":[\"institute.baeddel.net.server\",\"institute.baeddel.net.captains\"],\"servers\":["
+			"{\"name\":\"lan-team\",\"host\":\"lobby.lan\",\"port\":27100,\"game\":\"pd\",\"client\":\"fojo\",\"proto\":96,"
+			"\"standing\":[\"account:did:plc:x\"],\"captains_updated_at\":\"2026-12-03T20:37:39Z\",\"did\":\"did:plc:y\","
+			"\"uri\":\"at://did:plc:y/institute.baeddel.net.server/lan-team\",\"seen_at\":\"2026-12-03T20:38:39Z\"},"
+			"{\"name\":\"midas\",\"host\":\"ge.lan\",\"game\":\"ge\",\"client\":\"midas\"}]}");
+	check("discovered.json: both rows, the bookkeeping stepped over", n == 2 && skipped == 0 && e[0].standing == 1);
+	check("game and client are read", n == 2 && !strcmp(e[0].game, "pd") && !strcmp(e[0].client, "fojo")
+			&& !strcmp(e[1].game, "ge") && !strcmp(e[1].client, "midas"));
+	n = parse("{\"servers\":[{\"name\":\"a\",\"host\":\"h\"}]}");
+	check("a file with no game or client leaves both empty", n == 1 && !e[0].game[0] && !e[0].client[0]);
+
 	printf("%d failed\n", s_fail);
 	return s_fail ? 1 : 0;
 }
