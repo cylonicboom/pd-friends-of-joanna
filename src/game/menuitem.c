@@ -668,6 +668,11 @@ Gfx *menuitemListRender(Gfx *gdl, struct menurendercontext *context)
 
 		// "< Empty >"
 		gdl = textRenderProjected(gdl, &x, &y, langGet(L_OPTIONS_313), chars, font, colour, context->width - left + context->x, viGetHeight(), sp128, 0);
+
+		// the list's own scissor is still set; the branch above puts the
+		// dialog's back, and without that here every item drawn after an
+		// empty list is clipped to the list's box and never shows
+		gdl = menuApplyScissor(gdl);
 	}
 
 	gdl = text0f153780(gdl);
