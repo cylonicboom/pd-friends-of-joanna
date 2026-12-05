@@ -533,6 +533,13 @@ s32 netDedicatedBootTick(void)
 		return false; // its pak is still coming up
 	}
 
+	// the Reality this machine saves into: Game.DefaultReality, when the game
+	// pak has one by that name. Without it the session runs on the unsaved
+	// defaults above, and the endscreen's save has no file to go to.
+	if (filemgrTryLoadDefaultReality() == 2) {
+		return false;
+	}
+
 
 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 		if (g_PlayerConfigsArray[i].base.name[0] == '\0') {

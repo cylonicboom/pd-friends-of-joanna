@@ -35,6 +35,9 @@
 #ifndef PLATFORM_N64 // All in One Mod
 #include "system.h"
 #include "mod.h"
+#ifndef PLATFORM_N64
+#include "net/net.h"
+#endif
 #endif
 
 u8 g_FileState = 0;
@@ -356,7 +359,15 @@ void menuTick(void)
 				return;
 			}
 
+#ifndef PLATFORM_N64
+			// a CLI-latched session (--host / --connect) is started from the
+			// file select's place (netDedicatedBootTick), and a Reality loaded
+			// here would mean that place is never reached: it loads the
+			// default Reality itself
+			s32 defaultrealityresult = (g_NetHostLatch || g_NetJoinLatch) ? 0 : filemgrTryLoadDefaultReality();
+#else
 			s32 defaultrealityresult = filemgrTryLoadDefaultReality();
+#endif
 
 			if (defaultrealityresult == 1 || filemgrDefaultRealityLoaded()) {
 				g_FileState = FILESTATE_SELECTED;
