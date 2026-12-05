@@ -220,6 +220,86 @@ static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, 
 	return DEFAULT_PROFILE_NOT_LOADED;
 }
 
+#ifndef PLATFORM_N64
+/*
+ * A file of this type by its name, on the devices that are mounted, as the
+ * default loaders match one. 1 found (guid in *out), 0 not there, 2 the file list is not up
+ * yet - ask again next frame.
+ */
+s32 filemgrFindFileByName(u8 filetype, const char *wanted, struct fileguid *out)
+{
+	char name[32];
+	s32 found = 0;
+
+	filelistCreate(0, filetype);
+
+	if (!g_FileLists[0]) {
+		return 2;
+	}
+
+	filelistUpdate(g_FileLists[0]);
+	g_FileLists[0]->updatedthisframe = true;
+
+	for (s32 i = 0; i < g_FileLists[0]->numfiles; ++i) {
+		struct filelistfile *file = &g_FileLists[0]->files[i];
+
+		filemgrGetDefaultProfileListName(file, filetype, name, sizeof(name));
+
+		if (!strcasecmp(name, wanted)) {
+			out->fileid = file->fileid;
+			out->deviceserial = file->deviceserial;
+			found = 1;
+			break;
+		}
+	}
+
+	fileListFreeAll();
+	return found;
+}
+
+/*
+ * A new Reality under this name on the game pak, with the defaults "New
+ * Agent" starts from - and, as there, it is the loaded one from here on:
+ * gamefileSave() writes what is in g_GameFile and the options. 0 made, -1
+ * pak error, -2 the game pak is not up or has no room.
+ */
+s32 filemgrCreateReality(const char *name, struct fileguid *out)
+{
+	const s8 device = SAVEDEVICE_GAMEPAK;
+	struct fileguid vacant;
+
+	if (!mempakIsReady(device)) {
+		return -2;
+	}
+
+	// a new file goes into a vacant one, and the list is what names it
+	// (filemgrSaveGameToDevice)
+	filelistCreate(0, FILETYPE_GAME);
+
+	if (!g_FileLists[0]) {
+		return -2;
+	}
+
+	filelistUpdate(g_FileLists[0]);
+	vacant = g_FileLists[0]->deviceguids[device];
+	fileListFreeAll();
+
+	if (vacant.fileid == 0) {
+		return -2;
+	}
+
+	gamefileLoadDefaults(&g_GameFile);
+	snprintf(g_GameFile.name, sizeof(g_GameFile.name), "%s", name);
+
+	if (gamefileSave(device, vacant.fileid, vacant.deviceserial) != 0) {
+		return -1;
+	}
+
+	*out = g_GameFileGuid;
+	return 0;
+}
+#endif
+
 /*
  * A seat's --player outranks the DefaultProfile setting. Seat 0's attempt
  * also tries the other seats' --player each time, so `--player a.mpk

@@ -87,6 +87,7 @@
 #include <unistd.h>
 #include "system.h"
 #include "savequeue.h"
+#include "saveadd.h"
 #include "types.h"
 #include "video.h"
 #include <PR/ultrasched.h>
@@ -1600,6 +1601,9 @@ void mainTick(void) {
 	s32 i;
 
   g_WatchdogFrame++;
+
+  // --add-player / --add-reality: makes its files once the paks are up, then exits
+  saveAddTick();
 
   {
     // netplay diag: a frame that took seconds says what the sim was fed.

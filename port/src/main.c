@@ -29,6 +29,7 @@
 #include "lib/sndcue.h"
 #include "system.h"
 #include "savedump.h"
+#include "saveadd.h"
 #include "utils.h"
 #include "game/mplayer/setup.h"
 #include "ext_tex.h"
@@ -182,6 +183,11 @@ int main(int argc, const char **argv)
 {
 	sysInitArgs(argc, argv);
 
+	// --add-player / --add-reality: stdout is the answer, from the first line
+	if (sysArgCheck("--add-player") || sysArgCheck("--add-reality")) {
+		g_SysLogToStderr = 1;
+	}
+
 	// reads a save file off disk and exits before anything is initialised
 	if (sysArgCheck("--save-dump")) {
 		saveDumpFromArgs();
@@ -230,7 +236,9 @@ int main(int argc, const char **argv)
 	} else if (sysArgCheck("--dedicated-windowed")) {
 		g_NetDedicatedMode = 2;
 	}
-	if (g_NetDedicatedMode) {
+	// --add-player / --add-reality: the blind runtime too, and no session
+	saveAddInitFromArgs();
+	if (g_NetDedicatedMode && !saveAddActive()) {
 		sysLogPrintf(LOG_NOTE, "starting dedicated server (mode %d: %s)",
 				g_NetDedicatedMode, g_NetDedicatedMode == 1 ? "blind" : "windowed");
 	}
@@ -371,6 +379,11 @@ int main(int argc, const char **argv)
 		if (sysArgGetInt("--profile", -1) < 0) {
 			g_FileAutoSelect = 0;
 		}
+		g_StageNum = STAGE_CITRAINING;
+	}
+
+	if (saveAddActive()) {
+		// the paks come up in the hub; the title is all draw
 		g_StageNum = STAGE_CITRAINING;
 	}
 

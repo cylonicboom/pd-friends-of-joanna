@@ -54,6 +54,8 @@ s32 filemgrHasDefaultProfile(s32 playernum);
 s32 filemgrTryLoadPlayerArg(s32 seat);
 void filemgrForgetDefaultProfile(s32 seat);
 s32 filemgrTryLoadDefaultReality(void);
+s32 filemgrFindFileByName(u8 filetype, const char *wanted, struct fileguid *out);
+s32 filemgrCreateReality(const char *name, struct fileguid *out);
 s32 filemgrDefaultProfileLoaded(s32 playernum);
 s32 filemgrDefaultRealityLoaded(void);
 void bootmenuReset(void);
