@@ -224,6 +224,26 @@ int main(void)
 		check("and keeps one that does not", netBrowseRowShown(&up, &f));
 	}
 
+	// another game or port (2026-12-03: the base record is open to every port)
+	{
+		check("pd/fojo is ours", !netBrowseIsForeign("pd", "fojo"));
+		check("a file that says neither is ours, as before", !netBrowseIsForeign("", "") && !netBrowseIsForeign(NULL, NULL));
+		check("GoldenEye is not", netBrowseIsForeign("ge", "midas") && netBrowseIsForeign("ge", ""));
+		check("nor another Perfect Dark port", netBrowseIsForeign("pd", "pdz") && netBrowseIsForeign("pd", "pd-port"));
+		check("a client alone counts", netBrowseIsForeign("", "midas"));
+
+		struct netbrowsefilter def, f;
+		struct netbrowserow ours, theirs;
+		memset(&def, 0, sizeof(def));
+		memset(&ours, 0, sizeof(ours));
+		ours.state = NETBROWSE_UP;
+		theirs = ours;
+		theirs.foreign = 1;
+		check("by default another port is hidden", netBrowseRowShown(&ours, &def) && !netBrowseRowShown(&theirs, &def));
+		f = def; f.showforeign = 1;
+		check("showforeign brings it back", netBrowseRowShown(&theirs, &f));
+	}
+
 	printf("%d failed\n", s_fail);
 	return s_fail ? 1 : 0;
 }

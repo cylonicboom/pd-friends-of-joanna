@@ -487,6 +487,8 @@ static void imguiNetplayDrawServers(void)
 		}
 		check("Not answering", &f->showsilent, "Show servers that stopped answering.");
 		ImGui::SameLine();
+		check("Other ports", &f->showforeign, "Show servers of other games and ports (GoldenEye, pdz, ...). They cannot be joined from here.");
+		ImGui::SameLine();
 		char staletip[128];
 		if (g_NetBrowseStaleHours > 0) {
 			snprintf(staletip, sizeof(staletip), "Show servers whose directory entry is older than %d hours (Net.Browse.StaleHours).", (int)g_NetBrowseStaleHours);

@@ -333,6 +333,10 @@ static s32 netServersEntry(struct js *j, struct netlistentry *e)
 			ok = jsStrOrSkip(j, account, sizeof(account));
 		} else if (!strcmp(key, "updated_at")) {
 			ok = jsStrOrSkip(j, e->updated, sizeof(e->updated));
+		} else if (!strcmp(key, "game")) {
+			ok = jsStrOrSkip(j, e->game, sizeof(e->game));
+		} else if (!strcmp(key, "client")) {
+			ok = jsStrOrSkip(j, e->client, sizeof(e->client));
 		} else if (!strcmp(key, "standing")) {
 			jsWs(j);
 			if (*j->p == '[') {

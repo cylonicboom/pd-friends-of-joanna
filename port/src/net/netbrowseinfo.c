@@ -256,9 +256,21 @@ s32 netBrowseIsStale(const char *updated, s64 now, s32 hours)
 	return now - t > (s64)hours * 3600;
 }
 
+s32 netBrowseIsForeign(const char *game, const char *client)
+{
+	return (game && game[0] && strcmp(game, NETBROWSE_GAME) != 0)
+			|| (client && client[0] && strcmp(client, NETBROWSE_CLIENT) != 0);
+}
+
 s32 netBrowseRowShown(const struct netbrowserow *row, const struct netbrowsefilter *f)
 {
 	const s32 up = row->state == NETBROWSE_UP;
+
+	// another game or port first: whatever else it says, this install
+	// cannot join it
+	if (row->foreign && !f->showforeign) {
+		return 0;
+	}
 
 	if (row->state == NETBROWSE_SILENT && !f->showsilent) {
 		return 0;

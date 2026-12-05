@@ -2397,6 +2397,7 @@ static struct menudialogdef g_NetBrowserDialog = {
 #define NETBROWSER_FILTER_MYMODS   3
 #define NETBROWSER_FILTER_OPEN     4
 #define NETBROWSER_FILTER_NOSIGNIN 5
+#define NETBROWSER_FILTER_FOREIGN  6
 
 static s32 *netBrowserFilterField(uintptr_t which)
 {
@@ -2406,6 +2407,7 @@ static s32 *netBrowserFilterField(uintptr_t which)
 	case NETBROWSER_FILTER_MYMODS:   return &g_NetBrowseFilter.mymods;
 	case NETBROWSER_FILTER_OPEN:     return &g_NetBrowseFilter.openseats;
 	case NETBROWSER_FILTER_NOSIGNIN: return &g_NetBrowseFilter.nosignin;
+	case NETBROWSER_FILTER_FOREIGN:  return &g_NetBrowseFilter.showforeign;
 	}
 	return NULL;
 }
@@ -2471,6 +2473,7 @@ static const char *menutextBrowserFiltersNote(struct menuitem *item)
 static struct menuitem g_NetBrowserFiltersMenuItems[] = {
 	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Show servers not answering", NETBROWSER_FILTER_SILENT,   menuhandlerBrowserFilterCheck },
 	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Show stale servers",         NETBROWSER_FILTER_STALE,    menuhandlerBrowserFilterCheck },
+	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Show other games and ports", NETBROWSER_FILTER_FOREIGN,  menuhandlerBrowserFilterCheck },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mode", 0, menuhandlerBrowserFilterMode },
 	{ MENUITEMTYPE_CHECKBOX, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Only my mods",               NETBROWSER_FILTER_MYMODS,   menuhandlerBrowserFilterCheck },

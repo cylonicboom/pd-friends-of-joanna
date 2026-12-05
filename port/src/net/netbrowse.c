@@ -49,6 +49,7 @@ PD_CONSTRUCTOR static void netBrowseConfigInit(void)
 	configRegisterInt("Net.Browse.MyMods", &g_NetBrowseFilter.mymods, 0, 1);
 	configRegisterInt("Net.Browse.FreeSeat", &g_NetBrowseFilter.openseats, 0, 1);
 	configRegisterInt("Net.Browse.NoSignin", &g_NetBrowseFilter.nosignin, 0, 1);
+	configRegisterInt("Net.Browse.ShowOtherPorts", &g_NetBrowseFilter.showforeign, 0, 1);
 }
 
 void netBrowseFilterChanged(void)
@@ -267,9 +268,23 @@ void netBrowseStageLabel(const struct netbrowseinfo *info, char *out, u32 outlen
 	}
 }
 
+static const char *netBrowseGameName(const char *game)
+{
+	if (!strcmp(game, "pd")) return "Perfect Dark";
+	if (!strcmp(game, "ge")) return "GoldenEye";
+	return game;
+}
+
 void netBrowseWhyNot(const struct netbrowserow *row, char *out, u32 outlen)
 {
 	out[0] = '\0';
+	// another game or port: nothing it answers can make it joinable here
+	if (row->foreign) {
+		snprintf(out, outlen, "a %s server running %s, this is %s",
+				netBrowseGameName(row->game[0] ? row->game : NETBROWSE_GAME),
+				row->client[0] ? row->client : NETBROWSE_CLIENT, NETBROWSE_CLIENT);
+		return;
+	}
 	if (row->state != NETBROWSE_UP) {
 		if (row->proto && row->proto != NET_PROTOCOL_VER) {
 			snprintf(out, outlen, "runs version %u, this is %u", row->proto, (u32)NET_PROTOCOL_VER);
@@ -295,6 +310,9 @@ void netBrowseWhyNot(const struct netbrowserow *row, char *out, u32 outlen)
  */
 s32 netBrowseOnlyNeedsSignin(const struct netbrowserow *row)
 {
+	if (row->foreign) {
+		return 0;
+	}
 	if (row->state != NETBROWSE_UP || row->proto != NET_PROTOCOL_VER || !row->hasinfo || !row->modsmatch) {
 		return 0;
 	}
@@ -376,6 +394,9 @@ void netBrowseLine(const struct netbrowserow *row, s32 n, char *out, u32 outlen)
 	}
 	if (row->stale) {
 		ADD(", stale (listed %s)", row->updated);
+	}
+	if (row->game[0] || row->client[0]) {
+		ADD(", %s/%s", row->game[0] ? row->game : "?", row->client[0] ? row->client : "?");
 	}
 	if (why[0]) {
 		ADD(" [cannot join: %s]", why);

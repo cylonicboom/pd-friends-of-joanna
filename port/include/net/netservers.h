@@ -36,6 +36,12 @@ struct netlistentry {
 	char captain[NET_SERVERS_WHO_LEN]; // captain_name, else the captain's account, else ""
 	char updated[32];                 // updated_at as written, "" when absent
 	u8 standing;                      // how many standing captains it lists
+	// from the open base record (institute.baeddel.net.server): which game
+	// ("pd", "ge") and which port or fork ("fojo", "pd-port", "pdz", "midas").
+	// "" when the file does not say: an operator's own servers.json, read as
+	// a fojo server as before
+	char game[16];
+	char client[24];
 };
 
 extern char g_NetServersFile[256];
