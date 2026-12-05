@@ -2642,7 +2642,7 @@ static const struct fojosWindow g_FojosFojoWindows[] = {
 	{ 140, "PauseBlur",   "Fojo Pause Blur",  &g_ImGuiOverlayShowPauseBlur,   imguiOverlayDrawPauseBlurPanel,   400.0f, 300.0f, 0.5f, 0.50f, NULL, kFojoDev  },
 	{ 150, "MenuBg",      "Fojo Menu Bg",     &g_ImGuiOverlayShowMenuBg,      imguiOverlayDrawMenuBgPanel,      380.0f, 600.0f, 0.5f, 0.50f, NULL, kFojoDev  },
 	{ 200, "Profiles",    "Fojo Profiles",    &g_ImGuiOverlayShowProfiles,    imguiProfilesDrawPanel,           520.0f, 520.0f, 0.5f, 0.45f, NULL, kFojoUser },
-	{ 230, "Crosshair",   "Fojo Crosshair",   &g_ImGuiOverlayShowCrosshair,   imguiOverlayDrawCrosshairPanel,   420.0f, 520.0f, 0.5f, 0.50f, NULL, kFojoUser },
+	{ 230, "Crosshair",   "Fojo Crosshair",   &g_ImGuiOverlayShowCrosshair,   imguiOverlayDrawCrosshairPanel,   420.0f, 520.0f, 0.5f, 0.50f, NULL, kFojoDev  },
 };
 
 // Tiles as geometry: off -> shaded -> solid -> off. Stage panel has radios.
