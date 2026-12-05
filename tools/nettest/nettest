@@ -158,8 +158,24 @@ launch() { # name display secs driver args...
       export DISPLAY=":$disp"
       sleep 1
     fi
+    # a player and a Reality of its own, made the way an operator would
+    # (--add-player / --add-reality). The Reality is named in pd.ini as the
+    # default, which a net boot loads; the player's page leaves
+    # the pool and comes in as this process's own pak (--player), the way a
+    # netplay client carries one. A NETTEST_SAVE fixture is taken as it is.
+    local player=()
+    if [ ! -f "$d/save/pd.ini" ]; then
+      timeout 60 ./pd --basedir "$BASEDIR" --savedir "$d/save" --add-player "$name" --add-reality "$name" > "$d/saveadd.txt" 2>&1
+      [ -f "$d/save/pd.ini" ] && sed -i.bak -e "s/^DefaultReality=.*/DefaultReality=$name/" "$d/save/pd.ini"
+      for f in "$d"/save/paks/*.mpk; do
+        if [ -f "$f" ] && ./pd --save-dump "$f" 2>/dev/null | grep -q "name='$name'"; then
+          mv "$f" "$d/player.mpk"; break
+        fi
+      done
+    fi
+    [ -f "$d/player.mpk" ] && player=(--player "$d/player.mpk:$name")
     timeout "$secs" ./pd --basedir "$BASEDIR" --savedir "$d/save" --no-sound --lua-ai --no-upnp --no-advertise \
-      --log --netdiag "$d/diag.csv" --watchdog "$WATCHDOG" "$@" > "$d/out.txt" 2>&1
+      --log --netdiag "$d/diag.csv" --watchdog "$WATCHDOG" "${player[@]}" "$@" > "$d/out.txt" 2>&1
     echo "exit $?" > "$d/EXIT"
     [ -n "$xpid" ] && kill "$xpid" 2>/dev/null
   ) &

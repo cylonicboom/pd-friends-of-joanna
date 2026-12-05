@@ -21,10 +21,13 @@ lobby; the clients `--connect` and follow the roles manifest in
 `SVC_STAGE_START`.
 
 Every process saves into its own `<run>/<proc>/save` (`--savedir`): `pd.ini`,
-`eeprom.bin` and `paks/` are the run's, never the machine's. `NETTEST_SAVE=DIR`
-copies a fixture save dir into each one first. Without a fixture the pak is
-empty, so no player or game file is loaded and the endscreen's save still
-reports "Error Saving Game".
+`eeprom.bin` and `paks/` are the run's, never the machine's. Before it starts,
+each process is given a player and a Reality named after it (`pd --add-player
+host --add-reality host`): the Reality is set as `Game.DefaultReality`, and
+the player's page is moved out of the pool to `<run>/<proc>/player.mpk` and
+passed as `--player`, the way a netplay client carries its own pak. So the
+endscreen's save has a file to go to. `NETTEST_SAVE=DIR` copies a save dir of
+yours into each process instead; one that has a `pd.ini` is used as it is.
 
 ## Without a ROM
 
