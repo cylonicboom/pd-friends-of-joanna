@@ -2271,6 +2271,14 @@ s32 netDisconnect(void)
 		g_Vars.mplayerisrunning = false;
 		g_Vars.normmplayerisrunning = false;
 		g_Vars.lvmpbotlevel = 0;
+		// fojo: the mission is over for us. Left set, isteam makes the stage
+		// load below call mpReset, and the Institute comes up as a one-seat
+		// team mission with mplayerisrunning back on. netTeamReturnToHub
+		// clears the same four on the way back to the lobby.
+		g_MissionConfig.iscoop = false;
+		g_MissionConfig.isanti = false;
+		g_MissionConfig.isteam = false;
+		g_MissionConfig.pdmode = false;
 		titleSetNextStage(STAGE_CITRAINING);
 		setNumPlayers(1);
 		titleSetNextMode(TITLEMODE_SKIP);
