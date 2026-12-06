@@ -43,6 +43,7 @@ struct netsignin {
 
 extern char g_NetHelperPath[256]; // Net.Helper, default "": fojo-helper beside the game
 extern char g_NetAuthUrl[200];    // Net.Auth, default "": whatever the helper remembers
+extern char g_NetDirectoryUrl[256]; // Net.Directory, default "": <Net.Auth>/fojo/discovered.json
 extern char g_NetCaBundle[256];   // Net.CaBundle, default "": a private CA for a LAN stack (FOJO_CA_BUNDLE for the helper)
 
 s32 netSigninStart(void);              // 1 started (or already going); 0 and the state is FAILED with why
@@ -54,6 +55,7 @@ s32 netSigninBusy(void);               // STARTING or WAITING
 s32 netSigninOpenBrowser(void);        // open the address on this machine; 0 when there is none to open
 s32 netSigninSecondsLeft(void);        // for the code; -1 unknown
 s32 netSigninSignOut(char *why, u32 whylen); // `fojo-helper logout`: the pass and its key go; 0 and why when it could not
+s32 netDirectoryFetch(void);           // have the helper fetch the published list into Net.ServersFile; 0 when there is nothing to ask or to ask with
 void netConSignin(const char *arg);    // the `signin` verb
 
 #endif

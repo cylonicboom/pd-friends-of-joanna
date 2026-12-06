@@ -15,6 +15,7 @@
 #include "net/netbuf.h"
 #include "net/netmsg.h"
 #include "net/netmaster.h"
+#include "net/netsignin.h"
 #include "net/netservers.h"
 #include "types.h"
 #include "config.h"
@@ -597,6 +598,7 @@ void netBrowseOpen(void)
 	s_listMode = 1;
 	netServersPoll();
 	netBrowseSeed();
+	netDirectoryFetch(); // the list we have now, and a newer one on its way
 }
 
 void netBrowseRefresh(void)
@@ -606,6 +608,7 @@ void netBrowseRefresh(void)
 	}
 	netServersReload();
 	netBrowseSeed();
+	netDirectoryFetch();
 	for (s32 i = 0; i < g_NetServerCount; i++) {
 		s_entryQueryMs[i] = 0;
 		s_entrySilent[i] = 0;
