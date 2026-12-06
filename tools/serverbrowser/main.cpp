@@ -6,12 +6,26 @@
 // are the game's own files, built here the way their tests build them. No
 // pd, no ROM, no HTTP: what fetches the list is fojo-helper, as in the game.
 //
-//   fojo-servers [--file servers.json] [--pd path/to/pd]
+//   fojo-servers [options]                 the window
+//   fojo-servers --list [--json] [options] no window: ask every server once,
+//                                          print what answered, leave
 //
-//   --file   the list. default: $FOJO_SERVERS, else ./servers.json. re-read
-//            when it changes on disk.
-//   --pd     the game. with it a row gets a Join button that starts
-//            `pd --connect host:port`. without it, Copy address.
+//   --file F      the list. default: $FOJO_SERVERS, else ./servers.json. the
+//                 window re-reads it when it changes on disk.
+//   --pd P        the game. the window gets a Join button that starts
+//                 `pd --connect host:port`; without it, Copy address.
+//   --ini I       a pd.ini to take Net.Helper, Net.Auth and Net.Directory
+//                 from, as the game does. default: pd.ini beside the list.
+//   --helper H    fojo-helper (else the ini's Net.Helper)
+//   --directory U where the list comes from (else Net.Directory, else
+//                 <Net.Auth>/fojo/discovered.json). https only.
+//   --no-fetch    read the list as it is on disk
+//   --wait S      --list: how long to wait for answers (default 3 s)
+//
+// with a helper and a directory known, the list is fetched first (and again
+// on Refresh): `fojo-helper servers --url U --out F`, as the game runs it.
+// --list --json prints one object (schema "fojo-servers/1"); exit 1 when no
+// list could be read.
 //
 // IPv4 only for now; not on Windows yet (sockets, and starting the game).
 
@@ -21,6 +35,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cerrno>
+#include <csignal>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -34,7 +50,11 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
+#include <spawn.h>
 #include <unistd.h>
+
+extern char **environ;
 
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -62,8 +82,16 @@ static const u8 kQueryMagic[5] = { 'P', 'D', 'Q', 'M', 0x01 };
 #define QF_PASSWORD   (1 << 1)
 #define QF_DEDICATED  (1 << 2)
 
-#define ASK_EVERY   3.0 // seconds between questions to one server
-#define SILENT_AFTER 3  // unanswered questions in a row
+// the window asks every 3 s and calls a server silent after 3 unanswered;
+// --list asks every second until --wait runs out and calls silent what never answered
+static double g_askevery = 3.0;
+static int g_silentafter = 3;
+
+// NET_PROTOCOL_VER of the game this was built beside (CMakeLists reads it
+// from net.h); 0 when unknown, and then no version is judged
+#ifndef FOJO_PROTO
+#define FOJO_PROTO 0
+#endif
 
 struct Server {
 	netlistentry e{};
@@ -94,7 +122,137 @@ static bool g_refresh = false; // Refresh was pressed: done after the frame, out
 
 static double now()
 {
-	return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
+	timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+// ---- the directory: fojo-helper fetches the list, as in the game ----------
+
+static std::string g_ini, g_helper, g_dirurl;
+static bool g_nofetch = false;
+static pid_t g_fetchpid = -1;
+static int g_fetchfd = -1;
+static std::string g_fetchout;      // what the helper said, tail kept
+static char g_fetchmsg[300] = "";   // the last fetch, for the status line
+static double g_fetchstarted = 0;
+
+// Helper, Auth and Directory from a pd.ini's [Net] section
+static void readIni()
+{
+	FILE *f = fopen(g_ini.c_str(), "r");
+	if (!f) {
+		return;
+	}
+	char line[1024];
+	bool net = false;
+	std::string helper, auth, dir;
+	while (fgets(line, sizeof(line), f)) {
+		std::string l = line;
+		while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
+		size_t b = l.find_first_not_of(" \t");
+		if (b == std::string::npos) continue;
+		l = l.substr(b);
+		if (l[0] == '[') {
+			net = l == "[Net]";
+			continue;
+		}
+		if (!net || l[0] == ';' || l[0] == '#') continue;
+		const size_t eq = l.find('=');
+		if (eq == std::string::npos) continue;
+		std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+		while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+		b = v.find_first_not_of(" \t");
+		v = b == std::string::npos ? "" : v.substr(b);
+		if (k == "Helper") helper = v;
+		else if (k == "Auth") auth = v;
+		else if (k == "Directory") dir = v;
+	}
+	fclose(f);
+	if (g_helper.empty()) g_helper = helper;
+	if (g_dirurl.empty()) {
+		while (!auth.empty() && auth.back() == '/') auth.pop_back();
+		g_dirurl = !dir.empty() ? dir : !auth.empty() ? auth + "/fojo/discovered.json" : "";
+	}
+}
+
+static bool fetchKnown()
+{
+	return !g_nofetch && !g_helper.empty() && g_dirurl.rfind("https://", 0) == 0;
+}
+
+static void startFetch()
+{
+	if (!fetchKnown() || g_fetchpid > 0) {
+		return;
+	}
+	int fds[2];
+	if (pipe(fds) != 0) {
+		snprintf(g_fetchmsg, sizeof(g_fetchmsg), "directory: no pipe (%s)", strerror(errno));
+		return;
+	}
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
+	posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
+	posix_spawn_file_actions_addclose(&fa, fds[0]);
+	char *argv[] = { (char *)g_helper.c_str(), (char *)"servers", (char *)"--url", (char *)g_dirurl.c_str(),
+		(char *)"--out", (char *)g_path.c_str(), nullptr };
+	pid_t pid = -1;
+	const int rc = posix_spawn(&pid, g_helper.c_str(), &fa, nullptr, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	close(fds[1]);
+	if (rc != 0) {
+		close(fds[0]);
+		snprintf(g_fetchmsg, sizeof(g_fetchmsg), "directory: cannot start %s (%s)", g_helper.c_str(), strerror(rc));
+		return;
+	}
+	fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
+	g_fetchpid = pid;
+	g_fetchfd = fds[0];
+	g_fetchout.clear();
+	g_fetchstarted = now();
+	snprintf(g_fetchmsg, sizeof(g_fetchmsg), "directory: fetching %s", g_dirurl.c_str());
+}
+
+// 1 when a fetch just ended (the list file may have changed)
+static int pollFetch()
+{
+	if (g_fetchpid <= 0) {
+		return 0;
+	}
+	char buf[512];
+	ssize_t r;
+	while ((r = read(g_fetchfd, buf, sizeof(buf))) > 0) {
+		g_fetchout.append(buf, (size_t)r);
+		if (g_fetchout.size() > 4000) g_fetchout.erase(0, g_fetchout.size() - 4000);
+	}
+	int status = 0;
+	const pid_t w = waitpid(g_fetchpid, &status, WNOHANG);
+	if (w == 0) {
+		if (now() - g_fetchstarted > 30) {
+			kill(g_fetchpid, SIGTERM);
+		}
+		return 0;
+	}
+	while (read(g_fetchfd, buf, sizeof(buf)) > 0) {}
+	close(g_fetchfd);
+	g_fetchfd = -1;
+	g_fetchpid = -1;
+	if (w > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+		char when[16];
+		const time_t t = time(nullptr);
+		strftime(when, sizeof(when), "%H:%M:%S", localtime(&t));
+		snprintf(g_fetchmsg, sizeof(g_fetchmsg), "directory: fetched at %s", when);
+	} else {
+		// the helper's last line says why
+		std::string o = g_fetchout;
+		while (!o.empty() && (o.back() == '\n' || o.back() == ' ')) o.pop_back();
+		const size_t nl = o.rfind('\n');
+		if (nl != std::string::npos) o = o.substr(nl + 1);
+		snprintf(g_fetchmsg, sizeof(g_fetchmsg), "directory: fetch failed%s%s", o.empty() ? "" : ": ", o.c_str());
+	}
+	return 1;
 }
 
 // the checksum on a query reply (net.c)
@@ -323,10 +481,10 @@ static void pump()
 			if (s.noaddr && s.row.state == NETBROWSE_ASKING) {
 				s.row.state = NETBROWSE_SILENT;
 			}
-			if (!s.resolved || s.row.foreign || (s.asked && t - s.asked < ASK_EVERY)) {
+			if (!s.resolved || s.row.foreign || (s.asked && t - s.asked < g_askevery)) {
 				continue; // another game's server speaks another query: not asked
 			}
-			if (s.waiting && ++s.unanswered >= SILENT_AFTER) {
+			if (s.waiting && ++s.unanswered >= g_silentafter) {
 				s.row.state = NETBROWSE_SILENT;
 			}
 			u8 pkt[6];
@@ -433,7 +591,143 @@ static std::string notes(const netbrowserow &r)
 	if (r.hasinfo && (r.info.flags & NETBROWSE_F_CAPTAINS)) add("captains");
 	if (r.qflags & QF_PASSWORD) add("password");
 	if (r.stale) add("stale");
+	if (FOJO_PROTO && r.state == NETBROWSE_UP && !r.foreign && r.proto != (u32)FOJO_PROTO) {
+		char v[64];
+		snprintf(v, sizeof(v), "version %u, this build %d", r.proto, FOJO_PROTO);
+		add(v);
+	}
 	return s;
+}
+
+// ---- --list: the same rows, printed -----------------------------------------
+
+static const char *stateName(const Server &s)
+{
+	if (s.row.foreign) return "other-port";
+	if (s.noaddr) return "unresolved";
+	return s.row.state == NETBROWSE_UP ? "up" : s.row.state == NETBROWSE_SILENT ? "silent" : "asking";
+}
+
+static std::string js(const char *in)
+{
+	std::string o = "\"";
+	for (const unsigned char *p = (const unsigned char *)in; *p; p++) {
+		switch (*p) {
+		case '"': o += "\\\""; break;
+		case '\\': o += "\\\\"; break;
+		case '\n': o += "\\n"; break;
+		case '\t': o += "\\t"; break;
+		default:
+			if (*p < 0x20) {
+				char b[8];
+				snprintf(b, sizeof(b), "\\u%04x", *p);
+				o += b;
+			} else {
+				o += (char)*p;
+			}
+		}
+	}
+	return o + "\"";
+}
+
+static void printJson(FILE *out)
+{
+	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"servers\": [",
+			js(g_path.c_str()).c_str(), g_error[0] ? js(g_error).c_str() : "null",
+			g_dirurl.empty() ? "null" : js(g_dirurl.c_str()).c_str(), g_fetchmsg[0] ? js(g_fetchmsg).c_str() : "null", FOJO_PROTO);
+	for (size_t i = 0; i < g_servers.size(); i++) {
+		const Server &s = g_servers[i];
+		const netbrowserow &r = s.row;
+		const bool up = r.state == NETBROWSE_UP;
+		fprintf(out, "%s\n    {\"name\": %s, \"own_name\": %s, \"address\": %s, \"host\": %s, \"port\": %u, \"state\": %s,",
+				i ? "," : "", js(s.e.name).c_str(), s.ownname[0] ? js(s.ownname).c_str() : "null", js(r.addr).c_str(),
+				js(s.e.host).c_str(), (unsigned)s.e.port, js(stateName(s)).c_str());
+		fprintf(out, " \"shown\": %s, \"game\": %s, \"client\": %s, \"updated_at\": %s, \"stale\": %s,",
+				netBrowseRowShown(&r, &g_filter) ? "true" : "false", js(r.game[0] ? r.game : "pd").c_str(),
+				js(r.client[0] ? r.client : "fojo").c_str(), r.updated[0] ? js(r.updated).c_str() : "null", r.stale ? "true" : "false");
+		if (!up) {
+			fprintf(out, " \"proto\": %s}", r.proto ? std::to_string(r.proto).c_str() : "null");
+			continue;
+		}
+		fprintf(out, " \"ping_ms\": %u, \"proto\": %u, \"proto_ok\": %s, \"players\": %u, \"max_players\": %u, \"sims\": %u,"
+				" \"in_progress\": %s, \"password\": %s, \"dedicated\": %s,",
+				(unsigned)r.ping, r.proto, (!FOJO_PROTO || r.proto == (u32)FOJO_PROTO) ? "true" : "false",
+				(unsigned)r.players, (unsigned)r.maxplayers, (unsigned)r.sims,
+				(r.qflags & QF_INPROGRESS) ? "true" : "false", (r.qflags & QF_PASSWORD) ? "true" : "false", (r.qflags & QF_DEDICATED) ? "true" : "false");
+		if (!r.hasinfo) {
+			fprintf(out, " \"mode\": null}");
+			continue;
+		}
+		const netbrowseinfo &f = r.info;
+		fprintf(out, " \"mode\": %s, \"stage\": %s, \"difficulty\": %s, \"in_hub\": %s, \"sign_in\": %s, \"captains\": %s, \"elects\": %s,"
+				" \"captain\": %s, \"mods\": %u, \"mods_digest\": \"%08x\", \"seats\": [",
+				js(f.mode == NETBROWSE_MODE_TEAM ? "team" : f.mode == NETBROWSE_MODE_COMBAT ? "combat" : "unknown").c_str(),
+				js(f.stage).c_str(), f.mode == NETBROWSE_MODE_TEAM ? js(diffName(f.difficulty)).c_str() : "null",
+				(f.flags & NETBROWSE_F_INHUB) ? "true" : "false", (f.flags & NETBROWSE_F_SIGNIN) ? "true" : "false",
+				(f.flags & NETBROWSE_F_CAPTAINS) ? "true" : "false", (f.flags & NETBROWSE_F_ELECTS) ? "true" : "false",
+				f.captain[0] ? js(f.captain).c_str() : "null", (unsigned)f.nummods, f.modsdigest);
+		for (int k = 0; k < f.numseats && k < NETBROWSE_SEATS; k++) {
+			const char *role = f.seatrole[k] == 'b' ? "operative" : f.seatrole[k] == 'a' ? "counter-op" : "co-op";
+			const char *who = f.seattaken[k] == NETBROWSE_SEAT_TAKEN ? "taken" : f.seattaken[k] == NETBROWSE_SEAT_BUDDY ? "buddy" : "open";
+			fprintf(out, "%s{\"role\": \"%s\", \"state\": \"%s\"}", k ? ", " : "", role, who);
+		}
+		fprintf(out, "]}");
+	}
+	fprintf(out, "%s]\n}\n", g_servers.empty() ? "" : "\n  ");
+}
+
+static void printTable(FILE *out)
+{
+	if (g_fetchmsg[0]) fprintf(out, "%s\n", g_fetchmsg);
+	if (g_error[0]) fprintf(out, "%s: %s\n", g_path.c_str(), g_error);
+	fprintf(out, "%-36s %-34s %-10s %-16s %-30s %-7s %-6s %s\n", "SERVER", "ADDRESS", "STATE", "MODE", "PLAYING", "SEATS", "PING", "NOTES");
+	for (const Server &s : g_servers) {
+		const netbrowserow &r = s.row;
+		char ping[16] = "";
+		if (r.state == NETBROWSE_UP) snprintf(ping, sizeof(ping), "%ums", (unsigned)r.ping);
+		std::string n = notes(r);
+		if (!netBrowseRowShown(&r, &g_filter)) n += n.empty() ? "(hidden in the window)" : " (hidden in the window)";
+		fprintf(out, "%-36.36s %-34.34s %-10s %-16s %-30.30s %-7s %-6s %s\n", s.ownname[0] ? s.ownname : s.e.name, r.addr, stateName(s),
+				r.hasinfo ? modeName(r.info.mode) : "", playing(r).c_str(), seats(r).c_str(), ping, n.c_str());
+	}
+	fprintf(out, "%d server(s) in %s\n", (int)g_servers.size(), g_path.c_str());
+}
+
+static int runList(bool json, double wait)
+{
+	g_askevery = 1.0;
+	g_silentafter = 1 << 30; // silent is decided when the wait runs out
+	if (fetchKnown()) {
+		startFetch();
+		while (g_fetchpid > 0) {
+			if (pollFetch()) break;
+			usleep(20000);
+		}
+	}
+	loadFile();
+	if (g_servers.empty() && g_error[0]) {
+		if (json) printJson(stdout); else printTable(stderr);
+		return 1;
+	}
+	const double until = now() + wait;
+	while (now() < until) {
+		pump();
+		bool done = true;
+		{
+			std::lock_guard<std::mutex> lock(g_mu);
+			for (const Server &s : g_servers) {
+				if (!s.row.foreign && !s.noaddr && s.row.state != NETBROWSE_UP) done = false;
+			}
+		}
+		if (done) break;
+		usleep(20000);
+	}
+	std::lock_guard<std::mutex> lock(g_mu);
+	for (Server &s : g_servers) {
+		if (s.row.state == NETBROWSE_ASKING && !s.row.foreign) s.row.state = NETBROWSE_SILENT;
+	}
+	if (json) printJson(stdout); else printTable(stdout);
+	return 0;
 }
 
 static void join(const char *addr)
@@ -481,6 +775,10 @@ static void draw()
 	}
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", g_path.c_str());
+	if (g_fetchmsg[0]) {
+		ImGui::SameLine();
+		ImGui::TextDisabled("  %s", g_fetchmsg);
+	}
 	if (g_error[0]) {
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", g_error);
 	} else if (g_skipped) {
@@ -599,6 +897,8 @@ int main(int argc, char **argv)
 	const char *shot = nullptr; // --shot file.ppm: draw a few seconds, save the frame, leave (for a check with no person at it)
 	const char *envfile = getenv("FOJO_SERVERS");
 	g_path = envfile && envfile[0] ? envfile : "servers.json";
+	bool list = false, json = false;
+	double wait = 3.0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--file") && i + 1 < argc) {
 			g_path = argv[++i];
@@ -606,11 +906,31 @@ int main(int argc, char **argv)
 			g_pd = argv[++i];
 		} else if (!strcmp(argv[i], "--shot") && i + 1 < argc) {
 			shot = argv[++i];
+		} else if (!strcmp(argv[i], "--ini") && i + 1 < argc) {
+			g_ini = argv[++i];
+		} else if (!strcmp(argv[i], "--helper") && i + 1 < argc) {
+			g_helper = argv[++i];
+		} else if (!strcmp(argv[i], "--directory") && i + 1 < argc) {
+			g_dirurl = argv[++i];
+		} else if (!strcmp(argv[i], "--no-fetch")) {
+			g_nofetch = true;
+		} else if (!strcmp(argv[i], "--list")) {
+			list = true;
+		} else if (!strcmp(argv[i], "--json")) {
+			json = list = true;
+		} else if (!strcmp(argv[i], "--wait") && i + 1 < argc) {
+			wait = atof(argv[++i]);
 		} else {
-			fprintf(stderr, "usage: fojo-servers [--file servers.json] [--pd path/to/pd]\n");
+			fprintf(stderr, "usage: fojo-servers [--list [--json] [--wait S]] [--file servers.json] [--pd path/to/pd]\n"
+					"                    [--ini pd.ini] [--helper fojo-helper] [--directory URL] [--no-fetch]\n");
 			return 2;
 		}
 	}
+	if (g_ini.empty()) {
+		const size_t slash = g_path.rfind('/');
+		g_ini = (slash == std::string::npos ? std::string() : g_path.substr(0, slash + 1)) + "pd.ini";
+	}
+	readIni();
 
 	g_sock = socket(AF_INET, SOCK_DGRAM, 0);
 	if (g_sock < 0) {
@@ -618,6 +938,14 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	fcntl(g_sock, F_SETFL, fcntl(g_sock, F_GETFL, 0) | O_NONBLOCK);
+
+	if (list) {
+		const int rc = runList(json, wait);
+		++g_gen;
+		close(g_sock);
+		fflush(nullptr);
+		_exit(rc);
+	}
 
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
 		fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -658,6 +986,7 @@ int main(int argc, char **argv)
 	ImGui_ImplOpenGL3_Init(glsl);
 
 	loadFile();
+	startFetch(); // the list on disk is shown while the directory is asked
 
 	const double started = now();
 	bool running = true;
@@ -671,6 +1000,11 @@ int main(int argc, char **argv)
 		}
 		if (g_refresh) {
 			g_refresh = false;
+			startFetch();
+			loadFile();
+			askAgain();
+		}
+		if (pollFetch()) {
 			loadFile();
 			askAgain();
 		}

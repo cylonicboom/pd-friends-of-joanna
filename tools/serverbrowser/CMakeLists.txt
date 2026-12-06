@@ -49,6 +49,12 @@ add_executable(fojo-servers
 	${NETSRC}/netbrowseinfo.c
 	${NETSRC}/netservers.c
 )
+# the game's protocol version, so a server running another can be told apart
+file(STRINGS "${FOJO_ROOT}/port/include/net/net.h" FOJO_PROTO_LINE REGEX "^#define NET_PROTOCOL_VER [0-9]+")
+string(REGEX MATCH "[0-9]+" FOJO_PROTO "${FOJO_PROTO_LINE}")
+if(FOJO_PROTO)
+	target_compile_definitions(fojo-servers PRIVATE FOJO_PROTO=${FOJO_PROTO})
+endif()
 set_source_files_properties(${NETSRC}/netbrowseinfo.c PROPERTIES COMPILE_DEFINITIONS NETBROWSE_TEST)
 set_source_files_properties(${NETSRC}/netservers.c PROPERTIES COMPILE_DEFINITIONS NETSERVERS_TEST)
 
