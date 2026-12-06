@@ -12,6 +12,7 @@
 #include "net/net.h"
 #include "net/netpass.h"
 #include "net/netsignin.h"
+#include "net/netservers.h"
 #include "types.h"
 #include "config.h"
 #include "system.h"
@@ -33,6 +34,7 @@ extern char **environ;
 char g_NetHelperPath[256] = "";
 char g_NetAuthUrl[200] = "";
 char g_NetCaBundle[256] = "";
+char g_NetDirectoryUrl[256] = "";
 
 static struct netsignin s_signin;
 static char s_run[20];          // this sign-in's label, echoed in the status file
@@ -52,6 +54,7 @@ PD_CONSTRUCTOR static void netSigninConfigInit(void)
 	configRegisterString("Net.Helper", g_NetHelperPath, sizeof(g_NetHelperPath) - 1);
 	configRegisterString("Net.Auth", g_NetAuthUrl, sizeof(g_NetAuthUrl) - 1);
 	configRegisterString("Net.CaBundle", g_NetCaBundle, sizeof(g_NetCaBundle) - 1);
+	configRegisterString("Net.Directory", g_NetDirectoryUrl, sizeof(g_NetDirectoryUrl) - 1);
 }
 
 const struct netsignin *netSigninGet(void)
@@ -270,6 +273,135 @@ void netSigninShutdown(void)
 	signinStop();
 }
 
+/* ------------------------------------------------------------------------
+ * The directory: the published list of servers (fojo-sock's discovered.json),
+ * fetched by the helper into the file the browser already reads and watches
+ * (net/netservers.h). pd still speaks no HTTP: it starts `fojo-helper servers`
+ * and goes back to drawing; the file's own watch picks the new list up.
+ * Where to ask is ours alone to say - Net.Directory, or Net.Auth's host -
+ * never something a server sent.
+ * ---------------------------------------------------------------------- */
+
+#define DIRECTORY_MIN_MS 5000u  // Refresh held down is not a helper per press
+#define DIRECTORY_MAX_MS 45000u // the helper gives up on its own after 30 s
+
+#ifndef _WIN32
+static pid_t s_dirPid = 0;
+static u32 s_dirStarted = 0;
+
+static void directoryShutdown(void)
+{
+	if (s_dirPid > 0) {
+		kill(s_dirPid, SIGTERM);
+		waitpid(s_dirPid, NULL, 0);
+		s_dirPid = 0;
+	}
+}
+
+static void directoryTick(void)
+{
+	if (s_dirPid <= 0) {
+		return;
+	}
+	int st = 0;
+	const pid_t r = waitpid(s_dirPid, &st, WNOHANG);
+	if (r == 0) {
+		if ((enet_time_get() - s_dirStarted) > DIRECTORY_MAX_MS) {
+			kill(s_dirPid, SIGTERM); // reaped on a later tick
+		}
+		return;
+	}
+	s_dirPid = 0;
+	if (r > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0) {
+		return; // the file is rewritten; netServersPoll sees it
+	}
+	sysLogPrintf(LOG_WARNING, "NET: servers: the list could not be fetched (see servers.log beside the ticket); the last one stays");
+}
+#endif
+
+s32 netDirectoryFetch(void)
+{
+#ifdef _WIN32
+	return 0; // no helper launch from the game on Windows yet
+#else
+	const u32 now = enet_time_get();
+	if (s_dirPid > 0 || (s_dirStarted && (now - s_dirStarted) < DIRECTORY_MIN_MS)) {
+		return 1;
+	}
+
+	char url[320];
+	if (g_NetDirectoryUrl[0]) {
+		snprintf(url, sizeof(url), "%s", g_NetDirectoryUrl);
+	} else if (g_NetAuthUrl[0]) {
+		size_t n = strlen(g_NetAuthUrl);
+		while (n > 0 && g_NetAuthUrl[n - 1] == '/') {
+			n--;
+		}
+		snprintf(url, sizeof(url), "%.*s/fojo/discovered.json", (int)n, g_NetAuthUrl);
+	} else {
+		return 0; // nowhere named: the file stays whatever it is
+	}
+	if (!signinUrlOk(url)) {
+		static s32 said = 0;
+		if (!said) {
+			said = 1;
+			sysLogPrintf(LOG_WARNING, "NET: servers: Net.Directory / Net.Auth is not an https address; the list is not fetched");
+		}
+		return 0;
+	}
+
+	char helper[600], dir[560], logpath[600], out[FS_MAXPATH + 1];
+	snprintf(out, sizeof(out), "%s", netServersPath());
+	if (!out[0]) {
+		return 0;
+	}
+	signinHelperPath(helper, sizeof(helper));
+	if (access(helper, X_OK) != 0) {
+		return 0; // no helper: a hand-kept file still works
+	}
+	signinDataDir(dir, sizeof(dir));
+	snprintf(logpath, sizeof(logpath), "%s/servers.log", dir);
+
+	char *argv[10];
+	s32 n = 0;
+	argv[n++] = helper;
+	argv[n++] = "--data-dir";
+	argv[n++] = dir;
+	argv[n++] = "servers";
+	argv[n++] = "--url";
+	argv[n++] = url;
+	argv[n++] = "--out";
+	argv[n++] = out;
+	argv[n] = NULL;
+
+	if (g_NetCaBundle[0]) {
+		setenv("FOJO_CA_BUNDLE", fsFullPath(g_NetCaBundle), 1);
+	}
+
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, 1, logpath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	posix_spawn_file_actions_adddup2(&fa, 1, 2);
+	pid_t pid = 0;
+	const int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0) {
+		sysLogPrintf(LOG_WARNING, "NET: servers: could not start fojo-helper: %s", strerror(rc));
+		return 0;
+	}
+	static s32 hooked = 0;
+	if (!hooked) {
+		hooked = 1;
+		atexit(directoryShutdown);
+	}
+	s_dirPid = pid;
+	s_dirStarted = now ? now : 1u;
+	sysLogPrintf(LOG_NOTE, "NET: servers: asking %s (fojo-helper pid %d)", url, (s32)pid);
+	return 1;
+#endif
+}
+
 /** Lift the status file's `qr` (rows of 0/1 joined by '/') into the grid. */
 static void signinReadQr(const char *rows)
 {
@@ -357,6 +489,9 @@ static void signinReadStatus(void)
 
 void netSigninTick(void)
 {
+#ifndef _WIN32
+	directoryTick(); // a list fetch in flight, if any
+#endif
 	if (!netSigninBusy()) {
 		return;
 	}
