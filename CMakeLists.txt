@@ -611,6 +611,18 @@ if(WIN32)
   set_target_properties(pd PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
+# fojo-servers, the server browser outside the game (tools/serverbrowser).
+# Built with pd so `pdt build-port` (--target pd) makes both, and put beside
+# the game's binary. It is POSIX (sockets, fork/exec), so not on Windows or
+# the Switch. FOJO_SERVERBROWSER=OFF leaves it out, and a broken browser can
+# then no longer hold up a game build. The folder still builds on its own:
+# cmake -S tools/serverbrowser -B build/serverbrowser.
+option(FOJO_SERVERBROWSER "Build fojo-servers (tools/serverbrowser) with pd" ON)
+if(FOJO_SERVERBROWSER AND NOT WIN32 AND NOT NINTENDO_SWITCH)
+  add_subdirectory(tools/serverbrowser)
+  add_dependencies(pd fojo-servers)
+endif()
+
 # Additional commands for specific platforms.
 
 if(NINTENDO_SWITCH)
