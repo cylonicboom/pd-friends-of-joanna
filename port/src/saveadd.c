@@ -14,6 +14,18 @@
  *
  * stdout is one line a file made; everything else goes to stderr. Exit 0 when
  * every file asked for was made, 1 when one was not, 2 on a bad name.
+ *
+ * --list-saves: the other half. The same boot, and stdout is one line per
+ * file that is there, in the shape --add-* prints one it made:
+ *
+ *   reality "kit" 0baa-0012
+ *   player "kit" 1f3c-0004
+ *
+ * Realities are the ones "Choose Your Reality" lists; players are every
+ * profile on every page of the pool, as --add-player looks for a name. Runs
+ * after any --add-* on the same line. Exit 0 with the list, 1 when the save
+ * devices never came up. For a launcher (tools/serverbrowser) that offers
+ * the names and hands one back as --player / --reality.
  */
 
 #include <stdio.h>
@@ -39,6 +51,7 @@ extern s32 g_NetDedicatedMode; // 1 = the blind runtime
 
 static const char *s_addPlayer;
 static const char *s_addReality;
+static s32 s_listSaves;
 static s32 s_addActive;
 static s32 s_addFrames;
 static s32 s_addFailed;
@@ -66,7 +79,9 @@ void saveAddInitFromArgs(void)
 	s_addPlayer = sysArgGetString("--add-player");
 	s_addReality = sysArgGetString("--add-reality");
 
-	if (!sysArgCheck("--add-player") && !sysArgCheck("--add-reality")) {
+	s_listSaves = sysArgCheck("--list-saves");
+
+	if (!sysArgCheck("--add-player") && !sysArgCheck("--add-reality") && !s_listSaves) {
 		return;
 	}
 
@@ -133,6 +148,68 @@ static s32 saveAddFindPlayer(const char *wanted, struct fileguid *out)
 	return 0;
 }
 
+// a name as one printed line can hold it: quotes and control characters out
+static void saveListPrint(const char *what, const char *name, u32 deviceserial, u32 fileid)
+{
+	char clean[40];
+	size_t n = 0;
+
+	for (const char *c = name; *c && n < sizeof(clean) - 1; c++) {
+		clean[n++] = (*c < 0x20 || *c > 0x7e || *c == '"') ? '?' : *c;
+	}
+
+	clean[n] = '\0';
+	printf("%s \"%s\" %04x-%04x\n", what, clean, deviceserial, fileid);
+}
+
+static void saveListReality(const char *name, u32 deviceserial, u32 fileid)
+{
+	saveListPrint("reality", name, deviceserial, fileid);
+}
+
+/*
+ * 1 listed, 0 the file list is not up yet. Players are read page by page,
+ * the way saveAddFindPlayer() looks for one.
+ */
+static s32 saveListAll(void)
+{
+	const s32 numpages = mpkNumPages();
+	static u32 fileids[1024];
+	struct savebuffer buffer;
+	char name[32];
+	u32 playtime;
+
+	if (filemgrListFiles(FILETYPE_GAME, saveListReality) == 2) {
+		return 0;
+	}
+
+	for (s32 i = 0; i < numpages; i++) {
+		const s32 serial = mpkPageSerialAt(i);
+		const s8 device = serial > 0 ? pakFindBySerial(serial) : -1;
+
+		if (device < 0 || pakGetFileIdsByType(device, PAKFILETYPE_MPPLAYER, fileids) != 0) {
+			continue;
+		}
+
+		for (s32 j = 0; fileids[j] != 0; j++) {
+			savebufferClear(&buffer);
+
+			if (pakReadBodyAtGuid(device, fileids[j], buffer.bytes, 0) != 0) {
+				continue;
+			}
+
+			name[0] = '\0';
+			mpplayerfileGetOverview((char *)buffer.bytes, name, &playtime);
+			name[sizeof(name) - 1] = '\0';
+			name[strcspn(name, "\n")] = '\0';
+			saveListPrint("player", name, (u32)serial, fileids[j]);
+		}
+	}
+
+	fflush(stdout);
+	return 1;
+}
+
 /*
  * 1 made or refused (done either way), 0 not yet: the paks come up over a
  * few frames and the file list with them.
@@ -182,7 +259,7 @@ void saveAddTick(void)
 	}
 
 	if (++s_addFrames > SAVEADD_MAXFRAMES + 60) {
-		fprintf(stderr, "--add-player / --add-reality: the save devices never came up\n");
+		fprintf(stderr, "--add-player / --add-reality / --list-saves: the save devices never came up\n");
 		exit(1);
 	}
 
@@ -216,6 +293,13 @@ void saveAddTick(void)
 			return;
 		}
 		s_addReality = NULL;
+	}
+
+	if (s_listSaves) {
+		if (!saveListAll()) {
+			return;
+		}
+		s_listSaves = 0;
 	}
 
 	// exit's cleanup commits eeprom.bin, the pages and pd.ini

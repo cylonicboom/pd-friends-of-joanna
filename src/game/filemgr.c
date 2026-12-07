@@ -281,6 +281,35 @@ s32 filemgrFindFileByName(u8 filetype, const char *wanted, struct fileguid *out)
 }
 
 /*
+ * Every file of this type on the mounted devices, by the name the default
+ * loaders match on: each() is called once per file. 1 listed, 2 the file list
+ * is not up yet - ask again next frame.
+ */
+s32 filemgrListFiles(u8 filetype, void (*each)(const char *name, u32 deviceserial, u32 fileid))
+{
+	char name[32];
+
+	filelistCreate(0, filetype);
+
+	if (!g_FileLists[0]) {
+		return 2;
+	}
+
+	filelistUpdate(g_FileLists[0]);
+	g_FileLists[0]->updatedthisframe = true;
+
+	for (s32 i = 0; i < g_FileLists[0]->numfiles; ++i) {
+		struct filelistfile *file = &g_FileLists[0]->files[i];
+
+		filemgrGetDefaultProfileListName(file, filetype, name, sizeof(name));
+		each(name, (u32)file->deviceserial, (u32)file->fileid);
+	}
+
+	fileListFreeAll();
+	return 1;
+}
+
+/*
  * A new Reality under this name on the game pak, with the defaults "New
  * Agent" starts from - and, as there, it is the loaded one from here on:
  * gamefileSave() writes what is in g_GameFile and the options. 0 made, -1
@@ -390,8 +419,19 @@ s32 filemgrHasDefaultProfile(s32 playernum)
 	return g_DefaultProfile[0] || mpkPlayerArg(playernum, &device, &query);
 }
 
+/*
+ * --reality <name> outranks the DefaultReality setting for this run, the way
+ * a seat's --player outranks DefaultProfile, and like it is never written to
+ * pd.ini. Matched by name on any mounted device, as the setting is.
+ */
 s32 filemgrTryLoadDefaultReality(void)
 {
+	const char *arg = sysArgGetString("--reality");
+
+	if (arg && arg[0]) {
+		return filemgrTryLoadDefaultFile("--reality", arg, FILETYPE_GAME, 0, -1);
+	}
+
 	return filemgrTryLoadDefaultFile("reality", g_DefaultReality, FILETYPE_GAME, 0, -1);
 }
 

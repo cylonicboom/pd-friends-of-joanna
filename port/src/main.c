@@ -183,8 +183,8 @@ int main(int argc, const char **argv)
 {
 	sysInitArgs(argc, argv);
 
-	// --add-player / --add-reality: stdout is the answer, from the first line
-	if (sysArgCheck("--add-player") || sysArgCheck("--add-reality")) {
+	// --add-player / --add-reality / --list-saves: stdout is the answer, from the first line
+	if (sysArgCheck("--add-player") || sysArgCheck("--add-reality") || sysArgCheck("--list-saves")) {
 		g_SysLogToStderr = 1;
 	}
 
