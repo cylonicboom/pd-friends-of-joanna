@@ -2447,6 +2447,119 @@ void imguiOverlayBringFlagToCurrentWorkspace(bool *open)
 	}
 }
 
+// ---------------------------------------------------------------------------
+// The native look.
+//
+// The style is derived from the game's own dialog palette, read live from
+// g_MenuColours, so whatever changes that table changes the debugger with it.
+// The row is the blue MENUDIALOGTYPE_DEFAULT dialog. What the menus draw and
+// this does not: the gradient and shimmer on the title bar, the two-colour
+// border, and white text on the focused item -- imgui has no slot for those.
+//
+// The game's body fill is half transparent (0x7f). Dense tables over a live
+// scene want more than that, so the body alpha is a knob here, not the
+// palette's.
+// ---------------------------------------------------------------------------
+extern "C" const struct menucolourpalette g_MenuColours[];
+
+static const float kFojoThemeBodyAlpha = 0.86f;
+
+static ImVec4 imguiOverlayPdColour(u32 rgba, float alpha)
+{
+	return ImVec4(((rgba >> 24) & 0xff) / 255.0f, ((rgba >> 16) & 0xff) / 255.0f,
+			((rgba >> 8) & 0xff) / 255.0f, alpha);
+}
+
+static ImVec4 imguiOverlayMixColour(const ImVec4 &a, const ImVec4 &b, float t, float alpha)
+{
+	return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, alpha);
+}
+
+static void imguiOverlayApplyNativeTheme(ImGuiStyle &style)
+{
+	const struct menucolourpalette &pal = g_MenuColours[MENUDIALOGTYPE_DEFAULT];
+	const ImVec4 body = imguiOverlayPdColour(pal.dialog_bodybg, kFojoThemeBodyAlpha);
+	const ImVec4 edge = imguiOverlayPdColour(pal.dialog_border1, 1.0f);
+	const ImVec4 bright = imguiOverlayPdColour(pal.dialog_border2, 1.0f);
+	const ImVec4 titlebg = imguiOverlayPdColour(pal.dialog_titlebg, 0.95f);
+	const ImVec4 item = imguiOverlayPdColour(pal.item_unfocused, 1.0f);
+	const ImVec4 focus = imguiOverlayPdColour(pal.item_focused_outer, 1.0f);
+	const ImVec4 well = imguiOverlayPdColour(pal.listgroup_headerbg, 0.90f);
+	ImVec4 *c = style.Colors;
+
+	c[ImGuiCol_Text] = item;
+	c[ImGuiCol_TextDisabled] = imguiOverlayPdColour(pal.item_disabled, 1.0f);
+	c[ImGuiCol_WindowBg] = body;
+	c[ImGuiCol_ChildBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+	c[ImGuiCol_PopupBg] = imguiOverlayPdColour(pal.dialog_bodybg, 0.96f);
+	c[ImGuiCol_Border] = imguiOverlayPdColour(pal.dialog_border1, 0.90f);
+	c[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+	c[ImGuiCol_FrameBg] = well;
+	c[ImGuiCol_FrameBgHovered] = imguiOverlayMixColour(well, edge, 0.35f, 0.90f);
+	c[ImGuiCol_FrameBgActive] = imguiOverlayMixColour(well, edge, 0.60f, 0.95f);
+	c[ImGuiCol_TitleBg] = titlebg;
+	c[ImGuiCol_TitleBgActive] = edge;
+	c[ImGuiCol_TitleBgCollapsed] = imguiOverlayPdColour(pal.dialog_titlebg, 0.80f);
+	c[ImGuiCol_MenuBarBg] = well;
+	c[ImGuiCol_ScrollbarBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.25f);
+	c[ImGuiCol_ScrollbarGrab] = imguiOverlayPdColour(pal.dialog_border1, 0.70f);
+	c[ImGuiCol_ScrollbarGrabHovered] = edge;
+	c[ImGuiCol_ScrollbarGrabActive] = bright;
+	c[ImGuiCol_CheckMark] = imguiOverlayPdColour(pal.checkbox_checked_unfocused, 1.0f);
+	c[ImGuiCol_SliderGrab] = edge;
+	c[ImGuiCol_SliderGrabActive] = bright;
+	c[ImGuiCol_Button] = imguiOverlayMixColour(focus, edge, 0.25f, 1.0f);
+	c[ImGuiCol_ButtonHovered] = imguiOverlayMixColour(focus, edge, 0.60f, 1.0f);
+	c[ImGuiCol_ButtonActive] = edge;
+	c[ImGuiCol_Header] = imguiOverlayMixColour(focus, edge, 0.30f, 1.0f);
+	c[ImGuiCol_HeaderHovered] = imguiOverlayMixColour(focus, edge, 0.55f, 1.0f);
+	c[ImGuiCol_HeaderActive] = edge;
+	c[ImGuiCol_Separator] = imguiOverlayPdColour(pal.dialog_border1, 0.60f);
+	c[ImGuiCol_SeparatorHovered] = bright;
+	c[ImGuiCol_SeparatorActive] = bright;
+	c[ImGuiCol_ResizeGrip] = imguiOverlayPdColour(pal.dialog_border1, 0.40f);
+	c[ImGuiCol_ResizeGripHovered] = imguiOverlayPdColour(pal.dialog_border1, 0.80f);
+	c[ImGuiCol_ResizeGripActive] = bright;
+	c[ImGuiCol_InputTextCursor] = imguiOverlayPdColour(pal.item_focused_inner, 1.0f);
+	c[ImGuiCol_Tab] = titlebg;
+	c[ImGuiCol_TabHovered] = edge;
+	c[ImGuiCol_TabSelected] = imguiOverlayMixColour(titlebg, edge, 0.70f, 1.0f);
+	c[ImGuiCol_TabSelectedOverline] = bright;
+	c[ImGuiCol_TabDimmed] = imguiOverlayPdColour(pal.dialog_titlebg, 0.70f);
+	c[ImGuiCol_TabDimmedSelected] = imguiOverlayMixColour(titlebg, edge, 0.40f, 1.0f);
+	c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+	c[ImGuiCol_PlotLines] = item;
+	c[ImGuiCol_PlotLinesHovered] = imguiOverlayPdColour(pal.item_focused_inner, 1.0f);
+	c[ImGuiCol_PlotHistogram] = bright;
+	c[ImGuiCol_PlotHistogramHovered] = imguiOverlayPdColour(pal.item_focused_inner, 1.0f);
+	c[ImGuiCol_TableHeaderBg] = imguiOverlayPdColour(pal.listgroup_headerbg, 1.0f);
+	c[ImGuiCol_TableBorderStrong] = imguiOverlayPdColour(pal.dialog_border1, 0.70f);
+	c[ImGuiCol_TableBorderLight] = imguiOverlayPdColour(pal.dialog_border1, 0.30f);
+	c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+	c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.03f);
+	c[ImGuiCol_TextLink] = bright;
+	c[ImGuiCol_TextSelectedBg] = imguiOverlayPdColour(pal.dialog_border1, 0.50f);
+	c[ImGuiCol_TreeLines] = imguiOverlayPdColour(pal.dialog_border1, 0.50f);
+	c[ImGuiCol_DragDropTarget] = bright;
+	c[ImGuiCol_NavCursor] = bright;
+	c[ImGuiCol_NavWindowingHighlight] = bright;
+	c[ImGuiCol_NavWindowingDimBg] = ImVec4(0.0f, 0.0f, 0.1f, 0.35f);
+	c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.1f, 0.50f);
+
+	// the game's dialogs are square, with a one-pixel line round the body
+	style.WindowRounding = 0.0f;
+	style.ChildRounding = 0.0f;
+	style.FrameRounding = 0.0f;
+	style.PopupRounding = 0.0f;
+	style.ScrollbarRounding = 0.0f;
+	style.GrabRounding = 0.0f;
+	style.TabRounding = 0.0f;
+	style.WindowBorderSize = 1.0f;
+	style.PopupBorderSize = 1.0f;
+	style.FrameBorderSize = 0.0f;
+	style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+}
+
 static float imguiOverlayCollapsedTitleWidth(const char *name)
 {
 	const ImGuiStyle &style = ImGui::GetStyle();
@@ -2643,7 +2756,11 @@ static bool imguiOverlayBeginWindow(s32 index)
 	}
 
 	const bool wasMinimised = rt.minimised;
+	// the title is drawn inside Begin, so the palette's title colour is on for
+	// exactly that
+	ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DEFAULT].dialog_titlefg, 1.0f));
 	const bool visible = ImGui::Begin(def->title, def->open);
+	ImGui::PopStyleColor();
 	const ImGuiWindow *w = ImGui::GetCurrentWindow();
 	const bool collapsed = ImGui::IsWindowCollapsed();
 
@@ -4256,7 +4373,9 @@ void imguiOverlayInit(void *window)
 	ImGui::AddSettingsHandler(&settingsHandler);
 	g_ImGuiOverlayDevModeCli = sysArgCheck("--dev") != 0;
 
+	// dark first, so any slot the native theme does not name has a sane value
 	ImGui::StyleColorsDark();
+	imguiOverlayApplyNativeTheme(ImGui::GetStyle());
 
 	// pristine, colours included: every scale application re-derives from this
 	g_ImGuiOverlayBaseStyle = ImGui::GetStyle();
