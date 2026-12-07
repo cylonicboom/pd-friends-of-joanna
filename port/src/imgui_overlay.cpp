@@ -2281,6 +2281,8 @@ enum { kFojoFaceWindows, kFojoFacePanel };
 static s32 g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
 static char g_ImGuiOverlayPanelKey[32] = "";
 static float g_ImGuiOverlayPanelFade = 0.0f;
+// the content child, so a touch drag knows where to stop looking
+static ImGuiWindow *g_ImGuiOverlayPanelContent = NULL;
 static s32 g_ImGuiOverlayPanelLastFrame = -2;
 
 static const float kFojoPanelFadeSeconds = 0.12f;
@@ -4725,6 +4727,46 @@ static void imguiOverlayApplyFirstOpenDefaults(void)
 }
 
 /**
+ * A finger dragged up or down the panel scrolls it. ImGui only scrolls from a
+ * wheel or a scrollbar, and a touch screen has neither to hand.
+ *
+ * A drag that is mostly vertical is a scroll even when it began on a button or
+ * a row: whatever the finger landed on is let go of, so it does not fire when
+ * the finger lifts. A mostly sideways drag is left alone, which is what keeps
+ * sliders working. Only for a touch screen; a mouse has a wheel.
+ */
+static void imguiOverlayPanelTouchScroll(void)
+{
+	ImGuiContext &g = *GImGui;
+	const ImGuiIO &io = g.IO;
+
+	if (io.MouseSource != ImGuiMouseSource_TouchScreen || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+		return;
+	}
+
+	const ImVec2 drag = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f);
+	if (fabsf(drag.y) < io.MouseDragThreshold || fabsf(drag.y) < fabsf(drag.x) * 2.0f) {
+		return;
+	}
+
+	// the nearest thing under the finger that can scroll, up to the content
+	ImGuiWindow *window = g.HoveredWindow;
+	while (window && window != g_ImGuiOverlayPanelContent && window->ScrollMax.y <= 0.0f) {
+		window = window->ParentWindow;
+	}
+
+	if (!window || window->ScrollMax.y <= 0.0f) {
+		return;
+	}
+
+	if (g.ActiveId != 0) {
+		ImGui::ClearActiveID();
+	}
+
+	ImGui::SetScrollY(window, window->Scroll.y - io.MouseDelta.y);
+}
+
+/**
  * The panel face: the game dimmed, one panel in the middle of it, the
  * player-facing apps listed down the left, the picked one on the right.
  *
@@ -4796,6 +4838,15 @@ static void imguiOverlayDrawPanelFace(void)
 	ImGui::SetNextWindowSize(ImVec2(viewport->Size.x * kFojoPanelScreenShare,
 			viewport->Size.y * kFojoPanelScreenShare), ImGuiCond_Always);
 
+	// The panel is for a thumb on a pad or a finger on the Deck's screen, not
+	// for a mouse: everything in it is taller and further apart than in the
+	// windows, and the scrollbar is wide enough to grab.
+	const ImGuiStyle &base = ImGui::GetStyle();
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(base.FramePadding.x * 1.5f, base.FramePadding.y * 2.2f));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(base.ItemSpacing.x * 1.25f, base.ItemSpacing.y * 1.75f));
+	ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(base.CellPadding.x * 1.5f, base.CellPadding.y * 2.5f));
+	ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, base.ScrollbarSize * 1.6f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(base.WindowPadding.x * 1.5f, base.WindowPadding.y * 1.5f));
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fade);
 	ImGui::PushStyleColor(ImGuiCol_WindowBg, imguiOverlayPdColour(pal.dialog_bodybg, kFojoPanelBodyAlpha));
 	ImGui::PushFont(imguiOverlayFontBold(), 0.0f);
@@ -4808,7 +4859,7 @@ static void imguiOverlayDrawPanelFace(void)
 
 	if (visible) {
 		const ImGuiStyle &style = ImGui::GetStyle();
-		const float rowh = ImGui::GetFrameHeight() * 1.35f;
+		const float rowh = ImGui::GetFrameHeight() * 1.2f;
 		const float footh = imguiOverlayDevModeOn() ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
 		float navw = 0.0f;
 
@@ -4850,7 +4901,9 @@ static void imguiOverlayDrawPanelFace(void)
 		ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
 
 		ImGui::BeginChild("##FojoPanelContent", ImVec2(0.0f, -footh), ImGuiChildFlags_AlwaysUseWindowPadding);
+		g_ImGuiOverlayPanelContent = ImGui::GetCurrentWindow();
 		g_ImGuiOverlayWindowDefs[rows[sel]].draw();
+		imguiOverlayPanelTouchScroll();
 		ImGui::EndChild();
 
 		if (footh > 0.0f) {
@@ -4860,7 +4913,7 @@ static void imguiOverlayDrawPanelFace(void)
 
 	ImGui::End();
 	ImGui::PopStyleColor();
-	ImGui::PopStyleVar();
+	ImGui::PopStyleVar(6);
 }
 
 void imguiOverlayRender(void)
