@@ -2289,6 +2289,10 @@ static bool imguiOverlayDevModeOn(void)
 // ---------------------------------------------------------------------------
 enum { kFojoFaceWindows, kFojoFacePanel };
 
+// which keyboard a pad or a finger types on; see "The keyboard"
+enum { kFojoKbdBuiltin, kFojoKbdSteam };
+static s32 g_ImGuiOverlayKeyboardMode = kFojoKbdBuiltin;
+
 static s32 g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
 static char g_ImGuiOverlayPanelKey[32] = "";
 static float g_ImGuiOverlayPanelFade = 0.0f;
@@ -3006,6 +3010,7 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 		int flag;
 
 		if (sscanf(line, "DevMode=%d", &flag) == 1) g_ImGuiOverlayDevMode = flag != 0;
+		if (sscanf(line, "Keyboard=%d", &flag) == 1) g_ImGuiOverlayKeyboardMode = flag == kFojoKbdSteam ? kFojoKbdSteam : kFojoKbdBuiltin;
 		if (sscanf(line, "Face=%d", &flag) == 1) g_ImGuiOverlayFaceWanted = flag == kFojoFacePanel ? kFojoFacePanel : kFojoFaceWindows;
 		if (strncmp(line, "PanelSection=", 13) == 0) snprintf(g_ImGuiOverlayPanelKey, sizeof(g_ImGuiOverlayPanelKey), "%s", line + 13);
 		if (sscanf(line, "WindowDefaults=%d", &flag) == 1) g_ImGuiOverlayWindowDefaultsDone = flag != 0;
@@ -3038,6 +3043,7 @@ static void imguiOverlaySettingsWriteAll(ImGuiContext *, ImGuiSettingsHandler *h
 	buffer->appendf("UiScale=%.5f\n", g_ImGuiOverlayUiScale);
 	buffer->appendf("DevMode=%d\n", g_ImGuiOverlayDevMode);
 	buffer->appendf("Face=%d\n", g_ImGuiOverlayFaceWanted);
+	buffer->appendf("Keyboard=%d\n", g_ImGuiOverlayKeyboardMode);
 	if (g_ImGuiOverlayPanelKey[0]) {
 		buffer->appendf("PanelSection=%s\n", g_ImGuiOverlayPanelKey);
 	}
@@ -4617,6 +4623,8 @@ void imguiOverlayShutdown(void)
 	g_ImGuiOverlayInitialized = false;
 }
 
+static bool imguiOverlayOskEvent(const SDL_Event *event);
+
 void imguiOverlayProcessEvent(const SDL_Event *event)
 {
 	if (!g_ImGuiOverlayInitialized || !event) {
@@ -4629,6 +4637,10 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 			&& (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP
 				|| event->type == SDL_MOUSEBUTTONDOWN || event->type == SDL_MOUSEBUTTONUP
 				|| event->type == SDL_MOUSEWHEEL)) {
+		return;
+	}
+
+	if (imguiOverlayOskEvent(event)) {
 		return;
 	}
 
@@ -4687,6 +4699,11 @@ void imguiOverlayStartFrame(void)
 		// checked against SDL and not against `ours`: the game ending an
 		// entry of its own stops it under us
 		if (want && (!ours || !SDL_IsTextInputActive())) {
+			// On a Deck SDL raises Steam's keyboard when text input starts.
+			// That is wanted in Steam mode and is in the way in built-in
+			// mode, where the overlay draws its own. Said per start, and
+			// only for the overlay's own fields.
+			SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, g_ImGuiOverlayKeyboardMode == kFojoKbdSteam ? "1" : "0");
 			SDL_StartTextInput();
 			ours = true;
 		} else if (!want && ours) {
@@ -4790,6 +4807,351 @@ static void imguiOverlayPanelTouchScroll(void)
 }
 
 // ---------------------------------------------------------------------------
+// The keyboard.
+//
+// A text field needs letters, and a pad or a finger has none. Two answers, and
+// the player picks:
+//   built-in  a keyboard drawn by the overlay along the bottom of the screen.
+//             A finger taps it; a pad walks it with the d-pad and types with A.
+//   Steam     the Deck's own, which SDL raises when text input starts
+//             (steam://open/keyboard, on a Deck only).
+// The built-in one has a key that hands over to Steam's, and while Steam's is
+// in charge a small button along the top hands back. The choice is kept.
+//
+// Neither shows for a real keyboard: the built-in one comes up only when the
+// last thing used was a pad or a touch screen.
+//
+// The field stays the active item the whole time. The keyboard is not made of
+// ImGui items, because pressing one would take the field's place as the
+// active item and end the edit. It is drawn on the foreground list, and its
+// taps are picked out of the event stream before ImGui is given them.
+// ---------------------------------------------------------------------------
+enum { kFojoOskBack = -1, kFojoOskShift = -2, kFojoOskEnter = -3, kFojoOskClose = -4, kFojoOskSteam = -5 };
+
+struct imguiOverlayOskKey {
+	const char *lo;
+	const char *hi;
+	s32 code;       // a character, or one of kFojoOsk*
+	s32 codeHi;
+	float weight;
+};
+
+#define FOJO_OSK_CH(lo, hi) { #lo, #hi, (#lo)[0], (#hi)[0], 1.0f }
+
+static const struct imguiOverlayOskKey kFojoOskRow0[] = {
+	{ "1", "!", '1', '!', 1.0f }, { "2", "@", '2', '@', 1.0f }, { "3", "#", '3', '#', 1.0f },
+	{ "4", "$", '4', '$', 1.0f }, { "5", "%", '5', '%', 1.0f }, { "6", "^", '6', '^', 1.0f },
+	{ "7", "&", '7', '&', 1.0f }, { "8", "*", '8', '*', 1.0f }, { "9", "(", '9', '(', 1.0f },
+	{ "0", ")", '0', ')', 1.0f }, { "Back", "Back", kFojoOskBack, kFojoOskBack, 1.8f },
+};
+static const struct imguiOverlayOskKey kFojoOskRow1[] = {
+	FOJO_OSK_CH(q, Q), FOJO_OSK_CH(w, W), FOJO_OSK_CH(e, E), FOJO_OSK_CH(r, R), FOJO_OSK_CH(t, T),
+	FOJO_OSK_CH(y, Y), FOJO_OSK_CH(u, U), FOJO_OSK_CH(i, I), FOJO_OSK_CH(o, O), FOJO_OSK_CH(p, P),
+};
+static const struct imguiOverlayOskKey kFojoOskRow2[] = {
+	FOJO_OSK_CH(a, A), FOJO_OSK_CH(s, S), FOJO_OSK_CH(d, D), FOJO_OSK_CH(f, F), FOJO_OSK_CH(g, G),
+	FOJO_OSK_CH(h, H), FOJO_OSK_CH(j, J), FOJO_OSK_CH(k, K), FOJO_OSK_CH(l, L),
+	{ ":", ";", ':', ';', 1.0f },
+};
+static const struct imguiOverlayOskKey kFojoOskRow3[] = {
+	{ "Shift", "Shift", kFojoOskShift, kFojoOskShift, 1.8f },
+	FOJO_OSK_CH(z, Z), FOJO_OSK_CH(x, X), FOJO_OSK_CH(c, C), FOJO_OSK_CH(v, V), FOJO_OSK_CH(b, B),
+	FOJO_OSK_CH(n, N), FOJO_OSK_CH(m, M),
+	{ ".", ",", '.', ',', 1.0f }, { "-", "+", '-', '+', 1.0f }, { "_", "=", '_', '=', 1.0f },
+};
+static const struct imguiOverlayOskKey kFojoOskRow4[] = {
+	{ "Steam keyboard", "Steam keyboard", kFojoOskSteam, kFojoOskSteam, 3.2f },
+	{ "Space", "Space", ' ', ' ', 4.4f },
+	{ "Enter", "Enter", kFojoOskEnter, kFojoOskEnter, 2.0f },
+	{ "Close", "Close", kFojoOskClose, kFojoOskClose, 2.0f },
+};
+
+#define FOJO_OSK_ROW(r) { r, (s32)(sizeof(r) / sizeof(r[0])) }
+static const struct { const struct imguiOverlayOskKey *keys; s32 count; } kFojoOskRows[] = {
+	FOJO_OSK_ROW(kFojoOskRow0), FOJO_OSK_ROW(kFojoOskRow1), FOJO_OSK_ROW(kFojoOskRow2),
+	FOJO_OSK_ROW(kFojoOskRow3), FOJO_OSK_ROW(kFojoOskRow4),
+};
+static const s32 kFojoOskNumRows = (s32)(sizeof(kFojoOskRows) / sizeof(kFojoOskRows[0]));
+
+static bool g_ImGuiOverlayOskOn = false;       // decided before the frame, from the frame before
+static bool g_ImGuiOverlayOskSteamOn = false;  // likewise: the hand-back button is up
+static bool g_ImGuiOverlayOskShift = false;
+static s32 g_ImGuiOverlayOskRow = 1;
+static s32 g_ImGuiOverlayOskCol = 0;
+static ImGuiKey g_ImGuiOverlayOskRelease = ImGuiKey_None;
+
+static bool imguiOverlayLastPointerWasTouch(void)
+{
+	return ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen;
+}
+
+// a key that ImGui has to see go down and come up; the up goes out with the
+// next frame's input
+static void imguiOverlayOskTap(ImGuiKey key)
+{
+	ImGuiIO &io = ImGui::GetIO();
+
+	if (g_ImGuiOverlayOskRelease != ImGuiKey_None) {
+		io.AddKeyEvent(g_ImGuiOverlayOskRelease, false);
+	}
+
+	io.AddKeyEvent(key, true);
+	g_ImGuiOverlayOskRelease = key;
+}
+
+static void imguiOverlaySetKeyboardMode(s32 mode)
+{
+	g_ImGuiOverlayKeyboardMode = mode == kFojoKbdSteam ? kFojoKbdSteam : kFojoKbdBuiltin;
+	// stop, so the next frame's start is made under the new mode: that is
+	// what raises Steam's keyboard or sends it away
+	if (SDL_IsTextInputActive() && !inputIsTextInputActive()) {
+		SDL_StopTextInput();
+	}
+	imguiOverlaySaveWindowState();
+}
+
+static void imguiOverlayOskPress(const struct imguiOverlayOskKey *key)
+{
+	const s32 code = g_ImGuiOverlayOskShift ? key->codeHi : key->code;
+
+	switch (code) {
+	case kFojoOskBack:
+		imguiOverlayOskTap(ImGuiKey_Backspace);
+		break;
+	case kFojoOskEnter:
+		imguiOverlayOskTap(ImGuiKey_Enter);
+		break;
+	case kFojoOskShift:
+		g_ImGuiOverlayOskShift = !g_ImGuiOverlayOskShift;
+		break;
+	case kFojoOskClose:
+		ImGui::ClearActiveID();
+		break;
+	case kFojoOskSteam:
+		imguiOverlaySetKeyboardMode(kFojoKbdSteam);
+		break;
+	default:
+		ImGui::GetIO().AddInputCharacter((unsigned int)code);
+		// shift is for one letter, the way a phone's is
+		g_ImGuiOverlayOskShift = false;
+		break;
+	}
+}
+
+// The height of a key, from the style and not from ImGui::GetFontSize(): taps
+// are measured between frames, where the current font size is whatever the
+// last thing drawn left behind, and the keys have to be where they were drawn.
+static float imguiOverlayOskKeyHeight(void)
+{
+	const ImGuiStyle &style = ImGui::GetStyle();
+	return style.FontSizeBase * style.FontScaleMain * 2.3f;
+}
+
+// Where the keyboard is this frame. Along the bottom, unless the field being
+// typed into is down there, in which case along the top.
+static ImRect imguiOverlayOskRect(float *keyh)
+{
+	const ImGuiContext &g = *GImGui;
+	const ImGuiViewport *viewport = ImGui::GetMainViewport();
+	const float kh = imguiOverlayOskKeyHeight();
+	const float w = viewport->Size.x * 0.92f;
+	const float h = kh * (kFojoOskNumRows + 1) + kh * 0.3f;
+	const float x = viewport->Pos.x + (viewport->Size.x - w) * 0.5f;
+	float y = viewport->Pos.y + viewport->Size.y - h - kh * 0.2f;
+
+	if (g.ActiveId && g.NavId == g.ActiveId && g.NavWindow) {
+		const ImRect field = ImGui::WindowRectRelToAbs(g.NavWindow, g.NavWindow->NavRectRel[g.NavLayer]);
+		if (field.Max.y > y) {
+			y = viewport->Pos.y + kh * 0.2f;
+		}
+	}
+
+	*keyh = kh;
+	return ImRect(x, y, x + w, y + h);
+}
+
+static ImRect imguiOverlayOskKeyRect(const ImRect &box, float kh, s32 row, s32 col)
+{
+	const float gap = kh * 0.08f;
+	float total = 0.0f;
+	float before = 0.0f;
+
+	for (s32 i = 0; i < kFojoOskRows[row].count; ++i) {
+		if (i < col) before += kFojoOskRows[row].keys[i].weight;
+		total += kFojoOskRows[row].keys[i].weight;
+	}
+
+	const float inner = box.GetWidth() - kh * 0.3f;
+	const float x0 = box.Min.x + kh * 0.15f + inner * before / total;
+	const float x1 = box.Min.x + kh * 0.15f + inner * (before + kFojoOskRows[row].keys[col].weight) / total;
+	const float y0 = box.Min.y + kh * (row + 1) + kh * 0.15f;
+	return ImRect(x0 + gap, y0 + gap, x1 - gap, y0 + kh - gap);
+}
+
+// the pad's place on the keyboard, moved a key at a time; up and down land on
+// the key above or below where it stood
+static void imguiOverlayOskMove(s32 dx, s32 dy)
+{
+	const float kh = 1.0f;
+	const ImRect unit(0.0f, 0.0f, 100.0f, 10.0f);
+
+	if (dx) {
+		const s32 n = kFojoOskRows[g_ImGuiOverlayOskRow].count;
+		g_ImGuiOverlayOskCol = (g_ImGuiOverlayOskCol + dx + n) % n;
+	}
+
+	if (dy) {
+		const float cx = imguiOverlayOskKeyRect(unit, kh, g_ImGuiOverlayOskRow, g_ImGuiOverlayOskCol).GetCenter().x;
+		g_ImGuiOverlayOskRow = (g_ImGuiOverlayOskRow + dy + kFojoOskNumRows) % kFojoOskNumRows;
+		g_ImGuiOverlayOskCol = kFojoOskRows[g_ImGuiOverlayOskRow].count - 1;
+
+		for (s32 i = 0; i < kFojoOskRows[g_ImGuiOverlayOskRow].count; ++i) {
+			if (cx <= imguiOverlayOskKeyRect(unit, kh, g_ImGuiOverlayOskRow, i).Max.x + 0.5f) {
+				g_ImGuiOverlayOskCol = i;
+				break;
+			}
+		}
+	}
+}
+
+static ImRect imguiOverlayOskSteamButtonRect(void)
+{
+	const float kh = imguiOverlayOskKeyHeight();
+	const ImGuiViewport *viewport = ImGui::GetMainViewport();
+	const float w = kh * 6.0f;
+
+	return ImRect(viewport->GetCenter().x - w * 0.5f, viewport->Pos.y + kh * 0.2f,
+			viewport->GetCenter().x + w * 0.5f, viewport->Pos.y + kh * 1.2f);
+}
+
+/**
+ * Taps and clicks on the keyboard, taken before ImGui is shown them. Returns
+ * true for an event that was the keyboard's.
+ *
+ * ImGui must not see these at all. A press outside the field ends the edit,
+ * and a press that arrives with the pointer having moved, which is every tap
+ * of a finger, is read by the field as a drag and selects its text.
+ */
+static bool imguiOverlayOskEvent(const SDL_Event *event)
+{
+	static bool held = false;
+
+	if (event->type == SDL_MOUSEBUTTONUP && event->button.button == SDL_BUTTON_LEFT && held) {
+		held = false;
+		return true;
+	}
+
+	if (event->type != SDL_MOUSEBUTTONDOWN || event->button.button != SDL_BUTTON_LEFT
+			|| !g_ImGuiOverlayVisible || !(g_ImGuiOverlayOskOn || g_ImGuiOverlayOskSteamOn)) {
+		return false;
+	}
+
+	const ImVec2 at((float)event->button.x, (float)event->button.y);
+
+	if (g_ImGuiOverlayOskSteamOn) {
+		if (!imguiOverlayOskSteamButtonRect().Contains(at)) {
+			return false;
+		}
+
+		imguiOverlaySetKeyboardMode(kFojoKbdBuiltin);
+		held = true;
+		return true;
+	}
+
+	float kh;
+	const ImRect box = imguiOverlayOskRect(&kh);
+
+	if (!box.Contains(at)) {
+		return false;
+	}
+
+	held = true;
+
+	for (s32 row = 0; row < kFojoOskNumRows; ++row) {
+		for (s32 col = 0; col < kFojoOskRows[row].count; ++col) {
+			if (imguiOverlayOskKeyRect(box, kh, row, col).Contains(at)) {
+				g_ImGuiOverlayOskRow = row;
+				g_ImGuiOverlayOskCol = col;
+				imguiOverlayOskPress(&kFojoOskRows[row].keys[col]);
+				return true;
+			}
+		}
+	}
+
+	return true;
+}
+
+static void imguiOverlayOskDraw(void)
+{
+	ImGuiContext &g = *GImGui;
+
+	if (!g_ImGuiOverlayOskOn && !g_ImGuiOverlayOskSteamOn) {
+		return;
+	}
+
+	const struct menucolourpalette &pal = g_MenuColours[MENUDIALOGTYPE_DEFAULT];
+	const ImU32 edge = ImGui::GetColorU32(imguiOverlayPdColour(pal.dialog_border1, 1.0f));
+	const ImU32 text = ImGui::GetColorU32(imguiOverlayPdColour(pal.item_unfocused, 1.0f));
+	const ImU32 white = ImGui::GetColorU32(imguiOverlayPdColour(pal.item_focused_inner, 1.0f));
+	const ImU32 well = ImGui::GetColorU32(imguiOverlayPdColour(pal.listgroup_headerbg, 1.0f));
+	ImDrawList *dl = ImGui::GetForegroundDrawList();
+
+	if (g_ImGuiOverlayOskSteamOn) {
+		const char *label = "Built-in keyboard";
+		const ImVec2 ts = ImGui::CalcTextSize(label);
+		const ImRect button = imguiOverlayOskSteamButtonRect();
+
+		dl->AddRectFilled(button.Min, button.Max, well);
+		dl->AddRect(button.Min, button.Max, edge);
+		dl->AddText(ImVec2(button.GetCenter().x - ts.x * 0.5f, button.GetCenter().y - ts.y * 0.5f), text, label);
+		return;
+	}
+
+	float kh;
+	const ImRect box = imguiOverlayOskRect(&kh);
+
+	dl->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(imguiOverlayPdColour(pal.dialog_bodybg, 0.97f)));
+	dl->AddRect(box.Min, box.Max, edge);
+
+	// what is in the field, since the keyboard may be sitting on it
+	{
+		char echo[160];
+		const ImGuiInputTextState *state = ImGui::GetInputTextState(g.ActiveId);
+		s32 len = 0;
+
+		if (state && state->TextA.Data) {
+			const bool secret = (state->Flags & ImGuiInputTextFlags_Password) != 0;
+			for (s32 i = 0; i < state->TextLen && len < (s32)sizeof(echo) - 2; ++i) {
+				echo[len++] = secret ? '*' : state->TextA.Data[i];
+			}
+		}
+		echo[len++] = '_';
+		echo[len] = '\0';
+
+		const ImVec2 at(box.Min.x + kh * 0.4f, box.Min.y + (kh * 1.15f - ImGui::GetFontSize()) * 0.5f);
+		dl->PushClipRect(box.Min, ImVec2(box.Max.x - kh * 0.4f, box.Min.y + kh * 1.15f), true);
+		dl->AddText(at, white, echo);
+		dl->PopClipRect();
+	}
+
+	for (s32 row = 0; row < kFojoOskNumRows; ++row) {
+		for (s32 col = 0; col < kFojoOskRows[row].count; ++col) {
+			const struct imguiOverlayOskKey *key = &kFojoOskRows[row].keys[col];
+			const ImRect r = imguiOverlayOskKeyRect(box, kh, row, col);
+			// the pad's place is drawn only for a pad: a finger has its own
+			const bool here = g_ImGuiOverlayPadActive && row == g_ImGuiOverlayOskRow && col == g_ImGuiOverlayOskCol;
+			const bool lit = here || (key->code == kFojoOskShift && g_ImGuiOverlayOskShift);
+			const char *label = g_ImGuiOverlayOskShift ? key->hi : key->lo;
+			const ImVec2 ts = ImGui::CalcTextSize(label);
+
+			dl->AddRectFilled(r.Min, r.Max, lit ? edge : well);
+			dl->AddRect(r.Min, r.Max, here ? white : edge);
+			dl->AddText(ImVec2(r.GetCenter().x - ts.x * 0.5f, r.GetCenter().y - ts.y * 0.5f), lit ? white : text, label);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
 // The pad.
 //
 // Hold select, then press start: the overlay opens, and the pad that did it
@@ -4805,6 +5167,20 @@ static void imguiOverlayPanelTouchScroll(void)
 //                       out of the overlay; in the windows, park the window
 //   LB, RB              previous and next tab
 //   right stick         scroll
+//   X                   right-click what is focused
+//   L3                  cursor mode, below
+// and in the windows face only:
+//   LT, RT              previous and next floor
+//   Y                   the bar
+//   start               the window menu
+//
+// Cursor mode is the left stick as a mouse, for what only a mouse can do:
+// dragging a window, a splitter, ctrl-click picking. A is the left button, X
+// the right, the right stick the wheel, RT held is ctrl, the d-pad nudges by a
+// pixel. B or L3 leaves it.
+//
+// While the built-in keyboard is up the pad belongs to it: d-pad moves, A
+// types, X is backspace, Y is space, start is enter, B puts it away.
 //
 // The pad is read raw (inputRawPad), not through the player's binds: these are
 // the buttons under the thumb, whatever the game has been told they mean.
@@ -4814,6 +5190,46 @@ static void imguiOverlayPanelTouchScroll(void)
 static u32 g_ImGuiOverlayPadPrev[INPUT_MAX_CONTROLLERS];
 static bool g_ImGuiOverlayPadBackHeld = false;
 static s32 g_ImGuiOverlayPadTabStep = 0;
+static bool g_ImGuiOverlayPadCursor = false;
+static ImVec2 g_ImGuiOverlayPadCursorPos;
+static bool g_ImGuiOverlayPadOpenMenu = false;
+static s32 g_ImGuiOverlayPadRightClick = 0;   // 2: press this frame, 1: let go
+static bool g_ImGuiOverlayPadTrigPrev[2];
+// A on a text field: see imguiOverlayPadUpdate
+static ImGuiID g_ImGuiOverlayPadPressedOn = 0;
+static s32 g_ImGuiOverlayPadPressedPopups = 0;
+static s32 g_ImGuiOverlayPadTextTap = 0;      // 2: press this frame, 1: let go
+static float g_ImGuiOverlayPadRepeat[4];       // seconds each direction has been held
+
+static const float kFojoPadCursorSpeed = 1100.0f; // pixels a second at full stick
+static const float kFojoPadRepeatDelay = 0.35f;
+static const float kFojoPadRepeatRate = 0.09f;
+
+// a direction as presses: once when it goes down, then again and again while
+// it is held
+static bool imguiOverlayPadDirPulse(s32 dir, bool down, float dt)
+{
+	float &held = g_ImGuiOverlayPadRepeat[dir];
+
+	if (!down) {
+		held = 0.0f;
+		return false;
+	}
+
+	const float before = held;
+	held += dt > 0.0f ? dt : 0.0001f;
+
+	if (before == 0.0f) {
+		return true;
+	}
+
+	if (held < kFojoPadRepeatDelay) {
+		return false;
+	}
+
+	return (s32)((held - kFojoPadRepeatDelay) / kFojoPadRepeatRate)
+			!= (s32)((before - kFojoPadRepeatDelay) / kFojoPadRepeatRate) || before < kFojoPadRepeatDelay;
+}
 
 static s32 (*g_ImGuiOverlayPadRead)(s32 idx, struct inputrawpad *out) = inputRawPad;
 
@@ -4978,45 +5394,211 @@ static void imguiOverlayPadUpdate(void)
 	const struct inputrawpad none = {};
 	const struct inputrawpad &o = feed ? st[owner] : none;
 	const u32 pressed = feed ? (o.buttons & ~g_ImGuiOverlayPadPrev[owner]) : 0;
+	const bool trig[2] = { o.lt > 0.5f, o.rt > 0.5f };
+	const bool panel = imguiOverlayPanelFace();
+
+	// the up half of a key the keyboard tapped last frame
+	if (g_ImGuiOverlayOskRelease != ImGuiKey_None) {
+		io.AddKeyEvent(g_ImGuiOverlayOskRelease, false);
+		g_ImGuiOverlayOskRelease = ImGuiKey_None;
+	}
+
+	if (!feed) {
+		g_ImGuiOverlayPadCursor = false;
+	}
 
 	// a mouse or a finger takes the hints and the list's follow-focus away;
-	// the pad takes them back
-	if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || io.MouseDown[0]) {
+	// the pad takes them back. In cursor mode the mouse that moved is the pad.
+	if (!g_ImGuiOverlayPadCursor && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || io.MouseDown[0])) {
 		g_ImGuiOverlayPadActive = false;
 	}
 	if (feed && (o.buttons || fabsf(o.lx) > kFojoPadStickMove || fabsf(o.ly) > kFojoPadStickMove)) {
 		g_ImGuiOverlayPadActive = true;
 	}
 
-	// B: ImGui's while it has something to cancel, ours when it does not. One
-	// press is one or the other from down to up.
-	bool backToImGui = false;
-	if (feed && (o.buttons & FOJO_PADBTN(B))) {
+	// the built-in keyboard is up while a field is being typed into and the
+	// last thing used was a pad or a finger
+	const bool typing = g_ImGuiOverlayVisible && io.WantTextInput && GImGui->ActiveId != 0;
+	const bool osk = typing && g_ImGuiOverlayKeyboardMode == kFojoKbdBuiltin
+			&& (g_ImGuiOverlayPadActive || imguiOverlayLastPointerWasTouch());
+
+	if (osk && !g_ImGuiOverlayOskOn) {
+		// a field entered from the pad comes up with everything selected,
+		// and the first letter would replace the lot
+		imguiOverlayOskTap(ImGuiKey_End);
+		g_ImGuiOverlayOskShift = false;
+	}
+	g_ImGuiOverlayOskOn = osk;
+	g_ImGuiOverlayOskSteamOn = typing && g_ImGuiOverlayKeyboardMode == kFojoKbdSteam
+			&& (g_ImGuiOverlayPadActive || imguiOverlayLastPointerWasTouch());
+
+	const bool up = feed && ((o.buttons & FOJO_PADBTN(DPAD_UP)) || o.ly < -kFojoPadStickMove);
+	const bool down = feed && ((o.buttons & FOJO_PADBTN(DPAD_DOWN)) || o.ly > kFojoPadStickMove);
+	const bool left = feed && ((o.buttons & FOJO_PADBTN(DPAD_LEFT)) || o.lx < -kFojoPadStickMove);
+	const bool right = feed && ((o.buttons & FOJO_PADBTN(DPAD_RIGHT)) || o.lx > kFojoPadStickMove);
+	static bool wasRight = false;
+
+	bool navUp = false, navDown = false, navLeft = false, navRight = false, navA = false, navB = false;
+	float scrollX = 0.0f, scrollY = 0.0f;
+
+	if (feed && osk) {
+		// ---- the pad is the keyboard's
+		const bool pu = imguiOverlayPadDirPulse(0, up, io.DeltaTime);
+		const bool pd = imguiOverlayPadDirPulse(1, down, io.DeltaTime);
+		const bool pl = imguiOverlayPadDirPulse(2, left, io.DeltaTime);
+		const bool pr = imguiOverlayPadDirPulse(3, right, io.DeltaTime);
+
+		if (pu) imguiOverlayOskMove(0, -1);
+		if (pd) imguiOverlayOskMove(0, 1);
+		if (pl) imguiOverlayOskMove(-1, 0);
+		if (pr) imguiOverlayOskMove(1, 0);
+
+		if (pressed & FOJO_PADBTN(A)) {
+			imguiOverlayOskPress(&kFojoOskRows[g_ImGuiOverlayOskRow].keys[g_ImGuiOverlayOskCol]);
+		}
+		if (pressed & FOJO_PADBTN(X)) imguiOverlayOskTap(ImGuiKey_Backspace);
+		if (pressed & FOJO_PADBTN(Y)) io.AddInputCharacter(' ');
+		if ((pressed & FOJO_PADBTN(START)) && !(o.buttons & FOJO_PADBTN(BACK))) imguiOverlayOskTap(ImGuiKey_Enter);
 		if (pressed & FOJO_PADBTN(B)) {
-			g_ImGuiOverlayPadBackHeld = imguiOverlayPadBackIsOurs();
-			if (g_ImGuiOverlayPadBackHeld) {
-				imguiOverlayPadBack();
+			ImGui::ClearActiveID();
+			// this press is spent: it must not also back out of the panel
+			g_ImGuiOverlayPadBackHeld = true;
+		}
+	} else if (feed && g_ImGuiOverlayPadCursor) {
+		// ---- the pad is a mouse
+		const float dt = io.DeltaTime > 0.0f ? io.DeltaTime : 1.0f / 60.0f;
+		const ImVec2 size = io.DisplaySize;
+		const float mag = sqrtf(o.lx * o.lx + o.ly * o.ly);
+
+		if (mag > 0.15f) {
+			// slow near the middle for small targets, fast at the rim
+			const float speed = kFojoPadCursorSpeed * mag * mag * g_ImGuiOverlayUiScale;
+			g_ImGuiOverlayPadCursorPos.x += o.lx / mag * speed * dt;
+			g_ImGuiOverlayPadCursorPos.y += o.ly / mag * speed * dt;
+		}
+
+		if (pressed & FOJO_PADBTN(DPAD_LEFT)) g_ImGuiOverlayPadCursorPos.x -= 1.0f;
+		if (pressed & FOJO_PADBTN(DPAD_RIGHT)) g_ImGuiOverlayPadCursorPos.x += 1.0f;
+		if (pressed & FOJO_PADBTN(DPAD_UP)) g_ImGuiOverlayPadCursorPos.y -= 1.0f;
+		if (pressed & FOJO_PADBTN(DPAD_DOWN)) g_ImGuiOverlayPadCursorPos.y += 1.0f;
+
+		g_ImGuiOverlayPadCursorPos.x = ImClamp(g_ImGuiOverlayPadCursorPos.x, 0.0f, size.x - 1.0f);
+		g_ImGuiOverlayPadCursorPos.y = ImClamp(g_ImGuiOverlayPadCursorPos.y, 0.0f, size.y - 1.0f);
+
+		io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+		io.AddMousePosEvent(g_ImGuiOverlayPadCursorPos.x, g_ImGuiOverlayPadCursorPos.y);
+		io.AddMouseButtonEvent(ImGuiMouseButton_Left, (o.buttons & FOJO_PADBTN(A)) != 0);
+		io.AddMouseButtonEvent(ImGuiMouseButton_Right, (o.buttons & FOJO_PADBTN(X)) != 0);
+		io.AddKeyEvent(ImGuiMod_Ctrl, trig[1]);
+
+		if (fabsf(o.ry) > kFojoPadStickScroll) {
+			io.AddMouseWheelEvent(0.0f, -o.ry * 12.0f * dt);
+		}
+
+		if (pressed & (FOJO_PADBTN(B) | FOJO_PADBTN(LEFTSTICK))) {
+			g_ImGuiOverlayPadCursor = false;
+			io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+			io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+			io.AddKeyEvent(ImGuiMod_Ctrl, false);
+			g_ImGuiOverlayPadBackHeld = true;
+		}
+	} else if (feed) {
+		// ---- the pad moves focus
+		navUp = up;
+		navDown = down;
+		navLeft = left;
+		navRight = right;
+		navA = (o.buttons & FOJO_PADBTN(A)) != 0;
+
+		// A is "press" to ImGui, and a text field does not answer to press: it
+		// wants the button ImGui calls "input". Anything that does answer is
+		// the active item by the next frame, or has opened a popup. So when A
+		// went down on something and a frame later nothing has come of it,
+		// the thing is a field, and it gets the other button.
+		if (g_ImGuiOverlayPadPressedOn) {
+			const ImGuiContext &g = *GImGui;
+			if (g.ActiveId == 0 && g.NavId == g_ImGuiOverlayPadPressedOn
+					&& g.OpenPopupStack.Size == g_ImGuiOverlayPadPressedPopups) {
+				g_ImGuiOverlayPadTextTap = 2;
+			}
+			g_ImGuiOverlayPadPressedOn = 0;
+		}
+		if ((pressed & FOJO_PADBTN(A)) && GImGui->NavId && GImGui->ActiveId == 0) {
+			g_ImGuiOverlayPadPressedOn = GImGui->NavId;
+			g_ImGuiOverlayPadPressedPopups = GImGui->OpenPopupStack.Size;
+		}
+
+		scrollX = o.rx;
+		scrollY = o.ry;
+
+		// B: ImGui's while it has something to cancel, ours when it does not.
+		// One press is one or the other from down to up.
+		if (o.buttons & FOJO_PADBTN(B)) {
+			if (pressed & FOJO_PADBTN(B)) {
+				g_ImGuiOverlayPadBackHeld = imguiOverlayPadBackIsOurs();
+				if (g_ImGuiOverlayPadBackHeld) {
+					imguiOverlayPadBack();
+				}
+			}
+			navB = !g_ImGuiOverlayPadBackHeld;
+		}
+
+		// From the list, right or A goes into the content. ImGui will not make
+		// that step itself: its scoring does not reach across two sibling
+		// children, flattened or not.
+		if (panel && !g_ImGuiOverlayPanelInContent
+				&& ((right && !wasRight) || (pressed & FOJO_PADBTN(A)))
+				&& GImGui->OpenPopupStack.Size == 0 && GImGui->ActiveId == 0) {
+			g_ImGuiOverlayPanelFocusContent = true;
+		}
+
+		if (pressed & FOJO_PADBTN(LEFTSHOULDER)) g_ImGuiOverlayPadTabStep = -1;
+		if (pressed & FOJO_PADBTN(RIGHTSHOULDER)) g_ImGuiOverlayPadTabStep = 1;
+
+		// X: a right-click on whatever holds focus, which is how every context
+		// menu in here opens
+		if ((pressed & FOJO_PADBTN(X)) && GImGui->NavWindow) {
+			const ImGuiContext &g = *GImGui;
+			const ImRect at = g.NavId ? ImGui::WindowRectRelToAbs(g.NavWindow, g.NavWindow->NavRectRel[g.NavLayer])
+					: g.NavWindow->Rect();
+			io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+			io.AddMousePosEvent(at.GetCenter().x, at.GetCenter().y);
+			g_ImGuiOverlayPadRightClick = 2;
+		}
+
+		if (pressed & FOJO_PADBTN(LEFTSTICK)) {
+			g_ImGuiOverlayPadCursor = true;
+			g_ImGuiOverlayPadCursorPos = ImGui::IsMousePosValid(&io.MousePos) ? io.MousePos
+					: ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
+		}
+
+		if (!panel) {
+			if (trig[0] && !g_ImGuiOverlayPadTrigPrev[0]) {
+				g_ImGuiOverlayWorkspace = (g_ImGuiOverlayWorkspace + kFojoWorkspaces - 1) % kFojoWorkspaces;
+			}
+			if (trig[1] && !g_ImGuiOverlayPadTrigPrev[1]) {
+				g_ImGuiOverlayWorkspace = (g_ImGuiOverlayWorkspace + 1) % kFojoWorkspaces;
+			}
+			if (pressed & FOJO_PADBTN(Y)) {
+				imguiOverlayOpenAwesomeBar();
+			}
+			if ((pressed & FOJO_PADBTN(START)) && !(o.buttons & FOJO_PADBTN(BACK))) {
+				g_ImGuiOverlayPadOpenMenu = true;
 			}
 		}
-		backToImGui = !g_ImGuiOverlayPadBackHeld;
-	} else {
+	}
+
+	if (!(o.buttons & FOJO_PADBTN(B))) {
 		g_ImGuiOverlayPadBackHeld = false;
 	}
-
-	// From the list, right or A goes into the content. ImGui will not make
-	// that step itself: its scoring does not reach across two sibling
-	// children, flattened or not.
-	static bool wasRight = false;
-	const bool right = feed && ((o.buttons & FOJO_PADBTN(DPAD_RIGHT)) || o.lx > kFojoPadStickMove);
-	if (feed && imguiOverlayPanelFace() && !g_ImGuiOverlayPanelInContent
-			&& ((right && !wasRight) || (pressed & FOJO_PADBTN(A)))
-			&& GImGui->OpenPopupStack.Size == 0 && GImGui->ActiveId == 0) {
-		g_ImGuiOverlayPanelFocusContent = true;
-	}
 	wasRight = right;
+	g_ImGuiOverlayPadTrigPrev[0] = trig[0];
+	g_ImGuiOverlayPadTrigPrev[1] = trig[1];
 
-	if (pressed & FOJO_PADBTN(LEFTSHOULDER)) g_ImGuiOverlayPadTabStep = -1;
-	if (pressed & FOJO_PADBTN(RIGHTSHOULDER)) g_ImGuiOverlayPadTabStep = 1;
+	if (g_ImGuiOverlayPadRightClick) {
+		io.AddMouseButtonEvent(ImGuiMouseButton_Right, g_ImGuiOverlayPadRightClick == 2);
+		g_ImGuiOverlayPadRightClick--;
+	}
 
 	// the backend drops this flag every frame it has no pad of its own, and
 	// navigation by pad is off without it
@@ -5024,18 +5606,22 @@ static void imguiOverlayPadUpdate(void)
 		io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
 	}
 
-	io.AddKeyEvent(ImGuiKey_GamepadDpadUp, (o.buttons & FOJO_PADBTN(DPAD_UP)) || o.ly < -kFojoPadStickMove);
-	io.AddKeyEvent(ImGuiKey_GamepadDpadDown, (o.buttons & FOJO_PADBTN(DPAD_DOWN)) || o.ly > kFojoPadStickMove);
-	io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, (o.buttons & FOJO_PADBTN(DPAD_LEFT)) || o.lx < -kFojoPadStickMove);
-	io.AddKeyEvent(ImGuiKey_GamepadDpadRight, (o.buttons & FOJO_PADBTN(DPAD_RIGHT)) || o.lx > kFojoPadStickMove);
-	io.AddKeyEvent(ImGuiKey_GamepadFaceDown, (o.buttons & FOJO_PADBTN(A)) != 0);
-	io.AddKeyEvent(ImGuiKey_GamepadFaceRight, backToImGui);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadUp, navUp);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadDown, navDown);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, navLeft);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadRight, navRight);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceDown, navA);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceRight, navB);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceUp, g_ImGuiOverlayPadTextTap == 2);
+	if (g_ImGuiOverlayPadTextTap) {
+		g_ImGuiOverlayPadTextTap--;
+	}
 	// ImGui scrolls from its "left stick"; ours is busy moving focus, so the
 	// right one stands in
-	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, o.ry < -kFojoPadStickScroll, o.ry < 0.0f ? -o.ry : 0.0f);
-	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, o.ry > kFojoPadStickScroll, o.ry > 0.0f ? o.ry : 0.0f);
-	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, o.rx < -kFojoPadStickScroll, o.rx < 0.0f ? -o.rx : 0.0f);
-	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, o.rx > kFojoPadStickScroll, o.rx > 0.0f ? o.rx : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, scrollY < -kFojoPadStickScroll, scrollY < 0.0f ? -scrollY : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, scrollY > kFojoPadStickScroll, scrollY > 0.0f ? scrollY : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, scrollX < -kFojoPadStickScroll, scrollX < 0.0f ? -scrollX : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, scrollX > kFojoPadStickScroll, scrollX > 0.0f ? scrollX : 0.0f);
 
 	for (s32 i = 0; i < INPUT_MAX_CONTROLLERS; ++i) {
 		g_ImGuiOverlayPadPrev[i] = st[i].buttons;
@@ -5226,7 +5812,13 @@ static void imguiOverlayDrawPanelFace(void)
 			// the hints name the buttons of the thing in the hand, and say
 			// nothing about keys while a pad is driving
 			if (hints) {
-				ImGui::TextDisabled("A select    B back    LB / RB tab    Select + Start close");
+				if (g_ImGuiOverlayOskOn) {
+					ImGui::TextDisabled("A type    X backspace    Y space    Start enter    B done");
+				} else if (g_ImGuiOverlayPadCursor) {
+					ImGui::TextDisabled("A click    X right-click    RT ctrl    B or L3 back to focus");
+				} else {
+					ImGui::TextDisabled("A select    B back    LB / RB tab    L3 cursor    Select + Start close");
+				}
 			} else {
 				ImGui::TextDisabled("F11: windows");
 			}
@@ -5323,6 +5915,9 @@ void imguiOverlayRender(void)
 
 		// the panel face has no window menu, no picking, no windows and no bar
 		if (!panel) {
+			if (g_ImGuiOverlayPadOpenMenu) {
+				ImGui::OpenPopup("FojoWindowMenu");
+			}
 			imguiOverlayDrawWindowMenu();
 			imguiOverlayDrawWindowContextMenu();
 		}
@@ -5387,7 +5982,9 @@ void imguiOverlayRender(void)
 			imguiOverlayDrawAwesomeBar();
 		}
 
+		g_ImGuiOverlayPadOpenMenu = false;
 		imguiOverlayPadStepTabs();
+		imguiOverlayOskDraw();
 
 		if (imguiOverlayGetWindowState() != previousWindowState) {
 			// opening or closing a window is worth writing out now
