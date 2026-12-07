@@ -12,7 +12,7 @@
 //
 //   --file F      the list. default: $FOJO_SERVERS, else ./servers.json. the
 //                 window re-reads it when it changes on disk.
-//   --pd P        the game, for the Join button (`pd --connect host:port`,
+//   --pd P        the game, for the Join button (`pd --log --connect host:port`,
 //                 started from this program's working folder, as you would
 //                 start it by hand). default: the pd.* beside fojo-servers,
 //                 which is where `pdt build-port` puts both.
@@ -1066,7 +1066,9 @@ static void join(const char *addr)
 	if (pid == 0) {
 		// started from this program's working folder, as by hand: that is
 		// where the game looks for pd.ini (when none sits beside it) and data/
-		std::vector<const char *> argv = { g_pd.c_str(), "--connect", addr };
+		// --log: every join leaves a pd.log in this folder (hers, 2026-12-07:
+		// a report then comes with the client's side of it)
+		std::vector<const char *> argv = { g_pd.c_str(), "--log", "--connect", addr };
 		if (!g_player.empty()) {
 			argv.push_back("--player");
 			argv.push_back(g_player.c_str());
@@ -1083,7 +1085,7 @@ static void join(const char *addr)
 
 static std::string joinCommand(const char *addr)
 {
-	std::string c = g_pd + " --connect " + addr;
+	std::string c = g_pd + " --log --connect " + addr;
 	if (!g_player.empty()) c += " --player " + g_player;
 	if (!g_reality.empty()) c += " --reality " + g_reality;
 	return c;
