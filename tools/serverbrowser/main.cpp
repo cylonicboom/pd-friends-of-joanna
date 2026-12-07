@@ -12,8 +12,10 @@
 //
 //   --file F      the list. default: $FOJO_SERVERS, else ./servers.json. the
 //                 window re-reads it when it changes on disk.
-//   --pd P        the game. the window gets a Join button that starts
-//                 `pd --connect host:port`; without it, Copy address.
+//   --pd P        the game, for the Join button (`pd --connect host:port`,
+//                 started from this program's working folder, as you would
+//                 start it by hand). default: the pd.* beside fojo-servers,
+//                 which is where `pdt build-port` puts both.
 //   --ini I       a pd.ini to take Net.Helper, Net.Auth and Net.Directory
 //                 from, as the game does. default: pd.ini beside the list.
 //   --helper H    fojo-helper (else the ini's Net.Helper)
@@ -53,6 +55,11 @@
 #include <sys/wait.h>
 #include <spawn.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <climits>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 extern char **environ;
 
@@ -632,9 +639,10 @@ static std::string js(const char *in)
 
 static void printJson(FILE *out)
 {
-	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"servers\": [",
+	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"pd\": %s,\n  \"servers\": [",
 			js(g_path.c_str()).c_str(), g_error[0] ? js(g_error).c_str() : "null",
-			g_dirurl.empty() ? "null" : js(g_dirurl.c_str()).c_str(), g_fetchmsg[0] ? js(g_fetchmsg).c_str() : "null", FOJO_PROTO);
+			g_dirurl.empty() ? "null" : js(g_dirurl.c_str()).c_str(), g_fetchmsg[0] ? js(g_fetchmsg).c_str() : "null", FOJO_PROTO,
+			g_pd.empty() ? "null" : js(g_pd.c_str()).c_str());
 	for (size_t i = 0; i < g_servers.size(); i++) {
 		const Server &s = g_servers[i];
 		const netbrowserow &r = s.row;
@@ -730,19 +738,59 @@ static int runList(bool json, double wait)
 	return 0;
 }
 
+// the game beside this program: build/pd.arm64 next to build/fojo-servers.
+// pd.<arch> before pd.<region>.<arch>; "" when there is none
+static std::string findPd()
+{
+	char self[PATH_MAX] = "";
+#ifdef __APPLE__
+	char raw[PATH_MAX];
+	uint32_t size = sizeof(raw);
+	if (_NSGetExecutablePath(raw, &size) != 0 || !realpath(raw, self)) {
+		return "";
+	}
+#else
+	const ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (n <= 0) {
+		return "";
+	}
+	self[n] = '\0';
+#endif
+	std::string dir = self;
+	const size_t slash = dir.rfind('/');
+	if (slash == std::string::npos) {
+		return "";
+	}
+	dir.resize(slash);
+	DIR *d = opendir(dir.c_str());
+	if (!d) {
+		return "";
+	}
+	std::string best;
+	int bestdots = 99;
+	while (dirent *e = readdir(d)) {
+		const char *name = e->d_name;
+		if (strncmp(name, "pd.", 3) != 0) continue;
+		int dots = 0;
+		for (const char *c = name; *c; c++) dots += *c == '.';
+		const std::string path = dir + "/" + name;
+		struct stat st;
+		if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || access(path.c_str(), X_OK) != 0) continue;
+		if (dots < bestdots || (dots == bestdots && path < best)) {
+			best = path;
+			bestdots = dots;
+		}
+	}
+	closedir(d);
+	return best;
+}
+
 static void join(const char *addr)
 {
 	const pid_t pid = fork();
 	if (pid == 0) {
-		// the game finds its basedir from where it is, as when started by hand
-		std::string dir = g_pd;
-		const size_t slash = dir.rfind('/');
-		if (slash != std::string::npos) {
-			dir.resize(slash);
-			if (chdir(dir.c_str()) != 0) {
-				_exit(127);
-			}
-		}
+		// started from this program's working folder, as by hand: that is
+		// where the game looks for pd.ini (when none sits beside it) and data/
 		execl(g_pd.c_str(), g_pd.c_str(), "--connect", addr, (char *)nullptr);
 		_exit(127);
 	}
@@ -879,13 +927,17 @@ static void draw()
 		if (ImGui::Button("Copy address")) {
 			ImGui::SetClipboardText(r.addr);
 		}
-		if (!g_pd.empty()) {
-			ImGui::SameLine();
-			ImGui::BeginDisabled(r.state != NETBROWSE_UP || r.foreign);
-			if (ImGui::Button("Join")) {
-				join(r.addr);
-			}
-			ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::BeginDisabled(g_pd.empty() || r.state != NETBROWSE_UP || r.foreign);
+		if (ImGui::Button("Join")) {
+			join(r.addr);
+		}
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			if (g_pd.empty()) ImGui::SetTooltip("No game found beside fojo-servers: start it with --pd path/to/pd");
+			else if (r.foreign) ImGui::SetTooltip("Another game or port: this game cannot join it");
+			else if (r.state != NETBROWSE_UP) ImGui::SetTooltip("Not answering");
+			else ImGui::SetTooltip("%s --connect %s", g_pd.c_str(), r.addr);
 		}
 	}
 
@@ -931,6 +983,9 @@ int main(int argc, char **argv)
 		g_ini = (slash == std::string::npos ? std::string() : g_path.substr(0, slash + 1)) + "pd.ini";
 	}
 	readIni();
+	if (g_pd.empty()) {
+		g_pd = findPd();
+	}
 
 	g_sock = socket(AF_INET, SOCK_DGRAM, 0);
 	if (g_sock < 0) {
