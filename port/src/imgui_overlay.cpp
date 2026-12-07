@@ -2264,6 +2264,34 @@ static bool imguiOverlayDevModeOn(void)
 	return g_ImGuiOverlayDevMode || g_ImGuiOverlayDevModeCli;
 }
 
+// ---------------------------------------------------------------------------
+// The two faces.
+//
+// Windows is the debugger as it has always been: a window per app, the pile,
+// the floors, the bar. Panel is what a player gets: one centred panel with the
+// player-facing apps down the left and the selected one drawn beside them.
+// Nothing in a panel knows which it is in; the panel calls the same draw
+// function the window would.
+//
+// Without developer mode the face is always the panel. With it, the face is
+// whichever was last chosen (F11, or the window menu), windows by default.
+// ---------------------------------------------------------------------------
+enum { kFojoFaceWindows, kFojoFacePanel };
+
+static s32 g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
+static char g_ImGuiOverlayPanelKey[32] = "";
+static float g_ImGuiOverlayPanelFade = 0.0f;
+static s32 g_ImGuiOverlayPanelLastFrame = -2;
+
+static const float kFojoPanelFadeSeconds = 0.12f;
+static const float kFojoPanelBodyAlpha = 0.95f;
+static const float kFojoPanelScreenShare = 0.84f;
+
+static bool imguiOverlayPanelFace(void)
+{
+	return !imguiOverlayDevModeOn() || g_ImGuiOverlayFaceWanted == kFojoFacePanel;
+}
+
 static bool imguiOverlayWindowAvailable(s32 index)
 {
 	return !g_ImGuiOverlayWindowDefs[index].dev || imguiOverlayDevModeOn();
@@ -2961,6 +2989,8 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 		int flag;
 
 		if (sscanf(line, "DevMode=%d", &flag) == 1) g_ImGuiOverlayDevMode = flag != 0;
+		if (sscanf(line, "Face=%d", &flag) == 1) g_ImGuiOverlayFaceWanted = flag == kFojoFacePanel ? kFojoFacePanel : kFojoFaceWindows;
+		if (strncmp(line, "PanelSection=", 13) == 0) snprintf(g_ImGuiOverlayPanelKey, sizeof(g_ImGuiOverlayPanelKey), "%s", line + 13);
 		if (sscanf(line, "WindowDefaults=%d", &flag) == 1) g_ImGuiOverlayWindowDefaultsDone = flag != 0;
 		if (sscanf(line, "ShowProps=%d", &flag) == 1) g_ImGuiOverlayShowPropMarkers = flag != 0;
 		if (sscanf(line, "ShowPads=%d", &flag) == 1) g_ImGuiOverlayShowPadMarkers = flag != 0;
@@ -2990,6 +3020,10 @@ static void imguiOverlaySettingsWriteAll(ImGuiContext *, ImGuiSettingsHandler *h
 	buffer->appendf("Workspace=%d\n", g_ImGuiOverlayWorkspace);
 	buffer->appendf("UiScale=%.5f\n", g_ImGuiOverlayUiScale);
 	buffer->appendf("DevMode=%d\n", g_ImGuiOverlayDevMode);
+	buffer->appendf("Face=%d\n", g_ImGuiOverlayFaceWanted);
+	if (g_ImGuiOverlayPanelKey[0]) {
+		buffer->appendf("PanelSection=%s\n", g_ImGuiOverlayPanelKey);
+	}
 	buffer->appendf("WindowDefaults=%d\n", g_ImGuiOverlayWindowDefaultsDone);
 	buffer->appendf("ShowProps=%d\n", g_ImGuiOverlayShowPropMarkers);
 	buffer->appendf("ShowPads=%d\n", g_ImGuiOverlayShowPadMarkers);
@@ -4295,6 +4329,11 @@ static void imguiOverlayDrawWindowMenu(void)
 
 	ImGui::Separator();
 
+	if (imguiOverlayDevModeOn() && ImGui::MenuItem("Player panel", "F11")) {
+		g_ImGuiOverlayFaceWanted = kFojoFacePanel;
+		imguiOverlaySaveWindowState();
+	}
+
 	// --dev wins for the session; the menu shows it on and cannot turn it off
 	if (g_ImGuiOverlayDevModeCli) {
 		ImGui::MenuItem("Developer mode (--dev)", NULL, true, false);
@@ -4597,7 +4636,8 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 	// eaten by the window manager on Linux before SDL ever sees it.
 	if (event->type == SDL_KEYDOWN && event->key.keysym.sym == SDLK_p
 			&& event->key.repeat == 0
-			&& (event->key.keysym.mod & (KMOD_CTRL | KMOD_GUI))) {
+			&& (event->key.keysym.mod & (KMOD_CTRL | KMOD_GUI))
+			&& !imguiOverlayPanelFace()) {
 		if (!g_ImGuiOverlayVisible) {
 			imguiOverlaySetVisible(true);
 		}
@@ -4684,6 +4724,145 @@ static void imguiOverlayApplyFirstOpenDefaults(void)
 	ImGui::MarkIniSettingsDirty();
 }
 
+/**
+ * The panel face: the game dimmed, one panel in the middle of it, the
+ * player-facing apps listed down the left, the picked one on the right.
+ *
+ * It fades in over kFojoPanelFadeSeconds when the overlay comes up and not when
+ * the section changes. It cannot be moved, sized or collapsed, and it saves no
+ * geometry: where it sits is a share of the screen, recomputed every frame.
+ */
+static void imguiOverlayDrawPanelFace(void)
+{
+	s32 rows[FOJOS_MAX_WINDOWS];
+	s32 numrows = 0;
+	s32 sel = 0;
+
+	// her order for the list; a player-facing app this does not name follows
+	// in table order
+	static const char *const first[] = { "ExtOptions", "Netplay", "Profiles", "Players" };
+	const s32 numfirst = (s32)(sizeof(first) / sizeof(first[0]));
+
+	for (s32 pass = 0; pass <= numfirst; ++pass) {
+		for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+			const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
+			bool named = false;
+
+			if (def->dev || (def->gate && !def->gate())) {
+				continue;
+			}
+
+			for (s32 k = 0; k < numfirst; ++k) {
+				named = named || strcmp(def->key, first[k]) == 0;
+			}
+
+			if (pass < numfirst ? strcmp(def->key, first[pass]) != 0 : named) {
+				continue;
+			}
+
+			if (strcmp(def->key, g_ImGuiOverlayPanelKey) == 0) {
+				sel = numrows;
+			}
+
+			rows[numrows++] = i;
+		}
+	}
+
+	if (numrows == 0) {
+		return;
+	}
+
+	// a frame missed means the overlay was down, or the other face was up
+	const s32 frame = ImGui::GetFrameCount();
+	if (frame != g_ImGuiOverlayPanelLastFrame + 1) {
+		g_ImGuiOverlayPanelFade = 0.0f;
+	}
+	g_ImGuiOverlayPanelLastFrame = frame;
+	g_ImGuiOverlayPanelFade += ImGui::GetIO().DeltaTime / kFojoPanelFadeSeconds;
+	if (g_ImGuiOverlayPanelFade > 1.0f) {
+		g_ImGuiOverlayPanelFade = 1.0f;
+	}
+
+	const float fade = g_ImGuiOverlayPanelFade;
+	const ImGuiViewport *viewport = ImGui::GetMainViewport();
+	const ImVec2 vmin = viewport->Pos;
+	const ImVec2 vmax(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y);
+	const struct menucolourpalette &pal = g_MenuColours[MENUDIALOGTYPE_DEFAULT];
+
+	// the game goes dim behind it, so the panel does not have to be see-through
+	ImGui::GetBackgroundDrawList()->AddRectFilled(vmin, vmax, IM_COL32(0, 0, 8, (int)(150.0f * fade)));
+
+	ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(viewport->Size.x * kFojoPanelScreenShare,
+			viewport->Size.y * kFojoPanelScreenShare), ImGuiCond_Always);
+
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, fade);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, imguiOverlayPdColour(pal.dialog_bodybg, kFojoPanelBodyAlpha));
+	ImGui::PushFont(imguiOverlayFontBold(), 0.0f);
+	ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayPdColour(pal.dialog_titlefg, 1.0f));
+	const bool visible = ImGui::Begin("fojOS###FojoPanel", NULL,
+			ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+			| ImGuiWindowFlags_NoSavedSettings);
+	ImGui::PopStyleColor();
+	ImGui::PopFont();
+
+	if (visible) {
+		const ImGuiStyle &style = ImGui::GetStyle();
+		const float rowh = ImGui::GetFrameHeight() * 1.35f;
+		const float footh = imguiOverlayDevModeOn() ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
+		float navw = 0.0f;
+
+		// the window titles carry the shell's name; a list under that name
+		// does not need it on every row
+		const char *labels[FOJOS_MAX_WINDOWS];
+		for (s32 k = 0; k < numrows; ++k) {
+			const char *title = g_ImGuiOverlayWindowDefs[rows[k]].title;
+			labels[k] = strncmp(title, "Fojo ", 5) == 0 ? title + 5 : title;
+			const float w = ImGui::CalcTextSize(labels[k]).x;
+			navw = w > navw ? w : navw;
+		}
+		navw += style.FramePadding.x * 6.0f;
+
+		ImGui::BeginChild("##FojoPanelNav", ImVec2(navw, -footh));
+		ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+		for (s32 k = 0; k < numrows; ++k) {
+			const bool on = k == sel;
+			// the game's focused item is white on the dark bar
+			if (on) {
+				ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayPdColour(pal.item_focused_inner, 1.0f));
+			}
+			ImGui::PushID(k);
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.FramePadding.x);
+			if (ImGui::Selectable(labels[k], on, 0, ImVec2(navw - style.FramePadding.x * 2.0f, rowh))) {
+				sel = k;
+				snprintf(g_ImGuiOverlayPanelKey, sizeof(g_ImGuiOverlayPanelKey), "%s",
+						g_ImGuiOverlayWindowDefs[rows[k]].key);
+				ImGui::MarkIniSettingsDirty();
+			}
+			ImGui::PopID();
+			if (on) {
+				ImGui::PopStyleColor();
+			}
+		}
+		ImGui::PopStyleVar();
+		ImGui::EndChild();
+
+		ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
+
+		ImGui::BeginChild("##FojoPanelContent", ImVec2(0.0f, -footh), ImGuiChildFlags_AlwaysUseWindowPadding);
+		g_ImGuiOverlayWindowDefs[rows[sel]].draw();
+		ImGui::EndChild();
+
+		if (footh > 0.0f) {
+			ImGui::TextDisabled("F11: windows");
+		}
+	}
+
+	ImGui::End();
+	ImGui::PopStyleColor();
+	ImGui::PopStyleVar();
+}
+
 void imguiOverlayRender(void)
 {
 	if (!g_ImGuiOverlayInitialized) {
@@ -4712,6 +4891,16 @@ void imguiOverlayRender(void)
 		}
 		imguiOverlayApplyWindowGates();
 
+		// F11 flips the face, for whoever has developer mode. A player never
+		// lands in the windows by leaning on a key.
+		if (imguiOverlayDevModeOn() && ImGui::Shortcut(ImGuiKey_F11, ImGuiInputFlags_RouteGlobal)) {
+			g_ImGuiOverlayFaceWanted = g_ImGuiOverlayFaceWanted == kFojoFacePanel
+					? kFojoFaceWindows : kFojoFacePanel;
+			imguiOverlaySaveWindowState();
+		}
+
+		const bool panel = imguiOverlayPanelFace();
+
 		// Ctrl+1..4 switches floor. RouteGlobal so it works wherever focus is,
 		// including inside a panel.
 		for (s32 ws = 0; ws < kFojoWorkspaces; ++ws) {
@@ -4721,8 +4910,8 @@ void imguiOverlayRender(void)
 			}
 		}
 
-		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)
-				|| ImGui::Shortcut(ImGuiMod_Super | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)) {
+		if (!panel && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, ImGuiInputFlags_RouteGlobal)
+				|| ImGui::Shortcut(ImGuiMod_Super | ImGuiKey_P, ImGuiInputFlags_RouteGlobal))) {
 			imguiOverlayOpenAwesomeBar();
 		}
 
@@ -4757,14 +4946,17 @@ void imguiOverlayRender(void)
 			imguiOverlaySetUiScale(kFojoUiScaleDefault);
 		}
 
-		imguiOverlayDrawWindowMenu();
-		imguiOverlayDrawWindowContextMenu();
+		// the panel face has no window menu, no picking, no windows and no bar
+		if (!panel) {
+			imguiOverlayDrawWindowMenu();
+			imguiOverlayDrawWindowContextMenu();
+		}
 
 		{
 			const ImGuiIO &io = ImGui::GetIO();
 			// ctrl-click still latches; the marker draw itself is a toggle now
 			// (imguiOverlayDrawWorldMarkers, below the panels)
-			if (!io.WantCaptureMouse && io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+			if (!panel && !io.WantCaptureMouse && io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 				// ctrl-click latches to "" whichever shown marker is nearest:
 				// props when Show props, pads when Show pads, texture tags
 				// when the Lua panel has them on. Hidden kinds are not pickable.
@@ -4792,14 +4984,15 @@ void imguiOverlayRender(void)
 		}
 
 		// a latched prop always pulls Entities up, whatever the menu says
-		if (g_ImGuiOverlayFocusProp) {
+		if (!panel && g_ImGuiOverlayFocusProp) {
 			g_ImGuiOverlayShowEntities = true;
 		}
 
 		for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
 			const struct fojosWindow *def = &g_ImGuiOverlayWindowDefs[i];
-			if (!*def->open || !imguiOverlayWindowOnThisFloor(i)) {
-				// closed, or living on a floor you are not standing on. either
+			if (panel || !*def->open || !imguiOverlayWindowOnThisFloor(i)) {
+				// closed, or living on a floor you are not standing on, or the
+				// panel face is up. either
 				// way it is not submitted this frame, so the next time it is,
 				// it is reappearing and gets its geometry put back
 				g_ImGuiOverlayWindowRt[i].live = false;
@@ -4813,7 +5006,11 @@ void imguiOverlayRender(void)
 			ImGui::End();
 		}
 
-		imguiOverlayDrawAwesomeBar();
+		if (panel) {
+			imguiOverlayDrawPanelFace();
+		} else {
+			imguiOverlayDrawAwesomeBar();
+		}
 
 		if (imguiOverlayGetWindowState() != previousWindowState) {
 			// opening or closing a window is worth writing out now
