@@ -16,6 +16,11 @@
 //                 started from this program's working folder, as you would
 //                 start it by hand). default: the pd.* beside fojo-servers,
 //                 which is where `pdt build-port` puts both.
+//   --player N    the profile Join starts the game with (its --player N)
+//   --reality N   the Reality Join starts the game with (its --reality N)
+//                 the window offers both from `pd --list-saves`, asked once
+//                 at start, and keeps the last picks in fojo-servers.picks
+//                 beside the list. neither set: the game's own defaults.
 //   --ini I       a pd.ini to take Net.Helper, Net.Auth and Net.Directory
 //                 from, as the game does. default: pd.ini beside the list.
 //   --helper H    fojo-helper (else the ini's Net.Helper)
@@ -738,6 +743,166 @@ static int runList(bool json, double wait)
 	return 0;
 }
 
+// ---- who joins: the game's own players and Realities ----------------------
+
+static std::vector<std::string> g_players, g_realities; // from `pd --list-saves`
+static std::string g_player, g_reality;                 // the picks; "" = the game's default
+static pid_t g_savespid = -1;
+static int g_savesfd = -1;
+static std::string g_savesout;
+static char g_savesmsg[160] = "";
+static double g_savesstarted = 0;
+
+static std::string picksPath()
+{
+	const size_t slash = g_path.rfind('/');
+	return (slash == std::string::npos ? std::string() : g_path.substr(0, slash + 1)) + "fojo-servers.picks";
+}
+
+static void loadPicks()
+{
+	FILE *f = fopen(picksPath().c_str(), "r");
+	if (!f) {
+		return;
+	}
+	char line[200];
+	while (fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = '\0';
+		if (!strncmp(line, "player=", 7) && g_player.empty()) g_player = line + 7;
+		if (!strncmp(line, "reality=", 8) && g_reality.empty()) g_reality = line + 8;
+	}
+	fclose(f);
+}
+
+static void savePicks()
+{
+	const std::string path = picksPath(), tmp = path + ".tmp";
+	FILE *f = fopen(tmp.c_str(), "w");
+	if (!f) {
+		return;
+	}
+	fprintf(f, "player=%s\nreality=%s\n", g_player.c_str(), g_reality.c_str());
+	fclose(f);
+	rename(tmp.c_str(), path.c_str());
+}
+
+// `pd --list-saves`, from this folder as Join starts it: the game answers
+// with one line per file, `reality "name" serial-id` / `player "name" ...`
+static void startSaves()
+{
+	if (g_pd.empty() || g_savespid > 0) {
+		return;
+	}
+	int fds[2];
+	if (pipe(fds) != 0) {
+		return;
+	}
+	const int devnull = open("/dev/null", O_WRONLY);
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fds[1], 1);
+	if (devnull >= 0) posix_spawn_file_actions_adddup2(&fa, devnull, 2);
+	posix_spawn_file_actions_addclose(&fa, fds[0]);
+	char *argv[] = { (char *)g_pd.c_str(), (char *)"--list-saves", nullptr };
+	pid_t pid = -1;
+	const int rc = posix_spawn(&pid, g_pd.c_str(), &fa, nullptr, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	close(fds[1]);
+	if (devnull >= 0) close(devnull);
+	if (rc != 0) {
+		close(fds[0]);
+		snprintf(g_savesmsg, sizeof(g_savesmsg), "cannot ask %s for its saves (%s)", g_pd.c_str(), strerror(rc));
+		return;
+	}
+	fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL, 0) | O_NONBLOCK);
+	g_savespid = pid;
+	g_savesfd = fds[0];
+	g_savesout.clear();
+	g_savesstarted = now();
+	snprintf(g_savesmsg, sizeof(g_savesmsg), "asking the game for its players and Realities...");
+}
+
+static void parseSaves()
+{
+	g_players.clear();
+	g_realities.clear();
+	size_t at = 0;
+	while (at < g_savesout.size()) {
+		size_t nl = g_savesout.find('\n', at);
+		if (nl == std::string::npos) nl = g_savesout.size();
+		const std::string line = g_savesout.substr(at, nl - at);
+		at = nl + 1;
+		// the game prints other things on stdout too: only these two shapes count
+		const bool player = line.rfind("player \"", 0) == 0, reality = line.rfind("reality \"", 0) == 0;
+		if (!player && !reality) continue;
+		const size_t q1 = line.find('"'), q2 = line.rfind('"');
+		if (q2 <= q1) continue;
+		const std::string name = line.substr(q1 + 1, q2 - q1 - 1);
+		if (name.empty()) continue;
+		(player ? g_players : g_realities).push_back(name);
+	}
+}
+
+static void pollSaves()
+{
+	if (g_savespid <= 0) {
+		return;
+	}
+	char buf[512];
+	ssize_t r;
+	while ((r = read(g_savesfd, buf, sizeof(buf))) > 0) {
+		if (g_savesout.size() < 65536) g_savesout.append(buf, (size_t)r);
+	}
+	int status = 0;
+	const pid_t w = waitpid(g_savespid, &status, WNOHANG);
+	if (w == 0) {
+		if (now() - g_savesstarted > 60) {
+			kill(g_savespid, SIGKILL);
+		}
+		return;
+	}
+	while ((r = read(g_savesfd, buf, sizeof(buf))) > 0) {
+		if (g_savesout.size() < 65536) g_savesout.append(buf, (size_t)r);
+	}
+	close(g_savesfd);
+	g_savesfd = -1;
+	g_savespid = -1;
+	parseSaves();
+	if (w > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+		g_savesmsg[0] = '\0';
+	} else if (g_players.empty() && g_realities.empty()) {
+		// an older game has no --list-saves and would have opened its window: it was stopped
+		snprintf(g_savesmsg, sizeof(g_savesmsg), "the game did not list its saves (it needs --list-saves): the defaults are used");
+	}
+}
+
+// one picker: the game's default, the names it listed, and whatever is
+// picked already even if the list does not have it (--player, or last time)
+static void picker(const char *label, const char *id, const std::vector<std::string> &names, std::string &pick)
+{
+	ImGui::TextUnformatted(label);
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(190);
+	if (ImGui::BeginCombo(id, pick.empty() ? "(the game's default)" : pick.c_str())) {
+		if (ImGui::Selectable("(the game's default)", pick.empty())) {
+			pick.clear();
+			savePicks();
+		}
+		bool listed = pick.empty();
+		for (const std::string &n : names) {
+			listed = listed || n == pick;
+			if (ImGui::Selectable(n.c_str(), n == pick)) {
+				pick = n;
+				savePicks();
+			}
+		}
+		if (!listed) {
+			ImGui::Selectable((pick + "  (not in the game's list)").c_str(), true);
+		}
+		ImGui::EndCombo();
+	}
+}
+
 // the game beside this program: build/pd.arm64 next to build/fojo-servers.
 // pd.<arch> before pd.<region>.<arch>; "" when there is none
 static std::string findPd()
@@ -791,9 +956,27 @@ static void join(const char *addr)
 	if (pid == 0) {
 		// started from this program's working folder, as by hand: that is
 		// where the game looks for pd.ini (when none sits beside it) and data/
-		execl(g_pd.c_str(), g_pd.c_str(), "--connect", addr, (char *)nullptr);
+		std::vector<const char *> argv = { g_pd.c_str(), "--connect", addr };
+		if (!g_player.empty()) {
+			argv.push_back("--player");
+			argv.push_back(g_player.c_str());
+		}
+		if (!g_reality.empty()) {
+			argv.push_back("--reality");
+			argv.push_back(g_reality.c_str());
+		}
+		argv.push_back(nullptr);
+		execv(g_pd.c_str(), (char *const *)argv.data());
 		_exit(127);
 	}
+}
+
+static std::string joinCommand(const char *addr)
+{
+	std::string c = g_pd + " --connect " + addr;
+	if (!g_player.empty()) c += " --player " + g_player;
+	if (!g_reality.empty()) c += " --reality " + g_reality;
+	return c;
 }
 
 static void draw()
@@ -857,7 +1040,7 @@ static void draw()
 	b = g_filter.nosignin != 0;
 	if (ImGui::Checkbox("No sign-in", &b)) g_filter.nosignin = b;
 
-	const float detail = g_selected >= 0 ? 150.0f : 0.0f;
+	const float detail = g_selected >= 0 ? 175.0f : 0.0f;
 	if (ImGui::BeginTable("servers", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
 				ImVec2(0, ImGui::GetContentRegionAvail().y - detail))) {
 		ImGui::TableSetupScrollFreeze(0, 1);
@@ -937,7 +1120,18 @@ static void draw()
 			if (g_pd.empty()) ImGui::SetTooltip("No game found beside fojo-servers: start it with --pd path/to/pd");
 			else if (r.foreign) ImGui::SetTooltip("Another game or port: this game cannot join it");
 			else if (r.state != NETBROWSE_UP) ImGui::SetTooltip("Not answering");
-			else ImGui::SetTooltip("%s --connect %s", g_pd.c_str(), r.addr);
+			else ImGui::SetTooltip("%s", joinCommand(r.addr).c_str());
+		}
+		if (!g_pd.empty()) {
+			ImGui::SameLine();
+			ImGui::TextDisabled(" as");
+			ImGui::SameLine();
+			picker("player", "##player", g_players, g_player);
+			ImGui::SameLine();
+			picker("in Reality", "##reality", g_realities, g_reality);
+			if (g_savesmsg[0]) {
+				ImGui::TextDisabled("%s", g_savesmsg);
+			}
 		}
 	}
 
@@ -958,6 +1152,10 @@ int main(int argc, char **argv)
 			g_pd = argv[++i];
 		} else if (!strcmp(argv[i], "--shot") && i + 1 < argc) {
 			shot = argv[++i];
+		} else if (!strcmp(argv[i], "--player") && i + 1 < argc) {
+			g_player = argv[++i];
+		} else if (!strcmp(argv[i], "--reality") && i + 1 < argc) {
+			g_reality = argv[++i];
 		} else if (!strcmp(argv[i], "--ini") && i + 1 < argc) {
 			g_ini = argv[++i];
 		} else if (!strcmp(argv[i], "--helper") && i + 1 < argc) {
@@ -974,7 +1172,8 @@ int main(int argc, char **argv)
 			wait = atof(argv[++i]);
 		} else {
 			fprintf(stderr, "usage: fojo-servers [--list [--json] [--wait S]] [--file servers.json] [--pd path/to/pd]\n"
-					"                    [--ini pd.ini] [--helper fojo-helper] [--directory URL] [--no-fetch]\n");
+					"                    [--ini pd.ini] [--helper fojo-helper] [--directory URL] [--no-fetch]\n"
+					"                    [--player NAME] [--reality NAME]\n");
 			return 2;
 		}
 	}
@@ -1042,6 +1241,8 @@ int main(int argc, char **argv)
 
 	loadFile();
 	startFetch(); // the list on disk is shown while the directory is asked
+	loadPicks();  // --player / --reality given on the command line win over last time's
+	startSaves();
 
 	const double started = now();
 	bool running = true;
@@ -1064,6 +1265,7 @@ int main(int argc, char **argv)
 			askAgain();
 		}
 		pollFile();
+		pollSaves();
 		pump();
 
 		ImGui_ImplOpenGL3_NewFrame();
