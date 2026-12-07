@@ -12,7 +12,7 @@
 //
 //   --file F      the list. default: $FOJO_SERVERS, else ./servers.json. the
 //                 window re-reads it when it changes on disk.
-//   --pd P        the game, for the Join button (`pd --connect host:port`,
+//   --pd P        the game, for the Join button (`pd --log --connect host:port`,
 //                 started from this program's working folder, as you would
 //                 start it by hand). default: the pd.* beside fojo-servers,
 //                 which is where `pdt build-port` puts both.
@@ -21,6 +21,10 @@
 //                 the window offers both from `pd --list-saves`, asked once
 //                 at start, and keeps the last picks in fojo-servers.picks
 //                 beside the list. neither set: the game's own defaults.
+//                 who the game is signed in as is shown too: the handle in
+//                 the helper's pass.json (the ini's Net.PassFile, else beside
+//                 Net.TicketFile, else beside the ini), read as the game reads
+//                 it - shown, never checked.
 //   --ini I       a pd.ini to take Net.Helper, Net.Auth and Net.Directory
 //                 from, as the game does. default: pd.ini beside the list.
 //   --helper H    fojo-helper (else the ini's Net.Helper)
@@ -149,6 +153,89 @@ static std::string g_fetchout;      // what the helper said, tail kept
 static char g_fetchmsg[300] = "";   // the last fetch, for the status line
 static double g_fetchstarted = 0;
 
+// ---- who is signed in: the helper's pass.json, as the game's menus read it --
+
+static std::string g_passpath;
+static std::string g_handle;     // "" = nobody
+static char g_whomsg[160] = "";  // why nobody, when there is a file
+static time_t g_passmtime = -1;
+
+// "name": "value" or "name": 123 in flat JSON; the name as a value is skipped
+static bool flatValue(const std::string &text, const char *name, std::string &out)
+{
+	const std::string key = std::string("\"") + name + "\"";
+	size_t at = 0;
+	while ((at = text.find(key, at)) != std::string::npos) {
+		size_t p = at + key.size();
+		while (p < text.size() && isspace((unsigned char)text[p])) p++;
+		if (p >= text.size() || text[p] != ':') {
+			at += key.size();
+			continue;
+		}
+		p++;
+		while (p < text.size() && isspace((unsigned char)text[p])) p++;
+		out.clear();
+		if (p < text.size() && text[p] == '"') {
+			for (p++; p < text.size() && text[p] != '"'; p++) {
+				if (text[p] == '\\' && p + 1 < text.size()) p++;
+				out += text[p];
+			}
+		} else {
+			while (p < text.size() && (isdigit((unsigned char)text[p]) || text[p] == '-')) out += text[p++];
+		}
+		return true;
+	}
+	return false;
+}
+
+static void readPass()
+{
+	struct stat st;
+	if (g_passpath.empty() || stat(g_passpath.c_str(), &st) != 0) {
+		g_passmtime = 0;
+		g_handle.clear();
+		g_whomsg[0] = '\0';
+		return;
+	}
+	if (st.st_mtime == g_passmtime) {
+		return;
+	}
+	g_passmtime = st.st_mtime;
+	g_handle.clear();
+	g_whomsg[0] = '\0';
+	FILE *f = fopen(g_passpath.c_str(), "rb");
+	if (!f) {
+		snprintf(g_whomsg, sizeof(g_whomsg), "cannot read the sign-in file");
+		return;
+	}
+	std::string text(8192, '\0');
+	text.resize(fread(&text[0], 1, text.size(), f));
+	fclose(f);
+	std::string handle, exp;
+	const bool hashandle = flatValue(text, "handle", handle);
+	const bool hasexp = flatValue(text, "exp_unix", exp);
+	std::fill(text.begin(), text.end(), '\0'); // the device key was in there
+	if (hasexp && atoll(exp.c_str()) > 0 && (long long)time(nullptr) >= atoll(exp.c_str())) {
+		snprintf(g_whomsg, sizeof(g_whomsg), "the sign-in ran out");
+		return;
+	}
+	if (!hashandle || handle.empty()) {
+		snprintf(g_whomsg, sizeof(g_whomsg), "signed in (the sign-in file does not say as whom)");
+		return;
+	}
+	for (char &c : handle) {
+		if ((unsigned char)c < 0x20) c = '?';
+	}
+	g_handle = handle.substr(0, 80);
+}
+
+static std::string whoLine()
+{
+	if (!g_handle.empty()) return "signed in as " + g_handle;
+	if (!strncmp(g_whomsg, "signed in", 9)) return g_whomsg;
+	return g_whomsg[0] ? std::string("not signed in: ") + g_whomsg : std::string("not signed in");
+}
+
 // Helper, Auth and Directory from a pd.ini's [Net] section
 static void readIni()
 {
@@ -158,7 +245,7 @@ static void readIni()
 	}
 	char line[1024];
 	bool net = false;
-	std::string helper, auth, dir;
+	std::string helper, auth, dir, ticketfile, passfile;
 	while (fgets(line, sizeof(line), f)) {
 		std::string l = line;
 		while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
@@ -179,8 +266,29 @@ static void readIni()
 		if (k == "Helper") helper = v;
 		else if (k == "Auth") auth = v;
 		else if (k == "Directory") dir = v;
+		else if (k == "TicketFile") ticketfile = v;
+		else if (k == "PassFile") passfile = v;
 	}
 	fclose(f);
+	// pass.json: Net.PassFile, else beside Net.TicketFile, else beside the ini
+	// ($S, the game's save folder, is taken to be the ini's own folder)
+	{
+		const size_t islash = g_ini.rfind('/');
+		const std::string inidir = islash == std::string::npos ? std::string(".") : g_ini.substr(0, islash);
+		auto expand = [&](std::string v) {
+			if (v.rfind("$S", 0) == 0) v = inidir + v.substr(2);
+			return v;
+		};
+		if (!passfile.empty()) {
+			g_passpath = expand(passfile);
+		} else if (!ticketfile.empty()) {
+			const std::string t = expand(ticketfile);
+			const size_t ts = t.rfind('/');
+			g_passpath = (ts == std::string::npos ? std::string() : t.substr(0, ts + 1)) + "pass.json";
+		} else {
+			g_passpath = inidir + "/pass.json";
+		}
+	}
 	if (g_helper.empty()) g_helper = helper;
 	if (g_dirurl.empty()) {
 		while (!auth.empty() && auth.back() == '/') auth.pop_back();
@@ -644,10 +752,11 @@ static std::string js(const char *in)
 
 static void printJson(FILE *out)
 {
-	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"pd\": %s,\n  \"servers\": [",
+	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"pd\": %s,\n  \"signed_in_as\": %s,\n  \"servers\": [",
 			js(g_path.c_str()).c_str(), g_error[0] ? js(g_error).c_str() : "null",
 			g_dirurl.empty() ? "null" : js(g_dirurl.c_str()).c_str(), g_fetchmsg[0] ? js(g_fetchmsg).c_str() : "null", FOJO_PROTO,
-			g_pd.empty() ? "null" : js(g_pd.c_str()).c_str());
+			g_pd.empty() ? "null" : js(g_pd.c_str()).c_str(),
+			g_handle.empty() ? "null" : js(g_handle.c_str()).c_str());
 	for (size_t i = 0; i < g_servers.size(); i++) {
 		const Server &s = g_servers[i];
 		const netbrowserow &r = s.row;
@@ -691,6 +800,7 @@ static void printJson(FILE *out)
 
 static void printTable(FILE *out)
 {
+	fprintf(out, "%s\n", whoLine().c_str());
 	if (g_fetchmsg[0]) fprintf(out, "%s\n", g_fetchmsg);
 	if (g_error[0]) fprintf(out, "%s: %s\n", g_path.c_str(), g_error);
 	fprintf(out, "%-36s %-34s %-10s %-16s %-30s %-7s %-6s %s\n", "SERVER", "ADDRESS", "STATE", "MODE", "PLAYING", "SEATS", "PING", "NOTES");
@@ -956,7 +1066,9 @@ static void join(const char *addr)
 	if (pid == 0) {
 		// started from this program's working folder, as by hand: that is
 		// where the game looks for pd.ini (when none sits beside it) and data/
-		std::vector<const char *> argv = { g_pd.c_str(), "--connect", addr };
+		// --log: every join leaves a pd.log in this folder (hers, 2026-12-07:
+		// a report then comes with the client's side of it)
+		std::vector<const char *> argv = { g_pd.c_str(), "--log", "--connect", addr };
 		if (!g_player.empty()) {
 			argv.push_back("--player");
 			argv.push_back(g_player.c_str());
@@ -973,7 +1085,7 @@ static void join(const char *addr)
 
 static std::string joinCommand(const char *addr)
 {
-	std::string c = g_pd + " --connect " + addr;
+	std::string c = g_pd + " --log --connect " + addr;
 	if (!g_player.empty()) c += " --player " + g_player;
 	if (!g_reality.empty()) c += " --reality " + g_reality;
 	return c;
@@ -1009,6 +1121,14 @@ static void draw()
 	if (g_fetchmsg[0]) {
 		ImGui::SameLine();
 		ImGui::TextDisabled("  %s", g_fetchmsg);
+	}
+	{
+		// who the game will join as, at the right edge of the top line
+		const std::string who = whoLine();
+		const float w = ImGui::CalcTextSize(who.c_str()).x;
+		ImGui::SameLine(ImGui::GetWindowWidth() - w - ImGui::GetStyle().WindowPadding.x);
+		if (g_handle.empty()) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), "%s", who.c_str());
+		else ImGui::TextUnformatted(who.c_str());
 	}
 	if (g_error[0]) {
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", g_error);
@@ -1182,6 +1302,7 @@ int main(int argc, char **argv)
 		g_ini = (slash == std::string::npos ? std::string() : g_path.substr(0, slash + 1)) + "pd.ini";
 	}
 	readIni();
+	readPass();
 	if (g_pd.empty()) {
 		g_pd = findPd();
 	}
@@ -1266,6 +1387,13 @@ int main(int argc, char **argv)
 		}
 		pollFile();
 		pollSaves();
+		{
+			static double lastpass = 0;
+			if (now() - lastpass > 2.0) { // a sign-in or sign-out in the game shows here
+				lastpass = now();
+				readPass();
+			}
+		}
 		pump();
 
 		ImGui_ImplOpenGL3_NewFrame();
