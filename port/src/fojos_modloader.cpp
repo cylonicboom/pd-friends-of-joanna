@@ -394,7 +394,7 @@ static void imguiOverlayDrawAssetsPanel(void)
 					}
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("0x%04x", fileNum);
+					imguiOverlayTextMono("0x%04x", fileNum);
 					ImGui::TableSetColumnIndex(1);
 					ImGui::TextUnformatted(slotInfo.name);
 					ImGui::TableSetColumnIndex(2);
@@ -407,7 +407,7 @@ static void imguiOverlayDrawAssetsPanel(void)
 							imguiOverlayFileSourceName(slotInfo.source));
 					}
 					ImGui::TableSetColumnIndex(3);
-					ImGui::Text("%u", slotInfo.size);
+					imguiOverlayTextMono("%u", slotInfo.size);
 				}
 
 				ImGui::EndTable();
@@ -575,16 +575,16 @@ static void imguiOverlayDrawModelTextureFiles(s32 textureMod, s32 modelFileNum, 
 				ImGui::PushID(idIndex);
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
-				ImGui::Text("%04x", localTexId);
+				imguiOverlayTextMono("%04x", localTexId);
 				ImGui::TableSetColumnIndex(1);
 				if (mapped) {
-					ImGui::Text("%04x", portTexId);
+					imguiOverlayTextMono("%04x", portTexId);
 				} else {
 					ImGui::TextDisabled("same");
 				}
 				ImGui::TableSetColumnIndex(2);
 				if (hasFile) {
-					ImGui::Text("%04x", fileNum);
+					imguiOverlayTextMono("%04x", fileNum);
 					if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", resolvedName);
 				} else {
 					ImGui::TextDisabled("-");
@@ -600,21 +600,21 @@ static void imguiOverlayDrawModelTextureFiles(s32 textureMod, s32 modelFileNum, 
 				}
 				ImGui::TableSetColumnIndex(4);
 				if (hasFile) {
-					ImGui::Text("%u", slotInfo.size);
+					imguiOverlayTextMono("%u", slotInfo.size);
 				} else if (hasRomTexture) {
-					ImGui::Text("%u", g_Textures[engineTexId + 1].dataoffset - g_Textures[engineTexId].dataoffset);
+					imguiOverlayTextMono("%u", g_Textures[engineTexId + 1].dataoffset - g_Textures[engineTexId].dataoffset);
 				} else {
 					ImGui::TextDisabled("-");
 				}
 				ImGui::TableSetColumnIndex(5);
 				if (hasExtTex) {
-					ImGui::Text("%d", owner);
+					imguiOverlayTextMono("%d", owner);
 				} else {
 					ImGui::TextDisabled("no");
 				}
 				ImGui::TableSetColumnIndex(6);
 				if (inWorkspace) {
-					ImGui::Text("%ux%u", workspaceTextureInfo.width, workspaceTextureInfo.height);
+					imguiOverlayTextMono("%ux%u", workspaceTextureInfo.width, workspaceTextureInfo.height);
 					if (ImGui::IsItemHovered()) {
 						ImGui::SetTooltip("private workspace\nformat %u, depth %u\npalette %u, LODs %u\ndecoded %u bytes",
 							workspaceTextureInfo.gbiformat, workspaceTextureInfo.depth,
@@ -622,7 +622,7 @@ static void imguiOverlayDrawModelTextureFiles(s32 textureMod, s32 modelFileNum, 
 							workspaceTextureInfo.decodedsize);
 					}
 				} else if (hasDimensions) {
-					ImGui::Text("%ux%u", width, height);
+					imguiOverlayTextMono("%ux%u", width, height);
 				} else {
 					ImGui::TextDisabled("-");
 				}
@@ -655,10 +655,10 @@ static void imguiOverlayDrawModelTextureFiles(s32 textureMod, s32 modelFileNum, 
 				ImGui::PushID(0x10000 + index);
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
-				ImGui::Text("%04x", (u16)texNum);
+				imguiOverlayTextMono("%04x", (u16)texNum);
 				ImGui::TableSetColumnIndex(1);
 				if (mapped) {
-					ImGui::Text("%04x", portTexId);
+					imguiOverlayTextMono("%04x", portTexId);
 				} else {
 					ImGui::TextDisabled("same");
 				}
@@ -669,10 +669,10 @@ static void imguiOverlayDrawModelTextureFiles(s32 textureMod, s32 modelFileNum, 
 				ImGui::TableSetColumnIndex(4);
 				ImGui::TextDisabled("-");
 				ImGui::TableSetColumnIndex(5);
-				ImGui::Text("%d", owner);
+				imguiOverlayTextMono("%d", owner);
 				ImGui::TableSetColumnIndex(6);
 				if (width > 0 && height > 0) {
-					ImGui::Text("%ux%u", width, height);
+					imguiOverlayTextMono("%ux%u", width, height);
 				} else {
 					ImGui::TextDisabled("-");
 				}
@@ -763,15 +763,15 @@ static void imguiOverlayDrawTextureModelSearch(s32 currentModelMod, s32 currentM
 				ImGui::PushID(fileNum);
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
-				ImGui::Text("0x%04x", fileNum);
+				imguiOverlayTextMono("0x%04x", fileNum);
 				ImGui::TableSetColumnIndex(1);
 				if (ImGui::Selectable(slotInfo.name, selected, ImGuiSelectableFlags_SpanAllColumns)) {
 					g_ImGuiOverlayTextureModelFileNum = fileNum;
 				}
 				ImGui::TableSetColumnIndex(2);
-				ImGui::Text("%d", textureFileCount);
+				imguiOverlayTextMono("%d", textureFileCount);
 				ImGui::TableSetColumnIndex(3);
-				ImGui::Text("%d", extTexCount);
+				imguiOverlayTextMono("%d", extTexCount);
 				ImGui::TableSetColumnIndex(4);
 				ImGui::TextUnformatted(current ? "current" : selected ? "selected" : "");
 				ImGui::TableSetColumnIndex(5);
@@ -1278,7 +1278,7 @@ static void imguiOverlayDrawWorkspacePalette(u16 textureId)
 			ImGui::PushID(index);
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
-			ImGui::Text("%02x", index);
+			imguiOverlayTextMono("%02x", index);
 			ImGui::TableSetColumnIndex(1);
 			const ImVec4 color(entry->red / 255.0f, entry->green / 255.0f,
 				entry->blue / 255.0f, entry->alpha / 255.0f);
@@ -1286,13 +1286,13 @@ static void imguiOverlayDrawWorkspacePalette(u16 textureId)
 				ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
 				ImVec2(24.0f, 16.0f));
 			ImGui::TableSetColumnIndex(2);
-			ImGui::Text("%04x", entry->rawvalue);
+			imguiOverlayTextMono("%04x", entry->rawvalue);
 			ImGui::TableSetColumnIndex(3);
-			ImGui::Text("%u, %u, %u, %u", entry->red, entry->green, entry->blue, entry->alpha);
+			imguiOverlayTextMono("%u, %u, %u, %u", entry->red, entry->green, entry->blue, entry->alpha);
 			ImGui::TableSetColumnIndex(4);
-			if (entry->usagecount > 0) ImGui::Text("%u", entry->usagecount); else ImGui::TextDisabled("unused");
+			if (entry->usagecount > 0) imguiOverlayTextMono("%u", entry->usagecount); else ImGui::TextDisabled("unused");
 			ImGui::TableSetColumnIndex(5);
-			if (entry->duplicateof >= 0) ImGui::Text("0x%02x", entry->duplicateof); else ImGui::TextDisabled("-");
+			if (entry->duplicateof >= 0) imguiOverlayTextMono("0x%02x", entry->duplicateof); else ImGui::TextDisabled("-");
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
@@ -1320,19 +1320,19 @@ static void imguiOverlayDrawWorkspaceLods(u16 textureId)
 			const struct modeldefEditorTextureLodInfo *lod = &lods[index];
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
-			ImGui::Text("%u", lod->lod);
+			imguiOverlayTextMono("%u", lod->lod);
 			ImGui::TableSetColumnIndex(1);
-			ImGui::Text("%ux%u", lod->width, lod->height);
+			imguiOverlayTextMono("%ux%u", lod->width, lod->height);
 			ImGui::TableSetColumnIndex(2);
 			ImGui::TextUnformatted(lod->embedded ? "embedded" : lod->lod == 0 ? "base" : "generated");
 			ImGui::TableSetColumnIndex(3);
-			ImGui::Text("%u", lod->tmemoffset);
+			imguiOverlayTextMono("%u", lod->tmemoffset);
 			ImGui::TableSetColumnIndex(4);
-			ImGui::Text("%u", lod->tmemunits);
+			imguiOverlayTextMono("%u", lod->tmemunits);
 			ImGui::TableSetColumnIndex(5);
-			ImGui::Text("%u", lod->decodedoffset);
+			imguiOverlayTextMono("%u", lod->decodedoffset);
 			ImGui::TableSetColumnIndex(6);
-			ImGui::Text("%u", lod->decodedsize);
+			imguiOverlayTextMono("%u", lod->decodedsize);
 		}
 		ImGui::EndTable();
 	}
@@ -1763,17 +1763,17 @@ static void imguiOverlayDrawTextureUsage(s32 textureMod, s32 modelFileNum, u16 l
 			const struct modeldefTextureUsage *usage = &g_ImGuiOverlayTextureUsage[index];
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
-			ImGui::Text("+0x%04x", usage->nodeoffset);
+			imguiOverlayTextMono("+0x%04x", usage->nodeoffset);
 			ImGui::TableSetColumnIndex(1);
-			ImGui::Text("0x%02x", usage->nodetype & 0xff);
+			imguiOverlayTextMono("0x%02x", usage->nodetype & 0xff);
 			ImGui::TableSetColumnIndex(2);
 			ImGui::TextUnformatted(usage->listtype == 0 ? "opa" : usage->listtype == 1 ? "xlu" : "other");
 			ImGui::TableSetColumnIndex(3);
-			ImGui::Text("%u", usage->commandindex);
+			imguiOverlayTextMono("%u", usage->commandindex);
 			ImGui::TableSetColumnIndex(4);
-			ImGui::Text("%u/%03x", usage->textureslot, usage->textureid);
+			imguiOverlayTextMono("%u/%03x", usage->textureslot, usage->textureid);
 			ImGui::TableSetColumnIndex(5);
-			ImGui::Text("%d", usage->numvertices);
+			imguiOverlayTextMono("%d", usage->numvertices);
 			ImGui::TableSetColumnIndex(6);
 			if (usage->numvertices > 0) {
 				ImGui::Text("S %.2f..%.2f, T %.2f..%.2f",
@@ -1944,12 +1944,12 @@ static void imguiOverlayDrawTexturesPanel(void)
 	ImGui::Text("local -> port: %s", !hasProbeId ? "enter texture ID" : localMapped ? "mapped" : "unmapped");
 	if (localMapped) {
 		ImGui::SameLine();
-		ImGui::Text("0x%04x", portTexId);
+		imguiOverlayTextMono("0x%04x", portTexId);
 	}
 	ImGui::Text("port -> local: %s", !hasProbeId ? "enter texture ID" : reverseMapped ? "mapped" : "unmapped");
 	if (reverseMapped) {
 		ImGui::SameLine();
-		ImGui::Text("0x%04x", reverseLocalTexId);
+		imguiOverlayTextMono("0x%04x", reverseLocalTexId);
 	}
 
 	if (modelFileNum > 0 && hasProbeId) {

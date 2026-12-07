@@ -68,15 +68,15 @@ static void imguiOverlayAddProfilerTopRow(const struct imguiOverlayProfilerTopRo
 	ImGui::TableSetColumnIndex(0);
 	ImGui::TextUnformatted(row->name);
 	ImGui::TableSetColumnIndex(1);
-	ImGui::Text("%6.3f", row->latest);
+	imguiOverlayTextMono("%6.3f", row->latest);
 	ImGui::TableSetColumnIndex(2);
-	ImGui::Text("%6.3f", row->avg);
+	imguiOverlayTextMono("%6.3f", row->avg);
 	ImGui::TableSetColumnIndex(3);
-	ImGui::Text("%6.3f", row->max);
+	imguiOverlayTextMono("%6.3f", row->max);
 	ImGui::TableSetColumnIndex(4);
 	ImGui::ProgressBar(row->pct / 100.0f, ImVec2(-1.0f, 0.0f), "");
 	ImGui::TableSetColumnIndex(5);
-	ImGui::Text("%5.1f", row->pct);
+	imguiOverlayTextMono("%5.1f", row->pct);
 }
 
 static void imguiOverlayDrawProfilerPanel(void)
@@ -257,13 +257,13 @@ static void imguiOverlayDrawProfilerPanel(void)
 						if (c->calls) {
 							// self ms, inclusive ms when children exist, calls, count
 							if (c->incl != c->self) {
-								ImGui::Text("%.3f/%.3f", (double)c->self * tomsec, (double)c->incl * tomsec);
+								imguiOverlayTextMono("%.3f/%.3f", (double)c->self * tomsec, (double)c->incl * tomsec);
 							} else {
-								ImGui::Text("%.3f", (double)c->self * tomsec);
+								imguiOverlayTextMono("%.3f", (double)c->self * tomsec);
 							}
 							if (c->calls > 1) {
 								ImGui::SameLine();
-								ImGui::TextDisabled("x%u", c->calls);
+								imguiOverlayTextMonoDisabled("x%u", c->calls);
 							}
 							if (c->count) {
 								ImGui::SameLine();
@@ -386,7 +386,7 @@ static void imguiOverlayDrawSavesPanel(void)
 			ImGui::TableNextRow();
 
 			ImGui::TableNextColumn();
-			ImGui::Text("%d", i + 1);
+			imguiOverlayTextMono("%d", i + 1);
 
 			ImGui::TableNextColumn();
 			if (name[0] != '\0') {
@@ -399,7 +399,7 @@ static void imguiOverlayDrawSavesPanel(void)
 			if (!bound) {
 				ImGui::TextDisabled("none");
 			} else {
-				ImGui::Text("%x-%x", guid->deviceserial, guid->fileid);
+				imguiOverlayTextMono("%x-%x", guid->deviceserial, guid->fileid);
 			}
 
 			ImGui::TableNextColumn();
@@ -489,11 +489,11 @@ static void imguiOverlayDrawSavesPanel(void)
 				ImGui::TableNextColumn();
 
 				if (!mpProfileDebugPropIsS32(k)) {
-					ImGui::Text("%u", prop->u8);
+					imguiOverlayTextMono("%u", prop->u8);
 					continue;
 				}
 
-				ImGui::Text("%d", prop->s32);
+				imguiOverlayTextMono("%d", prop->s32);
 
 				// The two hash rows are the reason this panel exists: the
 				// number alone says nothing about whether the head comes back.

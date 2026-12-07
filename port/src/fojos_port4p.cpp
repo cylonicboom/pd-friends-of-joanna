@@ -80,7 +80,7 @@ static void imguiOverlayDrawPlayersPanel(void)
 		for (s32 i = 0; i < MAX_PLAYERS; i++) {
 			ImGui::TableNextRow();
 			ImGui::TableNextColumn();
-			ImGui::Text("%d", i + 1);
+			imguiOverlayTextMono("%d", i + 1);
 			ImGui::TableNextColumn();
 
 			if (i < count && g_Vars.players[i]) {

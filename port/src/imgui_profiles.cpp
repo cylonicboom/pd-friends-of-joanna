@@ -39,6 +39,7 @@
 #undef false
 
 #include "imgui.h"
+#include "fojos_mono.h"
 #include "imgui_profiles.h"
 
 extern "C" s32 hotjoinProfileCount(void);
@@ -259,7 +260,7 @@ static void profDrawTable(void)
 
 		ImGui::TableNextColumn();
 		if (row.seat >= 0) {
-			ImGui::Text("%d", row.seat + 1);
+			imguiOverlayTextMono("%d", row.seat + 1);
 		} else {
 			ImGui::TextDisabled("-");
 		}
@@ -297,7 +298,7 @@ static void profDrawTable(void)
 		ImGui::TableNextColumn();
 		ImGui::TextDisabled("%s (seat default)", name[0] ? name : "-");
 		ImGui::TableNextColumn();
-		ImGui::TextDisabled("%d", p + 1);
+		imguiOverlayTextMonoDisabled("%d", p + 1);
 		ImGui::TableNextColumn();
 		profHeadLabel(cfg->base.mpheadnum, label, sizeof(label));
 		ImGui::TextDisabled("%s", label);

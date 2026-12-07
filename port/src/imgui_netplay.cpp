@@ -45,6 +45,7 @@ extern "C" {
 #undef true
 #undef false
 #include "imgui.h"
+#include "fojos_mono.h"
 #include "imgui_netplay.h"
 
 extern "C" s32 g_MainChangeToStageNum;
@@ -572,9 +573,9 @@ static void imguiNetplayDrawServers(void)
 				for (s32 k = 0; k < row.info.numseats; k++) {
 					taken += row.info.seattaken[k] != NETBROWSE_SEAT_OPEN;
 				}
-				ImGui::Text("%d/%d", (int)taken, (int)row.info.numseats);
+				imguiOverlayTextMono("%d/%d", (int)taken, (int)row.info.numseats);
 			} else if (up) {
-				ImGui::Text("%d/%d", (int)row.players, (int)row.maxplayers);
+				imguiOverlayTextMono("%d/%d", (int)row.players, (int)row.maxplayers);
 			} else {
 				ImGui::TextDisabled("-");
 			}
@@ -591,7 +592,7 @@ static void imguiNetplayDrawServers(void)
 
 			ImGui::TableNextColumn();
 			if (up) {
-				ImGui::Text("%d", (int)row.ping);
+				imguiOverlayTextMono("%d", (int)row.ping);
 			} else {
 				ImGui::TextDisabled("-");
 			}
@@ -704,7 +705,7 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		if (c->seat >= 0) {
-			ImGui::Text("%d", c->seat + 1);
+			imguiOverlayTextMono("%d", c->seat + 1);
 		} else {
 			ImGui::TextDisabled("-");
 		}
@@ -787,7 +788,7 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 				if (pl->isdead) {
 					ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "dead");
 				} else {
-					ImGui::TextColored(ImVec4(0.5f, 0.86f, 0.6f, 1.0f), "%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
+					imguiOverlayTextMonoColored(ImVec4(0.5f, 0.86f, 0.6f, 1.0f), "%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
 				}
 			} else {
 				ImGui::TextDisabled("-");
@@ -939,7 +940,7 @@ static void imguiNetplayDrawEngineSeats(void)
 
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		ImGui::Text("%d", i + 1);
+		imguiOverlayTextMono("%d", i + 1);
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted(kRoleNames[(u32)g_Vars.playerroles[i] < ARRAYCOUNT(kRoleNames) ? g_Vars.playerroles[i] : 0]);
 		ImGui::TableNextColumn();
@@ -955,7 +956,7 @@ static void imguiNetplayDrawEngineSeats(void)
 			ImGui::TextDisabled("idle - no player");
 		}
 		ImGui::TableNextColumn();
-		ImGui::Text("%d", g_PlayerConfigsArray[g_Vars.playerstats[i].mpindex].teamagentindex);
+		imguiOverlayTextMono("%d", g_PlayerConfigsArray[g_Vars.playerstats[i].mpindex].teamagentindex);
 		ImGui::TableNextColumn();
 		const struct chrdata *chr = pl->prop ? pl->prop->chr : NULL;
 		const bool hidden = chr && (chr->chrflags & CHRCFLAG_HIDDEN);
@@ -963,7 +964,7 @@ static void imguiNetplayDrawEngineSeats(void)
 		if (pl->isdead) {
 			ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "dead");
 		} else {
-			ImGui::Text("%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
+			imguiOverlayTextMono("%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
 		}
 		if (hidden || cloaked || pl->invincible) {
 			ImGui::SameLine();

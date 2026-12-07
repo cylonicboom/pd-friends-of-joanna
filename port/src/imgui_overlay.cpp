@@ -1414,19 +1414,19 @@ static void imguiOverlayDrawStagePanel(void)
 							ImGui::TextDisabled("-");
 						}
 						ImGui::TableSetColumnIndex(2);
-						ImGui::Text("%d", pad.room);
+						imguiOverlayTextMono("%d", pad.room);
 						ImGui::TableSetColumnIndex(3);
 						if (pad.liftnum) {
-							ImGui::Text("%d", pad.liftnum);
+							imguiOverlayTextMono("%d", pad.liftnum);
 						} else {
 							ImGui::TextDisabled("-");
 						}
 						ImGui::TableSetColumnIndex(4);
-						ImGui::Text("0x%04x", pad.flags);
+						imguiOverlayTextMono("0x%04x", pad.flags);
 						ImGui::TableSetColumnIndex(5);
 						ImGui::TextUnformatted(imguiOverlayCoordString(&pad.pos));
 						ImGui::TableSetColumnIndex(6);
-						ImGui::Text("%.2f %.2f %.2f", pad.look.x, pad.look.y, pad.look.z);
+						imguiOverlayTextMono("%.2f %.2f %.2f", pad.look.x, pad.look.y, pad.look.z);
 					}
 					ImGui::EndTable();
 				}
@@ -1449,13 +1449,13 @@ static void imguiOverlayDrawStagePanel(void)
 				for (s32 roomNum = 1; roomNum < g_Vars.roomcount; ++roomNum) {
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
-					ImGui::Text("0x%03x", roomNum);
+					imguiOverlayTextMono("0x%03x", roomNum);
 					ImGui::TableSetColumnIndex(1);
-					ImGui::Text("%d", g_Rooms[roomNum].loaded240);
+					imguiOverlayTextMono("%d", g_Rooms[roomNum].loaded240);
 					ImGui::TableSetColumnIndex(2);
-					ImGui::Text("%d", g_Rooms[roomNum].numportals);
+					imguiOverlayTextMono("%d", g_Rooms[roomNum].numportals);
 					ImGui::TableSetColumnIndex(3);
-					ImGui::Text("0x%04x", g_Rooms[roomNum].flags);
+					imguiOverlayTextMono("0x%04x", g_Rooms[roomNum].flags);
 					ImGui::TableSetColumnIndex(4);
 					ImGui::TextUnformatted(imguiOverlayCoordString(&g_Rooms[roomNum].centre));
 				}
@@ -4406,6 +4406,69 @@ ImFont *imguiOverlayFontBold(void)
 ImFont *imguiOverlayFontMono(void)
 {
 	return g_ImGuiOverlayFontMono;
+}
+
+// Share Tech Mono's digits are taller than Chakra Petch's at one size (0.621
+// of the line against 0.538, from the two files), so the mono face is drawn
+// at the ratio. A swapped face may want another number.
+static const float kFojoMonoScale = 0.866f;
+
+enum imguiOverlayMonoKind { kFojoMonoPlain, kFojoMonoDisabled, kFojoMonoColored };
+
+static void imguiOverlayTextMonoV(s32 kind, const ImVec4 *col, const char *fmt, va_list args)
+{
+	ImGuiWindow *window = g_ImGuiOverlayFontMono ? ImGui::GetCurrentWindow() : NULL;
+	float saved = 0.0f;
+
+	if (window) {
+		const float uiAscent = ImGui::GetFontBaked()->Ascent;
+		ImGui::PushFont(g_ImGuiOverlayFontMono, ImGui::GetStyle().FontSizeBase * kFojoMonoScale);
+		// the smaller face has the shorter ascent: drop it onto the UI baseline
+		const float drop = uiAscent - ImGui::GetFontBaked()->Ascent;
+		saved = window->DC.CurrLineTextBaseOffset;
+		if (drop > 0.0f) {
+			window->DC.CurrLineTextBaseOffset = saved + floorf(drop + 0.5f);
+		}
+	}
+
+	if (kind == kFojoMonoDisabled) {
+		ImGui::TextDisabledV(fmt, args);
+	} else if (kind == kFojoMonoColored) {
+		ImGui::TextColoredV(*col, fmt, args);
+	} else {
+		ImGui::TextV(fmt, args);
+	}
+
+	if (window) {
+		// the drop is this item's alone: what follows on the line, and the
+		// table row's baseline, go by the offset that was there before
+		window->DC.PrevLineTextBaseOffset = saved;
+		ImGui::PopFont();
+	}
+}
+
+void imguiOverlayTextMono(const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	imguiOverlayTextMonoV(kFojoMonoPlain, NULL, fmt, args);
+	va_end(args);
+}
+
+void imguiOverlayTextMonoDisabled(const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	imguiOverlayTextMonoV(kFojoMonoDisabled, NULL, fmt, args);
+	va_end(args);
+}
+
+void imguiOverlayTextMonoColored(const ImVec4 &col, const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	imguiOverlayTextMonoV(kFojoMonoColored, &col, fmt, args);
+	va_end(args);
 }
 
 void imguiOverlayInit(void *window)

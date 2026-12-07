@@ -33,6 +33,7 @@
 #include "external/stb_image.h"
 
 #include "imgui.h"
+#include "fojos_mono.h"
 #include "imgui_internal.h"
 #include "imgui_skinmatch.h"
 
@@ -393,7 +394,7 @@ static const SkinTexRow *skinDrawTexTable(const char *id, const std::vector<Skin
 				selected = &r;
 			}
 			ImGui::TableSetColumnIndex(1);
-			if (r.onscreen) ImGui::Text("%dx%d", r.ref.width, r.ref.height); else ImGui::TextDisabled("-");
+			if (r.onscreen) imguiOverlayTextMono("%dx%d", r.ref.width, r.ref.height); else ImGui::TextDisabled("-");
 			ImGui::TableSetColumnIndex(2);
 			// where the bytes come from: the mod's PNG, or the ROM's texture
 			// (drawn live or fetched by the probe)
@@ -406,7 +407,7 @@ static const SkinTexRow *skinDrawTexTable(const char *id, const std::vector<Skin
 				else ImGui::TextDisabled("-");
 			} else {
 				const struct skinmatchhead *hd = skinmatchHeadForTex(fileNum, r.texnum);
-				if (hd) ImGui::Text("%d", hd->ntags); else ImGui::TextDisabled("-");
+				if (hd) imguiOverlayTextMono("%d", hd->ntags); else ImGui::TextDisabled("-");
 			}
 		}
 		ImGui::EndTable();

@@ -693,13 +693,13 @@ static void imguiOverlayDrawProportionsPanel(void)
 				ImGui::TableNextColumn();
 
 				if (islatched) {
-					ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%04x", (u32)(u16)c->chrnum);
+					imguiOverlayTextMonoColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%04x", (u32)(u16)c->chrnum);
 				} else {
-					ImGui::Text("%04x", (u32)(u16)c->chrnum);
+					imguiOverlayTextMono("%04x", (u32)(u16)c->chrnum);
 				}
 
 				ImGui::TableNextColumn();
-				ImGui::Text("%d", (s32)c->bodynum);
+				imguiOverlayTextMono("%d", (s32)c->bodynum);
 
 				ImGui::TableNextColumn();
 
@@ -1124,7 +1124,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 				if (over) {
 					ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.40f, 1.0f), "%d too tall", bodyunits);
 				} else {
-					ImGui::Text("%d", bodyunits);
+					imguiOverlayTextMono("%d", bodyunits);
 				}
 			}
 
@@ -1244,9 +1244,9 @@ static void imguiOverlayDrawProportionsPanel(void)
 				ImGui::TableNextColumn();
 
 				if (left >= 0 && right >= 0) {
-					ImGui::TextDisabled("%d / %d", left, right);
+					imguiOverlayTextMonoDisabled("%d / %d", left, right);
 				} else {
-					ImGui::TextDisabled("%d", left >= 0 ? left : right);
+					imguiOverlayTextMonoDisabled("%d", left >= 0 ? left : right);
 				}
 
 				bool edited = false;
@@ -1446,10 +1446,10 @@ static void imguiOverlayDrawProportionsPanel(void)
 				}
 
 				ImGui::TableNextColumn();
-				ImGui::TextDisabled("%.0f..%.0f", parts[p].ymin, parts[p].ymax);
+				imguiOverlayTextMonoDisabled("%.0f..%.0f", parts[p].ymin, parts[p].ymax);
 
 				ImGui::TableNextColumn();
-				ImGui::TextDisabled("%.0f..%.0f", parts[p].xmin, parts[p].xmax);
+				imguiOverlayTextMonoDisabled("%.0f..%.0f", parts[p].xmin, parts[p].xmax);
 
 				ImGui::TableNextColumn();
 
@@ -1570,7 +1570,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 			ImGui::PushID(j);
 
 			ImGui::TableNextColumn();
-			ImGui::Text("%d", j);
+			imguiOverlayTextMono("%d", j);
 
 			// A matrix with no name is an elbow or knee blend, or past the
 			// end of the model: it follows its neighbours and has no hook.
@@ -1591,7 +1591,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 			if (mirror == j) {
 				ImGui::TextDisabled("--");
 			} else {
-				ImGui::Text("%d", mirror);
+				imguiOverlayTextMono("%d", mirror);
 			}
 
 			for (s32 axis = 0; axis < 3; axis++) {
