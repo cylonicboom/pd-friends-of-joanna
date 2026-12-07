@@ -1355,7 +1355,16 @@ void netInit(void)
 	// Initialise playlist to empty defaults; an actual load (which logs if
 	// the file is missing) only runs when we're going to be a server.
 	playlistFree(&g_NetPlaylist);
-	if (g_NetDedicatedLatch || g_NetHostLatch) {
+	// fojo: a Team Missions server (--team) has no playlist unless it is
+	// given one. The default path is found whenever a file sits there, and a
+	// loaded playlist arms the dedicated auto-start below (netEndFrame): the
+	// first join after the --team start was spent began the playlist's first
+	// entry, a Combat Simulator match, on the team server (2026-12-06).
+	const s32 teamserver = sysArgCheck("--team") && !(argplaylist && argplaylist[0]);
+	if (teamserver) {
+		sysLogPrintf(LOG_NOTE, "playlist: a --team server, no playlist loaded (--playlist to give it one)");
+	}
+	if ((g_NetDedicatedLatch || g_NetHostLatch) && !teamserver) {
 		playlistLoad(&g_NetPlaylist, g_NetPlaylistPath);
 		// If the playlist named a server, prefer it over the --server-name
 		// default; the CLI flag still wins because g_NetServerName was
