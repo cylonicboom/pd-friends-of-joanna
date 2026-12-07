@@ -39,6 +39,7 @@
 #undef false
 
 #include "imgui.h"
+#include "fojos_theme.h"
 #include "imgui_extoptions.h"
 
 extern "C" char *menuResolveParam2Text(struct menuitem *item);
@@ -402,7 +403,7 @@ static void extDrawBinds(void)
 		optionsmenuSetExtPlayer(g_ExtOptCapPlayer);
 		char name[64];
 		extCopyLabel(name, sizeof(name), optionsmenuGetBindName(g_ExtOptCapBind), false);
-		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s, %s, slot %d: press a key or button",
+		ImGui::TextColored(imguiOverlayColourWarn(), "%s, %s, slot %d: press a key or button",
 				optionsmenuPlayerName(g_ExtOptCapPlayer), name, g_ExtOptCapSlot + 1);
 		ImGui::TextDisabled("Esc cancels, Delete clears the slot");
 	} else {

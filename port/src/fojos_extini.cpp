@@ -301,7 +301,7 @@ static void imguiOverlayDrawProfilerPanel(void)
 static void imguiOverlaySlotCell(s32 slot, const char *name)
 {
 	if (slot > kFojoMaxPersistableSlot) {
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourWarn());
 		ImGui::Text("%d %s", slot, name ? name : "?");
 		ImGui::PopStyleColor();
 
@@ -322,7 +322,7 @@ static void imguiOverlayDrawSavesPanel(void)
 		u32 pending = saveQueueFramesPending();
 
 		if (saveQueueIsDirty()) {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourWarn());
 			ImGui::Text("dirty - waiting %u frames (deadline %u)", pending, saveQueueDeadlineFrames());
 			ImGui::PopStyleColor();
 		} else {
@@ -352,7 +352,7 @@ static void imguiOverlayDrawSavesPanel(void)
 		if (g_ImGuiSavesResultOk) {
 			ImGui::TextWrapped("%s", g_ImGuiSavesResult);
 		} else {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourBad());
 			ImGui::TextWrapped("%s", g_ImGuiSavesResult);
 			ImGui::PopStyleColor();
 		}
@@ -408,7 +408,7 @@ static void imguiOverlayDrawSavesPanel(void)
 			} else if (local) {
 				ImGui::TextDisabled("ini only");
 			} else if (bound) {
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourBad());
 				ImGui::TextUnformatted("no device");
 				ImGui::PopStyleColor();
 			} else {
@@ -431,7 +431,7 @@ static void imguiOverlayDrawSavesPanel(void)
 					mpProfileDebugSlug(idx, slug, sizeof(slug));
 					ImGui::Text("%d %s", idx, slug[0] != '\0' ? slug : "");
 				} else {
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 0.7f, 0.7f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourDim());
 					ImGui::Text("%d unbound", idx);
 					ImGui::PopStyleColor();
 
@@ -513,7 +513,7 @@ static void imguiOverlayDrawSavesPanel(void)
 					const char *slotname = ishead ? modHeadSlotName(slot) : modBodySlotName(slot);
 					ImGui::TextDisabled("-> %s (%d)", slotname ? slotname : "?", slot);
 				} else {
-					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+					ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourBad());
 					ImGui::TextUnformatted("-> unresolved");
 					ImGui::PopStyleColor();
 

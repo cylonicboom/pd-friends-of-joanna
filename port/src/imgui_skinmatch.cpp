@@ -34,6 +34,7 @@
 
 #include "imgui.h"
 #include "fojos_mono.h"
+#include "fojos_theme.h"
 #include "imgui_internal.h"
 #include "imgui_skinmatch.h"
 
@@ -811,7 +812,7 @@ void imguiSkinMatchDrawPanel(struct chrdata *chr)
 		bodynum, bodyName ? bodyName : "?", headnum, headName ? headName : "?");
 
 	if (!bodyOk || !headOk) {
-		ImGui::TextColored(ImVec4(0.88f, 0.35f, 0.35f, 1.0f), "denied: %s%s%s - on the engine denylist, no sidecar is loaded and none can be saved",
+		ImGui::TextColored(imguiOverlayColourBad(), "denied: %s%s%s - on the engine denylist, no sidecar is loaded and none can be saved",
 			bodyOk ? "" : "body", (!bodyOk && !headOk) ? " and " : "", headOk ? "" : "head");
 		return;
 	}

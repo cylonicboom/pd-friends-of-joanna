@@ -629,7 +629,7 @@ static void imguiOverlayFlagWord(const char *label, u32 *word, const struct imgu
 		char id[80];
 		snprintf(id, sizeof(id), "%s##%s%08x", names[i].name, label, names[i].bit);
 		const bool dim = !on;
-		if (dim) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.55f, 0.55f, 1.0f));
+		if (dim) ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourDim());
 		if (ImGui::Checkbox(id, &on) && editable) {
 			if (on) *word |= names[i].bit; else *word &= ~names[i].bit;
 		}
@@ -1157,7 +1157,7 @@ static void imguiOverlayDrawRuntimePanel(void)
 	{
 		bool paused = chraiIsPaused() != 0;
 		if (paused) {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourWarn());
 		}
 		if (ImGui::Checkbox("Ailists paused", &paused)) {
 			chraiSetPaused(paused ? 1 : 0);
@@ -1216,7 +1216,7 @@ static void imguiOverlayDrawStagePanel(void)
 	// level that draws as a void is one of these three numbers being wrong,
 	// and they are not otherwise visible from inside the game.
 	if (g_BgRoomsRefused > 0) {
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourBad());
 		ImGui::Text("Loaded: %d   refused: %d", g_BgRoomsLoaded, g_BgRoomsRefused);
 		ImGui::PopStyleColor();
 
@@ -1234,7 +1234,7 @@ static void imguiOverlayDrawStagePanel(void)
 		if (room > 0 && room < g_Vars.roomcount) {
 			ImGui::Text("Player room: %d", room);
 		} else {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.8f, 0.35f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourWarn());
 			ImGui::Text("Player room: %d", room);
 			ImGui::PopStyleColor();
 
@@ -2473,6 +2473,26 @@ static ImVec4 imguiOverlayPdColour(u32 rgba, float alpha)
 static ImVec4 imguiOverlayMixColour(const ImVec4 &a, const ImVec4 &b, float t, float alpha)
 {
 	return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, alpha);
+}
+
+ImVec4 imguiOverlayColourWarn(void)
+{
+	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DANGER].dialog_titlefg, 1.0f);
+}
+
+ImVec4 imguiOverlayColourBad(void)
+{
+	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DANGER].item_unfocused, 1.0f);
+}
+
+ImVec4 imguiOverlayColourGood(void)
+{
+	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_SUCCESS].item_unfocused, 1.0f);
+}
+
+ImVec4 imguiOverlayColourDim(void)
+{
+	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DEFAULT].item_disabled, 1.0f);
 }
 
 static void imguiOverlayApplyNativeTheme(ImGuiStyle &style)

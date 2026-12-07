@@ -92,9 +92,9 @@ static void imguiOverlayDrawPlayersPanel(void)
 				if (i == g_Vars.bondplayernum) {
 					ImGui::TextDisabled("operative");
 				} else if (g_Vars.players[i]->isdead) {
-					ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "dead");
+					ImGui::TextColored(imguiOverlayColourBad(), "dead");
 				} else {
-					ImGui::TextColored(ImVec4(0.5f, 0.86f, 0.6f, 1.0f), bound ? "live" : "live, no file");
+					ImGui::TextColored(imguiOverlayColourGood(), bound ? "live" : "live, no file");
 				}
 				ImGui::TableNextColumn();
 				ImGui::PushID(i);

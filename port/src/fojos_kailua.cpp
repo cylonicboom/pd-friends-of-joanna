@@ -80,7 +80,7 @@ static void imguiOverlayDrawLuaPanel(void)
 		if (g_ImGuiLuaResultOk) {
 			ImGui::TextWrapped("%s", g_ImGuiLuaResult);
 		} else {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourBad());
 			ImGui::TextWrapped("%s", g_ImGuiLuaResult);
 			ImGui::PopStyleColor();
 		}

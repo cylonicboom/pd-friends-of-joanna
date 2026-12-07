@@ -314,7 +314,7 @@ static void imguiOverlayDrawImportPanel(void)
 	}
 
 	if (g_ImGuiImportResult[0]) {
-		ImGui::PushStyleColor(ImGuiCol_Text, g_ImGuiImportResultOk ? ImVec4(0.6f, 1.0f, 0.6f, 1.0f) : ImVec4(1.0f, 0.5f, 0.5f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_Text, g_ImGuiImportResultOk ? imguiOverlayColourGood() : imguiOverlayColourBad());
 		ImGui::TextWrapped("%s", g_ImGuiImportResult);
 		ImGui::PopStyleColor();
 	}

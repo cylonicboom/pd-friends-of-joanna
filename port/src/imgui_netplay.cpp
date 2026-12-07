@@ -46,6 +46,7 @@ extern "C" {
 #undef false
 #include "imgui.h"
 #include "fojos_mono.h"
+#include "fojos_theme.h"
 #include "imgui_netplay.h"
 
 extern "C" s32 g_MainChangeToStageNum;
@@ -775,7 +776,7 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 			} else if (c->id == 0 && g_NetHostGhost) {
 				ImGui::TextDisabled("server");
 			} else if (c->ready) {
-				ImGui::TextColored(ImVec4(0.5f, 0.86f, 0.6f, 1.0f), "ready");
+				ImGui::TextColored(imguiOverlayColourGood(), "ready");
 			} else {
 				ImGui::TextDisabled("not ready");
 			}
@@ -786,9 +787,9 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 			if (seat >= 0 && seat < PLAYERCOUNT() && g_Vars.players[seat]) {
 				const struct player *pl = g_Vars.players[seat];
 				if (pl->isdead) {
-					ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "dead");
+					ImGui::TextColored(imguiOverlayColourBad(), "dead");
 				} else {
-					imguiOverlayTextMonoColored(ImVec4(0.5f, 0.86f, 0.6f, 1.0f), "%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
+					imguiOverlayTextMonoColored(imguiOverlayColourGood(), "%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
 				}
 			} else {
 				ImGui::TextDisabled("-");
@@ -945,7 +946,7 @@ static void imguiNetplayDrawEngineSeats(void)
 		ImGui::TextUnformatted(kRoleNames[(u32)g_Vars.playerroles[i] < ARRAYCOUNT(kRoleNames) ? g_Vars.playerroles[i] : 0]);
 		ImGui::TableNextColumn();
 		if (pl == g_Vars.bond) {
-			ImGui::TextColored(ImVec4(0.95f, 0.8f, 0.35f, 1.0f), "%s", is);
+			ImGui::TextColored(imguiOverlayColourWarn(), "%s", is);
 		} else {
 			ImGui::TextUnformatted(is);
 		}
@@ -962,7 +963,7 @@ static void imguiNetplayDrawEngineSeats(void)
 		const bool hidden = chr && (chr->chrflags & CHRCFLAG_HIDDEN);
 		const bool cloaked = chr && (chr->hidden & CHRHFLAG_CLOAKED);
 		if (pl->isdead) {
-			ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "dead");
+			ImGui::TextColored(imguiOverlayColourBad(), "dead");
 		} else {
 			imguiOverlayTextMono("%d%%", (int)(pl->bondhealth * 100.0f + 0.5f));
 		}

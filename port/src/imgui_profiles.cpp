@@ -40,6 +40,7 @@
 
 #include "imgui.h"
 #include "fojos_mono.h"
+#include "fojos_theme.h"
 #include "imgui_profiles.h"
 
 extern "C" s32 hotjoinProfileCount(void);
@@ -657,7 +658,7 @@ static void profDrawEdit(void)
 			g_ProfConfirmDelete = true;
 		}
 	} else {
-		ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.45f, 1.0f), "Delete %s for good?", row.name);
+		ImGui::TextColored(imguiOverlayColourBad(), "Delete %s for good?", row.name);
 		ImGui::SameLine();
 		if (ImGui::Button("Delete")) {
 			char gone[16];

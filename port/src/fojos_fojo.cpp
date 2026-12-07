@@ -416,10 +416,10 @@ static void imguiOverlayDrawStancePanel(void)
 					(unsigned)anim->splitmask, (s32)bond->oneshotanim);
 
 			if (anim->splitmask && !anim->animnum2) {
-				ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+				ImGui::TextColored(imguiOverlayColourBad(),
 						"split with no second slot - legs have nothing to play");
 			} else if (anim->splitmask && !bond->oneshotanim) {
-				ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+				ImGui::TextColored(imguiOverlayColourBad(),
 						"split outlived its one shot - legs are stuck on slot two");
 			}
 		} else {
@@ -693,7 +693,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 				ImGui::TableNextColumn();
 
 				if (islatched) {
-					imguiOverlayTextMonoColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%04x", (u32)(u16)c->chrnum);
+					imguiOverlayTextMonoColored(imguiOverlayColourGood(), "%04x", (u32)(u16)c->chrnum);
 				} else {
 					imguiOverlayTextMono("%04x", (u32)(u16)c->chrnum);
 				}
@@ -756,7 +756,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 	ImGui::SameLine();
 
 	if (sharing > 1) {
-		ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.30f, 1.0f), "%d live chrs share this row", sharing);
+		ImGui::TextColored(imguiOverlayColourWarn(), "%d live chrs share this row", sharing);
 	} else {
 		ImGui::TextDisabled("only chr on this row");
 	}
@@ -887,7 +887,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 		// The cap is a clamp on the PLAYER's vv_headheight. An AI never goes
 		// through playerSetHeight, so saying it clamps would be a lie.
 		if (isplayer && crown > cap) {
-			ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.40f, 1.0f),
+			ImGui::TextColored(imguiOverlayColourBad(),
 					"crown %d clamps to %d (collision top)", crown, cap);
 		} else if (isplayer) {
 			ImGui::TextDisabled("crown %d, cap %d", crown, cap);
@@ -932,7 +932,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 				imguiOverlayFormatUsHeight(seye, seyeus, sizeof(seyeus));
 				imguiOverlayFormatUsHeight((f32)scrown, scrownus, sizeof(scrownus));
 
-				ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.60f, 1.0f),
+				ImGui::TextColored(imguiOverlayColourGood(),
 						"in her shape: stands %d cm / %s   (eye %d cm / %s)",
 						scrown, scrownus, (s32)(seye + 0.5f), seyeus);
 
@@ -1103,7 +1103,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 				ImGui::TableSetColumnIndex(0);
 
 				if (here) {
-					ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.55f, 1.0f), "%d\'%d\"",
+					ImGui::TextColored(imguiOverlayColourGood(), "%d\'%d\"",
 							loreinches / 12, loreinches % 12);
 				} else if (over) {
 					ImGui::TextDisabled("%d\'%d\"", loreinches / 12, loreinches % 12);
@@ -1122,7 +1122,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 				ImGui::TableSetColumnIndex(2);
 
 				if (over) {
-					ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.40f, 1.0f), "%d too tall", bodyunits);
+					ImGui::TextColored(imguiOverlayColourBad(), "%d too tall", bodyunits);
 				} else {
 					imguiOverlayTextMono("%d", bodyunits);
 				}
@@ -1188,7 +1188,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 			f32 crownf = (f32)((s32)(g_ImGuiPropHeight + 0.5f) + headadd);
 
 			if (fabsf(drawn - crownf) > 3.0f) {
-				ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.0f),
+				ImGui::TextColored(imguiOverlayColourWarn(),
 						"body and camera disagree by %.0f cm", fabsf(drawn - crownf));
 			}
 		}
@@ -1430,7 +1430,7 @@ static void imguiOverlayDrawProportionsPanel(void)
 					s32 hp = parts[p].hitpart;
 
 					if (shared) {
-						ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.75f, 0.35f, 1.0f));
+						ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayColourWarn());
 					}
 
 					if (ImGui::InputInt("##pj", &jedit, 0, 0)) {
@@ -1749,7 +1749,7 @@ static void imguiOverlayDrawAudioPanel(void)
 		ImGui::Text("sound heap");
 
 		if (frac >= 1.0f) {
-			ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f),
+			ImGui::TextColored(imguiOverlayColourBad(),
 					"heap is full -- alHeapAlloc does not fail, it hands back "
 					"memory it does not own. Raise Audio.HeapSize.");
 		}
