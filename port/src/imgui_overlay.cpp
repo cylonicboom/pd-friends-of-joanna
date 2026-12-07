@@ -2490,7 +2490,7 @@ void imguiOverlayBringFlagToCurrentWorkspace(bool *open)
 // ---------------------------------------------------------------------------
 extern "C" const struct menucolourpalette g_MenuColours[];
 
-static const float kFojoThemeBodyAlpha = 0.86f;
+static const float kFojoThemeBodyAlpha = 0.95f;
 
 static ImVec4 imguiOverlayPdColour(u32 rgba, float alpha)
 {
