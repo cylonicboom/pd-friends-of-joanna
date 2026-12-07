@@ -2323,17 +2323,60 @@ static float g_ImGuiOverlayUiScaleApplied = 0.0f;
 static ImGuiStyle g_ImGuiOverlayBaseStyle;
 static bool g_ImGuiOverlayHaveBaseStyle = false;
 
+// ---------------------------------------------------------------------------
+// The panel's own size.
+//
+// The windows are zoomed by hand (Ctrl +/-) for a desk. The panel is for a
+// Deck in the hands or a television across the room, so it sizes itself to
+// the screen: a fixed share of the screen's height, the way a console menu is.
+//
+// The share is the one the windows open at, 1.44, taken at a Deck's 1280x800.
+// Chakra Petch loads at ImGui's 20px and its x-height is 0.383 of that, so
+// the smallest lowercase letter is 20 * 1.44 * 0.383 = 11px there. Valve's
+// compatibility review wants 9, which is 1.18; the rest is for thumbs. At
+// 720p it comes to 1.30 and 9.9px.
+//
+// Without the faces in basedir/fonts the fallback is ProggyClean at 13px and
+// none of this holds: it is under 9px until PanelZoom is about 1.3.
+//
+// Ctrl +/- in the panel moves a multiplier on top of that, kept as PanelZoom=.
+// ---------------------------------------------------------------------------
+static const float kFojoPanelScaleAt800 = 1.44f;
+static const float kFojoPanelScaleMax = 4.0f;
+static const float kFojoPanelZoomMin = 0.6f;
+static const float kFojoPanelZoomMax = 1.6f;
+static float g_ImGuiOverlayPanelZoom = 1.0f;
+
+static float imguiOverlayPanelScale(void)
+{
+	const float height = ImGui::GetMainViewport()->Size.y;
+	float scale = kFojoPanelScaleAt800 * (height > 0.0f ? height / 800.0f : 1.0f) * g_ImGuiOverlayPanelZoom;
+
+	// to the hundredth, so a window being dragged to size does not restyle
+	// on every pixel
+	scale = floorf(scale * 100.0f + 0.5f) / 100.0f;
+	return scale < kFojoUiScaleMin ? kFojoUiScaleMin : scale > kFojoPanelScaleMax ? kFojoPanelScaleMax : scale;
+}
+
+// the scale the style is at: the panel's in the panel face, the hand-set one
+// in the windows. Window geometry only ever follows the hand-set one.
+static float imguiOverlayStyleScale(void)
+{
+	return imguiOverlayPanelFace() ? imguiOverlayPanelScale() : g_ImGuiOverlayUiScale;
+}
+
 static void imguiOverlayApplyUiScale(void)
 {
 	if (!g_ImGuiOverlayHaveBaseStyle) {
 		return;
 	}
 
+	const float scale = imguiOverlayStyleScale();
 	ImGuiStyle scaled = g_ImGuiOverlayBaseStyle;
-	scaled.ScaleAllSizes(g_ImGuiOverlayUiScale);
-	scaled.FontScaleMain = g_ImGuiOverlayUiScale;
+	scaled.ScaleAllSizes(scale);
+	scaled.FontScaleMain = scale;
 	ImGui::GetStyle() = scaled;
-	g_ImGuiOverlayUiScaleApplied = g_ImGuiOverlayUiScale;
+	g_ImGuiOverlayUiScaleApplied = scale;
 }
 
 /**
@@ -3010,6 +3053,12 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 		int flag;
 
 		if (sscanf(line, "DevMode=%d", &flag) == 1) g_ImGuiOverlayDevMode = flag != 0;
+		{
+			float zoom;
+			if (sscanf(line, "PanelZoom=%f", &zoom) == 1 && zoom >= kFojoPanelZoomMin && zoom <= kFojoPanelZoomMax) {
+				g_ImGuiOverlayPanelZoom = zoom;
+			}
+		}
 		if (sscanf(line, "Keyboard=%d", &flag) == 1) g_ImGuiOverlayKeyboardMode = flag == kFojoKbdSteam ? kFojoKbdSteam : kFojoKbdBuiltin;
 		if (sscanf(line, "Face=%d", &flag) == 1) g_ImGuiOverlayFaceWanted = flag == kFojoFacePanel ? kFojoFacePanel : kFojoFaceWindows;
 		if (strncmp(line, "PanelSection=", 13) == 0) snprintf(g_ImGuiOverlayPanelKey, sizeof(g_ImGuiOverlayPanelKey), "%s", line + 13);
@@ -3044,6 +3093,7 @@ static void imguiOverlaySettingsWriteAll(ImGuiContext *, ImGuiSettingsHandler *h
 	buffer->appendf("DevMode=%d\n", g_ImGuiOverlayDevMode);
 	buffer->appendf("Face=%d\n", g_ImGuiOverlayFaceWanted);
 	buffer->appendf("Keyboard=%d\n", g_ImGuiOverlayKeyboardMode);
+	buffer->appendf("PanelZoom=%.2f\n", g_ImGuiOverlayPanelZoom);
 	if (g_ImGuiOverlayPanelKey[0]) {
 		buffer->appendf("PanelSection=%s\n", g_ImGuiOverlayPanelKey);
 	}
@@ -5830,6 +5880,16 @@ static void imguiOverlayDrawPanelFace(void)
 	ImGui::PopStyleVar(6);
 }
 
+static void imguiOverlayStepPanelZoom(s32 dir)
+{
+	float zoom = g_ImGuiOverlayPanelZoom + 0.1f * dir;
+
+	zoom = floorf(zoom * 10.0f + 0.5f) / 10.0f;
+	g_ImGuiOverlayPanelZoom = zoom < kFojoPanelZoomMin ? kFojoPanelZoomMin
+			: zoom > kFojoPanelZoomMax ? kFojoPanelZoomMax : zoom;
+	imguiOverlaySaveWindowState();
+}
+
 void imguiOverlayRender(void)
 {
 	if (!g_ImGuiOverlayInitialized) {
@@ -5885,7 +5945,9 @@ void imguiOverlayRender(void)
 		// A scale that arrived from the ini, or from anywhere that set the
 		// global directly, reaches the style here. Geometry is already in that
 		// scale, so this path deliberately does not rescale it.
-		if (g_ImGuiOverlayUiScaleApplied != g_ImGuiOverlayUiScale) {
+		// It is also where the style follows the face, and the panel follows
+		// the screen.
+		if (g_ImGuiOverlayUiScaleApplied != imguiOverlayStyleScale()) {
 			imguiOverlayApplyUiScale();
 		}
 
@@ -5900,17 +5962,30 @@ void imguiOverlayRender(void)
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Equal, zoomRoute)
 				|| ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Equal, zoomRoute)
 				|| ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_KeypadAdd, zoomRoute)) {
-			imguiOverlayStepUiScale(1);
+			if (panel) {
+				imguiOverlayStepPanelZoom(1);
+			} else {
+				imguiOverlayStepUiScale(1);
+			}
 		}
 
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Minus, zoomRoute)
 				|| ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_KeypadSubtract, zoomRoute)) {
-			imguiOverlayStepUiScale(-1);
+			if (panel) {
+				imguiOverlayStepPanelZoom(-1);
+			} else {
+				imguiOverlayStepUiScale(-1);
+			}
 		}
 
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_0, ImGuiInputFlags_RouteGlobal)
 				|| ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Keypad0, ImGuiInputFlags_RouteGlobal)) {
-			imguiOverlaySetUiScale(kFojoUiScaleDefault);
+			if (panel) {
+				g_ImGuiOverlayPanelZoom = 1.0f;
+				imguiOverlaySaveWindowState();
+			} else {
+				imguiOverlaySetUiScale(kFojoUiScaleDefault);
+			}
 		}
 
 		// the panel face has no window menu, no picking, no windows and no bar
