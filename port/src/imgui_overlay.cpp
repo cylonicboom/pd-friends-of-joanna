@@ -2576,7 +2576,10 @@ static void imguiOverlayApplyNativeTheme(ImGuiStyle &style)
 	style.TabRounding = 0.0f;
 	style.WindowBorderSize = 1.0f;
 	style.PopupBorderSize = 1.0f;
-	style.FrameBorderSize = 0.0f;
+	// a frame's fill is all but the body's colour, so without a line an
+	// unticked checkbox or an empty field is not there to see. the game's
+	// checkbox is drawn as an outline too
+	style.FrameBorderSize = 1.0f;
 	style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
 }
 
