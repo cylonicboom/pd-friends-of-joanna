@@ -288,6 +288,19 @@ s32 inputGetLastKey(void);
 // 1 if the most recent input came from a gamepad, 0 for keyboard/mouse
 s32 inputLastSourceWasPad(void);
 
+// What a pad is physically doing, before binds and before anything is gated.
+// For UI that has to answer to the button under the thumb whatever the player
+// has bound it to. `buttons` is a mask of 1 << SDL_CONTROLLER_BUTTON_*; sticks
+// and triggers are -1..1 and 0..1, deadzone not applied.
+struct inputrawpad {
+	u32 buttons;
+	f32 lx, ly, rx, ry;
+	f32 lt, rt;
+};
+
+// 0 and *out filled when a controller is in slot idx, -1 otherwise
+s32 inputRawPad(s32 idx, struct inputrawpad *out);
+
 // Lua effect setters (pd.deadzone, pd.sens_boost, pd.input_delay), from Kai.
 // dz is a deadzone floor in raw axis units (0 = off); mult scales mouse and
 // stick sensitivity (1 = off); frames delays pad and mouse-look reads (0 = off).

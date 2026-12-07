@@ -1233,7 +1233,9 @@ s32 inputReadController(s32 idx, OSContPad *npad)
 
 	npad->button = 0;
 
-	if (textInput) {
+	// a pad the overlay holds says nothing to the game, the same as a
+	// keyboard the overlay holds
+	if (textInput || imguiOverlayCapturesPad(idx)) {
 		npad->stick_x = 0;
 		npad->stick_y = 0;
 		npad->rstick_x = 0;
@@ -1684,6 +1686,13 @@ s32 inputKeyPressed(u32 vk)
 			const s32 trig = SDL_CONTROLLER_AXIS_TRIGGERLEFT + vk - 30;
 			return SDL_GameControllerGetAxis(pads[idx], trig) > TRIG_THRESHOLD;
 		}
+		// select held and then start is the overlay's chord (imgui_overlay.cpp).
+		// start is not a press to the game while select is down, so opening
+		// the overlay does not also pause, whichever read comes first
+		if (vk == SDL_CONTROLLER_BUTTON_START
+				&& SDL_GameControllerGetButton(pads[idx], SDL_CONTROLLER_BUTTON_BACK)) {
+			return 0;
+		}
 		return SDL_GameControllerGetButton(pads[idx], vk);
 	}
 
@@ -1915,6 +1924,30 @@ s32 inputGetLastKey(void)
 s32 inputLastSourceWasPad(void)
 {
 	return lastSourceWasPad;
+}
+
+s32 inputRawPad(s32 idx, struct inputrawpad *out)
+{
+	if (idx < 0 || idx >= INPUT_MAX_CONTROLLERS || !out || !pads[idx]) {
+		return -1;
+	}
+
+	SDL_GameController *pad = pads[idx];
+
+	out->buttons = 0;
+	for (s32 b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+		if (SDL_GameControllerGetButton(pad, (SDL_GameControllerButton)b)) {
+			out->buttons |= 1U << b;
+		}
+	}
+
+	out->lx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+	out->ly = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+	out->rx = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
+	out->ry = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
+	out->lt = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT) / 32767.0f;
+	out->rt = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) / 32767.0f;
+	return 0;
 }
 
 void inputStartTextInput(void)

@@ -16,6 +16,10 @@ void imguiOverlayStartFrame(void);
 void imguiOverlayRender(void);
 bool imguiOverlayCapturesKeyboard(void);
 bool imguiOverlayCapturesMouse(void);
+// true while pad `idx` belongs to the overlay and not to the game: it opened
+// the overlay and the overlay is still up, or it just closed it and has not
+// let go of every button yet
+bool imguiOverlayCapturesPad(s32 idx);
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,14 @@
 static bool g_ImGuiOverlayInitialized = false;
 static bool g_ImGuiOverlayVisible = false;
 static bool g_ImGuiOverlayRestoreMouseLock = false;
+// The pad that holds the overlay (see "The pad", further down). Owner is the
+// pad whose chord opened it, -1 when a key did. Drain is the pad that just
+// closed it and still has a button down: it stays out of the game until it
+// lets go, so the B or start that closed the overlay is not also a press in
+// the mission.
+static s32 g_ImGuiOverlayPadOwner = -1;
+static s32 g_ImGuiOverlayPadDrain = -1;
+static bool g_ImGuiOverlayPadActive = false;
 static bool g_ImGuiOverlayShowRuntime = false;
 static bool g_ImGuiOverlayShowStage = false;
 static bool g_ImGuiOverlayShowEntities = false;
@@ -1688,6 +1696,9 @@ static void imguiOverlaySetVisible(bool visible)
 		inputLockMouse(0);
 		inputMouseShowCursor(1);
 	} else {
+		g_ImGuiOverlayPadDrain = g_ImGuiOverlayPadOwner;
+		g_ImGuiOverlayPadOwner = -1;
+		g_ImGuiOverlayPadActive = false;
 		ImGui::SaveIniSettingsToDisk(g_ImGuiOverlayIniPath);
 		if (g_ImGuiOverlayRestoreMouseLock) {
 			inputLockMouse(1);
@@ -2281,7 +2292,11 @@ enum { kFojoFaceWindows, kFojoFacePanel };
 static s32 g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
 static char g_ImGuiOverlayPanelKey[32] = "";
 static float g_ImGuiOverlayPanelFade = 0.0f;
-// the content child, so a touch drag knows where to stop looking
+// pad plumbing for the panel: put focus on the list next frame; whether focus
+// was inside the content last frame; the content child, for the tab stepper
+static bool g_ImGuiOverlayPanelFocusList = false;
+static bool g_ImGuiOverlayPanelFocusContent = false;
+static bool g_ImGuiOverlayPanelInContent = false;
 static ImGuiWindow *g_ImGuiOverlayPanelContent = NULL;
 static s32 g_ImGuiOverlayPanelLastFrame = -2;
 
@@ -4550,6 +4565,9 @@ void imguiOverlayInit(void *window)
 	ImGui::CreateContext();
 	ImGuiIO &io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
+	// navigation by pad, fed by imguiOverlayPadUpdate: the backend is told it
+	// has no pads of its own, or it would read pad 0 behind the game's back
+	io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 	snprintf(g_ImGuiOverlayIniPath, sizeof(g_ImGuiOverlayIniPath), "%s/fojo-imgui.ini", fsGetSaveDir());
 	io.IniFilename = g_ImGuiOverlayIniPath;
 	ImGuiSettingsHandler settingsHandler;
@@ -4573,6 +4591,7 @@ void imguiOverlayInit(void *window)
 
 	ImGui_ImplSDL2_InitForOpenGL((SDL_Window *)window, SDL_GL_GetCurrentContext());
 	ImGui_ImplOpenGL3_Init("#version 150");
+	ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_Manual, NULL, 0);
 	g_ImGuiOverlayInitialized = true;
 	sysLogPrintf(LOG_NOTE, "IMGUI: single-window overlay initialized; layout=%s", g_ImGuiOverlayIniPath);
 }
@@ -4648,6 +4667,8 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 	}
 }
 
+static void imguiOverlayPadUpdate(void);
+
 void imguiOverlayStartFrame(void)
 {
 	if (!g_ImGuiOverlayInitialized) {
@@ -4679,6 +4700,8 @@ void imguiOverlayStartFrame(void)
 
 	ImGui_ImplOpenGL3_NewFrame();
 	ImGui_ImplSDL2_NewFrame();
+	// after the backend, which clears the gamepad flag this sets
+	imguiOverlayPadUpdate();
 	ImGui::NewFrame();
 }
 
@@ -4766,6 +4789,259 @@ static void imguiOverlayPanelTouchScroll(void)
 	ImGui::SetScrollY(window, window->Scroll.y - io.MouseDelta.y);
 }
 
+// ---------------------------------------------------------------------------
+// The pad.
+//
+// Hold select, then press start: the overlay opens, and the pad that did it
+// owns the overlay until it closes. That pad says nothing to the game
+// meanwhile (imguiOverlayCapturesPad, read by input.c); the other seats keep
+// playing. The same chord closes it.
+//
+// What the owner's buttons do:
+//   d-pad, left stick   move focus
+//   A                   press what is focused; from the panel's list, go in
+//   B                   back out: a popup, then an edited field, then, in the
+//                       panel, from the content to the list and from the list
+//                       out of the overlay; in the windows, park the window
+//   LB, RB              previous and next tab
+//   right stick         scroll
+//
+// The pad is read raw (inputRawPad), not through the player's binds: these are
+// the buttons under the thumb, whatever the game has been told they mean.
+// ImGui's own gamepad reading is switched off, since it would take pad 0 for
+// itself; its navigation is fed from here instead.
+// ---------------------------------------------------------------------------
+static u32 g_ImGuiOverlayPadPrev[INPUT_MAX_CONTROLLERS];
+static bool g_ImGuiOverlayPadBackHeld = false;
+static s32 g_ImGuiOverlayPadTabStep = 0;
+
+static s32 (*g_ImGuiOverlayPadRead)(s32 idx, struct inputrawpad *out) = inputRawPad;
+
+#define FOJO_PADBTN(b) (1U << SDL_CONTROLLER_BUTTON_##b)
+
+static const float kFojoPadStickMove = 0.55f;
+static const float kFojoPadStickScroll = 0.20f;
+
+bool imguiOverlayCapturesPad(s32 idx)
+{
+	if (!g_ImGuiOverlayInitialized || idx < 0) {
+		return false;
+	}
+
+	return (g_ImGuiOverlayVisible && idx == g_ImGuiOverlayPadOwner) || idx == g_ImGuiOverlayPadDrain;
+}
+
+// B with nothing of ImGui's left to cancel. Decided on the press, from where
+// focus stood at the end of the last frame.
+static bool imguiOverlayPadBackIsOurs(void)
+{
+	const ImGuiContext &g = *GImGui;
+
+	if (g.OpenPopupStack.Size > 0 || g.ActiveId != 0) {
+		return false;
+	}
+
+	if (imguiOverlayPanelFace()) {
+		return true;
+	}
+
+	// in a child of a window, B is ImGui's: it steps out to the window
+	return !g.NavWindow || g.NavWindow == g.NavWindow->RootWindow;
+}
+
+static void imguiOverlayPadBack(void)
+{
+	if (imguiOverlayPanelFace()) {
+		if (g_ImGuiOverlayPanelInContent) {
+			g_ImGuiOverlayPanelFocusList = true;
+		} else {
+			imguiOverlaySetVisible(false);
+		}
+		return;
+	}
+
+	// the windows face: B parks the window it is in, which is what collapsing
+	// one does
+	const ImGuiContext &g = *GImGui;
+	if (!g.NavWindow) {
+		return;
+	}
+
+	for (s32 i = 0; i < g_ImGuiOverlayWindowCount; ++i) {
+		if (strcmp(g_ImGuiOverlayWindowDefs[i].title, g.NavWindow->RootWindow->Name) == 0) {
+			ImGui::SetWindowCollapsed(g_ImGuiOverlayWindowDefs[i].title, true, ImGuiCond_Always);
+			return;
+		}
+	}
+}
+
+/**
+ * LB / RB: the tab bar in reach moves one tab. In the panel that is the
+ * topmost bar in the content; in the windows, the topmost in the focused
+ * window. Run after the frame's panels have been drawn, so the bars it finds
+ * are this frame's.
+ */
+static void imguiOverlayPadStepTabs(void)
+{
+	const s32 step = g_ImGuiOverlayPadTabStep;
+	g_ImGuiOverlayPadTabStep = 0;
+
+	if (step == 0) {
+		return;
+	}
+
+	ImGuiContext &g = *GImGui;
+	const ImGuiWindow *scope = imguiOverlayPanelFace() ? g_ImGuiOverlayPanelContent
+			: (g.NavWindow ? g.NavWindow->RootWindow : NULL);
+	ImGuiTabBar *pick = NULL;
+
+	if (!scope) {
+		return;
+	}
+
+	for (int n = 0; n < g.TabBars.GetMapSize(); n++) {
+		ImGuiTabBar *bar = g.TabBars.TryGetMapData(n);
+
+		if (!bar || bar->CurrFrameVisible != g.FrameCount || bar->Tabs.Size < 2
+				|| !scope->Rect().Contains(bar->BarRect.GetCenter())) {
+			continue;
+		}
+
+		if (!pick || bar->BarRect.Min.y < pick->BarRect.Min.y) {
+			pick = bar;
+		}
+	}
+
+	if (!pick) {
+		return;
+	}
+
+	for (int i = 0; i < pick->Tabs.Size; i++) {
+		if (pick->Tabs[i].ID == pick->SelectedTabId) {
+			const int next = (i + step + pick->Tabs.Size) % pick->Tabs.Size;
+			ImGui::TabBarQueueFocus(pick, &pick->Tabs[next]);
+			return;
+		}
+	}
+}
+
+/**
+ * Once a frame, before ImGui starts its own: the chord, the hand-over, and the
+ * owner's buttons turned into ImGui navigation.
+ */
+static void imguiOverlayPadUpdate(void)
+{
+	ImGuiIO &io = ImGui::GetIO();
+	struct inputrawpad st[INPUT_MAX_CONTROLLERS];
+	bool have[INPUT_MAX_CONTROLLERS];
+
+	for (s32 i = 0; i < INPUT_MAX_CONTROLLERS; ++i) {
+		have[i] = g_ImGuiOverlayPadRead(i, &st[i]) == 0;
+		if (!have[i]) {
+			memset(&st[i], 0, sizeof(st[i]));
+		}
+	}
+
+	// the pad that closed the overlay is the game's again once it lets go
+	if (g_ImGuiOverlayPadDrain >= 0) {
+		const struct inputrawpad &d = st[g_ImGuiOverlayPadDrain];
+		if (!d.buttons && d.lt < 0.3f && d.rt < 0.3f) {
+			g_ImGuiOverlayPadDrain = -1;
+		}
+	}
+
+	// start going down on a pad whose select was already down
+	for (s32 i = 0; i < INPUT_MAX_CONTROLLERS; ++i) {
+		const u32 pressed = st[i].buttons & ~g_ImGuiOverlayPadPrev[i];
+
+		if (!(pressed & FOJO_PADBTN(START)) || !(g_ImGuiOverlayPadPrev[i] & FOJO_PADBTN(BACK))
+				|| imguiExtOptionsIsCapturing()) {
+			continue;
+		}
+
+		if (!g_ImGuiOverlayVisible) {
+			g_ImGuiOverlayPadOwner = i;
+			g_ImGuiOverlayPadActive = true;
+			imguiOverlaySetVisible(true);
+		} else if (g_ImGuiOverlayPadOwner < 0) {
+			// a key opened it; this pad takes it over
+			g_ImGuiOverlayPadOwner = i;
+			g_ImGuiOverlayPadActive = true;
+			g_ImGuiOverlayPanelFocusList = true;
+		} else if (g_ImGuiOverlayPadOwner == i) {
+			imguiOverlaySetVisible(false);
+		}
+	}
+
+	const s32 owner = g_ImGuiOverlayVisible ? g_ImGuiOverlayPadOwner : -1;
+	const bool feed = owner >= 0 && have[owner] && !imguiExtOptionsIsCapturing();
+	const struct inputrawpad none = {};
+	const struct inputrawpad &o = feed ? st[owner] : none;
+	const u32 pressed = feed ? (o.buttons & ~g_ImGuiOverlayPadPrev[owner]) : 0;
+
+	// a mouse or a finger takes the hints and the list's follow-focus away;
+	// the pad takes them back
+	if (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || io.MouseDown[0]) {
+		g_ImGuiOverlayPadActive = false;
+	}
+	if (feed && (o.buttons || fabsf(o.lx) > kFojoPadStickMove || fabsf(o.ly) > kFojoPadStickMove)) {
+		g_ImGuiOverlayPadActive = true;
+	}
+
+	// B: ImGui's while it has something to cancel, ours when it does not. One
+	// press is one or the other from down to up.
+	bool backToImGui = false;
+	if (feed && (o.buttons & FOJO_PADBTN(B))) {
+		if (pressed & FOJO_PADBTN(B)) {
+			g_ImGuiOverlayPadBackHeld = imguiOverlayPadBackIsOurs();
+			if (g_ImGuiOverlayPadBackHeld) {
+				imguiOverlayPadBack();
+			}
+		}
+		backToImGui = !g_ImGuiOverlayPadBackHeld;
+	} else {
+		g_ImGuiOverlayPadBackHeld = false;
+	}
+
+	// From the list, right or A goes into the content. ImGui will not make
+	// that step itself: its scoring does not reach across two sibling
+	// children, flattened or not.
+	static bool wasRight = false;
+	const bool right = feed && ((o.buttons & FOJO_PADBTN(DPAD_RIGHT)) || o.lx > kFojoPadStickMove);
+	if (feed && imguiOverlayPanelFace() && !g_ImGuiOverlayPanelInContent
+			&& ((right && !wasRight) || (pressed & FOJO_PADBTN(A)))
+			&& GImGui->OpenPopupStack.Size == 0 && GImGui->ActiveId == 0) {
+		g_ImGuiOverlayPanelFocusContent = true;
+	}
+	wasRight = right;
+
+	if (pressed & FOJO_PADBTN(LEFTSHOULDER)) g_ImGuiOverlayPadTabStep = -1;
+	if (pressed & FOJO_PADBTN(RIGHTSHOULDER)) g_ImGuiOverlayPadTabStep = 1;
+
+	// the backend drops this flag every frame it has no pad of its own, and
+	// navigation by pad is off without it
+	if (feed) {
+		io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+	}
+
+	io.AddKeyEvent(ImGuiKey_GamepadDpadUp, (o.buttons & FOJO_PADBTN(DPAD_UP)) || o.ly < -kFojoPadStickMove);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadDown, (o.buttons & FOJO_PADBTN(DPAD_DOWN)) || o.ly > kFojoPadStickMove);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadLeft, (o.buttons & FOJO_PADBTN(DPAD_LEFT)) || o.lx < -kFojoPadStickMove);
+	io.AddKeyEvent(ImGuiKey_GamepadDpadRight, (o.buttons & FOJO_PADBTN(DPAD_RIGHT)) || o.lx > kFojoPadStickMove);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceDown, (o.buttons & FOJO_PADBTN(A)) != 0);
+	io.AddKeyEvent(ImGuiKey_GamepadFaceRight, backToImGui);
+	// ImGui scrolls from its "left stick"; ours is busy moving focus, so the
+	// right one stands in
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp, o.ry < -kFojoPadStickScroll, o.ry < 0.0f ? -o.ry : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickDown, o.ry > kFojoPadStickScroll, o.ry > 0.0f ? o.ry : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickLeft, o.rx < -kFojoPadStickScroll, o.rx < 0.0f ? -o.rx : 0.0f);
+	io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickRight, o.rx > kFojoPadStickScroll, o.rx > 0.0f ? o.rx : 0.0f);
+
+	for (s32 i = 0; i < INPUT_MAX_CONTROLLERS; ++i) {
+		g_ImGuiOverlayPadPrev[i] = st[i].buttons;
+	}
+}
+
 /**
  * The panel face: the game dimmed, one panel in the middle of it, the
  * player-facing apps listed down the left, the picked one on the right.
@@ -4818,6 +5094,9 @@ static void imguiOverlayDrawPanelFace(void)
 	const s32 frame = ImGui::GetFrameCount();
 	if (frame != g_ImGuiOverlayPanelLastFrame + 1) {
 		g_ImGuiOverlayPanelFade = 0.0f;
+		g_ImGuiOverlayPanelFocusList = g_ImGuiOverlayPadActive;
+		g_ImGuiOverlayPanelFocusContent = false;
+		g_ImGuiOverlayPanelInContent = false;
 	}
 	g_ImGuiOverlayPanelLastFrame = frame;
 	g_ImGuiOverlayPanelFade += ImGui::GetIO().DeltaTime / kFojoPanelFadeSeconds;
@@ -4860,7 +5139,11 @@ static void imguiOverlayDrawPanelFace(void)
 	if (visible) {
 		const ImGuiStyle &style = ImGui::GetStyle();
 		const float rowh = ImGui::GetFrameHeight() * 1.2f;
-		const float footh = imguiOverlayDevModeOn() ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
+		ImGuiID listId = 0;
+		ImGuiWindow *listWindow = NULL;
+		ImRect listRect;
+		const bool hints = g_ImGuiOverlayPadActive;
+		const float footh = (hints || imguiOverlayDevModeOn()) ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
 		float navw = 0.0f;
 
 		// the window titles carry the shell's name; a list under that name
@@ -4874,7 +5157,9 @@ static void imguiOverlayDrawPanelFace(void)
 		}
 		navw += style.FramePadding.x * 6.0f;
 
-		ImGui::BeginChild("##FojoPanelNav", ImVec2(navw, -footh));
+		// both halves are one focus scope, so a d-pad walks from the list
+		// into the content and back without an "enter" and a "leave"
+		ImGui::BeginChild("##FojoPanelNav", ImVec2(navw, -footh), ImGuiChildFlags_NavFlattened);
 		ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
 		for (s32 k = 0; k < numrows; ++k) {
 			const bool on = k == sel;
@@ -4884,7 +5169,16 @@ static void imguiOverlayDrawPanelFace(void)
 			}
 			ImGui::PushID(k);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.FramePadding.x);
-			if (ImGui::Selectable(labels[k], on, 0, ImVec2(navw - style.FramePadding.x * 2.0f, rowh))) {
+			bool pick = ImGui::Selectable(labels[k], on, 0, ImVec2(navw - style.FramePadding.x * 2.0f, rowh));
+			if (on) {
+				listId = ImGui::GetItemID();
+				listWindow = ImGui::GetCurrentWindow();
+				listRect = ImGui::WindowRectAbsToRel(listWindow, GImGui->LastItemData.NavRect);
+			}
+			// on a pad the list is live: landing on a row shows it, the way
+			// the game's own menus do
+			pick = pick || (g_ImGuiOverlayPadActive && !on && ImGui::IsItemFocused());
+			if (pick) {
 				sel = k;
 				snprintf(g_ImGuiOverlayPanelKey, sizeof(g_ImGuiOverlayPanelKey), "%s",
 						g_ImGuiOverlayWindowDefs[rows[k]].key);
@@ -4900,14 +5194,42 @@ static void imguiOverlayDrawPanelFace(void)
 
 		ImGui::SameLine(0.0f, style.ItemSpacing.x * 2.0f);
 
-		ImGui::BeginChild("##FojoPanelContent", ImVec2(0.0f, -footh), ImGuiChildFlags_AlwaysUseWindowPadding);
+		ImGui::BeginChild("##FojoPanelContent", ImVec2(0.0f, -footh),
+				ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_NavFlattened);
 		g_ImGuiOverlayPanelContent = ImGui::GetCurrentWindow();
+		if (g_ImGuiOverlayPanelFocusContent) {
+			// lands on what was focused here last, or the first thing in it
+			ImGui::SetWindowFocus();
+			if (GImGui->NavId == 0) {
+				ImGui::NavInitWindow(ImGui::GetCurrentWindow(), false);
+			}
+			ImGui::SetNavCursorVisible(true);
+			g_ImGuiOverlayPanelFocusContent = false;
+		}
 		g_ImGuiOverlayWindowDefs[rows[sel]].draw();
+		g_ImGuiOverlayPanelInContent = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
 		imguiOverlayPanelTouchScroll();
 		ImGui::EndChild();
 
+		// Focus goes to the list here, after the content has been drawn, and
+		// not where the row is: an item in the content that holds focus takes
+		// it straight back while it draws, and a request made before that is
+		// dropped.
+		if (g_ImGuiOverlayPanelFocusList && listId) {
+			ImGui::SetFocusID(listId, listWindow);
+			listWindow->NavRectRel[ImGuiNavLayer_Main] = listRect;
+			ImGui::SetNavCursorVisible(true);
+			g_ImGuiOverlayPanelFocusList = false;
+		}
+
 		if (footh > 0.0f) {
-			ImGui::TextDisabled("F11: windows");
+			// the hints name the buttons of the thing in the hand, and say
+			// nothing about keys while a pad is driving
+			if (hints) {
+				ImGui::TextDisabled("A select    B back    LB / RB tab    Select + Start close");
+			} else {
+				ImGui::TextDisabled("F11: windows");
+			}
 		}
 	}
 
@@ -5064,6 +5386,8 @@ void imguiOverlayRender(void)
 		} else {
 			imguiOverlayDrawAwesomeBar();
 		}
+
+		imguiOverlayPadStepTabs();
 
 		if (imguiOverlayGetWindowState() != previousWindowState) {
 			// opening or closing a window is worth writing out now
