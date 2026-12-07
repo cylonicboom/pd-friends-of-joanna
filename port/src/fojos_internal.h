@@ -477,10 +477,9 @@ static const s32 kFojoWorkspaces = 4;
 // (third_party/imgui/backends/imgui_impl_opengl3.cpp:366) -- so FontScaleMain
 // *resizes* the font instead of stretching a fixed atlas, and no atlas rebuild
 // is needed. That is the mechanism; it is not a promise about legibility. The
-// overlay adds no font, so this is AddFontDefault: ProggyClean hinted for 13px
-// with oversampling off, rasterised here at round(13 * scale). 1.44 lands on
-// 19px, which is the regime where a pixel-grid face gets uneven stems. Judge it
-// on screen before trusting the number.
+// overlay's faces are outlines loaded from $B/fonts (imgui_overlay.cpp, "The
+// native faces"); only when the UI face is missing is this AddFontDefault,
+// ProggyClean hinted for 13px, which gets uneven stems at round(13 * 1.44).
 //
 // Known not-yet-scaled: the panel interiors still carry 1.0 pixel literals --
 // WidthFixed table columns, BeginChild heights, SetNextItemWidth, and the
@@ -593,6 +592,10 @@ void imguiOverlayFocusTextureId(s32 textureId);
 bool imguiOverlayCanAimInspect(void);
 void imguiOverlayBringFlagToCurrentWorkspace(bool *open);
 void imguiOverlaySaveWindowState(void);
+// The native theme's other two faces: bold for title bars, mono for anything
+// that has to line up. Either is NULL when its file is missing.
+ImFont *imguiOverlayFontBold(void);
+ImFont *imguiOverlayFontMono(void);
 extern s32 g_ImGuiOverlayBarPick;
 extern s32 g_ImGuiOverlayBarPickKind;
 void imguiOverlayVerbTeleport(const struct coord *where, bool eye, const char *label);

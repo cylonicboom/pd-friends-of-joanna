@@ -2564,7 +2564,11 @@ static float imguiOverlayCollapsedTitleWidth(const char *name)
 {
 	const ImGuiStyle &style = ImGui::GetStyle();
 	// title text, the collapse arrow and the close button, each a frame high
-	return ImGui::CalcTextSize(name).x + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight() * 2.0f + style.ItemInnerSpacing.x * 2.0f;
+	// measured in the face the title bar is drawn in
+	ImGui::PushFont(imguiOverlayFontBold(), 0.0f);
+	const float textw = ImGui::CalcTextSize(name).x;
+	ImGui::PopFont();
+	return textw + style.FramePadding.x * 2.0f + ImGui::GetFrameHeight() * 2.0f + style.ItemInnerSpacing.x * 2.0f;
 }
 
 /**
@@ -2756,11 +2760,13 @@ static bool imguiOverlayBeginWindow(s32 index)
 	}
 
 	const bool wasMinimised = rt.minimised;
-	// the title is drawn inside Begin, so the palette's title colour is on for
-	// exactly that
+	// the title is drawn inside Begin, so the bold face and the palette's title
+	// colour are on for exactly that
+	ImGui::PushFont(imguiOverlayFontBold(), 0.0f);
 	ImGui::PushStyleColor(ImGuiCol_Text, imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DEFAULT].dialog_titlefg, 1.0f));
 	const bool visible = ImGui::Begin(def->title, def->open);
 	ImGui::PopStyleColor();
+	ImGui::PopFont();
 	const ImGuiWindow *w = ImGui::GetCurrentWindow();
 	const bool collapsed = ImGui::IsWindowCollapsed();
 
@@ -4347,6 +4353,61 @@ static void imguiOverlayLogRegistry(void)
 	sysLogPrintf(LOG_NOTE, "IMGUI: %d after-render jobs", g_ImGuiOverlayAfterRenderCount);
 }
 
+// ---------------------------------------------------------------------------
+// The native faces.
+//
+// The menus are Handel Gothic, which is not ours to ship. These stand in for
+// it and are loose files under $B/fonts, so a face can be swapped without a
+// rebuild. A missing file is not an error: the UI face falls back to imgui's
+// built-in ProggyClean, and the other two fall back to whatever is current.
+//
+// The first face added is the default. imgui 1.92 sizes a face when it draws,
+// so no size is given here and the zoom needs no reload.
+// ---------------------------------------------------------------------------
+static const char *const kFojoFontUi = "ChakraPetch-Medium.ttf";
+static const char *const kFojoFontBold = "ChakraPetch-Bold.ttf";
+static const char *const kFojoFontMono = "ShareTechMono-Regular.ttf";
+
+static ImFont *g_ImGuiOverlayFontBold = NULL;
+static ImFont *g_ImGuiOverlayFontMono = NULL;
+
+static ImFont *imguiOverlayLoadFace(const char *file)
+{
+	char rel[FS_MAXPATH + 1];
+	snprintf(rel, sizeof(rel), "$B/fonts/%s", file);
+
+	if (fsFileSize(rel) <= 0) {
+		sysLogPrintf(LOG_NOTE, "IMGUI: no face at %s", fsFullPath(rel));
+		return NULL;
+	}
+
+	ImFont *font = ImGui::GetIO().Fonts->AddFontFromFileTTF(fsFullPath(rel));
+	sysLogPrintf(LOG_NOTE, "IMGUI: face %s %s", file, font ? "loaded" : "FAILED to load");
+	return font;
+}
+
+static void imguiOverlayLoadNativeFaces(void)
+{
+	if (!imguiOverlayLoadFace(kFojoFontUi)) {
+		ImGui::GetIO().Fonts->AddFontDefault();
+	}
+
+	g_ImGuiOverlayFontBold = imguiOverlayLoadFace(kFojoFontBold);
+	g_ImGuiOverlayFontMono = imguiOverlayLoadFace(kFojoFontMono);
+}
+
+// NULL when the file was not there. PushFont(NULL, 0.0f) keeps the current
+// face, so a caller pushes and pops without checking.
+ImFont *imguiOverlayFontBold(void)
+{
+	return g_ImGuiOverlayFontBold;
+}
+
+ImFont *imguiOverlayFontMono(void)
+{
+	return g_ImGuiOverlayFontMono;
+}
+
 void imguiOverlayInit(void *window)
 {
 	if (g_ImGuiOverlayInitialized || !window) {
@@ -4376,6 +4437,7 @@ void imguiOverlayInit(void *window)
 	// dark first, so any slot the native theme does not name has a sane value
 	ImGui::StyleColorsDark();
 	imguiOverlayApplyNativeTheme(ImGui::GetStyle());
+	imguiOverlayLoadNativeFaces();
 
 	// pristine, colours included: every scale application re-derives from this
 	g_ImGuiOverlayBaseStyle = ImGui::GetStyle();
