@@ -119,6 +119,29 @@ static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, 
 
 	g_FilemgrDefaultProfileAttempted[filetype][playernum]++;
 
+	// `--player kit`, a name with no .mpk: players live on the pages of the
+	// pool now, not on the game pak, so a name is looked for on every mounted
+	// device, as the DefaultProfile setting's is (`--player :3`, an index,
+	// still counts the game pak's files). The pool's pages sit on the
+	// controller pak channels and nothing probes them in a direct net boot
+	// (below), so ask for them here and give them the same 60 tries.
+	if (wantdevice == SAVEDEVICE_GAMEPAK && filetype == FILETYPE_MPPLAYER && wantindex < 0) {
+		bool waiting = false;
+
+		for (s8 device = SAVEDEVICE_CONTROLLERPAK1; device <= SAVEDEVICE_CONTROLLERPAK4; device++) {
+			if (!mempakIsReady(device)) {
+				pak0f1169c8(device, true);
+				waiting = waiting || !mempakIsReady(device);
+			}
+		}
+
+		if (waiting && g_FilemgrDefaultProfileAttempted[filetype][playernum] < 60) {
+			return DEFAULT_PROFILE_PENDING;
+		}
+
+		wantdevice = -1;
+	}
+
 	// a --player page comes up over a few frames like any controller pak
 	if (wantdevice >= SAVEDEVICE_CONTROLLERPAK1 && wantdevice <= SAVEDEVICE_CONTROLLERPAK4
 			&& !mempakIsReady(wantdevice)) {
