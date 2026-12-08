@@ -16758,6 +16758,34 @@ bool chrIsPosOffScreen(struct coord *pos, RoomNum *rooms)
  * If the spawn cannot happen, the function return false.
  */
 #if VERSION >= VERSION_NTSC_1_0
+#ifndef PLATFORM_N64
+/**
+ * The transporter safety check: a spot is only good if there is floor under it,
+ * and - when the asked-for spot has floor of its own - that floor is a short
+ * step from it. Vanilla only asked for floor on the onlysurrounding path, so a
+ * ring point past a ledge (or past the last collision tile of a room) passed:
+ * the walls-only checks below found nothing in the way, the chr was placed in
+ * mid air and dropped. With a large party that is how the operative was placed
+ * off the edge on Deep Sea's first teleportal and fell to her death.
+ */
+#define SPAWN_FLOOR_MAXDROP 150.0f
+#define SPAWN_FLOOR_MAXRISE 150.0f
+
+static bool chrSpawnFloorIsSafe(f32 ground, f32 srcground)
+{
+	if (ground <= -100000) {
+		return false; // nothing under the spot at all
+	}
+
+	if (srcground <= -100000) {
+		return true; // no floor under the asked-for spot to compare with
+	}
+
+	return ground >= srcground - SPAWN_FLOOR_MAXDROP
+		&& ground <= srcground + SPAWN_FLOOR_MAXRISE;
+}
+#endif
+
 bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 angle, bool allowonscreen, bool force, bool onlysurrounding)
 {
 	struct coord testpos;
@@ -16768,6 +16796,9 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 	f32 ymax = 200;
 	f32 curangle = angle;
 	f32 ground;
+#ifndef PLATFORM_N64
+	const f32 srcground = cdFindGroundAtCyl(pos, chrradius, rooms, NULL, NULL);
+#endif
 
 	if (force) {
 		types = CDTYPE_ALL & ~CDTYPE_BG;
@@ -16799,6 +16830,10 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 		}
 
 		if (cdTestVolume(pos, chrradius, rooms, types, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION
+#ifndef PLATFORM_N64
+				// no floor at all under the asked-for spot: try the ring instead
+				&& ground > -100000
+#endif
 				&& (allowonscreen || chrIsPosOffScreen(pos, rooms))) {
 			return true;
 		}
@@ -16813,7 +16848,24 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 #else
 	// On Defection some floating point precision issues result in P2 being placed in the way of P1's cutscene animation,
 	// which makes P1 start stuck in P2 in coop, so the distance is increased to 80 to avoid that
-	const f32 distance = 80.0f + (COOPPLAYERCOUNT()  * 10.f);
+	//
+	// A second ring at twice the distance, turned half a step, is tried when
+	// the first one is full: with a party of six or a crowd of spawns the
+	// eight points run out, and callers that give up fall back to stacking
+	// bodies on one pad. The outer ring keeps the line-of-sight test from the
+	// asked-for spot, so it cannot reach through a wall.
+	const f32 basedistance = 80.0f + (COOPPLAYERCOUNT()  * 10.f);
+	for (s32 ring = 0; ring < 2; ring++) {
+	const f32 distance = basedistance * (ring + 1);
+
+	if (ring > 0) {
+		curangle += 0.7852731347084f / 2;
+
+		if (curangle >= M_BADTAU) {
+			curangle -= M_BADTAU;
+		}
+	}
+
 	for (i = 0; i < 8; i++) {
 		testpos.x = pos->x + sinf(curangle) * distance;
 		testpos.y = pos->y;
@@ -16831,7 +16883,11 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 
 			if (cdTestVolume(&testpos, chrradius, testrooms, CDTYPE_ALL, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION
 					&& (allowonscreen || chrIsPosOffScreen(&testpos, testrooms))
+#ifdef PLATFORM_N64
 					&& (!onlysurrounding || ground > -100000)) {
+#else
+					&& chrSpawnFloorIsSafe(ground, srcground)) {
+#endif
 				pos->x = testpos.x;
 				pos->y = testpos.y;
 				pos->z = testpos.z;
@@ -16846,6 +16902,9 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 			curangle -= M_BADTAU;
 		}
 	}
+#ifndef PLATFORM_N64
+	}
+#endif
 
 	return false;
 }
