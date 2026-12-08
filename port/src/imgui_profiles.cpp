@@ -564,10 +564,6 @@ static void profDrawEdit(void)
 
 	ImGui::SeparatorText(row.name[0] ? row.name : "(unnamed)");
 
-	if (row.seat >= 0) {
-		ImGui::TextDisabled("loaded in seat %d: changes apply live and save through the queue", row.seat + 1);
-	}
-
 	profDrawSeat(row);
 	profDrawPak(row);
 
