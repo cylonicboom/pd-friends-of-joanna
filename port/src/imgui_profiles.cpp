@@ -30,6 +30,7 @@
 #include "data.h"
 #include "types.h"
 #include "mod.h"
+#include "romdata.h"
 #include "mpprofiles.h"
 #include "mpk.h"
 #include "savequeue.h"
@@ -48,6 +49,7 @@ extern "C" void hotjoinInvalidateProfiles(void);
 extern "C" s32 hotjoinProfileInfo(s32 index, char *name, u32 namelen, struct fileguid *guid, s32 *boundslot);
 extern "C" s32 pakGetSerial(s8 device);
 extern "C" s32 mpGetNumHeads(void);
+extern "C" s32 mpGetHeadId(u8 headnum);
 extern "C" u32 mpGetNumBodies(void);
 extern "C" char *mpGetBodyName(u8 mpbodynum);
 
@@ -155,14 +157,70 @@ static void profRefresh(void)
 	g_ProfStale = false;
 }
 
+// A head nobody named has its model file's name, tidied: "Cheaddark_combatZ"
+// reads "Dark Combat". Only a mod's head slots carry a name of their own.
+static bool profHeadFileName(s32 head, char *out, size_t outlen)
+{
+	if (head < 0 || head >= mpGetNumHeads() || !g_HeadsAndBodies || outlen < 2) {
+		return false;
+	}
+
+	const s32 file = (s32)g_HeadsAndBodies[mpGetHeadId((u8)head)].filenum;
+	const s32 owner = MOD_FILEID_MOD(file);
+	const char *name = owner >= 0 ? romdataFileGetSlotName(owner, MOD_FILEID_RAW(file)) : romdataFileGetName(file);
+
+	if (!name || !name[0]) {
+		return false;
+	}
+
+	// off the front: the C of a character file and "head"; off the back: the Z
+	size_t len = strlen(name);
+	if (len > 1 && name[len - 1] == 'Z') {
+		len--;
+	}
+	if (len > 1 && name[0] == 'C') {
+		name++;
+		len--;
+	}
+	if (len > 4 && !strncmp(name, "head", 4)) {
+		name += 4;
+		len -= 4;
+	}
+
+	size_t n = 0;
+	bool start = true;
+	for (size_t i = 0; i < len && n + 1 < outlen; i++) {
+		const char c = name[i];
+
+		if (c == '_') {
+			if (n > 0 && !start) {
+				out[n++] = ' ';
+			}
+			start = true;
+			continue;
+		}
+
+		out[n++] = (start && c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+		start = false;
+	}
+	while (n > 0 && out[n - 1] == ' ') {
+		n--;
+	}
+	out[n] = '\0';
+	return n > 0;
+}
+
 static void profHeadLabel(s32 head, char *out, size_t outlen)
 {
 	const char *name = head >= 0 ? modHeadSlotName(head) : NULL;
+	char tidy[48];
 
 	if (head < 0) {
 		snprintf(out, outlen, "-");
 	} else if (name && name[0]) {
 		snprintf(out, outlen, "%d %s", head, name);
+	} else if (profHeadFileName(head, tidy, sizeof(tidy))) {
+		snprintf(out, outlen, "%d %s", head, tidy);
 	} else {
 		snprintf(out, outlen, "%d", head);
 	}
