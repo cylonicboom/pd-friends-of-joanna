@@ -509,7 +509,8 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 		}
 #endif
 		// No shortlisted pads, so pick a random one from the full selection
-		padUnpack(pads[rngRandom() % numpads], PADFIELD_POS | PADFIELD_LOOK | PADFIELD_ROOM, &pad);
+		i = rngRandom() % numpads;
+		padUnpack(pads[i], PADFIELD_POS | PADFIELD_LOOK | PADFIELD_ROOM, &pad);
 
 		dstrooms[0] = pad.room;
 		dstrooms[1] = -1;
@@ -519,6 +520,17 @@ f32 playerChooseSpawnLocation(f32 chrradius, struct coord *dstpos, RoomNum *dstr
 		dstpos->z = pad.pos.z;
 
 		dstangle = atan2f(pad.look.x, pad.look.z);
+
+#ifndef PLATFORM_N64
+		// Vanilla put the player on the bare pad here, whoever was already
+		// standing on it - every start pad failing the check above is what
+		// stacks co-op players inside each other on tight starts. Ask once
+		// more with force, which drops the onscreen and wall test on the pad
+		// itself but still refuses other bodies and spots with no floor.
+		if (!chrAdjustPosForSpawn(chrradius, dstpos, dstrooms, dstangle, true, true, false)) {
+			sysLogPrintf(LOG_WARNING, "spawn: no free spot near pad %d, placing on it anyway", pads[i]);
+		}
+#endif
 	}
 
 	return dstangle;

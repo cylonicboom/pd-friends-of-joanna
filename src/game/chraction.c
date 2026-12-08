@@ -16848,7 +16848,24 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 #else
 	// On Defection some floating point precision issues result in P2 being placed in the way of P1's cutscene animation,
 	// which makes P1 start stuck in P2 in coop, so the distance is increased to 80 to avoid that
-	const f32 distance = 80.0f + (COOPPLAYERCOUNT()  * 10.f);
+	//
+	// A second ring at twice the distance, turned half a step, is tried when
+	// the first one is full: with a party of six or a crowd of spawns the
+	// eight points run out, and callers that give up fall back to stacking
+	// bodies on one pad. The outer ring keeps the line-of-sight test from the
+	// asked-for spot, so it cannot reach through a wall.
+	const f32 basedistance = 80.0f + (COOPPLAYERCOUNT()  * 10.f);
+	for (s32 ring = 0; ring < 2; ring++) {
+	const f32 distance = basedistance * (ring + 1);
+
+	if (ring > 0) {
+		curangle += 0.7852731347084f / 2;
+
+		if (curangle >= M_BADTAU) {
+			curangle -= M_BADTAU;
+		}
+	}
+
 	for (i = 0; i < 8; i++) {
 		testpos.x = pos->x + sinf(curangle) * distance;
 		testpos.y = pos->y;
@@ -16885,6 +16902,9 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 			curangle -= M_BADTAU;
 		}
 	}
+#ifndef PLATFORM_N64
+	}
+#endif
 
 	return false;
 }
