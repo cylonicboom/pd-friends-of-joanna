@@ -997,6 +997,17 @@ u8 botGetTargetsWeaponNum(struct chrdata *chr)
 	return weaponnum;
 }
 
+// A bot's per-chr arrays are indexed by mp chr slot. mpPlayerGetIndex gives -1
+// for a target outside the mp chr table, and chrrooms[] holds -1 until the bot
+// has located that chr (and again whenever the chr is cloaked).
+#ifdef PLATFORM_N64
+#define BOT_HAS_SLOT(i) true
+#define BOT_HAS_ROOM(r) true
+#else
+#define BOT_HAS_SLOT(i) ((i) >= 0 && (i) < MAX_MPCHRS)
+#define BOT_HAS_ROOM(r) ((r) >= 0)
+#endif
+
 bool botIsAboutToAttack(struct chrdata *chr, bool arg1)
 {
 	bool result = false;
@@ -1009,20 +1020,22 @@ bool botIsAboutToAttack(struct chrdata *chr, bool arg1)
 		mpindex = mpPlayerGetIndex(target->chr);
 		result = false;
 
-		if (chr->aibot->chrsinsight[mpindex]) {
+		if (BOT_HAS_SLOT(mpindex) && chr->aibot->chrsinsight[mpindex]) {
 			result = true;
 		}
 
 		if (chr->aibot->config->difficulty > BOTDIFF_MEAT) {
-			if (chr->aibot->chrslastseen60[mpindex] >= g_Vars.lvframe60 - TICKS(240)
+			if ((BOT_HAS_SLOT(mpindex) && chr->aibot->chrslastseen60[mpindex] >= g_Vars.lvframe60 - TICKS(240))
 					|| (arrayIntersects(chr->prop->rooms, target->rooms))) {
 				result = true;
 			}
 
 			if (chr->aibot->config->difficulty >= BOTDIFF_NORMAL) {
 				if (bgRoomsAreNeighbours(chr->prop->rooms[0], target->rooms[0])
-						|| chr->aibot->chrrooms[mpindex] == target->rooms[0]
-						|| bgRoomsAreNeighbours(chr->aibot->chrrooms[mpindex], target->rooms[0])) {
+						|| (BOT_HAS_SLOT(mpindex)
+							&& (chr->aibot->chrrooms[mpindex] == target->rooms[0]
+								|| (BOT_HAS_ROOM(chr->aibot->chrrooms[mpindex])
+									&& bgRoomsAreNeighbours(chr->aibot->chrrooms[mpindex], target->rooms[0]))))) {
 					result = true;
 				}
 

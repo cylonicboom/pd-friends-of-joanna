@@ -6598,6 +6598,15 @@ bool bgRoomsAreNeighbours(s32 roomnum1, s32 roomnum2)
 {
 	s32 i;
 
+#ifndef PLATFORM_N64
+	// -1 is "no room", and a bot passes it for a target it hasn't located.
+	// g_Rooms[-1] is whatever the stage pool holds before the table, and
+	// with an s32 roomportallistoffset that garbage reaches unmapped memory
+	if (roomnum1 < 0 || roomnum1 >= g_Vars.roomcount) {
+		return false;
+	}
+#endif
+
 	for (i = 0; i < g_Rooms[roomnum1].numportals; i++) {
 		s32 portalnum = g_RoomPortals[g_Rooms[roomnum1].roomportallistoffset + i];
 
