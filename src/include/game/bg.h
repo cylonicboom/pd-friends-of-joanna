@@ -92,6 +92,17 @@ Gfx *bgRenderSceneAndLoadCandidate(Gfx *gdl);
 s32 bgGetForceOnscreenRooms(RoomNum *rooms, s32 len);
 s32 bgRoomGetNeighbours(s32 room, RoomNum *rooms, s32 len);
 bool bgRoomsAreNeighbours(s32 roomnum1, s32 roomnum2);
+
+// Is this a room g_Rooms has an entry for? -1 is "no room", and a prop outside
+// the level carries it in rooms[0]. g_Rooms[-1] is whatever the stage pool
+// holds before the table, and since roomportallistoffset became an s32 that
+// garbage reaches unmapped memory. Anything that takes one room from a caller
+// asks this first. Readers that walk a -1 terminated rooms list don't need to.
+#ifdef PLATFORM_N64
+#define BG_ROOM_IN_TABLE(r) true
+#else
+#define BG_ROOM_IN_TABLE(r) ((r) >= 0 && (r) < g_Vars.roomcount)
+#endif
 void bgCalculateScreenProperties(void);
 void bgExpandRoomToPortals(s32 roomnum);
 void bgPortalSwapRooms(s32 portal);

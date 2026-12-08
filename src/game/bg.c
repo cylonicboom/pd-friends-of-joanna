@@ -5315,6 +5315,10 @@ bool bgTestPosInRoomExpensive(struct coord *pos, RoomNum roomnum)
 
 bool bgTestPosInRoom(struct coord *pos, RoomNum roomnum)
 {
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return false;
+	}
+
 	if (g_Rooms[roomnum].flags & ROOMFLAG_COMPLICATEDPORTALS) {
 		return bgTestPosInRoomExpensive(pos, roomnum);
 	} else {
@@ -5913,6 +5917,10 @@ void bgAddToSnake(RoomNum fromroomnum, RoomNum roomnum, s16 depth, struct screen
 	struct bgsnakeitem *item;
 	s32 i;
 	s32 j;
+
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return;
+	}
 
 	if (g_Rooms[roomnum].flags & ROOMFLAG_DISABLEDBYSCRIPT) {
 		return;
@@ -6564,6 +6572,11 @@ s32 bgRoomGetNeighbours(s32 roomnum, RoomNum *dstrooms, s32 len)
 	s32 i;
 	s32 j;
 
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		dstrooms[0] = -1;
+		return 0;
+	}
+
 	for (i = 0; i < g_Rooms[roomnum].numportals; i++) {
 		s32 portalnum = g_RoomPortals[g_Rooms[roomnum].roomportallistoffset + i];
 		s32 neighbournum = g_BgPortals[portalnum].roomnum1;
@@ -6598,14 +6611,10 @@ bool bgRoomsAreNeighbours(s32 roomnum1, s32 roomnum2)
 {
 	s32 i;
 
-#ifndef PLATFORM_N64
-	// -1 is "no room", and a bot passes it for a target it hasn't located.
-	// g_Rooms[-1] is whatever the stage pool holds before the table, and
-	// with an s32 roomportallistoffset that garbage reaches unmapped memory
-	if (roomnum1 < 0 || roomnum1 >= g_Vars.roomcount) {
+	// a bot passes -1 for a target it hasn't located
+	if (!BG_ROOM_IN_TABLE(roomnum1)) {
 		return false;
 	}
-#endif
 
 	for (i = 0; i < g_Rooms[roomnum1].numportals; i++) {
 		s32 portalnum = g_RoomPortals[g_Rooms[roomnum1].roomportallistoffset + i];
@@ -6673,6 +6682,10 @@ void bgExpandRoomToPortals(s32 roomnum)
 	s32 j;
 	s32 k;
 	s32 count = 0;
+
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return;
+	}
 
 	for (i = 0; i < g_Rooms[roomnum].numportals; i++) {
 		s32 portalnum = g_RoomPortals[g_Rooms[roomnum].roomportallistoffset + i];
@@ -6799,6 +6812,10 @@ void bgInitRoom(s32 roomnum)
 	s16 portalnum;
 	s16 portalnum2;
 	f32 tmp;
+
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return;
+	}
 
 	for (i = 0; i < g_Rooms[roomnum].numportals; i++) {
 		portalnum = g_RoomPortals[g_Rooms[roomnum].roomportallistoffset + i];

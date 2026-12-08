@@ -935,6 +935,10 @@ void func0f00259c(s32 roomnum)
 	f32 sp58;
 	f32 f20 = 0.0f;
 
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return;
+	}
+
 	for (i = 0; i < g_Vars.roomcount; i++) {
 		var80061434[i] = 0.0f;
 	}
@@ -972,6 +976,10 @@ void func0f002844(s32 roomnum, f32 arg1, s32 arg2, s32 portalnum)
 {
 	s32 i;
 	s32 otherroomnum = -1;
+
+	if (!BG_ROOM_IN_TABLE(roomnum)) {
+		return;
+	}
 
 	var80061440++;
 
@@ -2118,7 +2126,9 @@ void func0f0056f4(s32 roomnum1, struct coord *pos1, s32 roomnum2, struct coord *
 			|| PLAYERCOUNT() >= 3
 			|| roomnum1 == roomnum2
 			|| roomnum1 == -1
-			|| roomnum2 == -1) {
+			|| roomnum2 == -1
+			|| !BG_ROOM_IN_TABLE(roomnum1)
+			|| !BG_ROOM_IN_TABLE(roomnum2)) {
 		f32 xdist = pos1->x - pos2->x;
 
 		if (!(xdist > 0.0f)) {
@@ -2182,6 +2192,10 @@ void func0f0059fc(s32 roomnum1, struct coord *pos1, s32 roomnum2, struct coord *
 
 	if (roomnum1 == roomnum2) {
 		*result = coordsGetDistance(pos1, pos2);
+		return;
+	}
+
+	if (!BG_ROOM_IN_TABLE(roomnum1) || !BG_ROOM_IN_TABLE(roomnum2)) {
 		return;
 	}
 

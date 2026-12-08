@@ -248,7 +248,7 @@ bool explosionCreate(struct prop *sourceprop, struct coord *exppos, RoomNum *exp
 	struct explosion *exp = NULL;
 	s32 i;
 
-	if (type == EXPLOSIONTYPE_NONE || exprooms[0] == -1) {
+	if (type == EXPLOSIONTYPE_NONE || exprooms[0] == -1 || !BG_ROOM_IN_TABLE(exprooms[0])) {
 		return false;
 	}
 

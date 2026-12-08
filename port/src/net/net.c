@@ -5631,6 +5631,10 @@ void netSpectateApply(void)
 		if (netKillcamGetCamera(&kceye, &kclook, &kcup, &kcroom)) {
 			const s32 kcprev = g_Vars.currentplayernum;
 			setCurrentPlayerNum(g_NetLocalClient->playernum);
+			// a recorded frame can hold "no room". keep the room the camera has
+			if (!BG_ROOM_IN_TABLE(kcroom)) {
+				kcroom = g_Vars.currentplayer->cam_room;
+			}
 			playerSetCamPropertiesWithRoom(&kceye, &kcup, &kclook, kcroom);
 			setCurrentPlayerNum(kcprev);
 			return;
@@ -5718,7 +5722,10 @@ void netSpectateApply(void)
 	// general contract for this helper is "leave globals as you found them".
 	const s32 prev = g_Vars.currentplayernum;
 	setCurrentPlayerNum(g_NetLocalClient->playernum);
-	const RoomNum camroom = t->prop->rooms[0];
+	// a target outside the level has rooms[0] == -1, and the camera room goes
+	// straight into the room snake. keep the room the camera already has
+	const RoomNum camroom = BG_ROOM_IN_TABLE(t->prop->rooms[0])
+		? t->prop->rooms[0] : g_Vars.currentplayer->cam_room;
 	playerSetCamPropertiesWithRoom(&eyepos, &camup, &camlook, camroom);
 	setCurrentPlayerNum(prev);
 
