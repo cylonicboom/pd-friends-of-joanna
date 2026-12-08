@@ -17,4 +17,10 @@ ImVec4 imguiOverlayColourBad(void);
 ImVec4 imguiOverlayColourGood(void);
 ImVec4 imguiOverlayColourDim(void);
 
+// A line of text for a place that may be too narrow for it. Where it fits it
+// is plain text. Where it does not it slides, the way a long line in one of
+// the game's own menus does: it holds, runs to its end, holds, and starts
+// over.
+void imguiOverlayTextMarquee(const char *text);
+
 #endif

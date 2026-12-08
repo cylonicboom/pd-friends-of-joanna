@@ -268,18 +268,18 @@ static void profDrawTable(void)
 
 		ImGui::TableNextColumn();
 		profHeadLabel(row.head, label, sizeof(label));
-		ImGui::TextUnformatted(label);
+		imguiOverlayTextMarquee(label);
 
 		ImGui::TableNextColumn();
 		profBodyLabel(row.body, label, sizeof(label));
-		ImGui::TextUnformatted(label);
+		imguiOverlayTextMarquee(label);
 
 		ImGui::TableNextColumn();
 		profOperativeLabel(row.operative, row.name, label, sizeof(label));
-		ImGui::TextUnformatted(label);
+		imguiOverlayTextMarquee(label);
 
 		ImGui::TableNextColumn();
-		ImGui::TextUnformatted(row.pak);
+		imguiOverlayTextMarquee(row.pak);
 	}
 
 	// each seat's engine default, for reference only

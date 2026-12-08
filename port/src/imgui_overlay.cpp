@@ -2582,6 +2582,34 @@ ImVec4 imguiOverlayColourGood(void)
 	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_SUCCESS].item_unfocused, 1.0f);
 }
 
+void imguiOverlayTextMarquee(const char *text)
+{
+	const float avail = ImGui::GetContentRegionAvail().x;
+	const float width = ImGui::CalcTextSize(text).x;
+
+	if (width <= avail || avail <= 0.0f) {
+		ImGui::TextUnformatted(text);
+		return;
+	}
+
+	ImGuiWindow *window = ImGui::GetCurrentWindow();
+	const float line = ImGui::GetTextLineHeight();
+	const ImVec2 pos(window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
+
+	// a line height and a half a second, with a breath at each end
+	const float over = width - avail;
+	const float speed = line * 1.5f;
+	const float hold = 1.5f;
+	const float run = over / speed;
+	const float t = fmodf((float)ImGui::GetTime(), hold + run + hold);
+	const float off = t < hold ? 0.0f : t < hold + run ? (t - hold) * speed : over;
+
+	ImGui::Dummy(ImVec2(avail, line));
+	window->DrawList->PushClipRect(pos, ImVec2(pos.x + avail, pos.y + line), true);
+	window->DrawList->AddText(ImVec2(floorf(pos.x - off), pos.y), ImGui::GetColorU32(ImGuiCol_Text), text);
+	window->DrawList->PopClipRect();
+}
+
 ImVec4 imguiOverlayColourDim(void)
 {
 	return imguiOverlayPdColour(g_MenuColours[MENUDIALOGTYPE_DEFAULT].item_disabled, 1.0f);
