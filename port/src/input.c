@@ -1950,6 +1950,28 @@ s32 inputRawPad(s32 idx, struct inputrawpad *out)
 	return 0;
 }
 
+// A stick axis the way the game takes it, short of sensitivity: the pad's
+// configured deadzone (<pad>.LStickDeadzoneX and friends) cut out of the
+// middle and what is left stretched back over the whole range, as
+// inputAxisScale does. raw and the result are -1..1; axis is the SDL axis,
+// 0..3. The pd.deadzone floor is a gameplay effect and is left out.
+f32 inputPadAxisDeadzoned(s32 idx, s32 axis, f32 raw)
+{
+	if (idx < 0 || idx >= INPUT_MAX_CONTROLLERS || axis < 0 || axis > 3) {
+		return raw;
+	}
+
+	const f32 dz = padsCfg[idx].deadzone[axis] / 32767.0f;
+	const f32 mag = raw < 0.0f ? -raw : raw;
+
+	if (mag < dz || dz >= 1.0f) {
+		return 0.0f;
+	}
+
+	const f32 out = (mag - dz) / (1.0f - dz);
+	return raw < 0.0f ? -(out > 1.0f ? 1.0f : out) : (out > 1.0f ? 1.0f : out);
+}
+
 void inputStartTextInput(void)
 {
 	lastChar = 0;

@@ -301,6 +301,10 @@ struct inputrawpad {
 // 0 and *out filled when a controller is in slot idx, -1 otherwise
 s32 inputRawPad(s32 idx, struct inputrawpad *out);
 
+// raw (-1..1) on SDL stick axis 0..3 of the pad in slot idx, with that pad's
+// configured deadzone taken out and the rest rescaled to -1..1
+f32 inputPadAxisDeadzoned(s32 idx, s32 axis, f32 raw);
+
 // Lua effect setters (pd.deadzone, pd.sens_boost, pd.input_delay), from Kai.
 // dz is a deadzone floor in raw axis units (0 = off); mult scales mouse and
 // stick sensitivity (1 = off); frames delays pad and mouse-look reads (0 = off).

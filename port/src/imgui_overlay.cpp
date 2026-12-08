@@ -5286,7 +5286,8 @@ static s32 (*g_ImGuiOverlayPadRead)(s32 idx, struct inputrawpad *out) = inputRaw
 #define FOJO_PADBTN(b) (1U << SDL_CONTROLLER_BUTTON_##b)
 
 static const float kFojoPadStickMove = 0.55f;
-static const float kFojoPadStickScroll = 0.20f;
+// past the pad's deadzone, how far counts as the scroll stick being held
+static const float kFojoPadStickScroll = 0.05f;
 
 bool imguiOverlayCapturesPad(s32 idx)
 {
@@ -5405,7 +5406,17 @@ static void imguiOverlayPadUpdate(void)
 		have[i] = g_ImGuiOverlayPadRead(i, &st[i]) == 0;
 		if (!have[i]) {
 			memset(&st[i], 0, sizeof(st[i]));
+			continue;
 		}
+
+		// the sticks as the game takes them: each pad's own deadzones from
+		// pd.ini. A stick that rests a little off its middle is nothing
+		// here, as it is nothing in the game; without this the right stick
+		// scrolled every page by itself.
+		st[i].lx = inputPadAxisDeadzoned(i, 0, st[i].lx);
+		st[i].ly = inputPadAxisDeadzoned(i, 1, st[i].ly);
+		st[i].rx = inputPadAxisDeadzoned(i, 2, st[i].rx);
+		st[i].ry = inputPadAxisDeadzoned(i, 3, st[i].ry);
 	}
 
 	// the pad that closed the overlay is the game's again once it lets go
@@ -5520,7 +5531,7 @@ static void imguiOverlayPadUpdate(void)
 		const ImVec2 size = io.DisplaySize;
 		const float mag = sqrtf(o.lx * o.lx + o.ly * o.ly);
 
-		if (mag > 0.15f) {
+		if (mag > 0.0f) {
 			// slow near the middle for small targets, fast at the rim
 			const float speed = kFojoPadCursorSpeed * mag * mag * g_ImGuiOverlayUiScale;
 			g_ImGuiOverlayPadCursorPos.x += o.lx / mag * speed * dt;
@@ -5541,7 +5552,7 @@ static void imguiOverlayPadUpdate(void)
 		io.AddMouseButtonEvent(ImGuiMouseButton_Right, (o.buttons & FOJO_PADBTN(X)) != 0);
 		io.AddKeyEvent(ImGuiMod_Ctrl, trig[1]);
 
-		if (fabsf(o.ry) > kFojoPadStickScroll) {
+		if (o.ry != 0.0f) {
 			io.AddMouseWheelEvent(0.0f, -o.ry * 12.0f * dt);
 		}
 
