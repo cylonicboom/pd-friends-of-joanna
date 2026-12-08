@@ -113,12 +113,18 @@ static bool imguiNetplayInHub(void)
 	return g_StageNum == STAGE_CITRAINING && g_MainChangeToStageNum < 0;
 }
 
+// how wide a button with this label comes out, at whatever the scale is: the
+// room to leave for one at the right edge
+static float imguiNetplayButtonWidth(const char *label)
+{
+	return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+}
+
 /* ---------------------------------------------------------------- chat --- */
 
 static void imguiNetplayDrawChat(void)
 {
 	const s32 count = netChatLogCount();
-	ImGui::SeparatorText("Chat");
 
 	const float footer = ImGui::GetFrameHeightWithSpacing();
 	if (ImGui::BeginChild("##netchat", ImVec2(0.0f, -footer), ImGuiChildFlags_FrameStyle)) {
@@ -133,7 +139,7 @@ static void imguiNetplayDrawChat(void)
 	}
 	ImGui::EndChild();
 
-	ImGui::SetNextItemWidth(-60.0f);
+	ImGui::SetNextItemWidth(-(imguiNetplayButtonWidth("Send") + ImGui::GetStyle().ItemSpacing.x));
 	bool send = ImGui::InputText("##chatline", s_chatInput, sizeof(s_chatInput), ImGuiInputTextFlags_EnterReturnsTrue);
 	ImGui::SameLine();
 	send = ImGui::Button("Send") || send;
@@ -289,6 +295,8 @@ static void imguiNetplayDrawModsHost(void)
 	}
 }
 
+static void imguiNetplayDrawModsBody(void);
+
 static void imguiNetplayDrawMods(void)
 {
 	char label[48];
@@ -299,6 +307,11 @@ static void imguiNetplayDrawMods(void)
 	if (!ImGui::CollapsingHeader(label)) {
 		return;
 	}
+	imguiNetplayDrawModsBody();
+}
+
+static void imguiNetplayDrawModsBody(void)
+{
 	if (g_NetMode == NETMODE_SERVER) {
 		imguiNetplayDrawModsHost();
 	} else {
@@ -814,7 +827,7 @@ static void imguiNetplayDrawLobby(void)
 			ImGui::TextDisabled("- connecting...");
 		}
 	}
-	ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f + ImGui::GetCursorPosX());
+	ImGui::SameLine(ImGui::GetContentRegionAvail().x - imguiNetplayButtonWidth("Leave") + ImGui::GetCursorPosX());
 	if (ImGui::Button("Leave")) {
 		netDisconnect();
 		return;
@@ -886,8 +899,6 @@ static void imguiNetplayDrawLobby(void)
 	} else {
 		ImGui::TextDisabled("Or the host starts it.");
 	}
-
-	imguiNetplayDrawMods();
 }
 
 /* ---------------------------------------------------------------- roster --- */
@@ -987,7 +998,7 @@ static void imguiNetplayDrawRoster(void)
 	} else {
 		ImGui::TextDisabled("Not a team mission.");
 	}
-	ImGui::SameLine(ImGui::GetContentRegionAvail().x - 60.0f + ImGui::GetCursorPosX());
+	ImGui::SameLine(ImGui::GetContentRegionAvail().x - imguiNetplayButtonWidth("Leave") + ImGui::GetCursorPosX());
 	if (ImGui::Button("Leave")) {
 		netDisconnect();
 		return;
@@ -1000,8 +1011,6 @@ static void imguiNetplayDrawRoster(void)
 	}
 
 	imguiNetplayDrawEngineSeats();
-
-	imguiNetplayDrawMods();
 }
 
 /* --------------------------------------------------------------- the window --- */
@@ -1015,13 +1024,47 @@ void imguiNetplayDrawPanel(void)
 		return;
 	}
 
-	if (imguiNetplayInHub()) {
-		imguiNetplayDrawLobby();
-	} else {
-		imguiNetplayDrawRoster();
+	// Three pages and not one long one. On one page the seats, the mods and
+	// the chat scrolled past each other and the chat was left a sliver at the
+	// bottom; a page each, they fit a Deck without scrolling.
+	if (!ImGui::BeginTabBar("##netsession")) {
+		return;
 	}
 
-	if (g_NetMode != NETMODE_NONE) {
-		imguiNetplayDrawChat();
+	const bool hub = imguiNetplayInHub();
+	const bool rejected = g_NetServerMods.valid && g_NetServerMods.verdict == NETMODS_REJECTED;
+	char label[48];
+
+	if (ImGui::BeginTabItem(hub ? "Lobby###netmain" : "Mission###netmain")) {
+		if (hub) {
+			imguiNetplayDrawLobby();
+		} else {
+			imguiNetplayDrawRoster();
+		}
+		ImGui::EndTabItem();
 	}
+
+	// lines that came in while the chat was not the page in front
+	const s32 unread = netChatLogCount() - s_chatSeen;
+	if (unread > 0) {
+		snprintf(label, sizeof(label), "Chat (%d)###netchattab", unread);
+	} else {
+		snprintf(label, sizeof(label), "Chat###netchattab");
+	}
+	if (g_NetMode != NETMODE_NONE && ImGui::BeginTabItem(label)) {
+		imguiNetplayDrawChat();
+		ImGui::EndTabItem();
+	}
+
+	// a refusal over the mods brings its own page to the front, once
+	static bool s_modsShown = false;
+	snprintf(label, sizeof(label), "Mods (%d)###netmodstab", netModsLocal()->count);
+	if (g_NetMode != NETMODE_NONE && ImGui::BeginTabItem(label, NULL,
+			(rejected && !s_modsShown) ? ImGuiTabItemFlags_SetSelected : 0)) {
+		imguiNetplayDrawModsBody();
+		ImGui::EndTabItem();
+	}
+	s_modsShown = rejected;
+
+	ImGui::EndTabBar();
 }
