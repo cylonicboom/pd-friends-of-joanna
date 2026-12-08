@@ -406,13 +406,13 @@ static void extDrawBinds(void)
 		ImGui::TextColored(imguiOverlayColourWarn(), "%s, %s, slot %d: press a key or button",
 				optionsmenuPlayerName(g_ExtOptCapPlayer), name, g_ExtOptCapSlot + 1);
 		ImGui::TextDisabled("Esc cancels, Delete clears the slot");
-	} else {
-		ImGui::TextDisabled("Click a slot, then press the key or button for it.");
 	}
 
 	if (ImGui::BeginTable("##extbinds", 1 + INPUT_MAX_BINDS,
 			ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY,
-			ImVec2(0.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.5f))) {
+			// all of the page but the row of reset buttons under it
+			ImVec2(0.0f, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing()
+					- ImGui::GetStyle().ItemSpacing.y))) {
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn("control", ImGuiTableColumnFlags_WidthStretch, 1.4f);
 		for (s32 s = 0; s < INPUT_MAX_BINDS; s++) {
