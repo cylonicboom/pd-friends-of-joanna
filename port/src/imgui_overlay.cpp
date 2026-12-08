@@ -5342,34 +5342,72 @@ static void imguiOverlayPadBack(void)
 }
 
 /**
- * LB / RB: the tab bar in reach moves one tab. In the panel that is the
- * topmost bar in the content; in the windows, the topmost in the focused
- * window. Run after the frame's panels have been drawn, so the bars it finds
- * are this frame's.
+ * Tabs under a pad: the ring and the selected tab are one thing, as the
+ * highlight in one of the game's own menus is.
+ *
+ * ImGui keeps them apart. Its navigation moves the ring along a row of tabs
+ * without opening any, and a tab opened from outside (LB / RB here) leaves the
+ * ring wherever it was, so after a little of each two tabs looked chosen. So:
+ * the ring arriving on a tab opens it, and LB / RB take the ring to the tab
+ * they open.
+ *
+ * LB / RB move the bar in reach by one tab. In the panel that is the topmost
+ * bar in the content; in the windows, the topmost in the focused window.
+ *
+ * Run after the frame's panels have been drawn, so the bars it finds are this
+ * frame's.
  */
+static ImGuiID g_ImGuiOverlayPadTabRing = 0;
+
+static void imguiOverlayPadRingToTab(ImGuiTabBar *bar, ImGuiTabItem *tab)
+{
+	ImGuiWindow *window = bar->Window;
+
+	if (!window) {
+		return;
+	}
+
+	const float x = bar->BarRect.Min.x + tab->Offset - bar->ScrollingAnim;
+	const ImRect rect(x, bar->BarRect.Min.y, x + tab->Width, bar->BarRect.Max.y);
+
+	ImGui::SetFocusID(tab->ID, window);
+	window->NavRectRel[ImGuiNavLayer_Main] = ImGui::WindowRectAbsToRel(window, rect);
+	ImGui::SetNavCursorVisible(true);
+	g_ImGuiOverlayPadTabRing = tab->ID;
+}
+
 static void imguiOverlayPadStepTabs(void)
 {
 	const s32 step = g_ImGuiOverlayPadTabStep;
 	g_ImGuiOverlayPadTabStep = 0;
 
-	if (step == 0) {
-		return;
-	}
-
 	ImGuiContext &g = *GImGui;
 	const ImGuiWindow *scope = imguiOverlayPanelFace() ? g_ImGuiOverlayPanelContent
 			: (g.NavWindow ? g.NavWindow->RootWindow : NULL);
 	ImGuiTabBar *pick = NULL;
+	const bool moved = g.NavId != g_ImGuiOverlayPadTabRing;
 
-	if (!scope) {
-		return;
-	}
+	g_ImGuiOverlayPadTabRing = g.NavId;
 
 	for (int n = 0; n < g.TabBars.GetMapSize(); n++) {
 		ImGuiTabBar *bar = g.TabBars.TryGetMapData(n);
 
-		if (!bar || bar->CurrFrameVisible != g.FrameCount || bar->Tabs.Size < 2
-				|| !scope->Rect().Contains(bar->BarRect.GetCenter())) {
+		if (!bar || bar->CurrFrameVisible != g.FrameCount) {
+			continue;
+		}
+
+		// the ring has just come to rest on one of this bar's tabs
+		if (moved && g.NavId && g.NavCursorVisible && g.NavId != bar->SelectedTabId
+				&& g.NavId != bar->NextSelectedTabId) {
+			for (int i = 0; i < bar->Tabs.Size; i++) {
+				if (bar->Tabs[i].ID == g.NavId) {
+					ImGui::TabBarQueueFocus(bar, &bar->Tabs[i]);
+					break;
+				}
+			}
+		}
+
+		if (!scope || bar->Tabs.Size < 2 || !scope->Rect().Contains(bar->BarRect.GetCenter())) {
 			continue;
 		}
 
@@ -5378,14 +5416,21 @@ static void imguiOverlayPadStepTabs(void)
 		}
 	}
 
-	if (!pick) {
+	if (step == 0 || !pick) {
 		return;
 	}
 
 	for (int i = 0; i < pick->Tabs.Size; i++) {
 		if (pick->Tabs[i].ID == pick->SelectedTabId) {
-			const int next = (i + step + pick->Tabs.Size) % pick->Tabs.Size;
-			ImGui::TabBarQueueFocus(pick, &pick->Tabs[next]);
+			ImGuiTabItem *next = &pick->Tabs[(i + step + pick->Tabs.Size) % pick->Tabs.Size];
+
+			ImGui::TabBarQueueFocus(pick, next);
+
+			// the ring goes with it, unless it is somewhere that is not
+			// this bar's to take it from: the panel's list
+			if (g.NavWindow && pick->Window && ImGui::IsWindowChildOf(g.NavWindow, pick->Window, false)) {
+				imguiOverlayPadRingToTab(pick, next);
+			}
 			return;
 		}
 	}
