@@ -2,6 +2,12 @@
  * Signing in from inside the game: see net/netsignin.h.
  */
 
+// setenv, kill and usleep are POSIX, not ISO C: with -std=c11 glibc only
+// declares them when asked. clang refuses the implicit declarations; gcc 12
+// only warned, and called them unprototyped.
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
