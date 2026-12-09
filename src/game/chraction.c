@@ -1,5 +1,8 @@
 #include <ultra64.h>
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "tptrace.h"
+#endif
 #include "constants.h"
 #include "game/acosfasinf.h"
 #include "game/atan2f.h"
@@ -16829,6 +16832,14 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 			ymin = ground - pos->y;
 		}
 
+#ifndef PLATFORM_N64
+		if (g_TpTraceDetail) { // TEMPORARY: the teleport trace
+			const bool clear = cdTestVolume(pos, chrradius, rooms, types, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION;
+			struct prop *ob = clear ? NULL : cdGetObstacleProp();
+			tpTraceSpot("asked", -1, -1, pos, rooms[0], true, ground, clear, ob, ground > -100000,
+					clear && ground > -100000 && (allowonscreen || chrIsPosOffScreen(pos, rooms)));
+		}
+#endif
 		if (cdTestVolume(pos, chrradius, rooms, types, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION
 #ifndef PLATFORM_N64
 				// no floor at all under the asked-for spot: try the ring instead
@@ -16881,6 +16892,16 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 				ymin = ground - pos->y;
 			}
 
+#ifndef PLATFORM_N64
+			if (g_TpTraceDetail) { // TEMPORARY: the teleport trace
+				const bool clear = cdTestVolume(&testpos, chrradius, testrooms, CDTYPE_ALL, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION;
+				struct prop *ob = clear ? NULL : cdGetObstacleProp();
+				const bool floorok = chrSpawnFloorIsSafe(ground, srcground);
+				tpTraceSpot("ring", ring, i, &testpos, testrooms[0], true, ground, clear, ob, floorok,
+						clear && floorok && (allowonscreen || chrIsPosOffScreen(&testpos, testrooms)));
+			}
+#endif
+
 			if (cdTestVolume(&testpos, chrradius, testrooms, CDTYPE_ALL, CHECKVERTICAL_YES, ymax, ymin) != CDRESULT_COLLISION
 					&& (allowonscreen || chrIsPosOffScreen(&testpos, testrooms))
 #ifdef PLATFORM_N64
@@ -16895,6 +16916,11 @@ bool chrAdjustPosForSpawn(f32 chrradius, struct coord *pos, RoomNum *rooms, f32 
 				return true;
 			}
 		}
+#ifndef PLATFORM_N64
+		else if (g_TpTraceDetail) { // TEMPORARY: the teleport trace
+			tpTraceSpot("ring", ring, i, &testpos, -1, false, 0, false, NULL, false, false);
+		}
+#endif
 
 		curangle += 0.7852731347084f;
 
@@ -17269,6 +17295,23 @@ bool chrMoveToPos(struct chrdata *chr, struct coord *pos, RoomNum *rooms, f32 an
 	roomsCopy(rooms, rooms2);
 	propSetPerimEnabled(chr->prop, false);
 
+#ifndef PLATFORM_N64
+	// TEMPORARY: the teleport trace
+	const struct coord tpfrom = chr->prop->pos;
+	const s32 tpfromroom = chr->prop->rooms[0];
+	const bool tpplayer = chr->prop->type == PROPTYPE_PLAYER;
+	if (tpplayer) {
+		tpTraceOpen("a player is being moved by the game");
+	}
+	const s32 tpdetailwas = g_TpTraceDetail;
+	g_TpTraceDetail = tpTraceOn();
+	if (g_TpTraceDetail) {
+		tpTraceLog("MOVE %s chr=%d radius=%.0f force=%d from (%.1f,%.1f,%.1f) room=%d asked (%.1f,%.1f,%.1f) room=%d",
+				tpplayer ? "PLAYER" : "chr", chr->chrnum, chr->radius, force, tpfrom.x, tpfrom.y, tpfrom.z, tpfromroom,
+				pos->x, pos->y, pos->z, rooms[0]);
+	}
+#endif
+
 #if VERSION >= VERSION_NTSC_1_0
 	if (chrAdjustPosForSpawn(chr->radius, &pos2, rooms2, angle, (chr->hidden & CHRHFLAG_WARPONSCREEN) != 0, force, (chr->hidden & CHRHFLAG_SPAWNONLYSURROUNDING) != 0))
 #else
@@ -17319,6 +17362,17 @@ bool chrMoveToPos(struct chrdata *chr, struct coord *pos, RoomNum *rooms, f32 an
 	}
 
 	propSetPerimEnabled(chr->prop, true);
+
+#ifndef PLATFORM_N64
+	// TEMPORARY: the teleport trace
+	if (g_TpTraceDetail) {
+		tpTraceLog("MOVE %s chr=%d -> %s at (%.1f,%.1f,%.1f) rooms=%d,%d ground=%.1f",
+				tpplayer ? "PLAYER" : "chr", chr->chrnum, result ? "PLACED" : "REFUSED (stays put, the script may try again)",
+				chr->prop->pos.x, chr->prop->pos.y, chr->prop->pos.z, chr->prop->rooms[0],
+				chr->prop->rooms[0] == -1 ? -1 : chr->prop->rooms[1], chr->ground);
+	}
+	g_TpTraceDetail = tpdetailwas;
+#endif
 
 	return result;
 }

@@ -1,6 +1,9 @@
 #include <ultra64.h>
 #include "constants.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "tptrace.h"
+#endif
 #include "game/bondeyespy.h"
 #include "game/bondmove.h"
 #include "game/chaosstate.h"
@@ -574,6 +577,10 @@ void playerStartNewLife(void)
 			struct defaultobj *obj = prop->obj;
 
 			if (obj) {
+#ifndef PLATFORM_N64
+				tpTraceLog("RESPAWN P%d: carried object marked for deletion: objtype=%d weaponnum=%d", g_Vars.currentplayernum, obj->type,
+						obj->type == OBJTYPE_WEAPON ? prop->weapon->weaponnum : -1); // TEMPORARY: the teleport trace
+#endif
 				obj->hidden |= OBJHFLAG_DELETING;
 			}
 
@@ -606,7 +613,19 @@ void playerStartNewLife(void)
 		angle = g_Vars.currentplayer->vv_theta * M_BADTAU / 360.0f;
 	} else
 #endif
+	{
+#ifndef PLATFORM_N64
+		const s32 tpdetailwas = g_TpTraceDetail; // TEMPORARY: the teleport trace
+		tpTraceOpen("a player is respawning");
+		g_TpTraceDetail = tpTraceOn();
+		tpTraceLog("RESPAWN P%d: choosing a spawn point (every spot checked follows)", g_Vars.currentplayernum);
+#endif
 	angle = M_BADTAU - scenarioChooseSpawnLocation(60, &pos, rooms, g_Vars.currentplayer->prop); // var7f1ad534
+#ifndef PLATFORM_N64
+		tpTraceLog("RESPAWN P%d: chose (%.1f,%.1f,%.1f) room=%d", g_Vars.currentplayernum, pos.x, pos.y, pos.z, rooms[0]);
+		g_TpTraceDetail = tpdetailwas;
+#endif
+	}
 
 	groundy = cdFindGroundInfoAtCyl(&pos, 30, rooms,
 			&g_Vars.currentplayer->floorcol,
@@ -8094,9 +8113,23 @@ s32 playerTickThirdPerson(struct prop *prop)
 		if ((player->cameramode == CAMERAMODE_THIRDPERSON && player->visionmode != VISIONMODE_SLAYERROCKET)) {
 			chr->chrflags |= CHRCFLAG_FORCETOGROUND;
 
+#ifndef PLATFORM_N64
+			const struct coord tpbefore = prop->pos; // TEMPORARY: the teleport trace
+			const s32 tproombefore = prop->rooms[0];
+#endif
 			player->bondperimenabled = false;
 			tickop1 = chrTick(prop);
 			player->bondperimenabled = true;
+#ifndef PLATFORM_N64
+			{ // TEMPORARY: the teleport trace
+				const f32 dx = prop->pos.x - tpbefore.x, dy = prop->pos.y - tpbefore.y, dz = prop->pos.z - tpbefore.z;
+				if (dx * dx + dy * dy + dz * dz > 1.0f || player->teleportstate != TELEPORTSTATE_INACTIVE) {
+					tpTraceLog("BODY TICK P%d (third-person camera, cam=%d tele=%d): position before (%.1f,%.1f,%.1f) room=%d, after (%.1f,%.1f,%.1f) room=%d, body ground=%.1f",
+							playernum, player->cameramode, player->teleportstate, tpbefore.x, tpbefore.y, tpbefore.z, tproombefore,
+							prop->pos.x, prop->pos.y, prop->pos.z, prop->rooms[0], chr->ground);
+				}
+			}
+#endif
 
 			player->vv_ground = chr->ground;
 			player->vv_manground = chr->ground;

@@ -104,6 +104,9 @@
 #ifndef PLATFORM_N64
 #include "video.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "tptrace.h"
+#endif
 #include "det.h"
 #include "net/net.h"
 #include "prof.h"
@@ -2461,6 +2464,10 @@ void lvTick(void)
 	s32 i;
 
 	lvCheckPauseStateChanged();
+
+#ifndef PLATFORM_N64
+	tpTraceTick(); // TEMPORARY: the teleport trace
+#endif
 
 #ifndef PLATFORM_N64
 	// the pose diary, once a second while a cutscene plays
