@@ -9,7 +9,13 @@ static bool g_ImGuiOverlayRestoreMouseLock = false;
 // lets go, so the B or start that closed the overlay is not also a press in
 // the mission.
 static s32 g_ImGuiOverlayPadOwner = -1;
-static s32 g_ImGuiOverlayPadDrain = -1;
+// Letting go. What was held down when the overlay closed stays the overlay's
+// until it comes up, so the press that closed it, or anything else in the
+// middle of being pressed, is not also a press in the game: a bit per pad, and
+// one each for the keyboard and the mouse.
+static u32 g_ImGuiOverlayPadDrain = 0;
+static bool g_ImGuiOverlayKeyDrain = false;
+static bool g_ImGuiOverlayMouseDrain = false;
 static bool g_ImGuiOverlayPadActive = false;
 static bool g_ImGuiOverlayShowRuntime = false;
 static bool g_ImGuiOverlayShowStage = false;
@@ -1696,7 +1702,9 @@ static void imguiOverlaySetVisible(bool visible)
 		inputLockMouse(0);
 		inputMouseShowCursor(1);
 	} else {
-		g_ImGuiOverlayPadDrain = g_ImGuiOverlayPadOwner;
+		g_ImGuiOverlayPadDrain = ~0U;
+		g_ImGuiOverlayKeyDrain = true;
+		g_ImGuiOverlayMouseDrain = true;
 		g_ImGuiOverlayPadOwner = -1;
 		g_ImGuiOverlayPadActive = false;
 		ImGui::SaveIniSettingsToDisk(g_ImGuiOverlayIniPath);
@@ -5323,7 +5331,9 @@ bool imguiOverlayCapturesPad(s32 idx)
 		return false;
 	}
 
-	return (g_ImGuiOverlayVisible && idx == g_ImGuiOverlayPadOwner) || idx == g_ImGuiOverlayPadDrain;
+	// Every pad, not only the one driving the overlay: while it is up the
+	// game hears nothing from anybody.
+	return g_ImGuiOverlayVisible || (idx < 32 && (g_ImGuiOverlayPadDrain & (1U << idx)));
 }
 
 // B with nothing of ImGui's left to cancel. Decided on the press, from where
@@ -5492,11 +5502,28 @@ static void imguiOverlayPadUpdate(void)
 		st[i].ry = inputPadAxisDeadzoned(i, 3, st[i].ry);
 	}
 
-	// the pad that closed the overlay is the game's again once it lets go
-	if (g_ImGuiOverlayPadDrain >= 0) {
-		const struct inputrawpad &d = st[g_ImGuiOverlayPadDrain];
-		if (!d.buttons && d.lt < 0.3f && d.rt < 0.3f) {
-			g_ImGuiOverlayPadDrain = -1;
+	// once the overlay has closed, a pad is the game's again when it has
+	// let go of everything, and so are the keyboard and the mouse
+	for (s32 i = 0; i < INPUT_MAX_CONTROLLERS && g_ImGuiOverlayPadDrain; ++i) {
+		if (!st[i].buttons && st[i].lt < 0.3f && st[i].rt < 0.3f) {
+			g_ImGuiOverlayPadDrain &= ~(1U << i);
+		}
+	}
+	if (!g_ImGuiOverlayVisible) {
+		g_ImGuiOverlayPadDrain &= (1U << INPUT_MAX_CONTROLLERS) - 1;
+
+		if (g_ImGuiOverlayKeyDrain) {
+			int count = 0;
+			const Uint8 *keys = SDL_GetKeyboardState(&count);
+			bool held = false;
+
+			for (int k = 0; k < count && !held; ++k) {
+				held = keys[k] != 0;
+			}
+			g_ImGuiOverlayKeyDrain = held;
+		}
+		if (g_ImGuiOverlayMouseDrain) {
+			g_ImGuiOverlayMouseDrain = SDL_GetMouseState(NULL, NULL) != 0;
 		}
 	}
 
@@ -6196,10 +6223,10 @@ void imguiOverlayRender(void)
 
 bool imguiOverlayCapturesKeyboard(void)
 {
-	return g_ImGuiOverlayInitialized && g_ImGuiOverlayVisible;
+	return g_ImGuiOverlayInitialized && (g_ImGuiOverlayVisible || g_ImGuiOverlayKeyDrain);
 }
 
 bool imguiOverlayCapturesMouse(void)
 {
-	return g_ImGuiOverlayInitialized && g_ImGuiOverlayVisible;
+	return g_ImGuiOverlayInitialized && (g_ImGuiOverlayVisible || g_ImGuiOverlayMouseDrain);
 }

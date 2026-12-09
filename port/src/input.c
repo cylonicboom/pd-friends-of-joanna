@@ -1184,6 +1184,11 @@ s32 inputControllerGetMotion(s32 idx, f32 *gyro, f32 *accel)
 		return 0;
 	}
 
+	// a pad the overlay holds is held still as far as the game can tell
+	if (imguiOverlayCapturesPad(idx)) {
+		gyro[0] = gyro[1] = gyro[2] = 0.f;
+	}
+
 	if (accel) {
 		accel[0] = 0.f;
 		accel[1] = 9.81f;
@@ -1681,6 +1686,12 @@ s32 inputKeyPressed(u32 vk)
 			return 0;
 		}
 		vk = vk % INPUT_MAX_CONTROLLER_BUTTONS;
+		// A pad the overlay holds has nothing down. inputReadController
+		// already says so for the binds; this is for what asks about a pad
+		// button by name, as the menus do for the d-pad and the shoulders.
+		if (imguiOverlayCapturesPad(idx)) {
+			return 0;
+		}
 		// triggers
 		if (vk == 30 || vk == 31) {
 			const s32 trig = SDL_CONTROLLER_AXIS_TRIGGERLEFT + vk - 30;
