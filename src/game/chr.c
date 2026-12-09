@@ -56,6 +56,9 @@
 #include "net/net.h"
 #include "net/netmsg.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "tptrace.h"
+#endif
 #include "skinmatch.h"
 #endif
 
@@ -564,6 +567,22 @@ bool chr0f01f378(struct model *model, struct coord *arg1, struct coord *arg2, f3
 #define VAR(property) g_Vars.property
 #endif
 
+#ifndef PLATFORM_N64
+	// TEMPORARY: the teleport trace. A player's body, while she is teleporting.
+	bool tpbody = false;
+	if (prop->type == PROPTYPE_PLAYER) {
+		struct player *tpplayer = g_Vars.players[playermgrGetPlayerNumByProp(prop)];
+		tpbody = tpplayer && tpplayer->teleportstate != TELEPORTSTATE_INACTIVE;
+		if (tpbody) {
+			tpTraceLog("BODY POS in: anim=0x%04x absolute-translation=%d frame=%.1f act=%d chrflags=0x%08x hidden=0x%08x | prop=(%.1f,%.1f,%.1f) room=%d | anim-old=(%.1f,%.1f,%.1f) anim-new=(%.1f,%.1f,%.1f) | chr manground=%.1f ground=%.1f | player manground=%.1f ground=%.1f",
+					model->anim->animnum, (g_Anims[model->anim->animnum].flags & ANIMFLAG_ABSOLUTETRANSLATION) != 0, model->anim->frame,
+					chr->actiontype, chr->chrflags, chr->hidden, prop->pos.x, prop->pos.y, prop->pos.z, prop->rooms[0],
+					arg1->x, arg1->y, arg1->z, arg2->x, arg2->y, arg2->z, chr->manground, chr->ground,
+					tpplayer->vv_manground, tpplayer->vv_ground);
+		}
+	}
+#endif
+
 	if (g_Anims[model->anim->animnum].flags & ANIMFLAG_ABSOLUTETRANSLATION) {
 		if (chr->hidden & CHRHFLAG_00020000) {
 			func0f065e98(&prop->pos, prop->rooms, arg2, spfc);
@@ -572,6 +591,13 @@ bool chr0f01f378(struct model *model, struct coord *arg1, struct coord *arg2, f3
 		}
 
 		ground = cdFindGroundInfoAtCyl(arg2, chr->radius, spfc, &chr->floorcol, &chr->floortype, &floorflags, &chr->floorroom, &inlift, &lift);
+
+#ifndef PLATFORM_N64
+		if (tpbody) { // TEMPORARY: the teleport trace
+			tpTraceLog("BODY POS absolute branch: the animation's own position (%.1f,%.1f,%.1f) is used; rooms found from the prop=%d,%d; ground under it=%.1f%s",
+					arg2->x, arg2->y, arg2->z, spfc[0], spfc[0] == -1 ? -1 : spfc[1], ground, ground < -1000000 ? " (none: becomes 0)" : "");
+		}
+#endif
 
 		if (ground < -1000000) {
 			ground = 0.0f;

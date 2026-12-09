@@ -122,6 +122,18 @@ static void tpPlayerLine(s32 i, const char *tag)
 	if (!pl || !pl->prop) return;
 	p = pl->prop;
 	if (p->chr && p->chr->model) modelGetRootPosition(p->chr->model, &root);
+	s32 anim = -1, absol = -1, act = -1;
+	f32 cground = 0, cmanground = 0;
+	if (p->chr) {
+		act = p->chr->actiontype;
+		cground = p->chr->ground;
+		cmanground = p->chr->manground;
+		if (p->chr->model && p->chr->model->anim) {
+			anim = p->chr->model->anim->animnum;
+			absol = (g_Anims[anim].flags & ANIMFLAG_ABSOLUTETRANSLATION) != 0;
+		}
+	}
+	tpTraceLog("%s P%d body: anim=0x%04x absolute-translation=%d act=%d chr ground=%.1f manground=%.1f", tag, i, anim, absol, act, cground, cmanground);
 	tpTraceLog("%s P%d %s pos=(%.1f,%.1f,%.1f) rooms=%d,%d,%d inroom=%d ground=%.1f manground=%.1f floorroom=%d cam=%d tele=%d telepad=0x%x tickmode=%d dead=%d body=%d bodyroot=(%.1f,%.1f,%.1f) hidden=0x%08x",
 			tag, i, tpRole(i), p->pos.x, p->pos.y, p->pos.z, p->rooms[0], p->rooms[0] == -1 ? -1 : p->rooms[1],
 			(p->rooms[0] == -1 || p->rooms[1] == -1) ? -1 : p->rooms[2], tpInRoom(&p->pos),
