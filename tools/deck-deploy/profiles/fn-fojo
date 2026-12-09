@@ -12,13 +12,13 @@ payload() {
   [ -f "$BIN" ] || { echo "no binary at $BIN" >&2; return 1; }
   local broken r t; broken=$(find -L "$BASEDIR/data" -type l 2>/dev/null | head -5)
   [ -z "$broken" ] || { printf 'dangling links in %s/data (AIO content would be missing):\n%s\n' "$BASEDIR" "$broken" >&2; return 1; }
-  t=$(mktemp -d); cp "$BIN" "$t/$EXE"; mkdir "$t/data"
+  t=$(mktemp -d); mkdir "$t/data"
   for r in $EXTRA_ROMS; do
     [ -f "$BASEDIR/data/$r" ] && continue
     [ -f "$ROMSRC/$r" ] || { echo "no $r in $BASEDIR/data or $ROMSRC" >&2; rm -rf "$t"; return 1; }
     ln -s "$ROMSRC/$r" "$t/data/$r"
   done
   COPYFILE_DISABLE=1 tar --no-xattrs -chf - -C "$BASEDIR" --exclude='.DS_Store' --exclude='mods.bak' --exclude='_claude_scratch*' --exclude='saves-*' data \
-    -C "$t" "$EXE" $(cd "$t" && ls data/*.z64 2>/dev/null)
+    -C "$t" $(stage_bins "$t") $(cd "$t" && ls data/*.z64 2>/dev/null)
   rm -rf "$t"
 }

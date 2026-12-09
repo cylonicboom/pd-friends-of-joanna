@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # deck-stage - put a build where a profile's payload() reads it from, so deck-deploy can ship it.
 #   deck-stage PROFILE [ARCH] BUILD
+#   deck-stage --helper PROFILE [ARCH] BUILD   the net helper (fojo-helper) the profile ships beside the game
 #   deck-stage --list                  what is staged, per profile and arch
 # BUILD is, for a profile that ships one binary (fojo, fojo-net, fn-fojo): the Linux binary,
 # or its .gz. For a profile that ships an install directory (midas): that directory; its files
@@ -11,26 +12,35 @@
 #   deck-stage midas x86_64 ../Project-Midas/build-x86_64
 # A binary is checked to be a Linux ELF of ARCH's width before anything is replaced. The build
 # it replaces is kept once, as <name>.prev. Prints the sha256, which deck-deploy prints again
-# from the Deck after a deploy: the two should match.
+# from the Deck after a deploy: the two should match. --helper stages fojo-sock's fojo-helper
+# (a Linux build: cargo build --release --target x86_64-unknown-linux-gnu -p helper) beside it.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 # sets ARCHES, and for $ARCH: BIN (one binary) or PKG (install dir), as the profile defines them
-load() { BIN= PKG= LAUNCH=launch.sh; ARCH=${2:-}; set +e; . "$here/profiles/$1" 2>/dev/null; [ -n "$ARCH" ] || ARCH=${ARCHES%% *}; . "$here/profiles/$1" 2>/dev/null; set -e; }
+load() { BIN= PKG= HELPER= LAUNCH=launch.sh; ARCH=${2:-}; set +e; . "$here/profiles/$1" 2>/dev/null; [ -n "$ARCH" ] || ARCH=${ARCHES%% *}; . "$here/profiles/$1" 2>/dev/null; set -e; }
 case ${1:-} in
-  -h|--help|'') sed -n '2,14p' "$0"; exit;;
+  -h|--help|'') sed -n '2,17p' "$0"; exit;;
   --list)
     for p in "$here"/profiles/*; do
       (load "$(basename "$p")"; [ "$LAUNCH" = launch.sh ] || exit 0          # riders stage nothing of their own
        for a in $ARCHES; do (load "$(basename "$p")" "$a"; t=${PKG:+$PKG/$EXE}; t=${t:-$BIN}
          if [ -f "$t" ]; then printf '%-10s %-7s %s  %s  %s\n' "$(basename "$p")" "$a" "$(sum "$t" | cut -c1-12)" "$(date -r "$t" '+%Y-%m-%d %H:%M')" "${t#$STATE/}"
-         else printf '%-10s %-7s %s\n' "$(basename "$p")" "$a" "nothing staged"; fi); done)
+         else printf '%-10s %-7s %s\n' "$(basename "$p")" "$a" "nothing staged"; fi
+         h=${BIN:+$(dirname "$BIN")/$HELPER}
+         if [ -n "$HELPER" ] && [ -f "$h" ]; then printf '%-10s %-7s %s  %s  %s\n' '' '' "$(sum "$h" | cut -c1-12)" "$(date -r "$h" '+%Y-%m-%d %H:%M')" "${h#$STATE/}"
+         elif [ -n "$HELPER" ]; then printf '%-10s %-7s %s\n' '' '' "no $HELPER staged"; fi); done)
     done; exit;;
 esac
-PROFILE=$1; [ -f "$here/profiles/$PROFILE" ] || { echo "no profile $here/profiles/$PROFILE" >&2; exit 1; }
-case $# in 2) A=; SRC=$2;; 3) A=$2; SRC=$3;; *) sed -n '2,4p' "$0" >&2; exit 1;; esac
+WHAT=build; [ "${1:-}" = --helper ] && { WHAT=helper; shift; }
+PROFILE=${1:-}; [ -f "$here/profiles/$PROFILE" ] || { echo "no profile $here/profiles/$PROFILE" >&2; exit 1; }
+case $# in 2) A=; SRC=$2;; 3) A=$2; SRC=$3;; *) sed -n '2,5p' "$0" >&2; exit 1;; esac
 load "$PROFILE" "$A"
+if [ $WHAT = helper ]; then
+  [ -n "$HELPER" ] && [ -n "$BIN" ] || { echo "$PROFILE ships no helper" >&2; exit 1; }
+  BIN=$(dirname "$BIN")/$HELPER                    # stage it like a binary, beside the game's
+fi
 case " $ARCHES " in *" $ARCH "*) ;; *) echo "$PROFILE has no $ARCH build (has: $ARCHES)" >&2; exit 1;; esac
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 if [ ! -e "$SRC" ] && [ "${SRC#*:}" != "$SRC" ]; then            # host:path
@@ -55,6 +65,6 @@ else
   mkdir -p "$(dirname "$BIN")"; [ ! -f "$BIN" ] || mv -f "$BIN" "$BIN.prev"
   mv "$tmp/bin" "$BIN"; chmod +x "$BIN"; t=$BIN
 fi
-echo "staged $PROFILE/$ARCH: ${t#$STATE/}"
+echo "staged $PROFILE/$ARCH ${WHAT}: ${t#$STATE/}"
 echo "sha256 $(sum "$t")"
 echo "next: $here/deck-push $PROFILE $ARCH"

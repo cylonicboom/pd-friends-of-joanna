@@ -39,6 +39,19 @@ tools/deck-deploy/deck-stage fn-fojo ~/Downloads/pd.x86_64
 tools/deck-deploy/deck-push fn-fojo
 ```
 
+`deck-stage --helper PROFILE [ARCH] BUILD` stages the net helper, fojo-sock's
+`fojo-helper` (sign-in, server list), beside the game's binary; the PD profiles
+ship it in the same payload and `deck-deploy` prints its sha256 from the Deck
+too. The game runs the helper beside it when the Deck's `pd.ini` leaves
+`Net.Helper` empty. It must be a Linux build, from fojo-sock:
+`cargo build --release --target x86_64-unknown-linux-gnu -p helper`. A deploy
+with no helper staged says so and leaves the Deck's copy alone.
+
+```sh
+tools/deck-deploy/deck-stage --helper fojo-net x86_64 ../fojo-sock/target/x86_64-unknown-linux-gnu/release/fojo-helper
+tools/deck-deploy/deck-push fojo-net
+```
+
 ## deck-push
 
 `deck-push PROFILE [ARCH] [HOST]` is the whole push in one command: it deploys
@@ -57,7 +70,7 @@ tools/deck-deploy/deck-push --no-payload fn-fojo
 The script knows nothing about any one game. A profile in `profiles/` sets
 `NAME`, `SLUG`, `ARCHES` (first is the default), `EXE`, `ARGS`, optional
 `COLOR` and `LAUNCH` (launcher name, so profiles sharing an install each get
-their own), and a `payload()` function that writes the install dir as a tar stream
+their own), optional `HELPER` (a second program shipped beside `EXE`), and a `payload()` function that writes the install dir as a tar stream
 to stdout. A new port is one new profile.
 
 | profile | builds read from | data |
