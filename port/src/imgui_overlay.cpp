@@ -1,5 +1,11 @@
 #include "fojos_internal.h"
 
+// SDL 2.28 named this hint; Debian bookworm's headers (2.26, the server
+// image's) do not have it. An older SDL takes the string and ignores it.
+#ifndef SDL_HINT_ENABLE_SCREEN_KEYBOARD
+#define SDL_HINT_ENABLE_SCREEN_KEYBOARD "SDL_ENABLE_SCREEN_KEYBOARD"
+#endif
+
 static bool g_ImGuiOverlayInitialized = false;
 static bool g_ImGuiOverlayVisible = false;
 static bool g_ImGuiOverlayRestoreMouseLock = false;
