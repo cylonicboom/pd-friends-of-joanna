@@ -1,4 +1,7 @@
 #include <ultra64.h>
+#ifndef PLATFORM_N64
+#include "tptrace.h"
+#endif
 #include "../lib/naudio/n_sndp.h"
 #include "constants.h"
 #include "game/bondmove.h"
@@ -9831,6 +9834,14 @@ bool aiChrBeginOrEndTeleport(void)
 	}
 
 	struct player* player = g_Vars.currentplayer;
+
+#ifndef PLATFORM_N64
+	// TEMPORARY: the teleport trace
+	tpTraceOpen("a script ran teleport_to_pad");
+	tpTraceLog("SCRIPT teleport_to_pad pad=0x%x (0 = end the whiteout) on chr id 0x%x = P%d, run by %s %d; her teleport state is %d",
+			pad_id, cmd[4], g_Vars.currentplayernum, g_Vars.chrdata ? "chr" : "a stage list", g_Vars.chrdata ? g_Vars.chrdata->chrnum : -1,
+			player->teleportstate);
+#endif
 
 	if (pad_id == 0) {
 		if (isChrPropCoop(player->prop)) {
