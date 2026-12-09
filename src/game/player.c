@@ -570,7 +570,18 @@ void playerStartNewLife(void)
 	g_Vars.currentplayer->respawnprotect60 = 0;
 #endif
 
+#ifndef PLATFORM_N64
+	// The seats that keep their inventory on respawn (below: the operative and
+	// co-op) keep the objects that inventory holds too. Vanilla never respawned
+	// the operative, so marking her children deleting never mattered; with
+	// Team Missions lives it threw away what a script had given her - Deep Sea's
+	// backup disk is held as a child object - a moment after the respawn.
+	const bool keepsinventory = g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bond == g_Vars.currentplayer;
+
+	if (g_Vars.currentcoopplayernum < 0 && !keepsinventory) {
+#else
 	if (g_Vars.currentcoopplayernum < 0) {
+#endif
 		struct prop *prop = g_Vars.currentplayer->prop->child;
 
 		while (prop) {
@@ -658,7 +669,11 @@ void playerStartNewLife(void)
 	playerSetCamPropertiesWithRoom(&pos, &g_Vars.currentplayer->bond2.up,
 			&g_Vars.currentplayer->bond2.look, rooms[0]);
 
+#ifndef PLATFORM_N64
+	if (keepsinventory) {
+#else
 	if (g_Vars.coopplayers[g_Vars.currentplayernum] || g_Vars.bond == g_Vars.currentplayer) {
+#endif
 		u32 stack;
 		bool ammotypesheld[33];
 		s32 stack2[2];
