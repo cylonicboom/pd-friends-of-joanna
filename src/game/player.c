@@ -2312,6 +2312,29 @@ void playerEndCutscene(void)
 		bmoveSetModeForAllPlayers(MOVEMODE_WALK);
 
 #ifndef PLATFORM_N64
+		// A body that outlives the cutscene comes off the cutscene's animation.
+		// Solo removes the player's body here (playerRemoveChrBody), so vanilla
+		// never has one left paused on the last frame of an intro. Multiplayer
+		// keeps its bodies, and a Team Mission is multiplayer: the operative
+		// walked the whole stage with her body still on ANIM_CUT_*_JO, which
+		// carries its own world position. Nothing read it until something ticked
+		// the body with a move in hand - Deep Sea's teleportals - and then
+		// chr0f01f378 took the animation's height over the arrival's, found no
+		// floor there and dropped her out of the level. A respawn cured it,
+		// which is what this does without the death.
+		for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+			struct player *pl = g_Vars.players[i];
+			struct chrdata *chr = (pl && pl->haschrbody && pl->prop) ? pl->prop->chr : NULL;
+
+			if (chr && chr->model && chr->model->anim
+					&& (g_Anims[chr->model->anim->animnum].flags & ANIMFLAG_ABSOLUTETRANSLATION)) {
+				chrStop(chr);
+				chr->chrflags |= CHRCFLAG_FORCETOGROUND;
+			}
+		}
+#endif
+
+#ifndef PLATFORM_N64
 		// netplay: the intro cutscene re-centred every player on its start
 		// pad, so the stage-load spawn offsets are gone by the time control
 		// returns here. Host-authoritative: drop each remote pawn a few units
