@@ -701,8 +701,13 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 	const bool host = g_NetMode == NETMODE_SERVER;
 	const struct netteamlobby *lb = &g_NetTeamLobby;
 	const s32 localid = g_NetLocalClient ? (s32)g_NetLocalClient->id : -1;
+	// what the person here may change (proto 97): everything at the host, a
+	// captain's rights on a client. The host judges every line again.
+	const u8 rights = netLobbyLocalRights();
+	const bool arena = lb->mode == NETLOBBY_ARENA;
+	const bool kicks = (rights & NETRIGHT_KICK) && !inmission;
 
-	const int cols = 5; // seat, name, role, then ready (lobby) or state (mission), ping
+	const int cols = 5 + (kicks ? 1 : 0); // seat, name, role, then ready (lobby) or state (mission), ping, kick
 	if (!ImGui::BeginTable("##seats", cols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
 		return;
 	}
@@ -711,6 +716,9 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 	ImGui::TableSetupColumn("role", ImGuiTableColumnFlags_WidthFixed, 120.0f);
 	ImGui::TableSetupColumn("ping");
 	ImGui::TableSetupColumn(inmission ? "state" : "ready");
+	if (kicks) {
+		ImGui::TableSetupColumn("##kick");
+	}
 	ImGui::TableHeadersRow();
 
 	for (s32 i = 0; i < lb->numclients; i++) {
@@ -729,13 +737,22 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 		} else {
 			ImGui::TextUnformatted(c->name);
 		}
+		if (c->captain) {
+			ImGui::SameLine();
+			ImGui::TextColored(imguiOverlayColourGood(), "captain");
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip(c->captain == NETCAPTAIN_STANDING ? "A standing captain: on this server's list." : "The chair: voted in by the crew.");
+			}
+		}
 		ImGui::TableNextColumn();
 		if (c->seat < 0) {
 			ImGui::TextDisabled("no seat");
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Every seat is taken. This player watches, or waits for one.");
 			}
-		} else if (host && !inmission) {
+		} else if (arena) {
+			ImGui::TextDisabled(c->id == 0 && g_NetHostGhost ? "server" : "player");
+		} else if ((rights & NETRIGHT_ROLES) && !inmission) {
 			// any seat can be the operative; picking it moves it (the old
 			// operative's seat turns co-op). The operative's own seat and the
 			// host's seat offer no "none": the operative is moved, not removed,
@@ -756,7 +773,24 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 						ImGui::BeginDisabled();
 					}
 					if (ImGui::Selectable(kRoleNames[options[k]], role == options[k])) {
-						netTeamSetRole(c->seat, (u8)options[k]);
+						if (host) {
+							netTeamSetRole(c->seat, (u8)options[k]);
+						} else {
+							// a captain sends the whole list, as `roles` takes it
+							u8 want[MAX_PLAYERS];
+							char line[2 * MAX_PLAYERS + 2];
+							memcpy(want, lb->roles, sizeof(want));
+							if (options[k] == PLAYERROLE_BOND) {
+								for (int m = 0; m < MAX_PLAYERS; m++) {
+									if (want[m] == PLAYERROLE_BOND) {
+										want[m] = PLAYERROLE_COOP;
+									}
+								}
+							}
+							want[c->seat] = (u8)options[k];
+							netLobbyRolesLine(want, line, sizeof(line));
+							netLobbyCmdf("roles %s", line);
+						}
 					}
 					if (fixed) {
 						ImGui::EndDisabled();
@@ -808,8 +842,131 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 				ImGui::TextDisabled("-");
 			}
 		}
+		if (kicks) {
+			ImGui::TableNextColumn();
+			// never the host's seat or yourself; the host refuses a standing
+			// captain and says so in chat
+			if (c->id != 0 && !me) {
+				ImGui::PushID(1000 + i);
+				if (ImGui::SmallButton("Kick")) {
+					netLobbyCmdf("kick %u", (unsigned)c->id);
+				}
+				ImGui::PopID();
+			}
+		}
 	}
 	ImGui::EndTable();
+}
+
+// the three pd mode knobs, for whoever may set them: a slider's line goes
+// out when it is let go, not on every step
+static void imguiNetplayDrawOptions(u8 rights)
+{
+	static const char *const names[] = { "enemyhealth", "enemydamage", "enemyaccuracy" };
+	static const char *const labels[] = { "Enemy health", "Enemy damage", "Enemy accuracy" };
+	static int edit[3] = { -1, -1, -1 };
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+
+	if (!(rights & NETRIGHT_OPTIONS)) {
+		return;
+	}
+	ImGui::SeparatorText("Options");
+	for (int i = 0; i < 3; i++) {
+		int v = edit[i] >= 0 ? edit[i] : (int)lb->options[i];
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::SliderInt(labels[i], &v, 0, 255)) {
+			edit[i] = v;
+		}
+		if (ImGui::IsItemDeactivatedAfterEdit() && edit[i] >= 0) {
+			netLobbyCmdf("options %s %d", names[i], edit[i]);
+			edit[i] = -1;
+		} else if (!ImGui::IsItemActive()) {
+			edit[i] = -1;
+		}
+	}
+	ImGui::TextDisabled("128 is the game's own.");
+}
+
+/**
+ * A Combat Simulator server's lobby (proto 97): the next match, who is here,
+ * the ready-up, and a captain's picks - the playlist row and the simulants.
+ */
+static void imguiNetplayDrawArenaLobby(void)
+{
+	static const char *const kSimDiffs[] = { "Meat", "Easy", "Normal", "Hard", "Perfect", "Dark" };
+	const bool host = g_NetMode == NETMODE_SERVER;
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const struct netlobbystate *ls = &g_NetLobbyState;
+	const u8 rights = netLobbyLocalRights();
+
+	ImGui::SeparatorText("Next match");
+	if (!lb->valid) {
+		ImGui::TextDisabled("Waiting for the server...");
+		return;
+	}
+
+	const char *nextname = (lb->next >= 0 && lb->next < lb->nummatches) ? lb->matches[lb->next] : "not picked yet";
+	if ((rights & NETRIGHT_MATCH) && lb->nummatches) {
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##match", nextname)) {
+			for (int i = 0; i < lb->nummatches; i++) {
+				ImGui::PushID(i);
+				if (ImGui::Selectable(lb->matches[i], i == lb->next)) {
+					netLobbyCmdf("match %d", i);
+				}
+				ImGui::PopID();
+			}
+			if (ImGui::Selectable("Random", false)) {
+				netLobbyCmdf("match random");
+			}
+			ImGui::EndCombo();
+		}
+	} else {
+		ImGui::TextUnformatted(nextname);
+	}
+	if (ls->valid && ls->arena_name[0]) {
+		ImGui::TextDisabled("%s - %s", ls->scenario_name[0] ? ls->scenario_name : "?", ls->arena_name);
+	}
+
+	const int diff = lb->simdiff < 6 ? lb->simdiff : 2;
+	if (rights & NETRIGHT_SIMS) {
+		int sims = lb->numsims;
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputInt("Simulants", &sims, 1, 1)) {
+			sims = sims < 0 ? 0 : sims > NET_MAX_BOTS ? NET_MAX_BOTS : sims;
+			if (sims != lb->numsims) {
+				netLobbyCmdf("sims %d", sims);
+			}
+		}
+		int d = diff;
+		ImGui::SetNextItemWidth(160.0f);
+		if (ImGui::Combo("Sim difficulty", &d, kSimDiffs, 6) && d != diff) {
+			netLobbyCmdf("sims %d %d", (int)lb->numsims, d);
+		}
+	} else if (lb->numsims) {
+		ImGui::TextDisabled("%u %s simulant%s", lb->numsims, kSimDiffs[diff], lb->numsims == 1 ? "" : "s");
+	} else {
+		ImGui::TextDisabled("No simulants");
+	}
+
+	ImGui::SeparatorText("Players");
+	imguiNetplayDrawSeatTable(false);
+
+	if (!(host && g_NetHostGhost)) {
+		const bool ready = netTeamLocalReady() != 0;
+		if (ImGui::Button(ready ? "Not ready" : "Ready", ImVec2(120.0f, 0.0f))) {
+			netTeamSetReady(!ready);
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled(ready ? "Waiting for the others." : "The match starts when everyone is ready.");
+	}
+	if (rights & NETRIGHT_START) {
+		if (ImGui::Button("Start now", ImVec2(120.0f, 0.0f))) {
+			netLobbyCmdf("start");
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("Ready or not.");
+	}
 }
 
 static void imguiNetplayDrawLobby(void)
@@ -833,36 +990,59 @@ static void imguiNetplayDrawLobby(void)
 		return;
 	}
 
+	// a Combat Simulator server's lobby is its own (proto 97)
+	if (lb->valid && lb->mode == NETLOBBY_ARENA) {
+		imguiNetplayDrawArenaLobby();
+		return;
+	}
+
+	// what a captain may change here; at the host, everything (proto 97)
+	const u8 rights = netLobbyLocalRights();
+
 	ImGui::SeparatorText("Mission");
 
-	if (host) {
-		// the host's list, gated by the host's save, like the Team Missions menu
+	if (host || ((rights & NETRIGHT_STAGE) && lb->valid)) {
+		// the host's list, gated by the host's save, like the Team Missions
+		// menu; a captain sees the same list from the lobby's unlock bits
+		const s32 cur = host ? g_NetTeamStageIndex : (s32)lb->stageindex;
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::BeginCombo("##stage", imguiNetplayStageName(g_NetTeamStageIndex, stagename, sizeof(stagename)))) {
+		if (ImGui::BeginCombo("##stage", imguiNetplayStageName(cur, stagename, sizeof(stagename)))) {
 			for (s32 i = 0; i < NUM_SOLOSTAGES; i++) {
-				const bool unlocked = netTeamStageUnlocked(i) != 0;
+				const bool unlocked = host ? netTeamStageUnlocked(i) != 0 : (i < 32 && (lb->unlocked & (1u << i)) != 0);
 				char name[96];
 				imguiNetplayStageName(i, name, sizeof(name));
 				ImGui::BeginDisabled(!unlocked);
-				if (ImGui::Selectable(name, i == g_NetTeamStageIndex)) {
-					netTeamSetStage(i);
+				if (ImGui::Selectable(name, i == cur)) {
+					if (host) {
+						netTeamSetStage(i);
+					} else {
+						netLobbyCmdf("stage %d", (int)i);
+					}
 				}
 				ImGui::EndDisabled();
 				if (!unlocked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-					ImGui::SetTooltip("Locked on this save.");
+					ImGui::SetTooltip(host ? "Locked on this save." : "Locked on the host's save.");
 				}
 			}
 			ImGui::EndCombo();
 		}
-		int diff = g_NetTeamDifficulty;
-		ImGui::SetNextItemWidth(180.0f);
-		if (ImGui::Combo("Difficulty", &diff, kDiffNames, 4)) {
-			netTeamSetDifficulty(diff);
-		}
 	} else if (lb->valid) {
 		ImGui::TextUnformatted(imguiNetplayStageName(lb->stageindex, stagename, sizeof(stagename)));
+	}
+	if (host || ((rights & NETRIGHT_DIFF) && lb->valid)) {
+		int diff = host ? g_NetTeamDifficulty : (int)(lb->difficulty & 3);
+		ImGui::SetNextItemWidth(180.0f);
+		if (ImGui::Combo("Difficulty", &diff, kDiffNames, 4)) {
+			if (host) {
+				netTeamSetDifficulty(diff);
+			} else {
+				netLobbyCmdf("diff %d", diff);
+			}
+		}
+	} else if (lb->valid) {
 		ImGui::TextDisabled("%s", kDiffNames[lb->difficulty & 3]);
-	} else {
+	}
+	if (!host && !lb->valid) {
 		ImGui::TextDisabled("Waiting for the host...");
 	}
 
@@ -896,8 +1076,19 @@ static void imguiNetplayDrawLobby(void)
 		} else {
 			ImGui::TextDisabled("%s", why);
 		}
+	} else if (rights & NETRIGHT_START) {
+		// only where the host's Captain.Allow lists start
+		if (ImGui::Button("Start now", ImVec2(120.0f, 0.0f))) {
+			netLobbyCmdf("start");
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("Ready or not: the host says why if it can't.");
 	} else {
 		ImGui::TextDisabled("Or the host starts it.");
+	}
+
+	if (lb->valid) {
+		imguiNetplayDrawOptions(rights);
 	}
 }
 

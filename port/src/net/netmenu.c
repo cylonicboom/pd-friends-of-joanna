@@ -1324,6 +1324,7 @@ static void netHostOnlineJoiningTick(void)
 #endif // NETMENU_KAI_HOSTING
 
 extern struct menudialogdef g_NetTeamLobbyDialog; // the Team Missions lobby, below
+struct menudialogdef *netMenuLobbyDialog(void);     // ...or the Combat Simulator one, whichever this server has
 
 static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
@@ -1349,8 +1350,9 @@ static s32 netJoiningDialogHandler(s32 operation, struct menudialogdef *dialogde
 		if (g_NetTeamLobby.valid && g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY) {
 			// ...and what they are in is the lobby: show it (it used to
 			// close every menu, and nothing on screen said "you are in")
+			// (a Combat Simulator server's lobby is its own dialog, proto 97)
 			menuPopDialog();
-			menuPushDialog(&g_NetTeamLobbyDialog);
+			menuPushDialog(netMenuLobbyDialog());
 			return 0;
 		}
 #if NETMENU_KAI_HOSTING
@@ -3651,8 +3653,8 @@ static const char *menutextTeamLobbySeat(struct menuitem *item)
 		char name[NET_MAX_NAME + 1];
 		netLobbyOneLine(name, sizeof(name), c->name);
 		const s32 me = g_NetLocalClient && c->id == g_NetLocalClient->id;
-		snprintf(tmp[seat], sizeof(tmp[seat]), "%d  %s%s  %s  %s\n", seat + 1, name,
-				me ? " (you)" : c->id == 0 ? " (host)" : "", rolename,
+		snprintf(tmp[seat], sizeof(tmp[seat]), "%d  %s%s%s  %s  %s\n", seat + 1, name,
+				me ? " (you)" : c->id == 0 ? " (host)" : "", c->captain ? " (captain)" : "", rolename,
 				c->id == 0 ? "" : c->ready ? "READY" : "not ready");
 		return tmp[seat];
 	}
@@ -3726,6 +3728,8 @@ static s32 netTeamLobbyDialogHandler(s32 operation, struct menudialogdef *dialog
 	return 0;
 }
 
+static MenuItemHandlerResult menuhandlerLobbyCaptain(s32 operation, struct menuitem *item, union handlerdata *data); // below
+
 #define LOBBYSEAT(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbySeat, 0, NULL }
 #define LOBBYCHAT(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyChat, 0, NULL }
 
@@ -3739,6 +3743,8 @@ static struct menuitem g_NetTeamLobbyMenuItems[] = {
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, 0, (uintptr_t)&menutextTeamLobbyReady, 0, menuhandlerTeamLobbyReady },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyStatus, 0, NULL },
+	// a captain's controls (proto 97): hidden from everyone else
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Captain...\n", 0, menuhandlerLobbyCaptain },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	LOBBYCHAT(0),
 	LOBBYCHAT(1),
@@ -3763,6 +3769,611 @@ struct menudialogdef g_NetTeamLobbyDialog = {
 	NULL,
 };
 
+/* ------------------------------------------------------------------------
+ * A captain's controls, and the Combat Simulator lobby (proto 97).
+ *
+ * SVC_TEAM_LOBBY says who is a captain and what Captain.Allow gives one on
+ * this host (NETRIGHT_*). An item here is drawn only for a bit that is set,
+ * and choosing it sends the console line a captain could have typed
+ * (netLobbyCmdf): the host judges it and answers in the chat lines. The
+ * person at a listen host holds every bit.
+ * ---------------------------------------------------------------------- */
+
+static s32 netCapHas(u8 bit)
+{
+	return (netLobbyLocalRights() & bit) != 0;
+}
+
+static s32 netCapArena(void)
+{
+	return g_NetTeamLobby.mode == NETLOBBY_ARENA;
+}
+
+// the k-th stage the host's save opens, as a g_SoloStages row; -1 past the end
+static s32 netCapStageRow(s32 k)
+{
+	for (s32 i = 0; i < NUM_SOLOSTAGES && i < 32; i++) {
+		if ((g_NetTeamLobby.unlocked & (1u << i)) && k-- == 0) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static MenuItemHandlerResult menuhandlerCapStage(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static char name[64];
+	s32 row;
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_STAGE);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = 0;
+		while (netCapStageRow(data->dropdown.value) >= 0) {
+			data->dropdown.value++;
+		}
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		row = netCapStageRow(data->dropdown.value);
+		netLobbyOneLine(name, sizeof(name), row >= 0 ? langGet(g_SoloStages[row].name3) : "");
+		return (intptr_t)name;
+	case MENUOP_SET:
+		row = netCapStageRow(data->dropdown.value);
+		if (row >= 0) {
+			netLobbyCmdf("stage %d", row);
+		}
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = 0;
+		for (s32 k = 0; (row = netCapStageRow(k)) >= 0; k++) {
+			if (row == g_NetTeamLobby.stageindex) {
+				data->dropdown.value = k;
+			}
+		}
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCapDifficulty(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "Agent", "Special Agent", "Perfect Agent", "Perfect Dark" };
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_DIFF);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value & 3];
+	case MENUOP_SET:
+		netLobbyCmdf("diff %d", (s32)data->dropdown.value);
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetTeamLobby.difficulty & 3;
+		break;
+	}
+	return 0;
+}
+
+// a seat's role (item->param3 is the seat). The whole list goes back, as
+// the `roles` verb takes it; the host keeps it to one operative.
+static MenuItemHandlerResult menuhandlerCapRole(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "operative", "co-op", "counter-op", "nobody" };
+	static const u8 roles[] = { PLAYERROLE_BOND, PLAYERROLE_COOP, PLAYERROLE_ANTI, PLAYERROLE_NONE };
+	const s32 seat = item->param3;
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_ROLES) || seat >= MAX_PLAYERS;
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value & 3];
+	case MENUOP_SET: {
+		u8 want[MAX_PLAYERS];
+		char line[2 * MAX_PLAYERS + 2];
+		memcpy(want, g_NetTeamLobby.roles, sizeof(want));
+		const u8 role = roles[data->dropdown.value & 3];
+		if (role == PLAYERROLE_BOND) {
+			// the operative moves: its old seat turns co-op
+			for (s32 i = 0; i < MAX_PLAYERS; i++) {
+				if (want[i] == PLAYERROLE_BOND) {
+					want[i] = PLAYERROLE_COOP;
+				}
+			}
+		}
+		want[seat] = role;
+		netLobbyRolesLine(want, line, sizeof(line));
+		netLobbyCmdf("roles %s", line);
+		break;
+	}
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = 3;
+		for (s32 k = 0; k < 3; k++) {
+			if (roles[k] == g_NetTeamLobby.roles[seat]) {
+				data->dropdown.value = k;
+			}
+		}
+		break;
+	}
+	return 0;
+}
+
+// the three pd mode knobs (item->param3: 0 health, 1 damage, 2 accuracy). A
+// slider says SET on every step, so the line goes out from the dialog's tick
+// once the slider has rested half a second.
+static const char *const s_capOptNames[] = { "enemyhealth", "enemydamage", "enemyaccuracy" };
+static s32 s_capOptPending[3] = { -1, -1, -1 };
+static u32 s_capOptAt[3];
+
+static MenuItemHandlerResult menuhandlerCapOption(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	const s32 which = item->param3 < 3 ? item->param3 : 0;
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_OPTIONS);
+	case MENUOP_GETSLIDER:
+		data->slider.value = s_capOptPending[which] >= 0 ? s_capOptPending[which] : g_NetTeamLobby.options[which];
+		break;
+	case MENUOP_SET:
+		s_capOptPending[which] = data->slider.value & 0xff;
+		s_capOptAt[which] = g_NetTick + 30u;
+		break;
+	case MENUOP_GETSLIDERLABEL:
+		sprintf(data->slider.label, "%d\n", (s32)data->slider.value);
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCapMatch(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static char name[NETLOBBY_MATCHNAME + 2];
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return !netCapArena() || !netCapHas(NETRIGHT_MATCH) || !g_NetTeamLobby.nummatches;
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = g_NetTeamLobby.nummatches;
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		netLobbyOneLine(name, sizeof(name), data->dropdown.value < NETLOBBY_MATCHES ? g_NetTeamLobby.matches[data->dropdown.value] : "");
+		return (intptr_t)name;
+	case MENUOP_SET:
+		netLobbyCmdf("match %d", (s32)data->dropdown.value);
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetTeamLobby.next >= 0 ? g_NetTeamLobby.next : 0;
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCapSims(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static char tmp[8];
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return !netCapArena() || !netCapHas(NETRIGHT_SIMS);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = NET_MAX_BOTS + 1;
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		snprintf(tmp, sizeof(tmp), "%d", (s32)data->dropdown.value);
+		return (intptr_t)tmp;
+	case MENUOP_SET:
+		netLobbyCmdf("sims %d", (s32)data->dropdown.value);
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetTeamLobby.numsims <= NET_MAX_BOTS ? g_NetTeamLobby.numsims : 0;
+		break;
+	}
+	return 0;
+}
+
+static const char *const s_capSimDiffs[] = { "Meat", "Easy", "Normal", "Hard", "Perfect", "Dark" };
+
+static MenuItemHandlerResult menuhandlerCapSimDiff(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return !netCapArena() || !netCapHas(NETRIGHT_SIMS);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(s_capSimDiffs);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)s_capSimDiffs[data->dropdown.value < ARRAYCOUNT(s_capSimDiffs) ? data->dropdown.value : 0];
+	case MENUOP_SET:
+		netLobbyCmdf("sims %d %d", (s32)g_NetTeamLobby.numsims, (s32)data->dropdown.value);
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetTeamLobby.simdiff < ARRAYCOUNT(s_capSimDiffs) ? g_NetTeamLobby.simdiff : BOTDIFF_NORMAL;
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCapStart(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !netCapHas(NETRIGHT_START);
+	}
+	if (operation == MENUOP_SET) {
+		netLobbyCmdf("start");
+	}
+	return 0;
+}
+
+// who a captain could kick, row by row: everyone but the host's seat and
+// this machine's own player. The host still refuses a standing captain.
+static const struct netteamlobbyclient *netCapKickRow(s32 k)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+
+	for (s32 i = 0; i < lb->numclients; i++) {
+		const struct netteamlobbyclient *c = &lb->clients[i];
+		if (c->id == 0 || (g_NetLocalClient && c->id == g_NetLocalClient->id)) {
+			continue;
+		}
+		if (k-- == 0) {
+			return c;
+		}
+	}
+	return NULL;
+}
+
+static const char *menutextCapKickRow(struct menuitem *item)
+{
+	static char tmp[NET_MAX_CLIENTS][NET_MAX_NAME + 24];
+	const struct netteamlobbyclient *c = netCapKickRow(item->param);
+	char name[NET_MAX_NAME + 1];
+
+	if (!c || item->param >= NET_MAX_CLIENTS) {
+		return "";
+	}
+	netLobbyOneLine(name, sizeof(name), c->name);
+	snprintf(tmp[item->param], sizeof(tmp[0]), "Kick %s%s\n", name, c->captain == NETCAPTAIN_STANDING ? " (captain)" : "");
+	return tmp[item->param];
+}
+
+static MenuItemHandlerResult menuhandlerCapKickRow(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	const struct netteamlobbyclient *c = netCapKickRow(item->param);
+
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return c == NULL;
+	}
+	if (operation == MENUOP_SET && c) {
+		netLobbyCmdf("kick %u", (u32)c->id);
+		menuPopDialog();
+	}
+	return 0;
+}
+
+static const char *menutextCapKickNobody(struct menuitem *item)
+{
+	return netCapKickRow(0) ? "" : "Nobody else is here.\n";
+}
+
+#define KICKROW(n) { MENUITEMTYPE_SELECTABLE, (n), 0, (uintptr_t)&menutextCapKickRow, 0, menuhandlerCapKickRow }
+
+static struct menuitem g_NetCaptainKickMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextCapKickNobody, 0, NULL },
+	KICKROW(0),
+	KICKROW(1),
+	KICKROW(2),
+	KICKROW(3),
+	KICKROW(4),
+	KICKROW(5),
+	KICKROW(6),
+	KICKROW(7),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+#undef KICKROW
+
+static struct menudialogdef g_NetCaptainKickDialog = {
+	MENUDIALOGTYPE_DANGER,
+	(uintptr_t)"Kick a player",
+	g_NetCaptainKickMenuItems,
+	NULL,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+static MenuItemHandlerResult menuhandlerCapKick(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !netCapHas(NETRIGHT_KICK);
+	}
+	if (operation == MENUOP_SET) {
+		menuPushDialog(&g_NetCaptainKickDialog);
+	}
+	return 0;
+}
+
+static const char *menutextCapWho(struct menuitem *item)
+{
+	if (g_NetMode == NETMODE_SERVER) {
+		return "You are the host.\n";
+	}
+	switch (netLobbyLocalCaptain()) {
+	case NETCAPTAIN_STANDING: return "You are a standing captain here.\n";
+	case NETCAPTAIN_ELECTED: return "The crew made you captain.\n";
+	}
+	return "You are not a captain here.\n";
+}
+
+// the session can end under it, and a captain can stop being one (displaced,
+// vetoed): then there is nothing here to show. Also where a rested slider's
+// line goes out.
+static s32 netCaptainDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation != MENUOP_TICK) {
+		return 0;
+	}
+	for (s32 i = 0; i < 3; i++) {
+		if (s_capOptPending[i] >= 0 && (s32)(g_NetTick - s_capOptAt[i]) >= 0) {
+			if (s_capOptPending[i] != g_NetTeamLobby.options[i]) {
+				netLobbyCmdf("options %s %d", s_capOptNames[i], s_capOptPending[i]);
+			}
+			s_capOptPending[i] = -1;
+		}
+	}
+	if ((g_NetMode == NETMODE_NONE || !netLobbyLocalRights()) && menuIsDialogOpen(dialogdef)) {
+		menuPopDialog();
+	}
+	return 0;
+}
+
+#define CAPROLE(n) { MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Seat " #n, (n) - 1, menuhandlerCapRole }
+
+static struct menuitem g_NetCaptainMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextCapWho, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	// a Team Missions lobby's
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mission", 0, menuhandlerCapStage },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Difficulty", 0, menuhandlerCapDifficulty },
+	CAPROLE(1),
+	CAPROLE(2),
+	CAPROLE(3),
+	CAPROLE(4),
+	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Health", 255, menuhandlerCapOption },
+	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Damage", 255, menuhandlerCapOption },
+	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Accuracy", 255, menuhandlerCapOption },
+	// a Combat Simulator lobby's
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Next Match", 0, menuhandlerCapMatch },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Simulants", 0, menuhandlerCapSims },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sim Difficulty", 0, menuhandlerCapSimDiff },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Kick a player...\n", 0, menuhandlerCapKick },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Start now\n", 0, menuhandlerCapStart },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+#undef CAPROLE
+
+static struct menudialogdef g_NetCaptainDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Captain",
+	g_NetCaptainMenuItems,
+	netCaptainDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+// the lobby dialogs' way in, drawn only for someone who may change something
+static MenuItemHandlerResult menuhandlerLobbyCaptain(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !netLobbyLocalRights();
+	}
+	if (operation == MENUOP_SET) {
+		menuPushDialog(&g_NetCaptainDialog);
+	}
+	return 0;
+}
+
+/* the Combat Simulator lobby: the next match, who is here, the ready-up */
+
+static const char *menutextArenaMatch(struct menuitem *item)
+{
+	static char tmp[160];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	char name[NETLOBBY_MATCHNAME + 1];
+
+	if (!lb->valid) {
+		return "Waiting for the server...\n";
+	}
+	if (lb->next < 0 || lb->next >= lb->nummatches) {
+		// a row past what the lobby carries by name, or none yet: kai's
+		// lobby state still says what is loaded
+		if (g_NetLobbyState.valid && g_NetLobbyState.arena_name[0]) {
+			return "Next match\n";
+		}
+		return "No match picked yet\n";
+	}
+	netLobbyOneLine(name, sizeof(name), lb->matches[lb->next]);
+	snprintf(tmp, sizeof(tmp), "Next: %s\n", name);
+	return tmp;
+}
+
+// scenario and arena (kai's SVC_LOBBY_STATE, which mirrors the applied
+// setup), and the simulants
+static const char *menutextArenaDetail(struct menuitem *item)
+{
+	static char tmp[160];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const struct netlobbystate *ls = &g_NetLobbyState;
+	char sims[48];
+
+	if (!lb->valid) {
+		return "";
+	}
+	if (lb->numsims) {
+		snprintf(sims, sizeof(sims), "%u %s sim%s", lb->numsims,
+				s_capSimDiffs[lb->simdiff < ARRAYCOUNT(s_capSimDiffs) ? lb->simdiff : BOTDIFF_NORMAL], lb->numsims == 1 ? "" : "s");
+	} else {
+		snprintf(sims, sizeof(sims), "no sims");
+	}
+	if (ls->valid && ls->arena_name[0]) {
+		snprintf(tmp, sizeof(tmp), "%s - %s, %s\n", ls->scenario_name[0] ? ls->scenario_name : "?", ls->arena_name, sims);
+	} else {
+		snprintf(tmp, sizeof(tmp), "%s\n", sims);
+	}
+	return tmp;
+}
+
+// player n of the lobby's list (the server's own seat is not a player)
+static const char *menutextArenaPlayer(struct menuitem *item)
+{
+	static char tmp[NET_MAX_CLIENTS][96];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	s32 k = item->param;
+
+	if (!lb->valid || item->param >= NET_MAX_CLIENTS) {
+		return "";
+	}
+	for (s32 i = 0; i < lb->numclients; i++) {
+		const struct netteamlobbyclient *c = &lb->clients[i];
+		if (c->id == 0 && g_NetHostGhost) {
+			continue;
+		}
+		if (k-- != 0) {
+			continue;
+		}
+		char name[NET_MAX_NAME + 1];
+		netLobbyOneLine(name, sizeof(name), c->name);
+		const s32 me = g_NetLocalClient && c->id == g_NetLocalClient->id;
+		snprintf(tmp[item->param], sizeof(tmp[0]), "%s%s%s  %s\n", name, me ? " (you)" : "",
+				c->captain ? " (captain)" : "", c->ready ? "READY" : "not ready");
+		return tmp[item->param];
+	}
+	return "";
+}
+
+static const char *menutextArenaStatus(struct menuitem *item)
+{
+	if (!g_NetTeamLobby.valid) {
+		return "";
+	}
+	return netTeamLocalReady() ? "Waiting for the others.\n" : "The match starts when everyone is ready.\n";
+}
+
+static s32 netArenaLobbyDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation == MENUOP_TICK && g_NetMode == NETMODE_NONE && menuIsDialogOpen(dialogdef)) {
+		menuPopDialog();
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerArenaLobbyLeave(s32 operation, struct menuitem *item, union handlerdata *data);
+
+#define ARENAPLAYER(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextArenaPlayer, 0, NULL }
+#define LOBBYCHAT(n) { MENUITEMTYPE_LABEL, (n), MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyChat, 0, NULL }
+
+static struct menuitem g_NetArenaLobbyMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, 0, (uintptr_t)&menutextArenaMatch, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextArenaDetail, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	ARENAPLAYER(0),
+	ARENAPLAYER(1),
+	ARENAPLAYER(2),
+	ARENAPLAYER(3),
+	ARENAPLAYER(4),
+	ARENAPLAYER(5),
+	ARENAPLAYER(6),
+	ARENAPLAYER(7),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, 0, (uintptr_t)&menutextTeamLobbyReady, 0, menuhandlerTeamLobbyReady },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextArenaStatus, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Captain...\n", 0, menuhandlerLobbyCaptain },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	LOBBYCHAT(0),
+	LOBBYCHAT(1),
+	LOBBYCHAT(2),
+	LOBBYCHAT(3),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Leave the server\n", 0, menuhandlerArenaLobbyLeave },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG | MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Close this, stay in the lobby\n", 0, NULL },
+	{ MENUITEMTYPE_END },
+};
+
+#undef ARENAPLAYER
+#undef LOBBYCHAT
+
+struct menudialogdef g_NetArenaLobbyDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Combat Simulator Lobby",
+	g_NetArenaLobbyMenuItems,
+	netArenaLobbyDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+static MenuItemHandlerResult menuhandlerArenaLobbyLeave(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET && menuIsDialogOpen(&g_NetArenaLobbyDialog)) {
+		netDisconnect();
+		menuPopDialog();
+	}
+	return 0;
+}
+
+// the lobby this session is in, as a dialog: which one depends on the server
+struct menudialogdef *netMenuLobbyDialog(void)
+{
+	return g_NetTeamLobby.mode == NETLOBBY_ARENA ? &g_NetArenaLobbyDialog : &g_NetTeamLobbyDialog;
+}
+
+/**
+ * A client, every frame (netEndFrame): arriving in a server's hub with no
+ * menu up - back from a mission or a match, or a join from outside the game
+ * (--connect) - puts the lobby on screen, once per arrival. A join through
+ * the menus is handed over by the Joining dialog instead.
+ */
+void netMenuLobbyTick(void)
+{
+	static u32 s_since = 0;
+	static u8 s_shown = 0;
+	const s32 inlobby = g_NetMode == NETMODE_CLIENT && !g_NetDedicatedMode && g_NetLocalClient
+		&& g_NetLocalClient->state == CLSTATE_LOBBY && g_NetTeamLobby.valid
+		&& g_Vars.stagenum == STAGE_CITRAINING && g_StageNum == STAGE_CITRAINING;
+
+	if (!inlobby) {
+		s_since = 0;
+		s_shown = 0;
+		return;
+	}
+	if (s_shown) {
+		return;
+	}
+	if (s_since == 0) {
+		s_since = g_NetTick ? g_NetTick : 1;
+		return;
+	}
+	// a second and a half for the hub to finish coming up
+	if (g_NetTick - s_since < 90u) {
+		return;
+	}
+	s_shown = 1;
+	if (g_Menus[g_MpPlayerNum].curdialog) {
+		return;
+	}
+	menuPushRootDialog(netMenuLobbyDialog(), MENUROOT_MAINMENU);
+}
+
 // the Online menu's way back to it, shown only while in a team server's lobby
 static MenuItemHandlerResult menuhandlerOnlineLobby(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -3770,7 +4381,7 @@ static MenuItemHandlerResult menuhandlerOnlineLobby(s32 operation, struct menuit
 		return !(g_NetMode == NETMODE_CLIENT && g_NetTeamLobby.valid);
 	}
 	if (operation == MENUOP_SET) {
-		menuPushDialog(&g_NetTeamLobbyDialog);
+		menuPushDialog(netMenuLobbyDialog());
 	}
 	return 0;
 }

@@ -125,6 +125,143 @@ def check(results, name, ok, detail, skip=False):
     results.append({"check": name, "verdict": "SKIP" if skip else ("PASS" if ok else "FAIL"), "detail": detail})
 
 
+def arena_checks(results, meta, procs, host, clients):
+    """The Combat Simulator lobby loop (ARENA_PLAYLIST scenarios): a dedicated
+    playlist server waits in the hub for a ready-up, plays, votes, and comes
+    back to the hub; a captain's picks reach the host."""
+    hub = "0x26"
+
+    def stages(p):
+        seq = []
+        for _, _, f in p.diag.get("team", []):
+            st = f.get("stage")
+            if st and (not seq or seq[-1] != st):
+                seq.append(st)
+        return seq
+
+    def lobbies(p):
+        return [f for _, _, f in p.diag.get("lobby", [])]
+
+    hostlog = host.log if host else ""
+
+    # the server did not start by itself: the first match began only after a ready-up
+    first_ready = hostlog.find("is ready")
+    first_start = hostlog.find("ARENA: starting")
+    check(results, "host: waited for the ready-up", first_start >= 0 and 0 <= first_ready < first_start,
+          "no match started" if first_start < 0 else ("a ready came first" if 0 <= first_ready < first_start else "a match started before anyone readied"))
+
+    for p in procs.values():
+        seq = stages(p)
+        # hub -> a match -> hub -> a match
+        shape = [st != hub for st in seq]
+        ok = False
+        try:
+            i = shape.index(True)
+            j = shape.index(False, i)
+            shape.index(True, j)
+            ok = True
+        except ValueError:
+            pass
+        check(results, f"{p.name}: lobby, match, lobby, match", ok, f"stages {' -> '.join(seq)}")
+
+    for c in clients:
+        lb = lobbies(c)
+        arena = [f for f in lb if f.get("mode") == "1"]
+        check(results, f"{c.name}: saw an arena lobby", bool(arena), f"{len(arena)} of {len(lb)} lobby line(s) say mode=1")
+        named = [f for f in arena if f.get("matches") not in (None, "0")]
+        check(results, f"{c.name}: lobby names the playlist", bool(named),
+              f"matches={named[-1].get('matches')} next={named[-1].get('next')}" if named else "no playlist rows arrived")
+
+    # the captain (cl1, appointed from the host's console) holds rights and
+    # sees them; nobody else does
+    if clients and meta.get("expect_captain"):
+        cap = clients[0]
+        held = [f for f in lobbies(cap) if f.get("captain") not in (None, "0")]
+        check(results, f"{cap.name}: lobby says it is captain", bool(held),
+              f"captain={held[-1].get('captain')} rights={held[-1].get('rights')}" if held else "never marked captain")
+        want = 0x10 | 0x40 | 0x80   # kick, match, sims: the default Captain.Allow's arena half
+        got = int(held[-1].get("rights", "0"), 0) if held else 0
+        check(results, f"{cap.name}: rights carry kick, match and sims", (got & want) == want, f"rights=0x{got:02x}")
+        check(results, f"{cap.name}: start is not a captain's by default", bool(held) and not (got & 0x20), f"rights=0x{got:02x}")
+        for other in clients[1:]:
+            oh = [f for f in lobbies(other) if f.get("captain") not in (None, "0")]
+            check(results, f"{other.name}: not marked captain", not oh, f"{len(oh)} line(s) marked it")
+        # the picks: the driver asks for row 1 and four hard sims, by the
+        # same lines the windows send
+        check(results, "host: the captain's match pick landed", "CAPTAIN match" in hostlog,
+              "diary line present" if "CAPTAIN match" in hostlog else "no CAPTAIN match line in the host log")
+        check(results, "host: the captain's sims pick landed", "CAPTAIN sims" in hostlog,
+              "diary line present" if "CAPTAIN sims" in hostlog else "no CAPTAIN sims line in the host log")
+        picked = [f for f in lobbies(cap) if f.get("next") == "1" and f.get("sims") == "4" and f.get("simdiff") == "3"]
+        check(results, f"{cap.name}: lobby shows the picks", bool(picked),
+              f"{len(picked)} lobby line(s) with next=1 sims=4 simdiff=3")
+        # a crew member's pick is refused
+        if len(clients) > 1:
+            refused = "not yours to pick" in clients[1].log
+            check(results, f"{clients[1].name}: a crew pick is refused", refused,
+                  "told it is the host's or a captain's" if refused else "no refusal reached the player")
+
+    back = hostlog.count("ARENA: match over, back to the lobby")
+    check(results, "host: came back to the lobby after the match", back >= 1, f"{back} return(s)")
+    starts = hostlog.count("ARENA: starting")
+    check(results, "host: a second ready-up started a second match", starts >= 2, f"{starts} start(s)")
+
+
+def finish(rundir, meta, procs, results):
+    # 8. stability: crashes, stalls, guards, net warnings
+    for p in procs.values():
+        bad = [l for l in p.log.splitlines() if re.search(r"FATAL|watchdog: main loop stalled|anim walk of|proptick_guard|propssort_guard|gfx_run_dl: >", l)]
+        check(results, f"{p.name}: no crash or stall", not bad, bad[0][:140] if bad else "clean")
+        warns = {}
+        for l in p.log.splitlines():
+            m = re.search(r"WARNING: NET: (.*)", l)
+            if m and not any(a in m.group(1) for a in WARN_ALLOW):
+                k = re.sub(r"\d+", "N", m.group(1))[:90]
+                warns[k] = warns.get(k, 0) + 1
+        check(results, f"{p.name}: no net warnings", not warns,
+              "; ".join(f"{v}x {k}" for k, v in sorted(warns.items(), key=lambda kv: -kv[1])[:4]) or "clean")
+
+    # 9. the prop-sync auditor
+    for p in procs.values():
+        audits = p.diag.get("audit", [])
+        fails = [f for _, _, f in audits if f.get("result") not in (None, "PASS")]
+        check(results, f"{p.name}: prop audit", not fails, f"{len(audits)} cycle(s), {len(fails)} not PASS", skip=not audits)
+
+    # 10. tick clock drift
+    for p in procs.values():
+        drifts = [abs(int(fnum(f.get("drift"), 0))) for _, _, f in p.diag.get("tickdrift", [])]
+        check(results, f"{p.name}: tick drift bounded", max(drifts, default=0) <= DRIFT_MAX,
+              f"worst {max(drifts, default=0)} ticks over {len(drifts)} report(s)")
+
+    verdict = "FAIL" if any(r["verdict"] == "FAIL" for r in results) else "PASS"
+    out = {
+        "verdict": verdict,
+        "scenario": meta.get("scenario"),
+        "started": meta.get("started"),
+        "finished": meta.get("finished", int(time.time())),
+        "secs": meta.get("secs"),
+        "sha": meta.get("sha"),
+        "procs": list(procs.keys()),
+        "checks": results,
+        "pass": sum(r["verdict"] == "PASS" for r in results),
+        "fail": sum(r["verdict"] == "FAIL" for r in results),
+        "skip": sum(r["verdict"] == "SKIP" for r in results),
+    }
+    json.dump(out, open(os.path.join(rundir, "verdict.json"), "w"), indent=1)
+    for v in ("PASS", "FAIL"):
+        try:
+            os.remove(os.path.join(rundir, v))
+        except OSError:
+            pass
+    open(os.path.join(rundir, verdict), "w").close()
+    width = max(len(r["check"]) for r in results)
+    for r in results:
+        print(f"{r['verdict']:4} {r['check']:<{width}}  {r['detail']}")
+    print(verdict)
+    return 0 if verdict == "PASS" else 1
+
+
+
 def run(rundir):
     meta = {}
     try:
@@ -157,6 +294,10 @@ def run(rundir):
               f"{len(ids)} remote client(s) reached CLSTATE_GAME, {len(clients)} expected")
     else:
         check(results, "host: clients in game", False, "no host folder")
+
+    if meta.get("arena"):
+        arena_checks(results, meta, procs, host, clients)
+        return finish(rundir, meta, procs, results)
 
     # 3. stage + team flag
     for p in procs.values():
@@ -601,57 +742,7 @@ def run(rundir):
                   f"{samples} judged frames, {snaps} drift re-seeds, {restarts} host restarts followed, mean error {meanerr:.2f} frames" if not sk
                   else ("correction off" if fx and not on else "no canimfix samples"), skip=sk)
 
-    # 8. stability: crashes, stalls, guards, net warnings
-    for p in procs.values():
-        bad = [l for l in p.log.splitlines() if re.search(r"FATAL|watchdog: main loop stalled|anim walk of|proptick_guard|propssort_guard|gfx_run_dl: >", l)]
-        check(results, f"{p.name}: no crash or stall", not bad, bad[0][:140] if bad else "clean")
-        warns = {}
-        for l in p.log.splitlines():
-            m = re.search(r"WARNING: NET: (.*)", l)
-            if m and not any(a in m.group(1) for a in WARN_ALLOW):
-                k = re.sub(r"\d+", "N", m.group(1))[:90]
-                warns[k] = warns.get(k, 0) + 1
-        check(results, f"{p.name}: no net warnings", not warns,
-              "; ".join(f"{v}x {k}" for k, v in sorted(warns.items(), key=lambda kv: -kv[1])[:4]) or "clean")
-
-    # 9. the prop-sync auditor
-    for p in procs.values():
-        audits = p.diag.get("audit", [])
-        fails = [f for _, _, f in audits if f.get("result") not in (None, "PASS")]
-        check(results, f"{p.name}: prop audit", not fails, f"{len(audits)} cycle(s), {len(fails)} not PASS", skip=not audits)
-
-    # 10. tick clock drift
-    for p in procs.values():
-        drifts = [abs(int(fnum(f.get("drift"), 0))) for _, _, f in p.diag.get("tickdrift", [])]
-        check(results, f"{p.name}: tick drift bounded", max(drifts, default=0) <= DRIFT_MAX,
-              f"worst {max(drifts, default=0)} ticks over {len(drifts)} report(s)")
-
-    verdict = "FAIL" if any(r["verdict"] == "FAIL" for r in results) else "PASS"
-    out = {
-        "verdict": verdict,
-        "scenario": meta.get("scenario"),
-        "started": meta.get("started"),
-        "finished": meta.get("finished", int(time.time())),
-        "secs": meta.get("secs"),
-        "sha": meta.get("sha"),
-        "procs": list(procs.keys()),
-        "checks": results,
-        "pass": sum(r["verdict"] == "PASS" for r in results),
-        "fail": sum(r["verdict"] == "FAIL" for r in results),
-        "skip": sum(r["verdict"] == "SKIP" for r in results),
-    }
-    json.dump(out, open(os.path.join(rundir, "verdict.json"), "w"), indent=1)
-    for v in ("PASS", "FAIL"):
-        try:
-            os.remove(os.path.join(rundir, v))
-        except OSError:
-            pass
-    open(os.path.join(rundir, verdict), "w").close()
-    width = max(len(r["check"]) for r in results)
-    for r in results:
-        print(f"{r['verdict']:4} {r['check']:<{width}}  {r['detail']}")
-    print(verdict)
-    return 0 if verdict == "PASS" else 1
+    return finish(rundir, meta, procs, results)
 
 
 if __name__ == "__main__":

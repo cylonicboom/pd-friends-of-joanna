@@ -46,6 +46,7 @@
 #include "system.h"
 #include "config.h"
 #include "net/net.h"
+#include "net/playlist.h"
 #include "net/netbrowse.h"
 #include "net/netsignin.h"
 #include "prof.h"
@@ -76,11 +77,12 @@ char g_NetConClientAllow[128] = "order";
 // Captain.Allow: the verbs a captain's line may run on the host on top of a
 // player's (c-net-captain #526, her 2026-10-27 ruling: a captain holds lobby
 // rights - stage, difficulty, roles, options, kick). `options` here opens
-// the setting form of that verb; reading it is anyone's. start is not in
+// the setting form of that verb; reading it is anyone's. match and sims are
+// the Combat Simulator lobby's two (proto 97), set forms likewise. start is not in
 // it: the ready-up starts a mission, and skipping it is a host's call.
 // Whatever is written here, a CONV_FLOOR or CONV_NOCAPTAIN verb stays shut,
 // and a captain's kick keeps its own floor (netConCaptainKickRefusal).
-char g_NetConCaptainAllow[128] = "stage,diff,roles,options,kick";
+char g_NetConCaptainAllow[128] = "stage,diff,roles,options,kick,match,sims";
 
 // the verb table: name, who may run it, help text. CONV_PLAYER verbs are any
 // origin's; CONV_FLOOR verbs are root's whatever an allow-list says; the
@@ -116,6 +118,8 @@ static const struct netconverb s_conVerbs[] = {
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
 	{ "options",    CONV_PLAYER | CONV_FORWARD }, // the mission's knobs: anyone reads them on the host; setting re-checks the rights (netConMaySet)
+	{ "match",      CONV_PLAYER | CONV_FORWARD }, // a Combat Simulator lobby's next match: anyone reads it on the host; picking re-checks the rights (netConMaySet)
+	{ "sims",       CONV_PLAYER | CONV_FORWARD }, // ...and its simulants, the same way
 	{ "captain",    CONV_PLAYER }, // bare: who holds rights; `key [new]` is the player's own; `standing ...` re-checks as `standing`; the rest is root's
 	{ "nominate",   CONV_PLAYER | CONV_FORWARD }, // the crew's: open a vote on a captain (netcaptainvote.c)
 	{ "vote",       CONV_PLAYER | CONV_FORWARD }, // the crew's: yes | no on the open nomination
@@ -428,6 +432,7 @@ static void netConHelp(void)
 	netConPrintf("status | players | kick <id|name> | say <text> | servers [refresh] | signin [status|browser|cancel]");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
+	netConPrintf("match [list|random|n|name] | sims [0-8 [meat|easy|normal|hard|perfect|dark]]   (a Combat Simulator lobby's)");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
 	netConPrintf("captain key [new] | standing [list|reload|add <id|name|principal>|rm <principal>]");
@@ -893,11 +898,196 @@ static void netConOptions(const char *arg)
 	netConPrintf("options %s %u", name, *netConOptionPtr(which));
 }
 
+static const char *const s_conSimDiffs[] = { "meat", "easy", "normal", "hard", "perfect", "dark" };
+
+// `match` | `match list` | `match random` | `match <n|name>`: a Combat
+// Simulator lobby's next match, a row of the server's playlist. Read by
+// anyone, picked by root or whoever netConMaySet says. A pick made while a
+// match runs is kept for the lobby after it.
+static void netConMatch(const char *arg)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	char why[96];
+
+	if (!netConIsHost()) {
+		return;
+	}
+	if (!netArenaIsServer()) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("match: this is not a Combat Simulator server");
+		return;
+	}
+	netTeamLobbyBuild();
+
+	if (!*arg) {
+		if (lb->next >= 0) {
+			netConPrintf("match %d %s, %u sims", (s32)lb->next, g_NetPlaylist.entries[lb->next].name, lb->numsims);
+		} else {
+			netConPrintf("match: none picked yet");
+		}
+		return;
+	}
+	if (strcasecmp(arg, "list") == 0) {
+		for (s32 i = 0; i < g_NetPlaylist.count; i++) {
+			netConPrintf("%d %s%s", i, g_NetPlaylist.entries[i].name, i == lb->next ? "  (next)" : "");
+		}
+		return;
+	}
+
+	s32 idx = -2;
+	if (strcasecmp(arg, "random") == 0) {
+		idx = -1;
+	} else if (isdigit((unsigned char)arg[0])) {
+		char *end;
+		const long v = strtol(arg, &end, 10);
+		if (*end == '\0' && v >= 0 && v < g_NetPlaylist.count) {
+			idx = (s32)v;
+		}
+	} else {
+		// any part of a row's name, case-insensitive; the first row that has it
+		for (s32 i = 0; i < g_NetPlaylist.count && idx < 0; i++) {
+			const char *name = g_NetPlaylist.entries[i].name;
+			const size_t n = strlen(arg);
+			for (const char *p = name; *p; p++) {
+				if (strncasecmp(p, arg, n) == 0) {
+					idx = i;
+					break;
+				}
+			}
+		}
+	}
+	if (idx == -2) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("match: no row called '%s' (match list)", arg);
+		return;
+	}
+	if (!netConMaySet("match")) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("match: not yours to pick - that is the host's, or a captain's");
+		return;
+	}
+
+	const s32 r = netArenaSetMatch(idx, why, sizeof(why));
+	if (!r) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("match: %s", why);
+		return;
+	}
+	if (r == 2) {
+		netConCaptainDiary("match", "%d later", idx);
+		if (idx < 0) {
+			netConPrintf("match random - after this match");
+		} else {
+			netConPrintf("match %d %s - after this match", idx, g_NetPlaylist.entries[idx].name);
+		}
+		return;
+	}
+	netTeamLobbyBuild();
+	netConCaptainDiary("match", "%d %s", (s32)lb->next, lb->next >= 0 ? g_NetPlaylist.entries[lb->next].name : "?");
+	netConPrintf("match %d %s, %u sims", (s32)lb->next, lb->next >= 0 ? g_NetPlaylist.entries[lb->next].name : "?", lb->numsims);
+}
+
+// `sims` | `sims <0-8>` | `sims <0-8> <difficulty>`: how many simulants the
+// next match has and how hard they are. Same rights as `match`.
+static void netConSims(const char *arg)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	char cnt[8], dif[16], why[96];
+	s32 n = 0;
+
+	if (!netConIsHost()) {
+		return;
+	}
+	if (!netArenaIsServer()) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("sims: this is not a Combat Simulator server");
+		return;
+	}
+	netTeamLobbyBuild();
+
+	while (*arg && *arg != ' ' && n < (s32)sizeof(cnt) - 1) {
+		cnt[n++] = *arg++;
+	}
+	cnt[n] = '\0';
+	while (*arg == ' ') {
+		arg++;
+	}
+	snprintf(dif, sizeof(dif), "%s", arg);
+
+	if (!*cnt) {
+		netConPrintf("sims %u %s", lb->numsims, s_conSimDiffs[lb->simdiff <= BOTDIFF_DARK ? lb->simdiff : BOTDIFF_NORMAL]);
+		return;
+	}
+
+	char *end;
+	const long count = strtol(cnt, &end, 10);
+	s32 diff = -1;
+	if (*dif) {
+		for (s32 i = 0; i < (s32)ARRAYCOUNT(s_conSimDiffs); i++) {
+			if (strcasecmp(dif, s_conSimDiffs[i]) == 0) {
+				diff = i;
+			}
+		}
+		if (diff < 0 && isdigit((unsigned char)dif[0]) && dif[1] == '\0' && dif[0] - '0' <= BOTDIFF_DARK) {
+			diff = dif[0] - '0';
+		}
+	}
+	if (!isdigit((unsigned char)cnt[0]) || *end != '\0' || count < 0 || count > NET_MAX_BOTS || (*dif && diff < 0)) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("sims: 0 to %d, then meat, easy, normal, hard, perfect or dark (or 0 to 5)", NET_MAX_BOTS);
+		return;
+	}
+	if (!netConMaySet("sims")) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("sims: not yours to set - that is the host's, or a captain's");
+		return;
+	}
+
+	const s32 r = netArenaSetSims((s32)count, diff, why, sizeof(why));
+	if (!r) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("sims: %s", why);
+		return;
+	}
+	netConCaptainDiary("sims", "%ld %s%s", count, diff >= 0 ? s_conSimDiffs[diff] : "-", r == 2 ? " later" : "");
+	if (r == 2) {
+		netConPrintf("sims %ld%s%s - after this match", count, diff >= 0 ? " " : "", diff >= 0 ? s_conSimDiffs[diff] : "");
+		return;
+	}
+	netTeamLobbyBuild();
+	netConPrintf("sims %u %s", lb->numsims, s_conSimDiffs[lb->simdiff <= BOTDIFF_DARK ? lb->simdiff : BOTDIFF_NORMAL]);
+}
+
 static void netConStart(void)
 {
 	char why[96];
 
 	if (!netConIsHost()) {
+		return;
+	}
+	// a Combat Simulator lobby starts its match, ready or not
+	if (netArenaIsServer()) {
+		if (!netArenaStart(why, sizeof(why))) {
+			netConPrintf("can't start: %s", why);
+		} else {
+			netConPrintf("starting");
+		}
 		return;
 	}
 	if (!netTeamCanStart(why, sizeof(why))) {
@@ -1028,7 +1218,7 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		&& ((fwd->flags & CONV_FORWARD) || ((fwd->flags & CONV_FORWARDSET) && *arg)
 			|| (strcmp(cmd, "captain") == 0 && strncasecmp(arg, "key", 3) != 0));
 	if (fromchat && g_NetMode == NETMODE_CLIENT && !playercmd && !localread && !forward) {
-		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /man, /options, /captain, /nominate, /vote and /servers are yours; /stage, /roles, /diff and /kick are a captain's");
+		netChatLogPush("commands are host only - /ready, /unready, /order, /teleport, /man, /options, /match, /sims, /captain, /nominate, /vote and /servers are yours; /stage, /roles, /diff and /kick are a captain's");
 		return 1;
 	}
 
@@ -1143,6 +1333,10 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConSignin(arg);
 	} else if (strcmp(cmd, "options") == 0) {
 		netConOptions(arg);
+	} else if (strcmp(cmd, "match") == 0) {
+		netConMatch(arg);
+	} else if (strcmp(cmd, "sims") == 0) {
+		netConSims(arg);
 	} else if (strcmp(cmd, "captain") == 0) {
 		netConCaptain(arg);
 	} else if (strcmp(cmd, "nominate") == 0) {

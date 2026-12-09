@@ -64,6 +64,9 @@ EXPECT_LOOP=0           # 1: every machine must go mission -> hub -> mission (ba
 CLIENT1_SECS=""         # cl1's lifetime, if shorter than the run (it leaves mid-mission)
 LATE_CLIENT_AT=""       # seconds after the host launch to start one more client, "late"
 EXPECT_REJOIN=0         # 1: the late client must get in after cl1 left (host-left-alone)
+ARENA_PLAYLIST=""       # scenarios/<file>: the host is a Combat Simulator server on this playlist (--playlist) instead of a --team one
+HOST_CAPTAINS=0         # 1: Captain.Enable=1 in the host's pd.ini
+EXPECT_CAPTAIN=0        # 1 (arena): cl1 is made captain from the host's console; its picks must land and cl2's be refused
 PORT=27150
 WATCHDOG=25
 . "$SCEN"
@@ -129,7 +132,7 @@ PY
 cat > "$RUN/run.json" <<JSON
 {"scenario":"$SCENARIO","started":$(date +%s),"secs":$RUN_SECS,"sha":"$SHA","clients":$CLIENTS,
  "stageindex":$TEAM_STAGE,"stagenum":"$STAGENUM","roles":$ROLES_JSON,"difficulty":$TEAM_DIFF,
- "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"expect_complete":$EXPECT_COMPLETE,"expect_rejoin":$EXPECT_REJOIN}
+ "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"expect_complete":$EXPECT_COMPLETE,"expect_rejoin":$EXPECT_REJOIN,"arena":$([ -n "$ARENA_PLAYLIST" ] && echo 1 || echo 0),"expect_captain":$EXPECT_CAPTAIN}
 JSON
 
 launch() { # name display secs driver args...
@@ -167,6 +170,18 @@ launch() { # name display secs driver args...
     if [ ! -f "$d/save/pd.ini" ]; then
       timeout 60 ./pd --basedir "$BASEDIR" --savedir "$d/save" --add-player "$name" --add-reality "$name" > "$d/saveadd.txt" 2>&1
       [ -f "$d/save/pd.ini" ] && sed -i.bak -e "s/^DefaultReality=.*/DefaultReality=$name/" "$d/save/pd.ini"
+      # HOST_CAPTAINS: the master switch, the way the deploy entrypoint sets it
+      if [ "$name" = host ] && [ "$HOST_CAPTAINS" = 1 ] && [ -f "$d/save/pd.ini" ]; then
+        if grep -q '^\[Captain\]' "$d/save/pd.ini"; then
+          if sed -n '/^\[Captain\]/,/^\[/p' "$d/save/pd.ini" | grep -q '^Enable='; then
+            sed -i.bak -e '/^\[Captain\]/,/^\[/ s/^Enable=.*/Enable=1/' "$d/save/pd.ini"
+          else
+            sed -i.bak -e '/^\[Captain\]/a Enable=1' "$d/save/pd.ini"
+          fi
+        else
+          printf '[Captain]\nEnable=1\n' >> "$d/save/pd.ini"
+        fi
+      fi
       for f in "$d"/save/paks/*.mpk; do
         if [ -f "$f" ] && ./pd --save-dump "$f" 2>/dev/null | grep -q "name='$name'"; then
           mv "$f" "$d/player.mpk"; break
@@ -187,8 +202,15 @@ pkill -x "$(basename "$BIN")" 2>/dev/null; pkill -x pd 2>/dev/null
 for i in $(seq 0 "$CLIENTS"); do pkill -f "Xvfb :$((D0 + i)) " 2>/dev/null; done; sleep 1
 for i in $(seq 0 "$CLIENTS"); do rm -f "/tmp/.X$((D0 + i))-lock" 2>/dev/null; done
 
+if [ -n "$ARENA_PLAYLIST" ]; then
+  # a Combat Simulator server: kai's playlist server, which fojo makes wait
+  # in the hub for a ready-up (netlobby.c)
+  launch host "$D0" "$RUN_SECS" "$HOST_DRIVER" --host --port "$PORT" \
+    --playlist "$HERE/scenarios/$ARENA_PLAYLIST" $EXTRA_HOST_ARGS
+else
 launch host "$D0" "$RUN_SECS" "$HOST_DRIVER" --host --port "$PORT" \
   --team "$TEAM_STAGE" --team-roles "$TEAM_ROLES" --team-diff "$TEAM_DIFF" --team-wait "$CLIENTS" $EXTRA_HOST_ARGS
+fi
 sleep "$CLIENT_DELAY"
 for i in $(seq 1 "$CLIENTS"); do
   secs=$((RUN_SECS - CLIENT_DELAY))

@@ -322,6 +322,18 @@ void netTeamDiagTick(void)
 			g_StageNum, g_Vars.tickmode, g_Vars.in_cutscene, g_Vars.lvframe60, PLAYERCOUNT(),
 			g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.antiplayernum, g_MissionConfig.isteam, g_MainIsEndscreen,
 			g_CutsceneAnimNum, g_CutsceneCurAnimFrame60, g_NetHostGhost, nobj ? objs : "none", g_StageFlags);
+	// the lobby as this machine has it (proto 97): the harness checks that a
+	// captain is marked, that the rights arrive, and what the arena will run
+	if (g_NetTeamLobby.valid) {
+		const struct netteamlobby *lb = &g_NetTeamLobby;
+		s32 readies = 0;
+		for (s32 i = 0; i < lb->numclients; i++) {
+			readies += lb->clients[i].ready ? 1 : 0;
+		}
+		netDiagLogf("lobby", "mode=%d rights=0x%02x captain=%d local=0x%02x clients=%d ready=%d next=%d sims=%d simdiff=%d matches=%d unlocked=0x%08x",
+				lb->mode, lb->rights, netLobbyLocalCaptain(), netLobbyLocalRights(), lb->numclients, readies,
+				(s32)lb->next, lb->numsims, lb->simdiff, lb->nummatches, lb->unlocked);
+	}
 	for (s32 i = 0; i < g_NetMaxClients; i++) {
 		struct netclient *cl = &g_NetClients[i];
 		if (cl->state) {
@@ -619,6 +631,7 @@ void netTeamLobbyBuild(void)
 		out->id = (u8)cl->id;
 		out->ping = (u16)(cl->peer ? cl->peer->roundTripTime : 0u);
 		out->ready = cl->ready;
+		out->captain = (u8)netCaptainRights(cl);
 		strncpy(out->name, cl->settings.name, NET_MAX_NAME - 1);
 		out->name[NET_MAX_NAME - 1] = '\0';
 		if (cl->is_spectator || seat >= MAX_PLAYERS) {
@@ -627,17 +640,38 @@ void netTeamLobbyBuild(void)
 			out->seat = (s8)seat++;
 		}
 	}
+
+	// proto 97: what a captain's controls need, and the arena's half
+	lb->rights = netLobbyRightsMask();
+	for (s32 i = 0; i < NUM_SOLOSTAGES && i < 32; i++) {
+		if (netTeamStageUnlocked(i)) {
+			lb->unlocked |= 1u << i;
+		}
+	}
+	lb->options[0] = g_MissionConfig.pdmodehealth;
+	lb->options[1] = g_MissionConfig.pdmodedamage;
+	lb->options[2] = g_MissionConfig.pdmodeaccuracy;
+	lb->next = -1;
+	if (netArenaIsServer()) {
+		netArenaLobbyFill(lb);
+	}
 }
 
 static s32 netTeamLobbyChanged(const struct netteamlobby *a, const struct netteamlobby *b)
 {
 	if (a->stageindex != b->stageindex || a->difficulty != b->difficulty
 			|| a->numclients != b->numclients
-			|| memcmp(a->roles, b->roles, sizeof(a->roles)) != 0) {
+			|| memcmp(a->roles, b->roles, sizeof(a->roles)) != 0
+			|| a->mode != b->mode || a->rights != b->rights || a->unlocked != b->unlocked
+			|| memcmp(a->options, b->options, sizeof(a->options)) != 0
+			|| a->next != b->next || a->numsims != b->numsims || a->simdiff != b->simdiff
+			|| a->nummatches != b->nummatches
+			|| memcmp(a->matches, b->matches, sizeof(a->matches)) != 0) {
 		return 1;
 	}
 	for (s32 i = 0; i < a->numclients; i++) {
 		if (a->clients[i].id != b->clients[i].id || a->clients[i].seat != b->clients[i].seat
+				|| a->clients[i].captain != b->clients[i].captain
 				|| strcmp(a->clients[i].name, b->clients[i].name) != 0) {
 			return 1;
 		}
@@ -965,7 +999,9 @@ static void netTeamReadyTick(void)
 	s32 waiting = 0;
 	s32 readies = 0;
 
-	if (!netTeamInHub() || !netTeamCanStart(why, sizeof(why))) {
+	// a Combat Simulator lobby's ready-up starts a match, not a mission
+	// (netArenaServerTick)
+	if (netArenaIsServer() || !netTeamInHub() || !netTeamCanStart(why, sizeof(why))) {
 		s_readyStartTick = 0;
 		return;
 	}

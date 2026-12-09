@@ -28,6 +28,7 @@
 #include "bss.h"
 #include "config.h"
 #include "net/net.h"
+#include "net/playlist.h"
 
 // ------------------------------------------------------------ the host
 
@@ -113,7 +114,32 @@ s32 netTeamSetRoles(const u8 *roles, char *why, u32 whylen) { (void)why; (void)w
 s32 netTeamCanStart(char *why, u32 whylen) { (void)why; (void)whylen; return 1; }
 s32 netTeamStart(void) { s_starts++; return 1; }
 void netTeamSetReady(s32 ready) { (void)ready; s_readies++; }
-void netTeamLobbyBuild(void) {}
+// the arena (netlobby.c), as much of it as the `match` and `sims` verbs touch
+struct playlist g_NetPlaylist;
+static s32 s_arena = 0, s_arenaNext = -1, s_arenaSims = 1, s_arenaDiff = 2;
+s32 netArenaIsServer(void) { return s_arena; }
+s32 netArenaSetMatch(s32 index, char *why, u32 whylen)
+{
+	if (index >= g_NetPlaylist.count) { snprintf(why, whylen, "the playlist has %d rows (match list)", (s32)g_NetPlaylist.count); return 0; }
+	if (g_StageNum != STAGE_CITRAINING) { return 2; }
+	s_arenaNext = index < 0 ? 0 : index;
+	return 1;
+}
+s32 netArenaSetSims(s32 count, s32 diff, char *why, u32 whylen)
+{
+	(void)why; (void)whylen;
+	if (g_StageNum != STAGE_CITRAINING) { return 2; }
+	s_arenaSims = count;
+	if (diff >= 0) { s_arenaDiff = diff; }
+	return 1;
+}
+s32 netArenaStart(char *why, u32 whylen) { (void)why; (void)whylen; s_starts++; return 1; }
+void netTeamLobbyBuild(void)
+{
+	g_NetTeamLobby.next = (s16)s_arenaNext;
+	g_NetTeamLobby.numsims = (u8)s_arenaSims;
+	g_NetTeamLobby.simdiff = (u8)s_arenaDiff;
+}
 s32 netClientSendConsole(const char *line)
 {
 	if (g_NetMode != NETMODE_CLIENT) {
@@ -330,7 +356,7 @@ int main(void)
 	g_NetCaptainEnable = 1;
 	reset();
 	check("N06", "switched on, the standing captain has the rights", netCaptainRights(ALICE) == NETCAPTAIN_STANDING && may(NETCON_CLIENT, ALICE, "stage"));
-	check("S03", "the default Captain.Allow is stage,diff,roles,options,kick", strcmp(g_NetConCaptainAllow, "stage,diff,roles,options,kick") == 0);
+	check("S03", "the default Captain.Allow is stage,diff,roles,options,kick,match,sims", strcmp(g_NetConCaptainAllow, "stage,diff,roles,options,kick,match,sims") == 0);
 
 	// ---- who may run what
 	check("R01", "a player may not run the lobby verbs",
@@ -512,6 +538,61 @@ int main(void)
 	mission();
 	check("O09", "set during a mission, it is the next mission's", asclient(ALICE, "options enemyhealth 128") && g_MissionConfig.pdmodehealth == 128 && told(ALICE, "from the next mission"));
 	hub();
+
+	// ---- match and sims: a Combat Simulator lobby's two (proto 97)
+	reset();
+	hub();
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick,match,sims");
+	check("M01", "off an arena server the verbs say so", !asclient(ALICE, "match 1") && told(ALICE, "match: this is not a Combat Simulator server")
+			&& !asclient(ALICE, "sims 2") && told(ALICE, "sims: this is not a Combat Simulator server"));
+	s_arena = 1;
+	g_NetPlaylist.count = 3;
+	strcpy(g_NetPlaylist.entries[0].name, "Complex");
+	strcpy(g_NetPlaylist.entries[1].name, "Felicity");
+	strcpy(g_NetPlaylist.entries[2].name, "Temple - Capture the Case");
+	s_arenaNext = 0;
+	reset();
+	check("M02", "anyone reads the match, and is answered alone", asclient(CAROL, "match") && told(CAROL, "match 0 Complex, 1 sims") && diarycaptain() == 0);
+	reset();
+	check("M03", "a player cannot pick one", !asclient(CAROL, "match 1") && s_arenaNext == 0 && told(CAROL, "match: not yours to pick") && diarycaptain() == 0);
+	reset();
+	check("M04", "a captain picks by number, and the diary has it", asclient(ALICE, "match 1") && s_arenaNext == 1
+			&& diaryhas("CAPTAIN match alice id=1 1 Felicity") && told(ALICE, "match 1 Felicity, 1 sims"));
+	reset();
+	check("M05", "a captain picks by part of the name", asclient(ALICE, "match capture") && s_arenaNext == 2 && told(ALICE, "match 2 Temple - Capture the Case"));
+	reset();
+	check("M06", "a row that is not there is refused before the rights are asked", !asclient(ALICE, "match 7") && !asclient(ALICE, "match nowhere")
+			&& s_arenaNext == 2 && told(ALICE, "match: no row called 'nowhere' (match list)") && diarycaptain() == 0);
+	reset();
+	check("M07", "the list marks the next row", asclient(DAVE, "match list") && told(DAVE, "2 Temple - Capture the Case  (next)") && told(DAVE, "0 Complex"));
+	reset();
+	check("M08", "a captain sets the sims, and the diary has it", asclient(ALICE, "sims 4 hard") && s_arenaSims == 4 && s_arenaDiff == 3
+			&& diaryhas("CAPTAIN sims alice id=1 4 hard") && told(ALICE, "sims 4 hard"));
+	reset();
+	check("M09", "the count alone keeps the difficulty; a digit reads as one", asclient(ALICE, "sims 2") && s_arenaSims == 2 && s_arenaDiff == 3
+			&& asclient(ALICE, "sims 2 0") && s_arenaDiff == 0 && told(ALICE, "sims 2 meat"));
+	reset();
+	check("M10", "sims out of range or misspelt are refused", !asclient(ALICE, "sims 9") && !asclient(ALICE, "sims -1") && !asclient(ALICE, "sims 2 brutal")
+			&& !asclient(ALICE, "sims two") && s_arenaSims == 2 && diarycaptain() == 0);
+	reset();
+	check("M11", "a player reads the sims and cannot set them", asclient(CAROL, "sims") && told(CAROL, "sims 2 meat") && !asclient(CAROL, "sims 3")
+			&& s_arenaSims == 2 && told(CAROL, "sims: not yours to set"));
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick");
+	reset();
+	check("M12", "off Captain.Allow, a captain reads but does not pick", asclient(ALICE, "match") && !asclient(ALICE, "match 0") && !asclient(ALICE, "sims 1") && s_arenaNext == 2 && s_arenaSims == 2);
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick,match,sims");
+	reset();
+	check("M13", "root picks with no captain line", asroot("match 0") && s_arenaNext == 0 && asroot("sims 1 normal") && s_arenaSims == 1 && diarycaptain() == 0);
+	reset();
+	mission();
+	check("M14", "picked during a match, it is kept for the lobby after it", asclient(ALICE, "match 1") && s_arenaNext == 0 && told(ALICE, "match 1 Felicity - after this match")
+			&& asclient(ALICE, "sims 3 easy") && s_arenaSims == 1 && told(ALICE, "sims 3 easy - after this match"));
+	hub();
+	reset();
+	check("M15", "start is not a captain's by default, and root's starts the match", !asclient(ALICE, "start") && s_starts == 0 && asroot("start") && s_starts == 1);
+	s_arena = 0;
+	g_NetPlaylist.count = 0;
+	strcpy(g_NetConCaptainAllow, "stage,diff,roles,options,kick");
 
 	// ---- the vote: no standing captain aboard, four crew
 	netCaptainStandingRm("account:did:plc:alice");

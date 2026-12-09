@@ -3038,6 +3038,7 @@ void netEndFrame(void)
 	// fojo: armed Team Missions start (--team) once the lobby fills; per-second team diag.
 	netTeamServerTick();
 	netTeamLobbyTick();
+	netMenuLobbyTick(); // a client arriving in the hub sees the lobby (proto 97)
 	netTeamDiagTick();
 
 	// Dedicated self-reap (--idle-exit / Net.Server.IdleExit): exit cleanly
@@ -3811,39 +3812,11 @@ void netEndFrame(void)
 		}
 	}
 
-	if (g_NetMode == NETMODE_SERVER && g_NetDedicatedMode
-			&& g_StageNum == STAGE_CITRAINING && g_NetPlaylist.count > 0
-			&& g_NetAdminController == NET_NULL_CLIENT) {
-		// Gate the first-match start on min_humans_to_start. As soon as
-		// enough clients are in the lobby, arm a 1-second grace so any
-		// stragglers connecting in the same window land before the round
-		// begins. If clients disconnect during grace, the grace resets.
-		// Re-arms automatically whenever we land in CITRAINING (post-vote
-		// fallback path also returns here when humans drop below threshold).
-		static u32 s_ded_armed_at = 0;
-		const s32 needed = (s32)g_NetPlaylist.min_humans_to_start;
-		if (humans_connected >= needed) {
-			if (s_ded_armed_at == 0) {
-				s_ded_armed_at = g_NetTick + 60u; // ~1 second grace
-				sysLogPrintf(LOG_NOTE,
-						"dedicated: %d/%d humans connected, starting match in 1s",
-						humans_connected, needed);
-			} else if (g_NetTick >= s_ded_armed_at) {
-				struct playlistentry resolved;
-				playlistResolveRandoms(&g_NetPlaylist.entries[0], &resolved);
-				playlistApply(&resolved);
-				sysLogPrintf(LOG_NOTE,
-						"dedicated: auto-starting match `%s` stage=0x%02x scenario=%d bots=%d",
-						resolved.name, (s32)resolved.stagenum, (s32)resolved.scenario,
-						(s32)resolved.bot_count);
-				mpStartMatch();
-				s_ded_armed_at = 0; // re-arms on next CITRAINING entry
-			}
-		} else if (s_ded_armed_at != 0) {
-			sysLogPrintf(LOG_NOTE, "dedicated: humans dropped below threshold, cancelling start");
-			s_ded_armed_at = 0;
-		}
-	}
+	// fojo (proto 97): a Combat Simulator dedicated server no longer starts
+	// its first row a second after anyone joins. It waits in the hub for the
+	// ready-up, as a Team Missions server does (netlobby.c).
+	(void)humans_connected;
+	netArenaServerTick();
 
 	// Vote machine: server side. When a match ends (g_MpSetup.paused becomes
 	// MPPAUSEMODE_GAMEOVER while we're still in CLSTATE_GAME on the host),
@@ -3869,18 +3842,12 @@ void netEndFrame(void)
 						s_vote_apply_at = g_NetTick + 60u;
 					}
 					if (g_NetTick >= s_vote_apply_at) {
-						const s32 needed = (s32)g_NetPlaylist.min_humans_to_start;
-						if (g_NetDedicatedMode && humans_connected < needed) {
-							// No humans left to play for — drop back to the
-							// Combat Sim lobby. The dedicated auto-start gate
-							// above will re-arm and wait for clients again.
-							sysLogPrintf(LOG_NOTE,
-									"dedicated: %d/%d humans after vote, returning to lobby",
-									humans_connected, needed);
-							mpSetPaused(MPPAUSEMODE_UNPAUSED);
-							titleSetNextStage(STAGE_CITRAINING);
-							titleSetNextMode(TITLEMODE_SKIP);
-							mainChangeToStage(STAGE_CITRAINING);
+						if (netArenaIsServer()) {
+							// fojo (proto 97): the vote's winner is applied
+							// (netServerVoteClose); it waits in the lobby for
+							// a ready-up instead of starting by itself. An
+							// empty server lands there too.
+							netArenaReturnToLobby();
 						} else {
 							mpStartMatch();
 						}
@@ -5500,10 +5467,13 @@ void netServerVoteClose(void)
 			return;
 		}
 		playlistResolveRandoms(&g_NetPlaylist.entries[picked], &resolved);
+		playlistApply(&resolved);
+		netArenaNoteApplied(&resolved, picked);
 	} else {
 		playlistResolveRandoms(&g_NetPlaylist.entries[pl_idx], &resolved);
+		playlistApply(&resolved);
+		netArenaNoteApplied(&resolved, pl_idx);
 	}
-	playlistApply(&resolved);
 
 	g_NetVote.state = NETVOTE_RESULTS;
 

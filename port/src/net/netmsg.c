@@ -6654,6 +6654,23 @@ u32 netmsgSvcTeamLobbyWrite(struct netbuf *dst)
 		netbufWriteU16(dst, lb->clients[i].ping);
 		netbufWriteStr(dst, lb->clients[i].name);
 		netbufWriteU8(dst, lb->clients[i].ready); // fojo (proto 91)
+		netbufWriteU8(dst, lb->clients[i].captain); // fojo (proto 97)
+	}
+	// fojo (proto 97): the mode, what a captain may change, and the arena's half
+	netbufWriteU8(dst, lb->mode);
+	netbufWriteU8(dst, lb->rights);
+	netbufWriteU32(dst, lb->unlocked);
+	for (s32 i = 0; i < 3; i++) {
+		netbufWriteU8(dst, lb->options[i]);
+	}
+	if (lb->mode == NETLOBBY_ARENA) {
+		netbufWriteS16(dst, lb->next);
+		netbufWriteU8(dst, lb->numsims);
+		netbufWriteU8(dst, lb->simdiff);
+		netbufWriteU8(dst, lb->nummatches);
+		for (s32 i = 0; i < lb->nummatches; i++) {
+			netbufWriteStr(dst, lb->matches[i]);
+		}
 	}
 	return dst->error;
 }
@@ -6676,7 +6693,9 @@ u32 netmsgSvcTeamLobbyRead(struct netbuf *src, struct netclient *srccl)
 		const u16 ping = netbufReadU16(src);
 		const char *name = netbufReadStr(src);
 		const u8 ready = netbufReadU8(src); // fojo (proto 91)
+		const u8 captain = netbufReadU8(src); // fojo (proto 97)
 		if (i < NET_MAX_CLIENTS) {
+			lb.clients[i].captain = captain <= NETCAPTAIN_STANDING ? captain : NETCAPTAIN_NONE;
 			lb.clients[i].id = id;
 			lb.clients[i].seat = seat;
 			lb.clients[i].ping = ping;
@@ -6685,6 +6704,33 @@ u32 netmsgSvcTeamLobbyRead(struct netbuf *src, struct netclient *srccl)
 			lb.clients[i].name[NET_MAX_NAME - 1] = '\0';
 			lb.numclients++;
 		}
+	}
+
+	// fojo (proto 97)
+	lb.mode = netbufReadU8(src);
+	lb.rights = netbufReadU8(src);
+	lb.unlocked = netbufReadU32(src);
+	for (s32 i = 0; i < 3; i++) {
+		lb.options[i] = netbufReadU8(src);
+	}
+	lb.next = -1;
+	if (lb.mode == NETLOBBY_ARENA) {
+		lb.next = netbufReadS16(src);
+		lb.numsims = netbufReadU8(src);
+		lb.simdiff = netbufReadU8(src);
+		const u8 nm = netbufReadU8(src);
+		for (s32 i = 0; i < nm; i++) {
+			const char *name = netbufReadStr(src);
+			if (i < NETLOBBY_MATCHES) {
+				snprintf(lb.matches[i], sizeof(lb.matches[i]), "%s", name ? name : "");
+				lb.nummatches++;
+			}
+		}
+		if (lb.next >= lb.nummatches) {
+			lb.next = -1;
+		}
+	} else if (lb.mode != NETLOBBY_TEAM) {
+		lb.mode = NETLOBBY_TEAM;
 	}
 
 	if (src->error) {

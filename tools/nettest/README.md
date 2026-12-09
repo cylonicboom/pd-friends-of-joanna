@@ -87,3 +87,15 @@ taps A after boot to skip the intro cutscene; clients get it mirrored.
   every machine" is not a check yet.
 - Pad drivers are blind — they do not read the world. A driver that aims at a
   chr or walks to a pad needs the `pd.*` query bindings.
+
+## the arena
+
+`ARENA_PLAYLIST=<file under scenarios/>` makes the host a Combat Simulator
+server (`--playlist`) instead of a `--team` one, and the verdict judges the
+lobby loop instead of the team checks: the server waits for a ready-up, every
+machine goes lobby, match, lobby, match, the lobby names the playlist. With
+`HOST_CAPTAINS=1` (Captain.Enable in the host's pd.ini) and `EXPECT_CAPTAIN=1`
+cl1 is made captain from the host's console and its `match` / `sims` picks
+must land while cl2's are refused. Scenario: `arena-lobby`. Two clients on
+software GL sometimes sit in `SDL_GL_SwapWindow` for ten seconds; a run that
+loses that time ends before the second match and fails those two checks.

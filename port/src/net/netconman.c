@@ -189,6 +189,51 @@ static const struct netconpage s_conPages[] = {
 		"Captain.Allow lists options; anyone else gets `options: not yours to\n"
 		"set - that is the host's, or a captain's`. A value out of range gets\n"
 		"`options: <name> takes 0 to 255 (128 is the game's own)`." },
+	{ "match", "show or pick a Combat Simulator lobby's next match",
+		"match\n"
+		"match list\n"
+		"match random\n"
+		"match <n|name>",
+		"A Combat Simulator server's own: one with a playlist, which waits in\n"
+		"the lobby for everyone to ready up and comes back to it after every\n"
+		"match. Anywhere else: `match: this is not a Combat Simulator server`.\n"
+		"The next match is a row of the server's playlist. After a match the\n"
+		"players' vote picks it; this verb picks it over the vote.\n"
+		"Alone: `match <n> <name>, <sims> sims`, or `match: none picked yet`.\n"
+		"An argument picks: a row number, any part of a row's name,\n"
+		"case-insensitive (the first row that has it), or random for a weighted\n"
+		"draw. The reply is the match as it now stands. A row that is not there\n"
+		"gets `match: no row called '<arg>' (match list)`.\n"
+		"Picked while a match is running, it is kept for the lobby after it:\n"
+		"`match <n> <name> - after this match`, and it beats the vote.\n"
+		"Reading is anyone's; on a client the line goes to the host, which\n"
+		"answers. Picking is the host's, or a captain's while Captain.Allow\n"
+		"lists match; anyone else gets `match: not yours to pick - that is the\n"
+		"host's, or a captain's`.\n"
+		"The lobby windows show the same thing: the Lobby dialog and the fojOS\n"
+		"Netplay tab draw a captain's controls from what this host allows." },
+	{ "match list", "the playlist rows that can be picked",
+		"match list",
+		"One line per row of the server's playlist, `<n> <name>`, with `  (next)`\n"
+		"on the one the next start runs. The number is what `match <n>` takes.\n"
+		"On a client the host is asked." },
+	{ "sims", "show or set a Combat Simulator lobby's simulants",
+		"sims\n"
+		"sims <0-8>\n"
+		"sims <0-8> <difficulty>",
+		"How many simulants the next match has and how hard they are. A\n"
+		"Combat Simulator server's own, as `match` is.\n"
+		"Alone: `sims <n> <difficulty>`.\n"
+		"Difficulty is meat, easy, normal, hard, perfect or dark, or 0 to 5 in\n"
+		"that order; left out, it stays as it is. The reply is the simulants as\n"
+		"they now stand. Anything else gets `sims: 0 to 8, then meat, easy,\n"
+		"normal, hard, perfect or dark (or 0 to 5)`.\n"
+		"Picking a match puts back that row's own simulants: set them after.\n"
+		"Set while a match is running, it is kept for the lobby after it:\n"
+		"`sims <n> <difficulty> - after this match`.\n"
+		"Reading is anyone's. Setting is the host's, or a captain's while\n"
+		"Captain.Allow lists sims; anyone else gets `sims: not yours to set -\n"
+		"that is the host's, or a captain's`." },
 	{ "captain", "who is captain, and the operator's say over it",
 		"captain\n"
 		"captain <id|name>\n"
@@ -310,10 +355,15 @@ static const struct netconpage s_conPages[] = {
 		"`standing: removed <principal>`, `standing: <principal> is not in the\n"
 		"ini list (a file entry goes by the file)`, or `standing: refused\n"
 		"<principal> (the log says why)`." },
-	{ "start", "start the armed Team Mission",
+	{ "start", "start the mission or the match, ready or not",
 		"start",
-		"Host only. Refused with the reason when the lobby is not ready to go.\n"
-		"On a client the line goes to the host, which decides." },
+		"Host only. On a Team Missions server it starts the armed mission, and\n"
+		"is refused with the reason when the lobby is not ready to go. On a\n"
+		"Combat Simulator server it starts the next match (`man match`) without\n"
+		"waiting for the ready-up: `starting`, or `can't start: a match is\n"
+		"running` or `can't start: nobody is here to play`.\n"
+		"On a client the line goes to the host, which decides. Not one of a\n"
+		"captain's verbs unless Captain.Allow lists it." },
 	{ "verdict", "answer a held join",
 		"verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason]",
 		"Host only, and only under Net.Verify=required, where a joining client is\n"
