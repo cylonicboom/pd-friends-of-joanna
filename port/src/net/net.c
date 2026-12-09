@@ -2565,11 +2565,13 @@ static void netClientEvReceive(struct netclient *cl)
 {
 	u32 rc = 0;
 	u8 msgid = 0;
+	u8 previd = 0; // the message read before the one that failed: a bad id is usually its over- or under-read
 
 	// See netServerEvReceive: stop on cl->in.error too so a truncated trailing
 	// message can't spin this loop forever (SVC_NOP on a non-advancing read).
 	while (!rc && !cl->in.error && netbufReadLeft(&cl->in) > 0) {
 		const u32 rp0 = cl->in.rp;
+		previd = msgid;
 		msgid = netbufReadU8(&cl->in);
 		switch (msgid) {
 			case SVC_NOP: rc = 0; break;
@@ -2629,7 +2631,7 @@ static void netClientEvReceive(struct netclient *cl)
 	}
 
 	if (rc) {
-		sysLogPrintf(LOG_WARNING, "NET: malformed or unknown message 0x%02x from server", msgid);
+		sysLogPrintf(LOG_WARNING, "NET: malformed or unknown message 0x%02x from server (after 0x%02x, at byte %u of %u)", msgid, previd, cl->in.rp, cl->in.wp);
 	}
 }
 

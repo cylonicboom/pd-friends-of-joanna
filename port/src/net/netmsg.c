@@ -2711,19 +2711,21 @@ u32 netmsgSvcPlayerStatsRead(struct netbuf *src, struct netclient *srccl)
 	}
 
 	struct netclient *actcl = netResolveWireClient(clid);
-	if (!actcl || actcl->state < CLSTATE_GAME) {
-		return 1;
-	}
+	struct player *pl = actcl ? actcl->player : NULL;
+	// fojo: a client this machine cannot apply the stats to (not in the game
+	// here yet, or a seat with no pawn - the dedicated host's in a Combat
+	// Simulator match) still has the rest of its message read. Returning
+	// before the ammo block left those bytes to be taken for the next
+	// message's id: "malformed or unknown message 0x00", once a second, and
+	// everything queued behind it in the packet - kills, pickups - was lost.
+	const bool apply = actcl && actcl->state >= CLSTATE_GAME && pl && pl->prop && pl->prop->chr;
 
-	struct player *pl = actcl->player;
-	if (!pl || !pl->prop || !pl->prop->chr) {
-		return src->error;
+	if (apply) {
+		pl->prop->chr->damage = newdamage;
+		pl->prop->chr->cshield = newshield;
+		pl->bondhealth = newhealth;
+		pl->bondshotspeed = newshotspeed;
 	}
-
-	pl->prop->chr->damage = newdamage;
-	pl->prop->chr->cshield = newshield;
-	pl->bondhealth = newhealth;
-	pl->bondshotspeed = newshotspeed;
 
 	// Skip applying ammo to the local player. The client already decrements
 	// ammo when it fires locally, so the server's reply — delayed by RTT —
@@ -2732,7 +2734,7 @@ u32 netmsgSvcPlayerStatsRead(struct netbuf *src, struct netclient *srccl)
 	// server-authoritative (the client doesn't predict them). Ammo from
 	// pickups and reloads stays correct because the local game code runs
 	// those same paths on the client.
-	const bool islocal = (actcl == g_NetLocalClient);
+	const bool islocal = (actcl == g_NetLocalClient) || !apply; // !apply: read, keep nothing
 
 	for (s32 i = 0; i < 2; ++i) {
 		if (handused[i]) {
@@ -2755,6 +2757,10 @@ u32 netmsgSvcPlayerStatsRead(struct netbuf *src, struct netclient *srccl)
 		} else if (!islocal) {
 			pl->ammoheldarr[i] = 0;
 		}
+	}
+
+	if (!apply) {
+		return src->error;
 	}
 
 	const s32 prevplayernum = g_Vars.currentplayernum;
@@ -4448,6 +4454,15 @@ u32 netmsgSvcPropDoorRead(struct netbuf *src, struct netclient *srccl)
 		// A spectator can't have triggered a door. Treat it like an attribution-
 		// less event (NET_NULL_CLIENT) so we still process the door state but
 		// skip the playernum swap.
+		actcl = NULL;
+	}
+
+	if (actcl && (actcl->playernum >= MAX_PLAYERS || !g_Vars.players[actcl->playernum])) {
+		// fojo: whoever opened it has no pawn on this machine (yet): the door
+		// still moves, but nobody becomes the current player for it. Making
+		// an empty seat current left g_Vars.currentplayer NULL under the
+		// door's sound (psCalculatePan2) - a client crash a few seconds into
+		// a Combat Simulator match with two people in it.
 		actcl = NULL;
 	}
 
@@ -6480,7 +6495,11 @@ u32 netmsgSvcVoteOpenRead(struct netbuf *src, struct netclient *srccl)
 	g_NetVote.winner_was_random = 0;
 	for (s32 i = 0; i < num; ++i) {
 		struct netvotecandidate *c = &g_NetVote.candidates[i];
-		const u8 pl_idx = netbufReadU8(src);
+		// fojo: the writer has sent this as a u16 since proto 88 (0xFFFF =
+		// the RANDOM row); reading one byte left every ballot a byte out of
+		// step - "malformed or unknown message 0x4a" on every client at the
+		// end of every match, and no client ever saw a vote open
+		const u16 pl_idx = netbufReadU16(src);
 		c->playlist_index = (pl_idx == 0xFFFF) ? -1 : (s16)pl_idx;
 		c->stagenum = netbufReadU8(src);
 		c->scenario = netbufReadU8(src);
