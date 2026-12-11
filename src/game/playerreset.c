@@ -5,6 +5,7 @@
 #include "game/cheats.h"
 #include "game/fojofriends.h"
 #include "game/inv.h"
+#include "game/lv.h"
 #include "game/playerreset.h"
 #include "game/chr.h"
 #include "game/body.h"
@@ -129,6 +130,23 @@ void clearAntiPlayers(void) {
 	g_Vars.anti = NULL;
 }
 
+/**
+ * Whether an intro weapon command gives its weapon on this difficulty.
+ * INTROCMD_WEAPON's third param is a set and only set 0 is given;
+ * INTROCMD_WEAPONFROM's is the lowest difficulty it is given on. Used by
+ * playerReset and by playerStartNewLife, which walk the same list.
+ */
+bool introWeaponIsGiven(s32 type, s32 param3)
+{
+#ifndef PLATFORM_N64
+	if (type == INTROCMD_WEAPONFROM) {
+		return lvGetDifficulty() >= param3;
+	}
+#endif
+
+	return param3 == 0;
+}
+
 void playerReset(void)
 {
 	struct coord pos = {0, 0, 0};
@@ -233,8 +251,11 @@ void playerReset(void)
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 8);
 				break;
 #endif
+#ifndef PLATFORM_N64
+			case INTROCMD_WEAPONFROM:
+#endif
 			case INTROCMD_WEAPON:
-				if (cmd->param3 == 0 && g_Vars.currentplayer != g_Vars.anti) {
+				if (introWeaponIsGiven(cmd->type, cmd->param3) && g_Vars.currentplayer != g_Vars.anti) {
 					modelmgrLoadProjectileModeldefs(cmd->param1);
 
 					if (cmd->param2 >= 0) {

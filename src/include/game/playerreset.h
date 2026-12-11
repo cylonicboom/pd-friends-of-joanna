@@ -10,6 +10,7 @@ void modelmgrAllocateSlots(s32 numobjs, s32 numchrs);
 bool modelmgrLoadProjectileModeldefs(s32 weaponnum);
 void playerInitEyespy(void);
 void playerReset(void);
+bool introWeaponIsGiven(s32 type, s32 param3);
 
 void clearAntiPlayers(void);
 void clearCoopPlayers(void);

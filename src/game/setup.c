@@ -1418,7 +1418,7 @@ static s32 setupPadObjectTicket(s32 padnum)
 // far, apart for each set and apart for baked commands [0] and objects [1].
 static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 claimed[2][2], s32 tickets[2], s32 *set)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2 };
+	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2, 4 };
 	s32 *mysizes = NULL;
 	s32 askedbaked = 0;
 	s32 share = -1;

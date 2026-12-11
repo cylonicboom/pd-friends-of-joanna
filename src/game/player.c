@@ -52,6 +52,7 @@
 #include "game/room.h"
 #include "game/gfxmemory.h"
 #include "game/lv.h"
+#include "game/playerreset.h"
 #include "game/music.h"
 #include "game/texdecompress.h"
 #include "game/mplayer/ingame.h"
@@ -744,8 +745,11 @@ void playerStartNewLife(void)
 					cmd += 2;
 					break;
 #endif
+#ifndef PLATFORM_N64
+				case INTROCMD_WEAPONFROM:
+#endif
 				case INTROCMD_WEAPON:
-					if (cmd[3] == 0) {
+					if (introWeaponIsGiven(cmd[0], cmd[3])) {
 						if (cmd[2] >= 0) {
 							invGiveDoubleWeapon(cmd[1], cmd[2]);
 						} else {

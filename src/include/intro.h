@@ -9,6 +9,22 @@
 	u1, \
 	0,
 
+/**
+ * Port only. An intro_weapon that is only given from `mindiff` up: on
+ * DIFF_PA it is given on Perfect Agent and above and not below. The test is
+ * lvGetDifficulty() >= mindiff, the other side of the if_difficulty_lt an
+ * ailist would wrap a give in, so a give moved here from a script is given
+ * on the same difficulties as before.
+ *
+ * `weapon2` is the left hand's weapon for a pair, or -1. Like intro_weapon
+ * it is not given to an anti.
+ */
+#define intro_weapon_from(weapon, weapon2, mindiff) \
+	0x13, \
+	weapon, \
+	weapon2, \
+	mindiff,
+
 #define ammo(ammotype, value) \
 	0x02, \
 	ammotype, \
