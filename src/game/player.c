@@ -52,6 +52,7 @@
 #include "game/room.h"
 #include "game/gfxmemory.h"
 #include "game/lv.h"
+#include "game/loadout.h"
 #include "game/playerreset.h"
 #include "game/music.h"
 #include "game/texdecompress.h"
@@ -749,7 +750,12 @@ void playerStartNewLife(void)
 				case INTROCMD_WEAPONFROM:
 #endif
 				case INTROCMD_WEAPON:
-					if (introWeaponIsGiven(cmd[0], cmd[3])) {
+					if (introWeaponIsGiven(cmd[0], cmd[3])
+#ifndef PLATFORM_N64
+							// fojo: a Team Mission's items go to their holder alone
+							&& loadoutPlayerGets(cmd[1], g_Vars.currentplayernum)
+#endif
+							) {
 						if (cmd[2] >= 0) {
 							invGiveDoubleWeapon(cmd[1], cmd[2]);
 						} else {

@@ -1416,9 +1416,24 @@ static s32 setupPadObjectTicket(s32 padnum)
 // *baked comes back as 0 or one of those two, and *set as the set of pads
 // the command uses. claimed is how many tickets have been shared out so
 // far, apart for each set and apart for baked commands [0] and objects [1].
+// How many words each intro command takes, by command number.
+static const u8 g_IntroCmdLengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2, 4 };
+
+/**
+ * How many words an intro command takes, or 0 for one this build does not
+ * know, where a walker has to stop and not guess.
+ */
+s32 setupIntroCmdLength(s32 cmd)
+{
+	if (cmd < 0 || cmd >= ARRAYCOUNT(g_IntroCmdLengths)) {
+		return 0;
+	}
+
+	return g_IntroCmdLengths[cmd];
+}
+
 static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 claimed[2][2], s32 tickets[2], s32 *set)
 {
-	static const u8 lengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2, 4 };
 	s32 *mysizes = NULL;
 	s32 askedbaked = 0;
 	s32 share = -1;
@@ -1479,11 +1494,11 @@ static s32 *setupFindPadObjects(s32 *cmd, s32 **sizes, bool *baked, s32 claimed[
 			askedbaked = PADBAKE_SHAPE;
 		}
 
-		if (*cmd < 0 || *cmd >= ARRAYCOUNT(lengths)) {
+		if (setupIntroCmdLength(*cmd) == 0) {
 			return NULL; // not a command this build knows: stop, do not guess
 		}
 
-		cmd += lengths[*cmd];
+		cmd += setupIntroCmdLength(*cmd);
 	}
 
 	return NULL;

@@ -32,6 +32,9 @@ s32 setupGetPortalByDoorPad(s32 padnum);
 void setupCreateDoor(struct doorobj *door, s32 cmdindex);
 void setupCreateHov(struct defaultobj *obj, struct hov *hov);
 void setupLoadBriefing(s32 stagenum, u8 *buffer, s32 bufferlen, struct briefing *briefing);
+#ifndef PLATFORM_N64
+s32 setupIntroCmdLength(s32 cmd);
+#endif
 void setupLoadFiles(s32 stagenum);
 void setupCreateProps(s32 stagenum);
 

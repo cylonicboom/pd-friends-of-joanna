@@ -6,6 +6,7 @@
 #include "game/fojofriends.h"
 #include "game/inv.h"
 #include "game/lv.h"
+#include "game/loadout.h"
 #include "game/playerreset.h"
 #include "game/chr.h"
 #include "game/body.h"
@@ -255,7 +256,12 @@ void playerReset(void)
 			case INTROCMD_WEAPONFROM:
 #endif
 			case INTROCMD_WEAPON:
-				if (introWeaponIsGiven(cmd->type, cmd->param3) && g_Vars.currentplayer != g_Vars.anti) {
+				if (introWeaponIsGiven(cmd->type, cmd->param3) && g_Vars.currentplayer != g_Vars.anti
+#ifndef PLATFORM_N64
+						// fojo: a Team Mission's items go to their holder alone
+						&& loadoutPlayerGets(cmd->param1, g_Vars.currentplayernum)
+#endif
+						) {
 					modelmgrLoadProjectileModeldefs(cmd->param1);
 
 					if (cmd->param2 >= 0) {

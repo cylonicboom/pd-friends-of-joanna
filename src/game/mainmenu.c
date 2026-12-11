@@ -18,6 +18,7 @@
 #include "game/inv.h"
 #include "game/lang.h"
 #include "game/lv.h"
+#include "game/loadout.h"
 #include "game/menu.h"
 #include "game/mplayer/ingame.h"
 #include "game/mplayer/mplayer.h"
@@ -3275,6 +3276,158 @@ void teamMissionConfigStrUpdateMarquee() {
   // printf("Marquee: %s\n", g_TeamMissionConfig_marqueestring);
 }
 
+/*
+ * Team Missions Hub -> Mission Loadout
+ *
+ * fojo: one row per item or gadget the selected mission starts its players
+ * with, and beside each the player who will hold it. Guns have no row. The
+ * items come from the mission's intro list (game/loadout.c), so the rows
+ * change with the mission, and a mission with no items greys the entry out.
+ */
+
+#ifndef PLATFORM_N64
+extern s32 g_NetMode;
+
+char g_LoadoutRowNames[LOADOUT_MAX_ITEMS][48];
+
+static void teamLoadoutRefresh(void) {
+  s32 stagenum = g_MissionConfig.stagenum;
+  s32 i;
+
+  // the hub starts on Defection until a mission is picked, as the marquee
+  // and Start Mission have it
+  if (!stagenum || stagenum == STAGE_CITRAINING) {
+    stagenum = STAGE_DEFECTION;
+  }
+
+  loadoutRebuild(stagenum, g_MissionConfig.difficulty);
+
+  for (i = 0; i < LOADOUT_MAX_ITEMS; i++) {
+    g_LoadoutRowNames[i][0] = '\0';
+
+    if (i < loadoutNumItems()) {
+      strTrimToFirstNewline(bgunGetName(g_Loadout.weaponnums[i]),
+                            g_LoadoutRowNames[i],
+                            ARRAYCOUNT(g_LoadoutRowNames[i]));
+    }
+  }
+}
+
+// the nth seat that can hold an item, or -1
+static s32 teamLoadoutSeatAt(s32 n) {
+  s32 seat;
+
+  for (seat = 0; seat < MAX_LOCAL_PLAYERS; seat++) {
+    if (loadoutSeatCanHold(seat) && n-- == 0) {
+      return seat;
+    }
+  }
+
+  return -1;
+}
+
+static MenuItemHandlerResult menuhandlerTeamLoadoutRow(s32 operation,
+                                                       struct menuitem *item,
+                                                       union handlerdata *data,
+                                                       s32 index) {
+  switch (operation) {
+  case MENUOP_CHECKHIDDEN:
+    return index >= loadoutNumItems();
+  case MENUOP_GETOPTIONCOUNT: {
+    s32 count = 0;
+
+    while (teamLoadoutSeatAt(count) >= 0) {
+      count++;
+    }
+
+    data->dropdown.value = count;
+  } break;
+  case MENUOP_GETOPTIONTEXT: {
+    const s32 seat = teamLoadoutSeatAt(data->dropdown.value);
+
+    return (uintptr_t)(seat >= 0 ? g_PlayerNames[seat] : "");
+  } break;
+  case MENUOP_SET:
+    loadoutSetHolderSeat(index, teamLoadoutSeatAt(data->dropdown.value));
+    break;
+  case MENUOP_GETSELECTEDINDEX: {
+    const s32 holder = loadoutGetHolderSeat(index);
+    s32 n;
+
+    data->dropdown.value = 0;
+
+    for (n = 0; teamLoadoutSeatAt(n) >= 0; n++) {
+      if (teamLoadoutSeatAt(n) == holder) {
+        data->dropdown.value = n;
+        break;
+      }
+    }
+  } break;
+  }
+
+  return 0;
+}
+
+#define TEAM_LOADOUT_ROW(n)                                                    \
+  static MenuItemHandlerResult menuhandlerTeamLoadoutRow##n(                   \
+      s32 operation, struct menuitem *item, union handlerdata *data) {         \
+    return menuhandlerTeamLoadoutRow(operation, item, data, n);                \
+  }
+
+TEAM_LOADOUT_ROW(0)
+TEAM_LOADOUT_ROW(1)
+TEAM_LOADOUT_ROW(2)
+TEAM_LOADOUT_ROW(3)
+TEAM_LOADOUT_ROW(4)
+TEAM_LOADOUT_ROW(5)
+TEAM_LOADOUT_ROW(6)
+TEAM_LOADOUT_ROW(7)
+
+#define TEAM_LOADOUT_ITEM(n)                                                   \
+  {                                                                            \
+      MENUITEMTYPE_DROPDOWN,                                                   \
+      0,                                                                       \
+      MENUITEMFLAG_LITERAL_TEXT,                                               \
+      (uintptr_t)g_LoadoutRowNames[n],                                         \
+      0,                                                                       \
+      menuhandlerTeamLoadoutRow##n,                                            \
+  }
+
+struct menuitem g_TeamLoadoutMenuItems[] = {
+    TEAM_LOADOUT_ITEM(0), TEAM_LOADOUT_ITEM(1), TEAM_LOADOUT_ITEM(2),
+    TEAM_LOADOUT_ITEM(3), TEAM_LOADOUT_ITEM(4), TEAM_LOADOUT_ITEM(5),
+    TEAM_LOADOUT_ITEM(6), TEAM_LOADOUT_ITEM(7), {MENUITEMTYPE_END},
+};
+
+struct menudialogdef g_TeamMissionLoadoutMenuDialog = {
+    MENUDIALOGTYPE_DEFAULT,
+    (uintptr_t)"Mission Loadout",
+    g_TeamLoadoutMenuItems,
+    menudialogTeamCoopAntiOptions, // updates the player names
+    MENUDIALOGFLAG_STARTSELECTS | MENUDIALOGFLAG_LITERAL_TEXT,
+    NULL,
+};
+
+MenuItemHandlerResult menuhandlerTeamLoadoutHub(s32 operation,
+                                                struct menuitem *item,
+                                                union handlerdata *data) {
+  if (operation == MENUOP_CHECKDISABLED) {
+    // nothing to deal out on this mission, or a net game, where the picks
+    // are not sent yet (game/loadout.c)
+    teamLoadoutRefresh();
+    return loadoutNumItems() == 0 || g_NetMode != NETMODE_NONE;
+  }
+
+  if (operation == MENUOP_SET) {
+    updatePlayerNames();
+    teamLoadoutRefresh();
+    menuPushDialog(&g_TeamMissionLoadoutMenuDialog);
+  }
+
+  return 0;
+}
+#endif
+
 struct menudialogdef g_TeamMissionPlayerSetupMenuDialog;
 struct menuitem g_TeamMissionsHubMenuItems[] = {
     {
@@ -3317,6 +3470,16 @@ struct menuitem g_TeamMissionsHubMenuItems[] = {
         0, // (uintptr_t)&mpGetCurrentPlayerName,
         menuhandlerTeamPlayerRolesHub,
     }, // ""
+#ifndef PLATFORM_N64
+    {
+        MENUITEMTYPE_SELECTABLE,
+        0,
+        MENUITEMFLAG_LITERAL_TEXT,
+        (uintptr_t)"Mission Loadout",
+        0,
+        menuhandlerTeamLoadoutHub,
+    },
+#endif
     {
         MENUITEMTYPE_SELECTABLE,
         0,
