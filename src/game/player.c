@@ -764,8 +764,16 @@ void playerStartNewLife(void)
 					}
 					cmd += 4;
 					break;
+#ifndef PLATFORM_N64
+				case INTROCMD_AMMOFROM:
+#endif
 				case INTROCMD_AMMO:
-					if (cmd[3] == 0) {
+					if (introWeaponIsGiven(cmd[0], cmd[3])
+#ifndef PLATFORM_N64
+							// fojo: an item's ammo goes where the item goes
+							&& loadoutPlayerGetsAmmo(cmd[1], g_Vars.currentplayernum)
+#endif
+							) {
 						bgunSetAmmoQuantity(cmd[1], cmd[2]);
 					}
 					cmd += 4;

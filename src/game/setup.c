@@ -1417,7 +1417,7 @@ static s32 setupPadObjectTicket(s32 padnum)
 // the command uses. claimed is how many tickets have been shared out so
 // far, apart for each set and apart for baked commands [0] and objects [1].
 // How many words each intro command takes, by command number.
-static const u8 g_IntroCmdLengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2, 4 };
+static const u8 g_IntroCmdLengths[] = { 3, 4, 4, 8, 2, 2, 10, 3, 2, 3, 3, 2, 1, 6, 8, 1, 2, 1, 2, 4, 4 };
 
 /**
  * How many words an intro command takes, or 0 for one this build does not

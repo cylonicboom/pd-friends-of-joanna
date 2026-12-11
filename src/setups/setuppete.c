@@ -328,6 +328,10 @@ u32 props[] = {
 
 s32 intro[] = {
 	ammo(AMMOTYPE_PISTOL, 50)
+#ifdef FOJO_FANFIC // fojo: the tracer bug is an intro item, so the Mission Loadout deals it
+	intro_weapon_from(WEAPON_TRACERBUG, -1, DIFF_PA)
+	ammo_from(AMMOTYPE_BUG, 1, DIFF_PA)
+#endif
 	outfit(OUTFIT_TRENCH)
 	spawn(PAD_PETE_0063)
 	endintro
@@ -2455,7 +2459,9 @@ u8 func1400_give_briefcases[] = {
 	if_difficulty_lt(DIFF_PA, /*goto*/ 0x03)
 
 	// PA
+#ifndef FOJO_FANFIC // fojo: the tracer bug comes from the intro list
 	give_object_to_chr(OBJ_BRIEFCASE3, CHR_BOND)
+#endif
 
 	// All difficulties
 	label(0x03)
@@ -2465,7 +2471,9 @@ u8 func1400_give_briefcases[] = {
 	if_difficulty_lt(DIFF_PA, /*goto*/ 0x04)
 
 	// PA
+#ifndef FOJO_FANFIC // fojo: the tracer bug comes from the intro list
 	give_object_to_chr(OBJ_BRIEFCASE5, CHR_COOP)
+#endif
 
 	// All difficulties
 	label(0x04)

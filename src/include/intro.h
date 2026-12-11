@@ -17,7 +17,8 @@
  * on the same difficulties as before.
  *
  * `weapon2` is the left hand's weapon for a pair, or -1. Like intro_weapon
- * it is not given to an anti.
+ * it is not given to an anti. Unlike intro_weapon it is never the weapon the
+ * player starts with in hand, wherever it is in the list.
  */
 #define intro_weapon_from(weapon, weapon2, mindiff) \
 	0x13, \
@@ -30,6 +31,17 @@
 	ammotype, \
 	value, \
 	0,
+
+/**
+ * Port only. An ammo that is only given from `mindiff` up, as
+ * intro_weapon_from is to intro_weapon: for the ammo of a weapon given that
+ * way.
+ */
+#define ammo_from(ammotype, value, mindiff) \
+	0x14, \
+	ammotype, \
+	value, \
+	mindiff,
 
 #define outfit(outfit) \
 	0x05, \

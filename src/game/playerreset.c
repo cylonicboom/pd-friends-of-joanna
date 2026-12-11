@@ -132,15 +132,16 @@ void clearAntiPlayers(void) {
 }
 
 /**
- * Whether an intro weapon command gives its weapon on this difficulty.
- * INTROCMD_WEAPON's third param is a set and only set 0 is given;
- * INTROCMD_WEAPONFROM's is the lowest difficulty it is given on. Used by
- * playerReset and by playerStartNewLife, which walk the same list.
+ * Whether an intro weapon or ammo command gives on this difficulty.
+ * INTROCMD_WEAPON's and INTROCMD_AMMO's third param is a set and only set 0
+ * is given; INTROCMD_WEAPONFROM's and INTROCMD_AMMOFROM's is the lowest
+ * difficulty they are given on. Used by playerReset and by
+ * playerStartNewLife, which walk the same list.
  */
 bool introWeaponIsGiven(s32 type, s32 param3)
 {
 #ifndef PLATFORM_N64
-	if (type == INTROCMD_WEAPONFROM) {
+	if (type == INTROCMD_WEAPONFROM || type == INTROCMD_AMMOFROM) {
 		return lvGetDifficulty() >= param3;
 	}
 #endif
@@ -271,7 +272,12 @@ void playerReset(void)
 						invGiveSingleWeapon(cmd->param1);
 					}
 
-					if (!hasdefaultweapon) {
+					if (!hasdefaultweapon
+#ifndef PLATFORM_N64
+							// a weapon given by difficulty is never the one in hand
+							&& cmd->type != INTROCMD_WEAPONFROM
+#endif
+							) {
 						g_DefaultWeapons[HAND_RIGHT] = cmd->param1;
 
 						if (cmd->param2 >= 0) {
@@ -287,8 +293,16 @@ void playerReset(void)
 				}
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 16);
 				break;
+#ifndef PLATFORM_N64
+			case INTROCMD_AMMOFROM:
+#endif
 			case INTROCMD_AMMO:
-				if (cmd->param3 == 0 && g_Vars.currentplayer != g_Vars.anti) {
+				if (introWeaponIsGiven(cmd->type, cmd->param3) && g_Vars.currentplayer != g_Vars.anti
+#ifndef PLATFORM_N64
+						// fojo: an item's ammo goes where the item goes
+						&& loadoutPlayerGetsAmmo(cmd->param1, g_Vars.currentplayernum)
+#endif
+						) {
 					bgunSetAmmoQuantity(cmd->param1, cmd->param2);
 				}
 				cmd = (struct cmd32 *)((uintptr_t)cmd + 16);

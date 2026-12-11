@@ -1764,6 +1764,7 @@
 #define PADSET_SCATTER 0 // every pad that is not a waypoint's: on a terrain stage, the scatter's
 #define PADSET_OPEN    1 // the waypoints' pads that a character can still walk to and from
 #define INTROCMD_WEAPONFROM 19 // port: an intro weapon given from a difficulty up; see intro.h
+#define INTROCMD_AMMOFROM 20 // port: intro ammo given from a difficulty up; see intro.h
 #define INTROCMD_PADOBJECTSBAKEDSHAPE 17 // port: the next pad_objects is baked into the terrain in its model's shape; see intro.h
 
 #define INVENTORYFUNCTYPE_NONE             0x0000

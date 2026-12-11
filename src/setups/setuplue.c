@@ -506,6 +506,10 @@ s32 intro[] = {
 	spawn(PAD_LUE_000F)
 	intro_weapon(WEAPON_FALCON2, -1)
 	ammo(AMMOTYPE_PISTOL, 100)
+#ifdef FOJO_FANFIC // fojo: the comms rider is an intro item, so the Mission Loadout deals it
+	intro_weapon_from(WEAPON_COMMSRIDER, -1, DIFF_SA)
+	ammo_from(AMMOTYPE_BUG, 1, DIFF_SA)
+#endif
 	outfit(OUTFIT_DEFAULT)
 	endintro
 };
@@ -1044,12 +1048,16 @@ u8 func1400_give_bugs[] = {
 	yield
 	set_chr_team(CHR_ANTI, TEAM_ENEMY)
 	if_difficulty_lt(DIFF_SA, /*goto*/ 0x2e)
+#ifndef FOJO_FANFIC // fojo: the comms rider comes from the intro list
 	give_object_to_chr(OBJ_BUG1_BOND, CHR_BOND)
+#endif
 	label(0x2e)
 	give_object_to_chr(OBJ_BUG2_BOND, CHR_BOND)
 	if_chr_death_animation_finished(CHR_COOP, /*goto*/ 0x2e)
 	if_difficulty_lt(DIFF_SA, /*goto*/ 0x2e)
+#ifndef FOJO_FANFIC // fojo: the comms rider comes from the intro list
 	give_object_to_chr(OBJ_BUG1_COOP, CHR_COOP)
+#endif
 	label(0x2e)
 	give_object_to_chr(OBJ_BUG2_COOP, CHR_COOP)
 	set_ailist(CHR_SELF, GAILIST_REBUILD_GROUPS)

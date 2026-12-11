@@ -892,6 +892,9 @@ void scenarioReset(void)
 			case INTROCMD_WEAPON:
 				cmd += 4;
 				break;
+#ifndef PLATFORM_N64
+			case INTROCMD_AMMOFROM:
+#endif
 			case INTROCMD_AMMO:
 				cmd += 4;
 				break;

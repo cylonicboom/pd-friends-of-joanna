@@ -253,4 +253,63 @@ bool loadoutPlayerGets(s32 weaponnum, s32 playernum)
 	return playernum == holder;
 }
 
+static bool loadoutWeaponUsesAmmo(s32 weaponnum, s32 ammotype)
+{
+	struct weapon *weapon = g_Weapons[weaponnum];
+	s32 i;
+
+	if (!weapon) {
+		return false;
+	}
+
+	for (i = 0; i < ARRAYCOUNT(weapon->ammos); i++) {
+		if (weapon->ammos[i] && weapon->ammos[i]->type == ammotype) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Whether a player is given intro ammo. Ammo that only items use goes where
+ * the item goes, so the players without the item do not hold its ammo: a
+ * stage's scripts can tell who has a thing by its ammo (Chicago's tracer
+ * bug). Ammo any gun uses goes to everyone as before.
+ */
+bool loadoutPlayerGetsAmmo(s32 ammotype, s32 playernum)
+{
+	s32 weaponnum;
+
+	if (!g_MissionConfig.isteam) {
+		return true;
+	}
+
+	for (weaponnum = WEAPON_UNARMED; weaponnum < WEAPON_NIGHTVISION; weaponnum++) {
+		if (loadoutWeaponUsesAmmo(weaponnum, ammotype)) {
+			return true;
+		}
+	}
+
+	// items can share ammo (the tracer bug and the comms rider do), so the
+	// one this stage has decides
+	if (g_Loadout.stagenum == g_Vars.stagenum) {
+		s32 i;
+
+		for (i = 0; i < g_Loadout.numitems; i++) {
+			if (loadoutWeaponUsesAmmo(g_Loadout.weaponnums[i], ammotype)) {
+				return loadoutPlayerGets(g_Loadout.weaponnums[i], playernum);
+			}
+		}
+	}
+
+	for (weaponnum = WEAPON_NIGHTVISION; weaponnum <= WEAPON_ROCKET; weaponnum++) {
+		if (loadoutWeaponUsesAmmo(weaponnum, ammotype)) {
+			return loadoutPlayerGets(weaponnum, playernum);
+		}
+	}
+
+	return true;
+}
+
 #endif

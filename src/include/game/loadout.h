@@ -31,5 +31,6 @@ bool loadoutSeatCanHold(s32 seat);
 s32 loadoutGetHolderSeat(s32 index);
 void loadoutSetHolderSeat(s32 index, s32 seat);
 bool loadoutPlayerGets(s32 weaponnum, s32 playernum);
+bool loadoutPlayerGetsAmmo(s32 ammotype, s32 playernum);
 
 #endif
