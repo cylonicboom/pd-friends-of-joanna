@@ -767,6 +767,15 @@ extern u8 g_NetHostGhost;
 void netTeamSetReady(s32 ready);               // the local player
 s32 netTeamLocalReady(void);                   // as the host last said (client) / own flag (host)
 void netTeamClientReady(struct netclient *cl, s32 ready); // host: a player's ready changed
+
+// host or join from anywhere (netteam.c): away from the hub the game goes
+// there first and the session starts on arrival
+s32 netHubReady(char *why, u32 whylen);      // 1 in the hub now, 2 can get there, 0 not yet (why)
+s32 netHubThenJoin(const char *addr);         // 0 started or on its way, else netStartClient's error
+s32 netHubThenHost(u16 port, s32 maxclients);
+s32 netHubPending(void);                      // 0 nothing, 1 a host is waiting on the hub, 2 a join
+void netHubPendingTick(void);                 // every frame, online or not
+
 extern u32 g_NetTeamEarned;                              // Net.Team.Earned: missions crews earned here, a bit per g_SoloStages row; a dedicated server keeps it in pd.ini
 extern s32 g_NetServerUnlockAll;                         // Net.Server.UnlockAll (default 1): a dedicated server unlocks everything, as the cheats menu's Unlock Everything; --no-unlock-all turns it off
 // Back to the hub after a team mission: the host sends SVC_TEAM_HUB ten

@@ -3017,6 +3017,7 @@ void netEndFrame(void)
 	// (it is mostly used offline). Nothing happens while it is closed.
 	netBrowserTick();
 	netSigninTick(); // fojo: a sign-in the player started (net/netsignin.h); nothing while there is none
+	netHubPendingTick(); // fojo: a host or join asked for away from the hub, waiting to arrive there
 
 	if (!g_NetMode) {
 		return;

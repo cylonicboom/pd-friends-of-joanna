@@ -1035,6 +1035,154 @@ void netTeamClientReady(struct netclient *cl, s32 ready)
 	netChatPrintf(NULL, "%s is %s", cl->settings.name, ready ? "ready" : "not ready");
 }
 
+/* ------------------------------------------------------------------------
+ * Host or join from anywhere.
+ *
+ * A session starts in the hub: a host waits there, a joiner is seated there,
+ * and SVC_STAGE_START takes everyone on from it. The windows used to say so
+ * and nothing more ("host or join from the hub"). Now the ask is kept, the
+ * game leaves whatever it is in for the solo Institute - the same way out a
+ * dropped client takes (netDisconnect) - and the session starts the frame
+ * the hub is up. Whatever was being played is given up, unsaved: the caller
+ * says so before asking.
+ *
+ * Not from the title or the boot's file select: there is no player to seat
+ * yet.
+ * ---------------------------------------------------------------------- */
+
+static u8 s_hubPending = 0;         // 0 nothing, 1 host, 2 join
+static char s_hubJoinAddr[NET_MAX_ADDR + 1];
+static u16 s_hubHostPort = 0;
+static s32 s_hubHostMax = 0;
+static u32 s_hubPendingFrames = 0;
+
+s32 netHubPending(void)
+{
+	return s_hubPending;
+}
+
+s32 netHubReady(char *why, u32 whylen)
+{
+	if (g_NetMode != NETMODE_NONE) {
+		if (why && whylen) snprintf(why, whylen, "already in a session");
+		return 0;
+	}
+	if (netTeamInHub()) {
+		return 1;
+	}
+	if (g_StageNum >= STAGE_TITLE || g_MainChangeToStageNum >= 0) {
+		if (why && whylen) snprintf(why, whylen, "once the game is past the title screen");
+		return 0;
+	}
+	return 2;
+}
+
+static void netHubGo(void)
+{
+	const s32 prevmpplayer = g_MpPlayerNum;
+
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		g_MpPlayerNum = i;
+		for (s32 guard = 0; guard < 16 && g_Menus[i].depth > 0; guard++) {
+			menuPopDialog();
+		}
+		if (g_Vars.players[i]) {
+			// no "save your player?" on the way out
+			g_PlayerConfigsArray[i].options |= OPTION_ASKEDSAVEPLAYER;
+		}
+	}
+	g_MpPlayerNum = prevmpplayer;
+
+	sysLogPrintf(LOG_NOTE, "NET: leaving stage 0x%02x for the hub (a %s is waiting on it)", g_StageNum,
+			s_hubPending == 1 ? "host" : "join");
+
+	// netDisconnect's way out of a running stage, without the session
+	mainEndStage();
+	mpSetPaused(MPPAUSEMODE_UNPAUSED);
+	g_MpSetup.chrslots = 1;
+	g_Vars.mplayerisrunning = false;
+	g_Vars.normmplayerisrunning = false;
+	g_Vars.lvmpbotlevel = 0;
+	g_MissionConfig.iscoop = false;
+	g_MissionConfig.isanti = false;
+	g_MissionConfig.isteam = false;
+	g_MissionConfig.pdmode = false;
+	titleSetNextStage(STAGE_CITRAINING);
+	setNumPlayers(1);
+	titleSetNextMode(TITLEMODE_SKIP);
+	mainChangeToStage(STAGE_CITRAINING);
+}
+
+static s32 netHubAsk(u8 what)
+{
+	char why[64];
+	const s32 ready = netHubReady(why, sizeof(why));
+
+	if (!ready) {
+		netChatLogPush(why);
+		return -1;
+	}
+	if (ready == 1) {
+		return 1;
+	}
+	s_hubPending = what;
+	s_hubPendingFrames = 0;
+	netHubGo();
+	return 0;
+}
+
+s32 netHubThenJoin(const char *addr)
+{
+	s32 r;
+
+	if (!addr || !addr[0]) {
+		return -1;
+	}
+	snprintf(s_hubJoinAddr, sizeof(s_hubJoinAddr), "%s", addr);
+	r = netHubAsk(2);
+	return r == 1 ? netStartClient(s_hubJoinAddr) : r;
+}
+
+s32 netHubThenHost(u16 port, s32 maxclients)
+{
+	s32 r;
+
+	s_hubHostPort = port;
+	s_hubHostMax = maxclients;
+	r = netHubAsk(1);
+	return r == 1 ? netStartServer(port, maxclients) : r;
+}
+
+void netHubPendingTick(void)
+{
+	u8 what = s_hubPending;
+
+	if (!what) {
+		return;
+	}
+	if (g_NetMode != NETMODE_NONE) {
+		s_hubPending = 0; // something else started a session first
+		return;
+	}
+	if (!netTeamInHub() || g_Vars.lvframe60 < 30) {
+		// a stage change that never lands must not leave the ask armed forever
+		if (++s_hubPendingFrames > 60u * 60u) {
+			s_hubPending = 0;
+			netChatLogPush("never reached the hub - try again from the Institute");
+			sysLogPrintf(LOG_WARNING, "NET: a pending %s gave up waiting for the hub", what == 1 ? "host" : "join");
+		}
+		return;
+	}
+	s_hubPending = 0;
+	if (what == 2) {
+		if (netStartClient(s_hubJoinAddr) != 0) {
+			netChatLogPush("could not start the join - bad address?");
+		}
+	} else if (netStartServer(s_hubHostPort, s_hubHostMax) != 0) {
+		netChatLogPush("could not host - is the port in use?");
+	}
+}
+
 s32 netClientSendConsole(const char *line)
 {
 	if (g_NetMode != NETMODE_CLIENT || !g_NetLocalClient) {

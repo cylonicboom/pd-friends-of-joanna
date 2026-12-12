@@ -343,7 +343,8 @@ static void imguiNetplayJoin(void)
 	strncpy(g_NetJoinPassword, s_joinPassword, NET_MAX_PASSWORD - 1);
 	g_NetJoinPassword[NET_MAX_PASSWORD - 1] = '\0';
 	netChatLogClear();
-	if (netStartClient(s_joinAddr) != 0) {
+	// from anywhere: away from the hub the game goes there first (netteam.c)
+	if (netHubThenJoin(s_joinAddr) > 0) {
 		netChatLogPush("could not start the join - bad address?");
 	}
 }
@@ -634,9 +635,22 @@ static void imguiNetplayDrawServers(void)
 
 static void imguiNetplayDrawOffline(void)
 {
-	if (!imguiNetplayInHub()) {
-		ImGui::TextDisabled("Host or join from the hub (Carrington Institute).");
+	// A session starts in the hub, but the ask can come from anywhere: the
+	// game leaves what it is in, goes to the Institute and starts there.
+	char hubwhy[64] = "";
+	const s32 hub = netHubReady(hubwhy, sizeof(hubwhy));
+	if (netHubPending()) {
+		ImGui::TextDisabled(netHubPending() == 1 ? "Going to the Institute to host..." : "Going to the Institute to join...");
 		return;
+	}
+	if (!hub) {
+		ImGui::TextDisabled("Host or join %s.", hubwhy);
+		return;
+	}
+	if (hub == 2) {
+		ImGui::PushStyleColor(ImGuiCol_Text, kModBad);
+		ImGui::TextWrapped("Hosting or joining from here ends what you are playing, unsaved, and takes you to the Institute first.");
+		ImGui::PopStyleColor();
 	}
 
 	imguiNetplayDrawSignin();
@@ -666,7 +680,7 @@ static void imguiNetplayDrawOffline(void)
 				g_NetServerPassword[NET_MAX_PASSWORD - 1] = '\0';
 				netChatLogClear();
 				g_NetLastDisconnect[0] = '\0';
-				if (netStartServer((u16)s_hostPort, g_NetMaxClients) != 0) {
+				if (netHubThenHost((u16)s_hostPort, g_NetMaxClients) > 0) {
 					netChatLogPush("could not host - is the port in use?");
 				}
 			}

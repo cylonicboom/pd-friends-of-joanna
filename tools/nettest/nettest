@@ -67,6 +67,7 @@ EXPECT_REJOIN=0         # 1: the late client must get in after cl1 left (host-le
 ARENA_PLAYLIST=""       # scenarios/<file>: the host is a Combat Simulator server on this playlist (--playlist) instead of a --team one
 HOST_TEAM_EARNED=""     # a number: Net.Team.Earned in the host's pd.ini before it starts (missions earned earlier)
 HOST_CAPTAINS=0         # 1: Captain.Enable=1 in the host's pd.ini
+CLIENT_OFFLINE_ARGS=""  # set: clients start with these and no --connect (they join later themselves)
 ARENA_LOOP=1            # 0 (arena): one match played through, no lobby -> match -> lobby -> match; a pickup by a client is expected instead
 EXPECT_CAPTAIN=0        # 1 (arena): cl1 is made captain from the host's console; its picks must land and cl2's be refused
 PORT=27150
@@ -226,7 +227,13 @@ sleep "$CLIENT_DELAY"
 for i in $(seq 1 "$CLIENTS"); do
   secs=$((RUN_SECS - CLIENT_DELAY))
   [ "$i" = 1 ] && [ -n "$CLIENT1_SECS" ] && secs=$CLIENT1_SECS
+  if [ -n "$CLIENT_OFFLINE_ARGS" ]; then
+    # the client boots offline (into whatever these args say) and joins by
+    # its own means later
+    launch "cl$i" $((D0 + i)) "$secs" "$CLIENT_DRIVER" $CLIENT_OFFLINE_ARGS $EXTRA_CLIENT_ARGS
+  else
   launch "cl$i" $((D0 + i)) "$secs" "$CLIENT_DRIVER" --connect "127.0.0.1:$PORT" $EXTRA_CLIENT_ARGS
+  fi
   sleep 2
 done
 if [ -n "$LATE_CLIENT_AT" ]; then
