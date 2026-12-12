@@ -2119,6 +2119,23 @@ void endscreenPushTeam(void)
 	DEBUG_ENDSCREEN("endscreenPushTeam\n");
 	DEBUG_ENDSCREEN("g_Vars.currentplayer: %p\n", g_Vars.currentplayer);
 
+	// fojo: a mission end screen says which mission it was from
+	// g_MissionConfig.stageindex. Pushed when no team, co-op or counter-op
+	// mission is running (a Combat Sim match ending, a netplay leave), it
+	// showed index 0, Defection, as completed and then its next-mission
+	// dialog, which held the Institute computer until dismissed. Log every
+	// push with the state that chose it, and refuse the ones with no mission.
+	sysLogPrintf(LOG_NOTE, "ENDSCREEN: team end screen for player %d: stage 0x%02x index %d isteam %d coop %d anti %d normmp %d net %d root %d prevroot %d",
+			g_Vars.currentplayernum, g_StageNum, g_MissionConfig.stageindex, g_MissionConfig.isteam,
+			g_Vars.coopplayernum, g_Vars.antiplayernum, g_Vars.normmplayerisrunning, g_NetMode,
+			g_MenuData.root, g_MenuData.prevmenuroot);
+
+	if (!g_MissionConfig.isteam && g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
+		sysLogPrintf(LOG_WARNING, "ENDSCREEN: no mission is running, so no mission end screen (asked from %p)",
+				__builtin_return_address(0));
+		return;
+	}
+
 	lvSetPaused(true);
 
 	g_MpPlayerNum = g_Vars.currentplayerstats->mpindex;
