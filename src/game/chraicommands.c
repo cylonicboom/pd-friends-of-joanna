@@ -10439,11 +10439,39 @@ bool aiChrKill(void)
 
 /**
  * @cmd 01dc
+ *
+ * Solo: removes the weapon from the current player, as vanilla does.
+ *
+ * With two or more players: removes it from every player on the mission
+ * side (the operative and each coop) who holds it; counter-operatives
+ * are skipped. Every vanilla use is a one-time hand-over (explosive,
+ * door decoder, Skedar bomb, backup disk), and the list that runs it
+ * ticks with whichever player was last current, which need not be the
+ * player who placed the item.
  */
 bool aiRemoveWeaponFromInventory(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
-	invRemoveItemByNum(cmd[2]);
+
+	if (PLAYERCOUNT() >= 2) {
+		s32 prevplayernum = g_Vars.currentplayernum;
+		s32 playernum;
+
+		for (playernum = 0; playernum < PLAYERCOUNT(); playernum++) {
+			setCurrentPlayerNum(playernum);
+
+			if (g_Vars.antiplayers[playernum] || g_Vars.currentplayer == g_Vars.anti) {
+				continue;
+			}
+
+			invRemoveItemByNum(cmd[2]);
+		}
+
+		setCurrentPlayerNum(prevplayernum);
+	} else {
+		invRemoveItemByNum(cmd[2]);
+	}
+
 	g_Vars.aioffset += 3;
 
 	return false;

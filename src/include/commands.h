@@ -4314,6 +4314,9 @@
 
 /**
  * Removes the given weapon from the current player's inventory.
+ *
+ * With two or more players, removes it from every operative and coop who
+ * holds it instead (counter-operatives are skipped).
  */
 #define remove_weapon_from_inventory(weapon) \
 	mkshort(0x01dc), \
