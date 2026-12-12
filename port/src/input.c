@@ -1628,7 +1628,7 @@ s32 inputAssignController(s32 cidx, s32 id)
 	}
 
 	pads[cidx] = newpad;
-	inputInitController(cidx, id);
+	inputInitController(cidx, jidx);
 
 	return 1;
 }
