@@ -20,6 +20,8 @@ bool imguiOverlayCapturesMouse(void);
 // the overlay and the overlay is still up, or it just closed it and has not
 // let go of every button yet
 bool imguiOverlayCapturesPad(s32 idx);
+// the pads in controller slots a and b traded places (inputSwapSlots)
+void imguiOverlayPadSlotsSwapped(s32 a, s32 b);
 
 #ifdef __cplusplus
 }

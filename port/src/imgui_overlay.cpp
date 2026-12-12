@@ -5342,6 +5342,31 @@ bool imguiOverlayCapturesPad(s32 idx)
 	return g_ImGuiOverlayVisible || (idx < 32 && (g_ImGuiOverlayPadDrain & (1U << idx)));
 }
 
+// The pads in slots a and b traded places (a seat was claimed). The overlay
+// stays with the hand that opened it, a pad still letting go after the
+// overlay closed keeps letting go, and nothing either pad is holding reads as
+// a fresh press in its new slot.
+void imguiOverlayPadSlotsSwapped(s32 a, s32 b)
+{
+	if (a < 0 || b < 0 || a >= INPUT_MAX_CONTROLLERS || b >= INPUT_MAX_CONTROLLERS || a == b) {
+		return;
+	}
+
+	if (g_ImGuiOverlayPadOwner == a) {
+		g_ImGuiOverlayPadOwner = b;
+	} else if (g_ImGuiOverlayPadOwner == b) {
+		g_ImGuiOverlayPadOwner = a;
+	}
+
+	const u32 da = (g_ImGuiOverlayPadDrain >> a) & 1U;
+	const u32 db = (g_ImGuiOverlayPadDrain >> b) & 1U;
+	g_ImGuiOverlayPadDrain &= ~((1U << a) | (1U << b));
+	g_ImGuiOverlayPadDrain |= (da << b) | (db << a);
+
+	g_ImGuiOverlayPadPrev[a] = ~0U;
+	g_ImGuiOverlayPadPrev[b] = ~0U;
+}
+
 // B with nothing of ImGui's left to cancel. Decided on the press, from where
 // focus stood at the end of the last frame.
 static bool imguiOverlayPadBackIsOurs(void)
