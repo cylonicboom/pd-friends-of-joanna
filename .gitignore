@@ -50,3 +50,21 @@ mod_gex_characters/textures
 # fojo-assemble: scratch worktree and per-machine run logs
 tools/assemble/work/
 tools/assemble/runs/
+
+# what the game and its tools leave behind in a checkout they are run from:
+# settings, saves, logs and traces. per machine, never the repo's.
+/pd.ini
+/pd.log
+/eeprom.bin
+/mpsetups.bin
+/paks/
+/saves*/
+/basedir/data/saves-1/
+/api.json
+/servers.json
+/servers.json.bak-*
+/fojo-imgui.ini
+/fojo-servers.picks
+/prof/
+/crash-lldb.txt
+/profilemove.txt
