@@ -9,7 +9,13 @@ they mirror.
 
   sim.py grid -o out.png [--heads a,b,..] [--bodies x,y,..] [--mode legacy|tone|both|auto|all]
 
-Garment layers are not simulated (masks from gen.py carry none).
+Garment (tights) layers are simulated: `fit_garment` mirrors fitGarment and
+`shade(..., layer=, garments=)` the shader's un-garment / re-garment. gen.py
+writes no layer ids; a layer comes from a mask painted in the panel.
+
+A texture with too little bare skin of its own borrows the bare skin of the
+model's other masked textures (skinmatchBodyRemeasure / lendBare), so the
+grid measures each texture against the pool when it is short.
 """
 import argparse, json, os, re, sys
 import numpy as np
@@ -30,6 +36,45 @@ def measure_body(rgb, mask):
     light = lab[order[-k:]].mean(0)
     mid = lab[order[len(order) * 2 // 5: max(len(order) * 3 // 5, len(order) * 2 // 5 + 1)]].mean(0)
     return dict(dark=dark, light=light, mid=mid)
+
+MIN_OWN_BARE = 4   # SKINMATCH_MIN_OWN_BARE
+MIN_FIT_BARE = 8   # SKINMATCH_MIN_FIT_BARE
+
+def fit_garment(bare_rgb, cov_rgb, nudge=0.0):
+    """fitGarment: covered = gain * bare + off per channel in linear RGB, least
+    squares over 8 bins of each sorted by Oklab L. bare_rgb, cov_rgb: (N,3) u8.
+    Returns gain/off as resolve sends them: gain -1 for an unfitted or opaque
+    layer, which the shader leaves as drawn."""
+    out = dict(ntexels=len(cov_rgb), valid=0, opaque=0, flat=0,
+               gain=np.full(3, -1.0), off=np.zeros(3))
+    if len(cov_rgb) < 8 or len(bare_rgb) < 8:
+        return out
+    def prof(px):
+        L = K.srgb8_to_oklab(px[None])[0][:, 0]
+        lin = K.srgb_to_lin(px[np.argsort(L, kind="stable")].astype(np.float64) / 255.0)
+        n = len(lin)
+        return np.array([lin[n * q // 8:n * (q + 1) // 8].mean(0) for q in range(8)])
+    bq, cq = prof(bare_rgb), prof(cov_rgb)
+    gain, off = np.zeros(3), np.zeros(3)
+    for c in range(3):
+        x, y = bq[:, c], cq[:, c]
+        varx = (x * x).sum() - x.sum() ** 2 / 8
+        if varx < 1e-5 or abs(y[-1] - y[0]) < 0.004:
+            out["flat"] = 1
+            gain[c] = y.sum() / x.sum() if x.sum() > 1e-3 else 0.0
+        else:
+            gain[c] = ((x * y).sum() - x.sum() * y.sum() / 8) / varx
+            off[c] = (y.sum() - gain[c] * x.sum()) / 8
+    gain, off = np.clip(gain, 0, 1.5), np.clip(off, -0.2, 0.6)
+    alpha = float(np.clip(1 - gain.mean(), 0.02, 0.98))
+    if nudge:
+        tint = np.clip(off / alpha, 0, 1)
+        a2 = float(np.clip(alpha + nudge / 100.0, 0.02, 0.98))
+        gain, off = gain * (1 - a2) / (1 - alpha), tint * a2
+    out.update(valid=1, alpha=alpha, opaque=int(gain.mean() < 0.15))
+    if not out["opaque"]:
+        out.update(gain=gain, off=off)
+    return out
 
 def measure_head(rgb, tags, nudge=(0, 0)):
     """skinmatchHeadRemeasure: each tag is the mean Oklab of its (2r+1)^2
@@ -63,8 +108,10 @@ def auto_tone(head):
 TONE_AUTO_DARK = 0.56   # head tone (Oklab L) at and below which tone is 1
 TONE_AUTO_PALE = 0.70   # at and above which it is 0
 
-def shade(rgb, mask, body, head, strength=1.0, detail=0.5, tone=0.0):
-    """The fragment shader's skinMatch(), no garment layer.
+def shade(rgb, mask, body, head, strength=1.0, detail=0.5, tone=0.0, layer=None, garments=None):
+    """The fragment shader's skinMatch(). layer: per-texel garment id (0 bare),
+    garments: four fit_garment results. A garment texel is un-garmented to the
+    skin under it, matched as bare skin, and garmented again; its weight is 1.
 
     tone = 0 is the range remap the shader has always done: a texel's place
     between the body's dark and light picks the same place between the head's.
@@ -81,7 +128,24 @@ def shade(rgb, mask, body, head, strength=1.0, detail=0.5, tone=0.0):
     knuckle).
     """
     srgb = rgb.astype(np.float64) / 255.0
-    lab = K.lin_to_oklab(np.maximum(K.srgb_to_lin(srgb), 0))
+    lin = K.srgb_to_lin(srgb)
+    if layer is None:
+        layer = np.zeros(rgb.shape[:2], np.int32)
+    gain = np.ones(rgb.shape[:2] + (3,))
+    goff = np.zeros(rgb.shape[:2] + (3,))
+    keep = np.zeros(rgb.shape[:2], bool)
+    for L in range(1, 5):
+        sel = layer == L
+        if not sel.any():
+            continue
+        g = garments[L - 1] if garments else None
+        if g is None or g["gain"][0] < 0:
+            keep |= sel
+            continue
+        gain[sel] = np.maximum(g["gain"], 0.02)
+        goff[sel] = g["off"]
+    lin = np.where((layer > 0)[..., None], (lin - goff) / gain, lin)
+    lab = K.lin_to_oklab(np.maximum(lin, 0))
     span = max(0.02, body["light"][0] - body["dark"][0])
     t = np.clip((lab[..., 0] - body["dark"][0]) / span, -0.25, 1.25)[..., None]
     bl = body["dark"] * (1 - t) + body["light"] * t
@@ -105,8 +169,12 @@ def shade(rgb, mask, body, head, strength=1.0, detail=0.5, tone=0.0):
         tb = (head["mid"][1] * sa + head["mid"][2] * ca) * scale
         tl = np.stack([Lt, ta, tb], -1)
         new = new * (1 - tone) + tl * tone
-    out = K.lin_to_srgb(K.oklab_to_lin(new))
-    w = (mask.astype(np.float64) * strength)[..., None]
+    nl = K.oklab_to_lin(new)
+    nl = np.where((layer > 0)[..., None], nl * gain + goff, nl)
+    out = K.lin_to_srgb(nl)
+    w = np.where(layer > 0, 1.0, mask.astype(np.float64))
+    w = np.where(keep, 0.0, w)
+    w = (w * strength)[..., None]
     return ((srgb * (1 - w) + out * w) * 255 + 0.5).astype(np.uint8)
 
 # ---------------------------------------------------------------- sidecars
@@ -131,6 +199,47 @@ def load_head(cache, e):
             rgb, _ = gen.load_tex(cache, e, int(f[:4], 16))
             return rgb, tags, nudge
     return None
+
+def load_body_layers(cache, e):
+    """[(texhex, rgb, skin bool, layer int, nudges)] for every masked texture."""
+    d = S.sidecar_dir(e)
+    out = []
+    for f in S.existing_sidecars(e):
+        if not f.endswith(".skin.png"):
+            continue
+        rgb, _ = gen.load_tex(cache, e, int(f[:4], 16))
+        if rgb is None:
+            continue
+        m = np.array(Image.open(os.path.join(d, f)).convert("RGB"))[::-1]
+        k = m.shape[0] // rgb.shape[0]
+        if k > 1:
+            m = m[k // 2::k, k // 2::k]
+        lay = np.where(m[..., 1] > 4, 0, m[..., 1]).astype(np.int32)
+        nudges = [0.0] * 4
+        jp = os.path.join(d, f[:-3] + "json")
+        if os.path.exists(jp):
+            g = json.load(open(jp)).get("garments", {})
+            nudges = [float(g.get(str(i + 1), {}).get("nudge", 0)) for i in range(4)]
+        out.append((f[:4], rgb, (m[..., 0] > 127) & (lay == 0), lay, nudges))
+    return out
+
+def measure_model(texs):
+    """skinmatchBodyRemeasure over one model's textures, borrowing included.
+    -> [(texhex, rgb, body descriptor or None, layer, garments, borrowed, bare)]"""
+    res = []
+    for i, (hx, rgb, skin, lay, nudges) in enumerate(texs):
+        own = rgb[skin]
+        body = measure_body(rgb, skin) if len(own) >= MIN_OWN_BARE else None
+        pool, borrowed = own, False
+        if len(own) < MIN_FIT_BARE:
+            lent = [t[1][t[2]] for j, t in enumerate(texs) if j != i]
+            if lent and sum(len(x) for x in lent):
+                pool = np.concatenate([own] + lent); borrowed = True
+                if body is None and len(pool) >= MIN_OWN_BARE:
+                    body = measure_body(pool[None], np.ones((1, len(pool)), bool))
+        garments = [fit_garment(pool, rgb[lay == L], nudges[L - 1]) for L in range(1, 5)]
+        res.append((hx, rgb, body, lay, garments, borrowed, skin))
+    return res
 
 def load_body(cache, e, limit=6):
     """[(rgb, mask)] for the body's masked textures, biggest skin area first."""
@@ -213,6 +322,49 @@ def cmd_grid(a):
     sh.save(a.out)
     print(a.out, sh.size)
 
+def cmd_garments(a):
+    """One row per body texture that carries a garment layer: the original,
+    then each head. Prints each layer's fit."""
+    heads = [find(n) for n in a.heads.split(",")]
+    font = ImageFont.load_default(size=13)
+    rows = []
+    for name in a.bodies.split(","):
+        b = find(name)
+        for hx, rgb, body, lay, garments, borrowed, skin in measure_model(load_body_layers(a.cache, b)):
+            if not (lay > 0).any():
+                continue
+            for L, g in enumerate(garments, 1):
+                if g["ntexels"]:
+                    print("%s %s L%d texels %d valid %d opaque %d flat %d gain %s off %s%s" % (
+                        b["file"], hx, L, g["ntexels"], g["valid"], g["opaque"], g["flat"],
+                        np.round(g["gain"], 3), np.round(g["off"], 3), "  (bare skin lent)" if borrowed else ""))
+            if body is None:
+                print("%s %s: no bare skin here or on the model, not drawn" % (b["file"], hx))
+                continue
+            cells = [("original  %s %s" % (b["file"], hx), strip([rgb], 4))]
+            for h in heads:
+                hd = load_head(a.cache, h)
+                if not hd:
+                    continue
+                hm = measure_head(*hd)
+                tone = auto_tone(hm)
+                out = shade(rgb, skin, body, hm, tone=tone, layer=lay, garments=garments)
+                cells.append(("%s auto %.2f" % (h["file"][5:-1][:14], tone), strip([out], 4)))
+            rows.append(cells)
+    if not rows:
+        print("sim: no garment layers on", a.bodies)
+        return
+    cw = max(c[1].width for r in rows for c in r) + 10
+    rh = max(c[1].height for r in rows for c in r) + 18
+    sh = Image.new("RGB", (cw * max(len(r) for r in rows), rh * len(rows)), (10, 10, 20))
+    d = ImageDraw.Draw(sh)
+    for y, r in enumerate(rows):
+        for x, (label, im) in enumerate(r):
+            d.text((x * cw, y * rh), label, fill=(255, 255, 0), font=font)
+            sh.paste(im, (x * cw, y * rh + 16))
+    sh.save(a.out)
+    print(a.out, sh.size)
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["grid"])
@@ -222,11 +374,15 @@ def main():
     ap.add_argument("--bodies", default="Cdark_frockZ,Cdark_negotiatorZ,CmaydayZ")
     ap.add_argument("--mode", default="both", choices=["legacy", "tone", "both", "auto", "all"])
     ap.add_argument("--tone", type=float, default=1.0)
+    ap.add_argument("--garments", action="store_true", help="grid the textures that carry a garment layer, with lent bare skin")
     ap.add_argument("--sources", default=None, help="see gen.py --sources")
     a = ap.parse_args()
     if a.sources:
         S.set_sources(a.sources)
-    cmd_grid(a)
+    if a.garments:
+        cmd_garments(a)
+    else:
+        cmd_grid(a)
 
 if __name__ == "__main__":
     main()

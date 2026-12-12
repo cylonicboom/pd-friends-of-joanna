@@ -437,7 +437,8 @@ static struct ShaderProgram* gfx_opengl_create_and_load_new_shader(uint64_t shad
         append_line(fs_buf, &fs_len, "    float w = layer > 0 ? 1.0 : mask.r;");
         append_line(fs_buf, &fs_len, "    if (w <= 0.0) return srgb;");
         append_line(fs_buf, &fs_len, "    vec3 gain = vec3(1.0), off = vec3(0.0);");
-        append_line(fs_buf, &fs_len, "    if (layer > 0) { int li = min(layer, 4) - 1; gain = max(uSkinGain[li], vec3(0.02)); off = uSkinOff[li]; }");
+        // a negative gain marks an opaque or unfitted layer: cloth, left as drawn
+        append_line(fs_buf, &fs_len, "    if (layer > 0) { int li = min(layer, 4) - 1; if (uSkinGain[li].x < 0.0) return srgb; gain = max(uSkinGain[li], vec3(0.02)); off = uSkinOff[li]; }");
         append_line(fs_buf, &fs_len, "    vec3 lin = skinSrgbToLin(srgb);");
         append_line(fs_buf, &fs_len, "    if (layer > 0) lin = (lin - off) / gain;"); // undo the garment: bare skin drives t
         append_line(fs_buf, &fs_len, "    vec3 lab = skinLinToOklab(max(lin, vec3(0.0)));");
