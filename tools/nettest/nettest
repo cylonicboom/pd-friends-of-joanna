@@ -65,6 +65,7 @@ CLIENT1_SECS=""         # cl1's lifetime, if shorter than the run (it leaves mid
 LATE_CLIENT_AT=""       # seconds after the host launch to start one more client, "late"
 EXPECT_REJOIN=0         # 1: the late client must get in after cl1 left (host-left-alone)
 ARENA_PLAYLIST=""       # scenarios/<file>: the host is a Combat Simulator server on this playlist (--playlist) instead of a --team one
+HOST_TEAM_EARNED=""     # a number: Net.Team.Earned in the host's pd.ini before it starts (missions earned earlier)
 HOST_CAPTAINS=0         # 1: Captain.Enable=1 in the host's pd.ini
 ARENA_LOOP=1            # 0 (arena): one match played through, no lobby -> match -> lobby -> match; a pickup by a client is expected instead
 EXPECT_CAPTAIN=0        # 1 (arena): cl1 is made captain from the host's console; its picks must land and cl2's be refused
@@ -181,6 +182,15 @@ launch() { # name display secs driver args...
           fi
         else
           printf '[Captain]\nEnable=1\n' >> "$d/save/pd.ini"
+        fi
+      fi
+      if [ "$name" = host ] && [ -n "$HOST_TEAM_EARNED" ] && [ -f "$d/save/pd.ini" ]; then
+        if sed -n '/^\[Net.Team\]/,/^\[/p' "$d/save/pd.ini" | grep -q '^Earned='; then
+          sed -i.bak -e "/^\[Net.Team\]/,/^\[/ s/^Earned=.*/Earned=$HOST_TEAM_EARNED/" "$d/save/pd.ini"
+        elif grep -q '^\[Net.Team\]' "$d/save/pd.ini"; then
+          sed -i.bak -e "/^\[Net.Team\]/a Earned=$HOST_TEAM_EARNED" "$d/save/pd.ini"
+        else
+          printf '[Net.Team]\nEarned=%s\n' "$HOST_TEAM_EARNED" >> "$d/save/pd.ini"
         fi
       fi
       for f in "$d"/save/paks/*.mpk; do

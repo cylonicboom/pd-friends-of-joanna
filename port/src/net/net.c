@@ -8792,6 +8792,8 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Net.Team.Stage", &g_NetTeamStageIndex, -1, NUM_SOLOSTAGES - 1);
 	configRegisterInt("Net.Team.Difficulty", &g_NetTeamDifficulty, DIFF_A, DIFF_PD);
 	configRegisterString("Net.Team.Roles", g_NetTeamRolesCfg, sizeof(g_NetTeamRolesCfg));
+	configRegisterInt("Net.Server.UnlockAll", &g_NetServerUnlockAll, 0, 1);
+	configRegisterUInt("Net.Team.Earned", &g_NetTeamEarned, 0, 0xffffffffu);
 	configRegisterUInt("Net.Client.InRate", &g_NetClientInRate, 0, 10 * 1024 * 1024);
 	configRegisterUInt("Net.Client.OutRate", &g_NetClientOutRate, 0, 10 * 1024 * 1024);
 	configRegisterUInt("Net.Client.UpdateFrames", &g_NetClientUpdateRate, 0, 60);

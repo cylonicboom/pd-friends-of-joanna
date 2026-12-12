@@ -767,6 +767,8 @@ extern u8 g_NetHostGhost;
 void netTeamSetReady(s32 ready);               // the local player
 s32 netTeamLocalReady(void);                   // as the host last said (client) / own flag (host)
 void netTeamClientReady(struct netclient *cl, s32 ready); // host: a player's ready changed
+extern u32 g_NetTeamEarned;                              // Net.Team.Earned: missions crews earned here, a bit per g_SoloStages row; a dedicated server keeps it in pd.ini
+extern s32 g_NetServerUnlockAll;                         // Net.Server.UnlockAll (default 1): a dedicated server unlocks everything, as the cheats menu's Unlock Everything; --no-unlock-all turns it off
 // Back to the hub after a team mission: the host sends SVC_TEAM_HUB ten
 // seconds after the endscreen comes up and both ends leave the stage the way
 // the endscreen's decline does.

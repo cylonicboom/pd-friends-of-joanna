@@ -18,6 +18,9 @@
  *   --team <solostageindex>     arm a team mission start (0 = Defection)
  *   --team-roles b,c,a,n        role per wire slot: b=operative c=coop a=anti n=none
  *   --team-diff <0..3>          difficulty (DIFF_A..DIFF_PD)
+ *   --no-unlock-all             a dedicated server: go by this server's save
+ *                               instead of unlocking everything (the default,
+ *                               ini Net.Server.UnlockAll=1)
  *   --team-wait <n>             start once n remote clients sit in the lobby
  *                               (default: number of non-none roles minus the host)
  *
@@ -679,6 +682,8 @@ static s32 netTeamLobbyChanged(const struct netteamlobby *a, const struct nettea
 	return 0;
 }
 
+static void netServerUnlockTick(void); // below, with netTeamStageUnlocked
+
 void netTeamLobbyTick(void)
 {
 	netCaptainVoteTick();
@@ -686,6 +691,8 @@ void netTeamLobbyTick(void)
 	if (g_NetMode != NETMODE_SERVER) {
 		return;
 	}
+
+	netServerUnlockTick();
 
 	struct netteamlobby prev = g_NetTeamLobby;
 	netTeamLobbyBuild();
@@ -722,10 +729,91 @@ void netTeamLobbyTick(void)
  * best time or a team completion); the special assignments after Skedar
  * Ruins open as getNumUnlockedSpecialStages says, in func0f104720's order.
  */
+// missions a crew earned on this server by beating the one before
+// (netTeamEndscreenAsk): a bit per g_SoloStages row. A dedicated host's game
+// file never learns of it - nobody plays there, and its endscreen saves
+// nothing - so on a dedicated server the bits are kept in its pd.ini
+// (Net.Team.Earned, in the save dir) and written the moment one is earned: a
+// lobby that goes by its own progress (--no-unlock-all) still has it after a
+// restart. A listen host keeps them for the session only; its own save is
+// what its endscreen writes.
+u32 g_NetTeamEarned = 0;
+#define s_teamEarned g_NetTeamEarned
+
+static void netTeamEarn(s32 stageindex)
+{
+	if (stageindex < 0 || stageindex >= NUM_SOLOSTAGES || (s_teamEarned & (1u << stageindex))) {
+		return;
+	}
+	s_teamEarned |= 1u << stageindex;
+	if (g_NetDedicatedMode) {
+		const s32 ok = configSave(CONFIG_PATH);
+		sysLogPrintf(ok ? LOG_NOTE : LOG_WARNING, "TEAM: mission %d earned on this server, Net.Team.Earned=0x%x %s",
+				stageindex, s_teamEarned, ok ? "written to " CONFIG_FNAME : "- " CONFIG_FNAME " could NOT be written");
+	}
+}
+
+// Net.Server.UnlockAll (default 1) / --no-unlock-all: a dedicated server
+// plays with everything unlocked - what Unlock Everything in the cheats menu
+// does (gamefileUnlockEverything): every mission, the special ones included,
+// every challenge and so every Combat Simulator feature, every weapon, the
+// firing range and the device training. A lobby that is there to test
+// campaign progression runs with --no-unlock-all (or the key at 0) and goes
+// by its own save. A listen host is a player with a save and a cheats menu:
+// it is never touched.
+//
+// Held in memory, not written: the cheat marks the game file modified so it
+// saves on the way out of the menu, and that mark is taken back here. A
+// server that later saves its game file for a reason of its own writes the
+// unlocks with it - which is why a progression lobby wants a save volume of
+// its own, never one an unlocked server has used.
+s32 g_NetServerUnlockAll = 1;
+
+static s32 netServerUnlocksOn(void)
+{
+	static s32 off = -1;
+	if (off < 0) {
+		off = sysArgCheck("--no-unlock-all") ? 1 : 0;
+	}
+	return g_NetMode == NETMODE_SERVER && g_NetDedicatedMode && g_NetServerUnlockAll && !off;
+}
+
+// every frame on a server (netTeamLobbyTick). Asks the save itself, so a
+// game file loaded after the server came up is unlocked again.
+static void netServerUnlockTick(void)
+{
+	static s32 said = 0;
+
+	if (!netServerUnlocksOn()) {
+		if (!said && g_NetMode == NETMODE_SERVER && g_NetDedicatedMode) {
+			said = 1;
+			sysLogPrintf(LOG_NOTE, "NET: server unlocks: off (%s) - missions and features go by this server's save",
+					g_NetServerUnlockAll ? "--no-unlock-all" : "Net.Server.UnlockAll=0");
+		}
+		return;
+	}
+	if (g_GameFile.besttimes[NUM_SOLOSTAGES - 1][0] != 0 && g_GameFile.weaponsfound[0] == 0xff
+			&& g_GameFile.coopcompletions[0] == 0x1fffff) {
+		return;
+	}
+	const u32 was = g_Vars.modifiedfiles & MODFILE_GAME;
+	gamefileUnlockEverything();
+	if (!was) {
+		g_Vars.modifiedfiles &= ~MODFILE_GAME;
+	}
+	sysLogPrintf(LOG_NOTE, "NET: server unlocks: everything is unlocked on this server (Net.Server.UnlockAll; --no-unlock-all turns it off)");
+	said = 1;
+}
+
 s32 netTeamStageUnlocked(s32 stageindex)
 {
 	if (stageindex < 0 || stageindex >= NUM_SOLOSTAGES) {
 		return 0;
+	}
+	// a server with unlocks on offers every mission whatever the save holds
+	// at this moment (netServerUnlockTick fills the save in as well)
+	if (netServerUnlocksOn() || (s_teamEarned & (1u << stageindex))) {
+		return 1;
 	}
 
 	if (stageindex <= SOLOSTAGEINDEX_SKEDARRUINS) {
