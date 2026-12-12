@@ -141,6 +141,12 @@
       "description": "Background data",
       "replaces": "bgdata",
       "prefix": "always"
+    },
+    {
+      "name": "UsetuparkZ",
+      "replaces": "UsetuparkZ",
+      "patch": "patches/UsetuparkZ.xdelta",
+      "description": "UsetuparkZ, patched after inflate against the player's own ROM"
     }
   ]
 }

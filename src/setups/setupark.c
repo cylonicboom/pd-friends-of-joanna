@@ -2458,6 +2458,10 @@ u8 func100d_intro[] = {
 };
 
 u8 func0412_outro[] = {
+#ifdef FOJO_FANFIC // fojo: cassandra's two guards
+	set_chr_head(CHR_OUTRO_GUARD1, "head_foslerfer")
+	set_chr_head(CHR_OUTRO_GUARD2, "head_catherine")
+#endif
 	play_cutscene_track(MUSIC_EXTRACTION_OUTRO)
 	play_temporary_track(MUSIC_EXTRACTION_OUTRO_SFX)
 	camera_movement(ANIM_CUT_ARK_OUTRO_CAM)
