@@ -4749,6 +4749,9 @@ bool aiSpeak(void)
 		channelnum = psPlayFromProp((s8)cmd[7], audio_id, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, PSFLAG_FORHUDMSG);
 	}
 
+	// The script only runs on the host; hand the line to clients (co-op only).
+	netServerBroadcastChrTalk(g_Vars.chrdata->prop, audio_id);
+
 	if (text && !sndIsFiltered(audio_id)) {
 		hudmsgCreateAsSubtitle(text, HUDMSGTYPE_INGAMESUBTITLE, cmd[8], channelnum);
 	}
@@ -7509,6 +7512,7 @@ bool aiSayQuip(void)
 						psStopSound(g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0xffff);
 						psCreate(0, g_Vars.chrdata->prop, audioid, -1,
 								-1, PSFLAG_FORPROP, 0, PSTYPE_CHRTALK, 0, -1, 0, -1, -1, -1, -1);
+						netServerBroadcastChrTalk(g_Vars.chrdata->prop, audioid);
 					} else {
 						distance = chrGetDistanceLostToTargetInLastSecond(g_Vars.chrdata);
 
@@ -7516,6 +7520,7 @@ bool aiSayQuip(void)
 							psStopSound(g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0xffff);
 							psCreate(0, g_Vars.chrdata->prop, audioid, -1,
 									-1, PSFLAG_FORPROP, 0, PSTYPE_CHRTALK, 0, -1, 0, -1, -1, -1, -1);
+							netServerBroadcastChrTalk(g_Vars.chrdata->prop, audioid);
 						}
 					}
 
@@ -7573,6 +7578,7 @@ bool aiSayQuip(void)
 							psStopSound(g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0xffff);
 							psCreate(0, g_Vars.chrdata->prop, audioid, -1,
 									-1, PSFLAG_FORPROP, 0, PSTYPE_CHRTALK, 0, -1, 0, -1, -1, -1, -1);
+							netServerBroadcastChrTalk(g_Vars.chrdata->prop, audioid);
 						} else {
 							distance = chrGetDistanceLostToTargetInLastSecond(g_Vars.chrdata);
 
@@ -7580,6 +7586,7 @@ bool aiSayQuip(void)
 								psStopSound(g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0xffff);
 								psCreate(0, g_Vars.chrdata->prop, audioid, -1,
 										-1, PSFLAG_FORPROP, 0, PSTYPE_CHRTALK, 0, -1, 0, -1, -1, -1, -1);
+								netServerBroadcastChrTalk(g_Vars.chrdata->prop, audioid);
 							}
 						}
 
@@ -9311,21 +9318,25 @@ bool aiSayCiStaffQuip(void)
 	if (cmd[2] == CIQUIP_GREETING) {
 		quip = g_CiGreetingQuips[g_Vars.chrdata->morale][rngRandom() % 3];
 		psPlayFromProp((s8)cmd[3], quip, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0);
+		netServerBroadcastChrTalk(g_Vars.chrdata->prop, quip);
 	}
 
 	if (cmd[2] == CIQUIP_MAIN) {
 		quip = g_CiMainQuips[g_Vars.chrdata->morale][rngRandom() % 3];
 		psPlayFromProp((s8)cmd[3], quip, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0);
+		netServerBroadcastChrTalk(g_Vars.chrdata->prop, quip);
 	}
 
 	if (cmd[2] == CIQUIP_ANNOYED) {
 		quip = g_CiAnnoyedQuips[g_Vars.chrdata->morale][rngRandom() % 3];
 		psPlayFromProp((s8)cmd[3], quip, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0);
+		netServerBroadcastChrTalk(g_Vars.chrdata->prop, quip);
 	}
 
 	if (cmd[2] == CIQUIP_THANKS) {
 		quip = g_CiThanksQuips[g_Vars.chrdata->morale];
 		psPlayFromProp((s8)cmd[3], quip, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, 0);
+		netServerBroadcastChrTalk(g_Vars.chrdata->prop, quip);
 	}
 
 	g_Vars.aioffset += 4;
