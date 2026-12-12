@@ -1,0 +1,16 @@
+[
+ {"id": "server-crash", "on": "server", "re": "^ERROR: FATAL: Crashed", "means": "the server segfaulted; `netlog crash` has the backtrace"},
+ {"id": "no-verdict", "on": "client", "re": "the server declined the join: no verdict", "means": "the lobby's sidecar gave no verdict in time; look for `verdict: reconnect` on that lobby's sidecar"},
+ {"id": "sidecar-lost-intercom", "on": "sidecar", "re": "verdict: reconnect: ", "means": "the sidecar cannot reach pd's intercom (after a pd restart?): nobody can be verified until it does"},
+ {"id": "server-shut-down-on-us", "on": "client", "re": "disconnected from server: Server is shutting down", "means": "the server went away under the client: a crash or a restart"},
+ {"id": "timed-out", "on": "client", "re": "Connection timed out", "means": "the client lost the server"},
+ {"id": "nan-speed", "on": "any", "re": "NETPROBE (throw2?|move_tx).*spd=\\(-?(nan|inf)", "means": "a thrown thing left the host with a non-finite speed (blind server aspect = 0; blind-aspect.diff)"},
+ {"id": "short-read", "on": "client", "re": "SVC_PROP_MOVE: short read syncid", "means": "the client could not read a prop move: the other half of nan-speed"},
+ {"id": "unapplied-move", "on": "client", "re": "SVC_PROP_MOVE: obj body for syncid \\d+ unapplied", "means": "a prop move arrived for a prop the client could not apply it to (no issue row yet)"},
+ {"id": "missing-syncid", "on": "any", "re": "prop with syncid \\d+ does not exist", "means": "a message named a prop this side does not have (open: hub returns, Lua grenades)"},
+ {"id": "malformed", "on": "any", "re": "malformed or unknown message", "means": "the wire is out of step: usually follows a short read, or a protocol mismatch"},
+ {"id": "mods-differ", "on": "any", "re": "mods: .* differs in content", "means": "client and server have different bytes for a mod"},
+ {"id": "double-drop", "on": "client", "re": "NETPROBE drop .*\\bsid=0\\b", "means": "a guard's gun dropped locally with no syncid: the twin of the host's drop (chrBeginDeath suppression not ported)"},
+ {"id": "local-mission-on-client", "on": "client", "re": "BRIEFDIAG: accept mission for", "means": "a client's endscreen started a mission locally (accept-next-mission.diff, proto 99+)"},
+ {"id": "directory-unreachable", "on": "sidecar", "re": "directory: cannot fetch servers.json", "means": "the sidecar could not reach the stack's directory"}
+]

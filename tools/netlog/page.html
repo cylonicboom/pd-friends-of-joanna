@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>netlog</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--fg:#d6dde6;--dim:#7d8a99;--line:#1c2530;--acc:#6cc7ff;--bad:#ff7a7a;--warn:#ffcc66;--ok:#8fe39a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:8px;z-index:2}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button,input{font:inherit;color:var(--fg);background:#131b25;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button.on{border-color:var(--acc);color:var(--acc)}
+button.pull{border-color:var(--ok);color:var(--ok)}
+input{min-width:0;flex:1}
+input.n{flex:0 0 4.5em}
+#st{color:var(--dim);margin-top:6px;min-height:1.3em}
+main{padding:6px 8px 40px}
+.r{display:grid;grid-template-columns:5.6em 1fr;gap:0 8px;padding:3px 0;border-bottom:1px solid var(--line)}
+.t{color:var(--dim);white-space:nowrap}
+.s{color:var(--acc)}
+.x{white-space:pre-wrap;word-break:break-word}
+.client .s{color:var(--warn)} .sidecar .s,.infra .s{color:#b89cff}
+.bad .x{color:var(--bad)} .wrn .x{color:var(--warn)}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+.card h3{margin:0 0 4px;font-size:13px;color:var(--bad)}
+.card.ok h3{color:var(--ok)} .card.note h3{color:var(--acc)}
+.card p{margin:2px 0;color:var(--dim)} .card .x{color:var(--fg)}
+pre{white-space:pre-wrap;word-break:break-word;margin:0}
+a{color:var(--acc)}
+</style></head><body>
+<header>
+ <div class="bar">
+  <button data-v="what" class="on">timeline</button>
+  <button data-v="check">checks</button>
+  <button data-v="crash">crash</button>
+  <button data-v="sessions">sessions</button>
+  <button class="pull" id="pull">pull now</button>
+ </div>
+ <div class="bar" style="margin-top:6px">
+  <input class="n" id="last" type="number" inputmode="numeric" value="60" title="minutes back">
+  <input id="q" placeholder="regex, or a syncid number" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button id="go">find</button>
+ </div>
+ <div id="st"></div>
+</header>
+<main id="out"></main>
+<script>
+const out = document.getElementById('out'), st = document.getElementById('st');
+let verb = 'what';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const hhmm = (iso) => iso ? new Date(iso).toLocaleTimeString([], {hour12: false}) : '--:--:--';
+function rows(list) {
+  out.textContent = '';
+  if (!list.length) { out.append(el('p', '', 'nothing')); return; }
+  const frag = document.createDocumentFragment();
+  for (const r of list) {
+    const cls = ['r', r.kind];
+    if (/FATAL|SIGNAL|ERROR|declined|shutting down|refused/i.test(r.text)) cls.push('bad');
+    else if (/^WARN|WARNING|level=WARN|disconnect/.test(r.text)) cls.push('wrn');
+    const row = el('div', cls.join(' '));
+    row.append(el('div', 't', (r.approx ? '~' : '') + hhmm(r.t)));
+    const x = el('div', 'x');
+    x.append(el('span', 's', r.src + '  '));
+    const m = /\b(?:sid=|syncid )(\d+)\b/.exec(r.text);
+    if (m && m[1] !== '0') { const a = el('a', '', r.text + (r.count > 1 ? '  (x' + r.count + ')' : '')); a.href = '#'; a.onclick = (e) => { e.preventDefault(); document.getElementById('q').value = m[1]; find(); }; x.append(a); }
+    else x.append(document.createTextNode(r.text + (r.count > 1 ? '  (x' + r.count + ')' : '')));
+    row.append(x); frag.append(row);
+  }
+  out.append(frag);
+}
+function checks(c) {
+  out.textContent = '';
+  const by = {};
+  for (const [k, v] of Object.entries(c.protocols)) (by[v] = by[v] || []).push(k);
+  const p = el('div', 'card ' + (Object.keys(by).length > 1 ? '' : 'ok'));
+  p.append(el('h3', '', 'protocol' + (Object.keys(by).length > 1 ? ': not all the same' : '')));
+  for (const [v, ks] of Object.entries(by)) p.append(el('p', '', v + ': ' + ks.join(', ')));
+  out.append(p);
+  if (c.probe && c.probe.length) { const d = el('div', 'card note'); d.append(el('h3', '', 'probe')); for (const l of c.probe) d.append(el('p', '', l)); out.append(d); }
+  if (!c.found.length) { const d = el('div', 'card ok'); d.append(el('h3', '', 'checks: nothing found in this window')); out.append(d); }
+  for (const f of c.found) {
+    const d = el('div', 'card');
+    d.append(el('h3', '', f.id + '  x' + f.count + '  ' + hhmm(f.first) + '  on ' + f.where.join(', ')));
+    d.append(el('p', '', f.means)); d.append(el('div', 'x', f.example));
+    out.append(d);
+  }
+}
+async function load(v, arg) {
+  st.textContent = 'reading…';
+  const last = document.getElementById('last').value || 60;
+  const u = '/api?verb=' + v + '&last=' + encodeURIComponent(last) + (arg ? '&arg=' + encodeURIComponent(arg) : '');
+  try {
+    const r = await fetch(u); const j = await r.json();
+    if (j.error) { out.textContent = ''; out.append(el('pre', '', j.error)); st.textContent = 'failed'; return; }
+    if (v === 'check') checks(j.data); else if (v === 'crash') { out.textContent = ''; out.append(el('pre', '', j.text)); } else rows(j.rows);
+    st.textContent = v + (arg ? ' ' + arg : '') + ' · ' + (j.rows ? j.rows.length + ' rows · ' : '') + 'last pull ' + (j.pulled || '?');
+  } catch (e) { st.textContent = 'failed: ' + e; }
+}
+function find() { const q = document.getElementById('q').value.trim(); if (!q) return load(verb); load(/^\d+$/.test(q) ? 'prop' : 'grep', q); }
+for (const b of document.querySelectorAll('button[data-v]')) b.onclick = () => {
+  verb = b.dataset.v; document.querySelectorAll('button[data-v]').forEach(x => x.classList.toggle('on', x === b)); document.getElementById('q').value = ''; load(verb); };
+document.getElementById('go').onclick = find;
+document.getElementById('q').onkeydown = (e) => { if (e.key === 'Enter') find(); };
+document.getElementById('pull').onclick = async () => {
+  st.textContent = 'pulling from every box…';
+  try {
+    const r = await fetch('/pull', {method: 'POST', headers: {'X-Netlog': '1'}}); const j = await r.json();
+    st.textContent = j.ok ? 'pulled' : 'pull had a failure';
+    if (!j.ok) { out.textContent = ''; out.append(el('pre', '', j.output)); return; }
+    load(verb);
+  } catch (e) { st.textContent = 'pull failed: ' + e; }
+};
+load('what');
+</script></body></html>

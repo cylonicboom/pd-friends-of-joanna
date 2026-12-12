@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""netlog - what happened, from every machine's log at once.
+
+  netlog                 the last hour: one timeline from every server, sidecar
+                         and the client, noise off, then the checks
+  netlog check           only the checks (tools/netlog/signatures.json)
+  netlog crash           every server crash: what led up to it, the backtrace
+  netlog prop <sid>      every line about one syncid, both sides, in order
+  netlog grep <regex>    any regex over every log, with the clock and whose line it is
+  netlog sessions        starts, joins, missions, crashes per server
+  netlog serve           the same, as one page for a phone: --bind ADDR (default
+                         127.0.0.1; give it the tailnet address, never 0.0.0.0),
+                         --port (8377), --boxes here,linode for its pull button
+
+  --pull        run fojo-sock's bin/fojo-logs-pull first
+  --last MIN    how far back from the newest line (default 60); --all: everything
+  --noise       keep the families the timeline drops
+  --json        the same rows as JSON lines (for a page, or a session)
+  --root DIR    the pulled tree (default: ../../_inbox/server-logs)
+
+It reads what fojo-logs-pull wrote: <box>/<container>/podman.<made>Z.log, each
+line stamped by podman (the only wall clock a server line has), and this
+machine's own pd.log. The client's lines have no clock: they borrow one from
+the server lines they share with it (chat, joined, is ready), so a client row
+is marked ~ and is only as exact as the last shared line. Times are this
+machine's local time. Every container a lobby has been is read, as far as it was pulled
+before it was remade (so pull before a rebuild; fojo-lobbies does). The
+pd.log.<stamp>Z rotations beside them are the same runs without a clock.
+"""
+import argparse, json, os, re, subprocess, sys
+from datetime import datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STAMP = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d) ?')
+HOSTLOG = re.compile(r'time=(\S+) (.*)')
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+SIDECAR_HEAD = re.compile(r'^\S+Z\s+(\w+)\s+')
+NOISE = re.compile(r'^(MUSICDIAG|NAMETRACE|NAMEDIAG|MENUWATCH|DLGDIAG|TP |modconfig|WARNING: modconfig|ERROR: modconfig|'
+                   r'modconfigParse|extTex|readModelTextures|WARNING: readModelTextures|objInit|modNumFromStage|requiresrom|fsModFullPath|'
+                   r'WARNING: romdata|romdataFile|modSwitch|modstage|modCache|g_ModNum|ERROR: modLoadAIO|ERROR: fsFileLoad|ERROR: GL|'
+                   r'[Ll]oading |File | mod dir|BRIEFDIAG:   menu|BRIEFDIAG: (check@|menuReset)|menuReset|NETPROBE (loose|move_)|'
+                   r'NET: (mod list|  mod_|query request))')
+KEEP = re.compile(r'^(NET: |WARNING: NET|TEAM: |ARENA: |VOTE: |\[server\]|\S+ (joined|is ready|disconnected)$|playermgrAllocatePlayers ->|'
+                  r'BRIEFDIAG: (stage load|setNumPlayers|accept)|ERROR: FATAL|SIGNAL: |PC: |#\d\d: |startup date|entrypoint: |NETPROBE )')
+SHARED = re.compile(r'^(\[server\] .*|\S+ (joined|is ready|disconnected))$')
+SESSION = re.compile(r'^(startup date|NET: using protocol|\S+ (joined|disconnected)$|\[server\] everyone is ready|NET: team mission enter|'
+                     r'ARENA: starting|ERROR: FATAL: Crashed|NET: SVC_STAGE|NET: connecting to|NET: disconnected from server|NET: the server declined)')
+
+
+def parse_time(s):
+    s = s.strip()
+    m = re.match(r'(.*T\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)$', s)
+    frac = (m.group(2) or '.0')[:7]
+    tz = '+00:00' if m.group(3) == 'Z' else m.group(3)
+    return datetime.fromisoformat(m.group(1) + frac + tz)
+
+
+class Src:
+    def __init__(self, label, kind, path):
+        self.label, self.kind, self.path = label, kind, path
+        self.rows = []  # [time|None, text, lineno, approx]
+
+    def load(self):
+        with open(self.path, 'rb') as f:
+            data = f.read().decode('utf-8', 'replace')
+        for n, line in enumerate(data.split('\n'), 1):
+            line = line.rstrip('\r')
+            t = None
+            if self.kind != 'client':
+                m = STAMP.match(line)
+                h = None if m else HOSTLOG.match(line)
+                if h:  # a service on the box itself: time=... level=... msg=...
+                    t, line = parse_time(h.group(1)), h.group(2)
+                    self.rows.append([t, line, n, False])
+                    continue
+                if not m:
+                    continue
+                t = parse_time(m.group(0))
+                # a tty hands podman half lines: stamps land mid-text too
+                line = STAMP.sub('', line[m.end():])
+                if self.kind in ('sidecar', 'infra'):
+                    line = ANSI.sub('', line)
+                    line = SIDECAR_HEAD.sub(lambda h: h.group(1) + ' ', line).strip()
+            if line.strip():
+                self.rows.append([t, line, n, False])
+
+
+def newest(paths):
+    z = [p for p in paths if p.endswith('Z.log')] or paths
+    return max(z, key=os.path.getmtime)
+
+
+def discover(root, repo):
+    out = []
+    for box in sorted(os.listdir(root)):
+        b = os.path.join(root, box)
+        if not os.path.isdir(b):
+            continue
+        for c in sorted(os.listdir(b)):
+            d = os.path.join(b, c)
+            if c == 'host' and os.path.isdir(d):
+                for f in sorted(os.listdir(d)):
+                    if f.endswith('.log'):
+                        out.append(Src('%s/%s' % (box, f[:-4].replace('fojo-', '')), 'infra', os.path.join(d, f)))
+                continue
+            if not os.path.isdir(d) or not c.startswith('fojo-'):
+                continue
+            pods = [os.path.join(d, f) for f in os.listdir(d) if f.startswith('podman.') and f.endswith('.log')]
+            if not pods:
+                continue
+            short = c[5:]
+            kind = 'server' if short.endswith('-pd') else 'sidecar' if short.endswith('-sidecar') else 'infra'
+            short = short[:-3] if kind == 'server' else short.replace('-sidecar', '-sc') if kind == 'sidecar' else short
+            # every container this lobby has been, oldest first: a rebuild
+            # makes a new one, and what went wrong is usually in the last one
+            z = sorted(p for p in pods if p.endswith('Z.log')) or [newest(pods)]
+            for p in z:
+                out.append(Src('%s/%s' % (box, short), kind, p))
+    # this machine's client log: the live one when it is newer than the last copy
+    copies = []
+    for box in os.listdir(root):
+        b = os.path.join(root, box)
+        if os.path.isdir(b):
+            copies += [os.path.join(b, f) for f in os.listdir(b) if re.match(r'pd\.log\.\d{8}-\d{6}Z$', f)]
+    live = os.path.join(repo, 'pd.log')
+    cands = copies + ([live] if os.path.isfile(live) else [])
+    if cands:
+        out.append(Src('client', 'client', max(cands, key=os.path.getmtime)))
+    for s in out:
+        s.load()
+    return out
+
+
+def lend_clock(srcs):
+    """client rows borrow a time from the newest server lines that say the same thing."""
+    servers = [s for s in srcs if s.kind == 'server']
+    for cl in [s for s in srcs if s.kind == 'client']:
+        segs, cur = [], []
+        for i, r in enumerate(cl.rows):
+            if r[1].startswith('NET: connecting to') and cur:
+                segs.append(cur); cur = []
+            cur.append(i)
+        segs.append(cur)
+        bound = None
+        for seg in reversed(segs):
+            keys = [i for i in seg if SHARED.match(cl.rows[i][1])]
+            best = {}
+            for sv in servers:
+                skeys = [r for r in sv.rows if SHARED.match(r[1]) and (bound is None or r[0] < bound)]
+                p, got = len(skeys) - 1, {}
+                for i in reversed(keys):
+                    q = p
+                    while q >= 0 and skeys[q][1] != cl.rows[i][1]:
+                        q -= 1
+                    if q >= 0:
+                        got[i] = skeys[q][0]; p = q - 1
+                if len(got) > len(best):
+                    best = got
+            if not best:
+                continue
+            first = min(best)
+            last_t = best[first]
+            for i in seg:
+                if i in best:
+                    last_t = best[i]
+                cl.rows[i][0], cl.rows[i][3] = last_t, True
+            bound = best[first]
+        # rows before the first lent time ride the first one
+        nxt = None
+        for r in reversed(cl.rows):
+            if r[0] is None:
+                r[0], r[3] = nxt, True
+            else:
+                nxt = r[0]
+
+
+def window(srcs, args):
+    stamps = [r[0] for s in srcs if s.kind != 'client' for r in s.rows[-1:] if r[0]]
+    end = max(stamps) if stamps else None
+    if args.all or end is None:
+        return None
+    return end - timedelta(minutes=args.last)
+
+
+def rows(srcs, since, pick):
+    out = []
+    for order, s in enumerate(srcs):
+        for t, text, n, approx in s.rows:
+            if since is not None and (t is None or t < since):
+                continue
+            if pick(s, text):
+                out.append((t, order, n, s, text, approx))
+    out.sort(key=lambda r: (r[0] or datetime.min.replace(tzinfo=timezone.utc), r[1], r[2]))
+    return out
+
+
+def show(out, args, tick=False):
+    if args.json:
+        for t, _, n, s, text, approx in out:
+            print(json.dumps({'t': t.isoformat() if t else None, 'approx': approx, 'src': s.label, 'kind': s.kind, 'line': n, 'text': text}))
+        return
+    width = max([len(r[3].label) for r in out] + [6])
+    # a sidecar or the stack saying the same thing every few seconds is one row
+    seen, folded = {}, []
+    for r in out:
+        if r[3].kind in ('sidecar', 'infra'):
+            k = (r[3].label, r[4])
+            if k in seen:
+                seen[k][0] += 1; seen[k][1] = r[0]
+                continue
+            seen[k] = [1, r[0]]
+        folded.append(r)
+    out = folded
+    i = 0
+    while i < len(out):
+        t, _, n, s, text, approx = out[i]
+        j = i
+        while j + 1 < len(out) and out[j + 1][3] is s and out[j + 1][4] == text:
+            j += 1
+        stamp = t.astimezone().strftime('%H:%M:%S') if t else '--:--:--'
+        cnt, last = j - i + 1, out[j][0]
+        if (s.label, text) in seen:
+            cnt, last = seen[(s.label, text)]
+        more = '  (x%d, to %s)' % (cnt, last.astimezone().strftime('%H:%M:%S')) if cnt > 1 and last else ''
+        print('%s%s %-*s %s%s' % ('~' if approx else ' ', stamp, width, s.label, text[:args.width], more))
+        i = j + 1
+
+
+def default_pick(args):
+    def pick(s, text):
+        if s.kind in ('server', 'client'):
+            return bool(KEEP.match(text)) and (args.noise or not NOISE.match(text))
+        if s.kind == 'sidecar':
+            return bool(re.match(r'(WARN|ERROR)|INFO (verdict|diary|directory)', text))
+        return bool(re.search(r'\b(error|fail|refus|denied|panic|unreachable)|level=(WARN|ERROR)|msg=(startup|listening|"?shutdown)', text, re.I)) and 'listReposByCollection' not in text
+    return pick
+
+
+def checks(srcs, since, args):
+    sigs = json.load(open(os.path.join(HERE, 'signatures.json')))
+    found = []
+    for sig in sigs:
+        rx = re.compile(sig['re'])
+        hits = rows(srcs, since, lambda s, text: (sig['on'] == 'any' and s.kind in ('server', 'client') or s.kind == sig['on']) and rx.search(text))
+        if hits:
+            found.append((sig, hits))
+    # coded: a server that started again with no crash text before it
+    for s in srcs:
+        if s.kind != 'server':
+            continue
+        for k, r in enumerate(s.rows):
+            if k > 5 and r[1].startswith('startup date') and (since is None or r[0] >= since):
+                before = s.rows[max(0, k - 80):k - 1]
+                if not any('FATAL' in b[1] or 'SIGNAL' in b[1] for b in before):
+                    last = [b for b in before if not NOISE.match(b[1])][-1:] or before[-1:]
+                    sig = {'id': 'server-stopped-without-a-word', 'means': 'the server started again and the lines before say nothing about why (killed? crash with no handler? a restart by hand)'}
+                    found.append((sig, [(last[0][0], 0, last[0][2], s, 'last line before the restart: ' + last[0][1], False)]))
+    # coded: a Combat Simulator start with humans and no pawns for them
+    for s in srcs:
+        if s.kind != 'server':
+            continue
+        start = None
+        for r in s.rows:
+            if re.match(r'ARENA: starting .* humans=[1-9]', r[1]):
+                start = r
+            elif start and r[1].startswith('playermgrAllocatePlayers ->'):
+                if r[1].startswith('playermgrAllocatePlayers -> 0') and (since is None or r[0] >= since):
+                    sig = {'id': 'unseated-humans', 'means': 'a Combat Simulator match started with humans and allocated no pawns (the arena-seats bug)'}
+                    found.append((sig, [(r[0], 0, r[2], s, start[1] + '  then  ' + r[1][:60], False)]))
+                start = None
+    protos = {}
+    for s in srcs:
+        if s.kind in ('server', 'client'):
+            p = [r[1] for r in s.rows if 'using protocol version' in r[1]]
+            if p:
+                protos[s.label] = p[-1].split()[-1]
+    if args.json:
+        probe = []
+        for box in sorted(os.listdir(args.root)):
+            f = os.path.join(args.root, box, 'FACTS.txt')
+            if os.path.isfile(f):
+                probe += ['%s/%s' % (box, ' '.join(l.split())) for l in open(f) if ' probe ' in l]
+        print(json.dumps({'protocols': protos, 'probe': probe, 'found': [{'id': g['id'], 'means': g['means'], 'count': len(h), 'where': sorted({x[3].label for x in h}),
+                                                           'first': h[0][0].isoformat() if h[0][0] else None, 'example': h[-1][4]} for g, h in found]}))
+        return
+    print()
+    by = {}
+    for k, v in protos.items():
+        by.setdefault(v, []).append(k)
+    print('protocol  ' + ';  '.join('%s: %s' % (v, ', '.join(ks)) for v, ks in sorted(by.items())) + ('   <-- NOT ALL THE SAME' if len(by) > 1 else ''))
+    root = args.root
+    for box in sorted(os.listdir(root)):
+        f = os.path.join(root, box, 'FACTS.txt')
+        if os.path.isfile(f):
+            for line in open(f):
+                if ' probe ' in line:
+                    print('probe     %s/%s' % (box, ' '.join(line.split())))
+    if not found:
+        print('checks    nothing found' + ('' if since is None else ' in the last %d min (--all for everything)' % args.last))
+    for sig, hits in found:
+        ts = [h[0] for h in hits if h[0]]
+        when = '%s%s' % (ts[0].astimezone().strftime('%H:%M:%S'), '..' + ts[-1].astimezone().strftime('%H:%M:%S') if len(ts) > 1 and ts[-1] != ts[0] else '') if ts else '?'
+        print('FOUND     %s  x%d  %s  on %s' % (sig['id'], len(hits), when, ', '.join(sorted({h[3].label for h in hits}))))
+        print('            %s' % sig['means'])
+        print('            %s' % hits[-1][4][:args.width])
+
+
+def crash(srcs, since, args):
+    n = 0
+    for s in srcs:
+        if s.kind != 'server':
+            continue
+        for k, r in enumerate(s.rows):
+            if not r[1].startswith('ERROR: FATAL: Crashed') or (since is not None and r[0] < since):
+                continue
+            n += 1
+            print('== %s crashed at %s  (%s line %d)' % (s.label, r[0].astimezone().strftime('%Y-%m-%d %H:%M:%S'), os.path.relpath(s.path, args.root), r[2]))
+            lead = [b for b in s.rows[max(0, k - 400):k] if not NOISE.match(b[1])][-14:]
+            for b in lead:
+                print('   %s %s' % (b[0].astimezone().strftime('%H:%M:%S'), b[1][:args.width]))
+            offs = []
+            for b in s.rows[k:k + 40]:
+                if b[1].startswith('startup date') or b[1].strip() == 'shutdown':
+                    break
+                if b[1].strip() and not NOISE.match(b[1]):
+                    print('   ' + b[1][:args.width])
+                m = re.search(r'/pd\(\+(0x[0-9a-f]+)\)', b[1])
+                if m:
+                    offs.append(m.group(1))
+            if offs:
+                c = 'fojo-' + s.label.split('/')[1] + '-pd'
+                print('   names for those, on %s, while that image is still the one running:' % s.label.split('/')[0])
+                print('     podman cp %s:/usr/local/bin/pd /tmp/pd.crashed && addr2line -f -p -e /tmp/pd.crashed %s' % (c, ' '.join(offs)))
+            print()
+    if not n:
+        print('no server crash' + ('' if since is None else ' in the last %d min (--all for everything)' % args.last))
+
+
+def serve(args, repo):
+    """one page and three routes; every answer is this same script run with --json."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse, parse_qs
+    me = os.path.abspath(__file__)
+    pull_lock = threading.Lock()
+
+    def last_pull():
+        try:
+            with open(os.path.join(args.root, 'PULLS.log')) as f:
+                return f.read().strip().split('\n')[-1].split(' ')[0]
+        except OSError:
+            return None
+
+    class H(BaseHTTPRequestHandler):
+        def send(self, code, body, ctype='application/json'):
+            data = body if isinstance(body, bytes) else body.encode()
+            self.send_response(code)
+            self.send_header('Content-Type', ctype + '; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            if u.path == '/':
+                with open(os.path.join(HERE, 'page.html'), 'rb') as f:
+                    return self.send(200, f.read(), 'text/html')
+            if u.path != '/api':
+                return self.send(404, '{}')
+            q = parse_qs(u.query)
+            verb = q.get('verb', ['what'])[0]
+            if verb not in ('what', 'check', 'crash', 'prop', 'grep', 'sessions'):
+                return self.send(400, '{"error": "no such verb"}')
+            cmd = [sys.executable, me, verb]
+            if verb in ('prop', 'grep'):
+                cmd.append('--arg-value=' + q.get('arg', [''])[0])
+            cmd += ['--root', args.root, '--width', '400']
+            if verb not in ('prop', 'grep'):
+                last = q.get('last', ['60'])[0]
+                cmd += ['--last', last if last.isdigit() else '60']
+            if verb != 'crash':
+                cmd.append('--json')
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                return self.send(200, json.dumps({'error': 'netlog took more than a minute'}))
+            if r.returncode != 0:
+                return self.send(200, json.dumps({'error': (r.stderr or r.stdout)[-2000:]}))
+            body = {'pulled': last_pull()}
+            if verb == 'crash':
+                body['text'] = r.stdout
+            elif verb == 'check':
+                body['data'] = json.loads(r.stdout)
+            else:
+                rows, prev = [], None
+                for line in r.stdout.splitlines():
+                    row = json.loads(line)
+                    # the same line again from the same source is a count, as in the terminal
+                    if prev and prev['src'] == row['src'] and prev['text'] == row['text']:
+                        prev['count'] = prev.get('count', 1) + 1
+                        continue
+                    rows.append(row); prev = row
+                if len(rows) > 3000:
+                    rows = rows[-3000:]
+                body['rows'] = rows
+            self.send(200, json.dumps(body))
+
+        def do_POST(self):
+            # only from the page itself (a form on some other site cannot set a header)
+            if self.path != '/pull' or self.headers.get('X-Netlog') != '1':
+                return self.send(404, '{}')
+            if not pull_lock.acquire(blocking=False):
+                return self.send(200, json.dumps({'ok': False, 'output': 'a pull is already running'}))
+            try:
+                env = dict(os.environ)
+                if args.boxes:
+                    env['FOJO_LOG_BOXES'] = args.boxes.replace(',', ' ')
+                pull = os.path.join(repo, '..', 'fojo-sock', 'bin', 'fojo-logs-pull')
+                r = subprocess.run([pull, '-o', args.root], capture_output=True, text=True, timeout=300, env=env, stdin=subprocess.DEVNULL)
+                self.send(200, json.dumps({'ok': r.returncode == 0, 'output': (r.stdout + r.stderr)[-6000:]}))
+            except Exception as e:  # a missing script, a timeout: the page says so
+                self.send(200, json.dumps({'ok': False, 'output': str(e)}))
+            finally:
+                pull_lock.release()
+
+        def log_message(self, fmt, *a):
+            sys.stderr.write('%s %s\n' % (self.address_string(), fmt % a))
+
+    if args.bind in ('0.0.0.0', '::'):
+        sys.exit('netlog serve: not on every address - give --bind the tailnet address')
+    os.makedirs(args.root, exist_ok=True)
+    print('netlog: http://%s:%d/  reading %s' % (args.bind, args.port, args.root), flush=True)
+    ThreadingHTTPServer((args.bind, args.port), H).serve_forever()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('verb', nargs='?', default='what', choices=['what', 'check', 'crash', 'prop', 'grep', 'sessions', 'serve'])
+    ap.add_argument('arg', nargs='?')
+    ap.add_argument('--pull', action='store_true')
+    ap.add_argument('--last', type=int, default=60)
+    ap.add_argument('--all', action='store_true')
+    ap.add_argument('--noise', action='store_true')
+    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--width', type=int, default=170)
+    ap.add_argument('--arg-value', default=None, help=argparse.SUPPRESS)  # the page's way to pass any text
+    ap.add_argument('--bind', default='127.0.0.1')
+    ap.add_argument('--port', type=int, default=8377)
+    ap.add_argument('--boxes', default=None)
+    repo = os.path.abspath(os.path.join(HERE, '..', '..'))
+    ap.add_argument('--root', default=os.path.join(repo, '_inbox', 'server-logs'))
+    args = ap.parse_args()
+    if args.arg_value is not None:
+        args.arg = args.arg_value
+    if args.verb == 'serve':
+        return serve(args, repo)
+    if args.pull:
+        pull = os.path.join(repo, '..', 'fojo-sock', 'bin', 'fojo-logs-pull')
+        subprocess.call([pull, '-o', args.root], stdout=sys.stderr)
+    if not os.path.isdir(args.root):
+        sys.exit('netlog: no %s - run fojo-sock/bin/fojo-logs-pull (or netlog --pull)' % args.root)
+    srcs = discover(args.root, repo)
+    if not srcs:
+        sys.exit('netlog: nothing pulled under %s yet' % args.root)
+    lend_clock(srcs)
+    if args.verb in ('prop', 'grep', 'sessions') and not args.all and args.verb != 'sessions':
+        args.all = True  # a question about one thing looks everywhere
+    since = window(srcs, args)
+    if args.verb == 'what':
+        show(rows(srcs, since, default_pick(args)), args)
+        if not args.json:
+            checks(srcs, since, args)
+    elif args.verb == 'check':
+        checks(srcs, since, args)
+    elif args.verb == 'crash':
+        crash(srcs, since, args)
+    elif args.verb == 'sessions':
+        show(rows(srcs, since, lambda s, text: s.kind in ('server', 'client') and SESSION.match(text)), args)
+    elif args.verb == 'prop':
+        if not (args.arg or '').isdigit():
+            sys.exit('netlog prop <syncid>')
+        rx = re.compile(r'\b(sid=%s|syncid %s)\b' % (args.arg, args.arg))
+        show(rows(srcs, since, lambda s, text: s.kind in ('server', 'client') and rx.search(text)), args)
+    elif args.verb == 'grep':
+        if not args.arg:
+            sys.exit('netlog grep <regex>')
+        try:
+            rx = re.compile(args.arg)
+        except re.error as e:
+            sys.exit('netlog grep: not a regex: %s' % e)
+        show(rows(srcs, since, lambda s, text: rx.search(text)), args)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except BrokenPipeError:
+        pass
