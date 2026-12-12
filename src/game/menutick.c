@@ -565,7 +565,13 @@ void menuTick(void)
 
 						if (playernum >= 0) {
 							bool handled = false;
-							if (g_Vars.players[playernum]) {
+							// fojo: the team endscreen is for team missions only.
+							// In a Combat Sim match it showed the stage index's
+							// mission (index 0, Defection) as completed, then its
+							// next-mission dialog. A dedicated Combat Sim server
+							// that took the press logged this call just before
+							// each of its silent restarts.
+							if (g_MissionConfig.isteam && g_Vars.players[playernum]) {
 								s32 prevplayernum = g_Vars.currentplayernum;
 								setCurrentPlayerNum(playernum);
 								printf("menuTick: before endscreenPushTeam (player %d, menuroot %d)\n", playernum, g_MenuData.root);
@@ -656,12 +662,19 @@ void menuTick(void)
 
 				for (i = 0; i < MAX_PLAYERS; i++) {
 					if (g_MpSetup.chrslots & (1 << i)) {
-								s32 prevplayernum = g_Vars.currentplayernum;
-						printf("menuTick: before endscreenPushTeam (player %d, menuroot %d)\n", i, g_MenuData.prevmenuroot);
-								setCurrentPlayerNum(playernum);
-						endscreenPushTeam();
-								setCurrentPlayerNum(prevplayernum);
-								isdialogopen = true;
+						// fojo: the team endscreen belongs to team missions. Run for
+						// every Combat Sim match it showed stage index 0 (Defection)
+						// as completed and then its next-mission dialog, and on a
+						// dedicated server it was the last thing logged before each
+						// silent restart at game over.
+						if (g_MissionConfig.isteam) {
+							s32 prevplayernum = g_Vars.currentplayernum;
+							printf("menuTick: before endscreenPushTeam (player %d, menuroot %d)\n", i, g_MenuData.prevmenuroot);
+							setCurrentPlayerNum(playernum);
+							endscreenPushTeam();
+							setCurrentPlayerNum(prevplayernum);
+							isdialogopen = true;
+						}
 
 						if (g_Vars.coopplayernum < 0 && g_Vars.antiplayernum < 0) {
 							mpPushEndscreenDialog(playernum, i);
