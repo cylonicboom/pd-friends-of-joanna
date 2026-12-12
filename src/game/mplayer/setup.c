@@ -533,6 +533,23 @@ char *mpArenaMenuTextCredits(struct menuitem *item) {
 }
 #endif
 
+#ifndef PLATFORM_N64
+/**
+ * Set while an online captain sets up the server's next match: the arena
+ * list then shows every arena the game has, mod arenas included, not only
+ * the ones this machine's own challenges have opened. The server plays
+ * whatever is picked (it force-unlocks what a pushed setup needs), so the
+ * captain's save has no say in what the server can load.
+ */
+s32 g_MpArenaListAll = 0;
+
+static s32 mpArenaUnlocked(s32 feature) {
+  return g_MpArenaListAll || challengeIsFeatureUnlocked(feature);
+}
+#else
+#define mpArenaUnlocked challengeIsFeatureUnlocked
+#endif
+
 MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
                                          union handlerdata *data) {
   // Vanilla groups (17 arenas)
@@ -577,7 +594,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
 				count++;
 			}
 		}
@@ -586,7 +603,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 		break;
 	case MENUOP_GETOPTIONTEXT:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
 				if (count == data->list.value) {
           if (g_MpArenas[i].customname) {
             return (uintptr_t)g_MpArenas[i].customname;
@@ -600,7 +617,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 		break;
 	case MENUOP_SET:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
 				if (count == data->list.value) {
 					break;
 				}
@@ -618,7 +635,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
     g_MpArenaFocusRow = -1;
 
     for (i = 0; i < mpGetNumStages(); i++) {
-      if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+      if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
         if (count == data->list.value) {
           g_MpArenaFocusRow = i;
           break;
@@ -635,7 +652,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 				data->list.value = count;
 			}
 
-			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
 				count++;
 			}
 		}
@@ -645,9 +662,9 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 
     // For vanilla mode, hide "Classic" group if all classic stages are locked
     if (g_MpArenas == g_MpArenas_Vanilla) {
-      if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
-          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
-          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY)) {
+      if (!mpArenaUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+          !mpArenaUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+          !mpArenaUnlocked(MPFEATURE_STAGE_FELICITY)) {
 			data->list.value--;
       }
 		}
@@ -657,9 +674,9 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 
     // For vanilla mode, adjust index if "Classic" group is hidden
     if (g_MpArenas == g_MpArenas_Vanilla) {
-      if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
-          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
-          !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY) && count > 0) {
+      if (!mpArenaUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+          !mpArenaUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+          !mpArenaUnlocked(MPFEATURE_STAGE_FELICITY) && count > 0) {
 			count++;
 		}
     }
@@ -668,9 +685,9 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 		groupindex = data->list.value;
 
 #ifdef PLATFORM_N64 // All Solos in Multi Mod
-    if (!challengeIsFeatureUnlocked(MPFEATURE_STAGE_COMPLEX) &&
-        !challengeIsFeatureUnlocked(MPFEATURE_STAGE_TEMPLE) &&
-        !challengeIsFeatureUnlocked(MPFEATURE_STAGE_FELICITY) &&
+    if (!mpArenaUnlocked(MPFEATURE_STAGE_COMPLEX) &&
+        !mpArenaUnlocked(MPFEATURE_STAGE_TEMPLE) &&
+        !mpArenaUnlocked(MPFEATURE_STAGE_FELICITY) &&
         groupindex == 1) {
 			groupindex++;
 		}
@@ -680,7 +697,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
       if (i >= mpGetNumStages()) {
         break;
       }
-			if (challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
 				count++;
 			}
 		}
