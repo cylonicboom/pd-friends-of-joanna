@@ -140,6 +140,41 @@ struct room *g_Rooms;
 s32 g_NumRoomsAllocated;
 #endif
 u8 *g_MpRoomVisibility;
+
+/**
+ * g_MpRoomVisibility is allocated by bgLoad only when mplayerisrunning is
+ * already set, but the visibility update and the bgRoomIs* readers test the
+ * flag as it is NOW. The blind team server wrote through a NULL table after a
+ * vote-skipped cutscene (b-blind-roomvis-null) and why it was NULL is not
+ * known. Guard every use on the table itself, fall back to the room flags, and
+ * say once per stage that it happened: mp-at-load=0 means the flag came on
+ * after the load, mp-at-load=1 means the table was made and then lost.
+ */
+static s32 s_MpRoomVisLoadStage = -1;
+static bool s_MpRoomVisLoadMp;
+static bool s_MpRoomVisWarned;
+
+static bool bgMpRoomVisLive(void)
+{
+	if (!g_Vars.mplayerisrunning) {
+		return false;
+	}
+
+	if (g_MpRoomVisibility) {
+		return true;
+	}
+
+	if (!s_MpRoomVisWarned) {
+		s_MpRoomVisWarned = true;
+		sysLogPrintf(LOG_WARNING,
+				"ROOMVIS: mplayerisrunning but no visibility table: stage=0x%02x loadstage=0x%02x mp-at-load=%d normmp=%d isteam=%d coop=%d anti=%d tickmode=%d lvframe60=%d",
+				g_Vars.stagenum, s_MpRoomVisLoadStage, s_MpRoomVisLoadMp, g_Vars.normmplayerisrunning,
+				g_MissionConfig.isteam, g_Vars.coopplayernum, g_Vars.antiplayernum,
+				g_Vars.tickmode, g_Vars.lvframe60);
+	}
+
+	return false;
+}
 RoomNum g_BgForceOnscreenRooms[350];
 s32 g_BgNumForceOnscreenRooms;
 u16 g_BgUnloadDelay240;
@@ -1949,12 +1984,20 @@ void bgBuildTables(s32 stagenum)
 		g_BgDrawSlotsByRoom[i].slotnum = 0;
 	}
 
+	s_MpRoomVisLoadStage = g_Vars.stagenum;
+	s_MpRoomVisLoadMp = g_Vars.mplayerisrunning;
+	s_MpRoomVisWarned = false;
+
 	if (g_Vars.mplayerisrunning) {
 		g_MpRoomVisibility = mempAlloc(ALIGN16(g_Vars.roomcount), MEMPOOL_STAGE);
 
 		for (i = 0; i < g_Vars.roomcount; i++) {
 			g_MpRoomVisibility[i] = 0;
 		}
+	} else {
+		// The last mp stage's table went with its stage pool; don't keep
+		// pointing at it.
+		g_MpRoomVisibility = NULL;
 	}
 
 #ifndef PLATFORM_N64
@@ -2866,7 +2909,7 @@ void bgCopyBox(struct screenbox *dst, struct screenbox *src)
 
 bool bgRoomIsOnscreen(s32 room)
 {
-	if (g_Vars.mplayerisrunning) {
+	if (bgMpRoomVisLive()) {
 		return (g_MpRoomVisibility[room] & 0xf) != 0;
 	} else {
 		return g_Rooms[room].flags & ROOMFLAG_ONSCREEN;
@@ -2875,7 +2918,7 @@ bool bgRoomIsOnscreen(s32 room)
 
 bool bgRoomIsStandby(s32 room)
 {
-	if (g_Vars.mplayerisrunning) {
+	if (bgMpRoomVisLive()) {
 		return (g_MpRoomVisibility[room] & 0xf0) != 0;
 	}
 
@@ -2884,7 +2927,7 @@ bool bgRoomIsStandby(s32 room)
 
 bool bgRoomIsOnPlayerScreen(s32 room, u32 playernum)
 {
-	if (g_Vars.mplayerisrunning) {
+	if (bgMpRoomVisLive()) {
 		return (g_MpRoomVisibility[room] & (1 << playernum)) != 0;
 	} else {
 		return g_Rooms[room].flags & ROOMFLAG_ONSCREEN;
@@ -2893,7 +2936,7 @@ bool bgRoomIsOnPlayerScreen(s32 room, u32 playernum)
 
 bool bgRoomIsOnPlayerStandby(s32 room, u32 playernum)
 {
-	if (g_Vars.mplayerisrunning) {
+	if (bgMpRoomVisLive()) {
 		return (g_MpRoomVisibility[room] & (0x10 << playernum)) != 0;
 	} else {
 		return g_Rooms[room].flags & ROOMFLAG_STANDBY;
@@ -6264,15 +6307,16 @@ void bgChooseRoomsToLoad(void)
 
 #ifndef PLATFORM_N64
 	// the other half of the note in bgBuildTables: the line before the crash.
-	// it does not stop the crash; whether to guard is a separate call.
-	if (g_Vars.mplayerisrunning && g_MpRoomVisibility == NULL) {
+	// bgMpRoomVisLive below now guards it, so say it once per stage, not
+	// every frame the game carries on.
+	if (g_Vars.mplayerisrunning && g_MpRoomVisibility == NULL && !s_MpRoomVisWarned) {
 		sysLogPrintf(LOG_ERROR, "bgChooseRoomsToLoad: g_MpRoomVisibility is NULL with mplayerisrunning set: stage 0x%02x player %d roomcount=%d allocated=%d",
 				g_Vars.stagenum, g_Vars.currentplayernum, g_Vars.roomcount, g_NumRoomsAllocated);
 	}
 #endif
 
 	// Update visibility per player
-	if (g_Vars.mplayerisrunning) {
+	if (bgMpRoomVisLive()) {
 		u8 flag1 = 0x01 << g_Vars.currentplayernum;
 		u8 flag2 = 0x10 << g_Vars.currentplayernum;
 
