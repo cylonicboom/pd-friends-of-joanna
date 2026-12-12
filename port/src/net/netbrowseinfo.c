@@ -20,7 +20,7 @@ typedef int64_t s64;
 #endif
 #include "net/netbrowse.h"
 
-#define BLOCK_VERSION 1
+#define BLOCK_VERSION 2 // 2: which build (hasbuild .. listed mods)
 #define BLOCK_HEAD    5 // 'F' 'J' version, u16 body length
 
 static s32 infoPutStr(u8 *dst, s32 at, s32 cap, const char *s, s32 max)
@@ -68,6 +68,37 @@ s32 netBrowseInfoWrite(u8 *dst, s32 cap, const struct netbrowseinfo *in)
 	at = infoPutStr(dst, at, cap, in->captain, NETBROWSE_NAME_LEN);
 	if (at < 0) {
 		return 0;
+	}
+
+	// version 2: which build
+	{
+		const s32 listed = in->listed > NETBROWSE_LISTED ? NETBROWSE_LISTED : in->listed;
+		if (at + 1 + NETBROWSE_HASH_LEN > cap) {
+			return 0;
+		}
+		dst[at++] = in->hasbuild ? 1 : 0;
+		if (in->hasbuild) {
+			memcpy(dst + at, in->build, NETBROWSE_HASH_LEN);
+		} else {
+			memset(dst + at, 0, NETBROWSE_HASH_LEN);
+		}
+		at += NETBROWSE_HASH_LEN;
+		at = infoPutStr(dst, at, cap, in->buildlabel, NETBROWSE_LABEL_LEN);
+		if (at < 0 || at + 2 + NETBROWSE_HASH_LEN > cap) {
+			return 0;
+		}
+		dst[at++] = in->channel;
+		memcpy(dst + at, in->modset, NETBROWSE_HASH_LEN);
+		at += NETBROWSE_HASH_LEN;
+		dst[at++] = (u8)listed;
+		for (s32 i = 0; i < listed; i++) {
+			at = infoPutStr(dst, at, cap, in->mods[i].name, NETBROWSE_MODNAME_LEN);
+			if (at < 0 || at + NETBROWSE_MODHASH_LEN > cap) {
+				return 0;
+			}
+			memcpy(dst + at, in->mods[i].hash, NETBROWSE_MODHASH_LEN);
+			at += NETBROWSE_MODHASH_LEN;
+		}
 	}
 
 	const s32 body = at - BLOCK_HEAD;
@@ -154,6 +185,44 @@ s32 netBrowseInfoRead(const u8 *src, s32 len, struct netbrowseinfo *out)
 	}
 	if (out->difficulty > 3) {
 		out->difficulty = 3;
+	}
+
+	// version 2: which build
+	if (src[2] >= 2) {
+		if (at + 1 + NETBROWSE_HASH_LEN > end) {
+			return -1;
+		}
+		out->hasbuild = src[at++] ? 1 : 0;
+		memcpy(out->build, src + at, NETBROWSE_HASH_LEN);
+		at += NETBROWSE_HASH_LEN;
+		if (!out->hasbuild) {
+			memset(out->build, 0, NETBROWSE_HASH_LEN);
+		}
+		at = infoGetStr(src, at, end, out->buildlabel, NETBROWSE_LABEL_LEN);
+		if (at < 0 || at + 2 + NETBROWSE_HASH_LEN > end) {
+			return -1;
+		}
+		out->channel = src[at++];
+		if (out->channel > NETBROWSE_CHANNEL_TEST) {
+			out->channel = NETBROWSE_CHANNEL_UNPUBLISHED; // a channel we do not know vouches for nothing
+		}
+		memcpy(out->modset, src + at, NETBROWSE_HASH_LEN);
+		at += NETBROWSE_HASH_LEN;
+		const s32 listed = src[at++];
+		for (s32 i = 0; i < listed; i++) {
+			char name[NETBROWSE_MODNAME_LEN] = {0};
+			at = infoGetStr(src, at, end, name, NETBROWSE_MODNAME_LEN);
+			if (at < 0 || at + NETBROWSE_MODHASH_LEN > end) {
+				return -1;
+			}
+			if (i < NETBROWSE_LISTED) {
+				memcpy(out->mods[i].name, name, sizeof(name));
+				memcpy(out->mods[i].hash, src + at, NETBROWSE_MODHASH_LEN);
+			}
+			at += NETBROWSE_MODHASH_LEN;
+		}
+		out->listed = (u8)(listed > NETBROWSE_LISTED ? NETBROWSE_LISTED : listed);
+		out->hasbuildinfo = 1;
 	}
 	// a later version's extra fields sit between `at` and `end`: stepped over
 	return end;

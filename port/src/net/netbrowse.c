@@ -28,6 +28,7 @@
 #include "system.h"
 #include "net/net.h"
 #include "net/netmsg.h"
+#include "net/netbuild.h"
 #include "net/netmods.h"
 #include "net/netservers.h"
 #include "net/netbrowse.h"
@@ -147,6 +148,22 @@ void netBrowseDescribe(struct netbrowseinfo *out)
 		out->flags |= NETBROWSE_F_INHUB;
 	}
 	out->modsdigest = netBrowseModsDigest(&out->nummods);
+
+	// which build: the bundle id beside the protocol, and the ordered mod set
+	{
+		const struct netbuild *b = netBuildLocal();
+		out->hasbuildinfo = 1;
+		out->hasbuild = b->hasbundle;
+		memcpy(out->build, b->bundle, NETBROWSE_HASH_LEN);
+		snprintf(out->buildlabel, sizeof(out->buildlabel), "%s", b->label);
+		out->channel = b->channel;
+		memcpy(out->modset, b->modset, NETBROWSE_HASH_LEN);
+		for (s32 i = 0; i < b->nummods && out->listed < NETBROWSE_LISTED; i++) {
+			snprintf(out->mods[out->listed].name, sizeof(out->mods[0].name), "%s", b->mods[i].name);
+			memcpy(out->mods[out->listed].hash, b->mods[i].hash, NETBROWSE_MODHASH_LEN);
+			out->listed++;
+		}
+	}
 
 	if (team) {
 		out->difficulty = (u8)g_NetTeamDifficulty;

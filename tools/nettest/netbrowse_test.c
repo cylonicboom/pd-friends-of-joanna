@@ -35,17 +35,42 @@ static struct netbrowseinfo team(void)
 	in.modsdigest = 0xdeadbeefu;
 	strcpy(in.stage, "STAGE_EXTRACTION");
 	strcpy(in.captain, "joanna");
+	in.hasbuildinfo = 1;
+	in.hasbuild = 1;
+	for (s32 i = 0; i < NETBROWSE_HASH_LEN; i++) {
+		in.build[i] = (u8)(0xa0 + i);
+		in.modset[i] = (u8)(0x10 + i);
+	}
+	strcpy(in.buildlabel, "v0.5.0");
+	in.channel = NETBROWSE_CHANNEL_TEST;
+	in.listed = 2;
+	strcpy(in.mods[0].name, "mod_one");
+	memset(in.mods[0].hash, 0x11, NETBROWSE_MODHASH_LEN);
+	strcpy(in.mods[1].name, "mod_two");
+	memset(in.mods[1].hash, 0x22, NETBROWSE_MODHASH_LEN);
 	return in;
+}
+
+// where a string's length byte sits: the byte before its first character
+static s32 strAt(const u8 *b, s32 n, const char *s)
+{
+	const s32 l = (s32)strlen(s);
+	for (s32 i = 1; i + l <= n; i++) {
+		if (b[i - 1] == l && !memcmp(b + i, s, (size_t)l)) {
+			return i - 1;
+		}
+	}
+	return -1;
 }
 
 int main(void)
 {
-	u8 buf[NETBROWSE_BLOCK_MAX], big[300];
+	u8 buf[NETBROWSE_BLOCK_MAX], big[NETBROWSE_BLOCK_MAX + 100];
 	struct netbrowseinfo in = team(), out;
 	s32 n, r;
 
 	n = netBrowseInfoWrite(buf, sizeof(buf), &in);
-	check("a team row writes", n > 5 && buf[0] == 'F' && buf[1] == 'J' && buf[2] == 1 && (buf[3] | (buf[4] << 8)) == n - 5);
+	check("a team row writes", n > 5 && buf[0] == 'F' && buf[1] == 'J' && buf[2] == 2 && (buf[3] | (buf[4] << 8)) == n - 5);
 	r = netBrowseInfoRead(buf, n, &out);
 	check("and reads back whole, taking exactly its own bytes", r == n && memcmp(&in, &out, sizeof(in)) == 0);
 
@@ -69,7 +94,7 @@ int main(void)
 		bad[5 + 3] = 200; // 200 seats
 		check("a seat count past the body is refused", netBrowseInfoRead(bad, n, &out) == -1);
 		memcpy(bad, buf, n);
-		bad[n - 7] = 90; // the captain string's length byte: runs off the end
+		bad[strAt(buf, n, "mod_two")] = 90; // the last string's length byte: runs off the end
 		check("a string running past the body is refused", netBrowseInfoRead(bad, n, &out) == -1);
 		memcpy(bad, buf, n);
 		bad[2] = 0;
@@ -78,13 +103,71 @@ int main(void)
 
 	// a later version with fields we do not know: skipped by the body length
 	{
-		u8 v2[NETBROWSE_BLOCK_MAX + 8];
-		memcpy(v2, buf, n);
-		memset(v2 + n, 0x77, 6);
-		v2[2] = 2;
-		v2[3] = (u8)((n - 5 + 6) & 0xff);
-		r = netBrowseInfoRead(v2, n + 6, &out);
-		check("a later version's extra fields are stepped over", r == n + 6 && !strcmp(out.stage, "STAGE_EXTRACTION") && !strcmp(out.captain, "joanna"));
+		u8 v3[NETBROWSE_BLOCK_MAX + 8];
+		memcpy(v3, buf, n);
+		memset(v3 + n, 0x77, 6);
+		v3[2] = 3;
+		v3[3] = (u8)((n - 5 + 6) & 0xff);
+		v3[4] = (u8)((n - 5 + 6) >> 8);
+		r = netBrowseInfoRead(v3, n + 6, &out);
+		check("a later version's extra fields are stepped over", r == n + 6 && !strcmp(out.captain, "joanna") && !strcmp(out.mods[1].name, "mod_two"));
+	}
+
+	// which build: version 2
+	{
+		struct netbrowseinfo v1 = team();
+		u8 old[NETBROWSE_BLOCK_MAX];
+		s32 cut = strAt(buf, n, "v0.5.0") - 1 - NETBROWSE_HASH_LEN; // where version 2's fields start
+		memcpy(old, buf, (size_t)cut);
+		old[2] = 1;
+		old[3] = (u8)((cut - 5) & 0xff);
+		old[4] = (u8)((cut - 5) >> 8);
+		r = netBrowseInfoRead(old, cut, &out);
+		check("a version 1 block still reads, and says it told no build", r == cut && !out.hasbuildinfo && !out.hasbuild && !strcmp(out.captain, "joanna") && out.modsdigest == v1.modsdigest);
+		check("version 2 carries the build, label, channel, mod set and listed mods",
+				out.listed == 0 && (netBrowseInfoRead(buf, n, &out), out.hasbuildinfo && out.hasbuild && out.build[31] == 0xa0 + 31
+				&& !strcmp(out.buildlabel, "v0.5.0") && out.channel == NETBROWSE_CHANNEL_TEST && out.modset[0] == 0x10
+				&& out.listed == 2 && out.mods[1].hash[7] == 0x22));
+
+		u8 bad[NETBROWSE_BLOCK_MAX];
+		for (s32 c = cut; c < n; c += 7) {
+			memcpy(bad, buf, n);
+			bad[3] = (u8)((c - 5) & 0xff);
+			bad[4] = (u8)((c - 5) >> 8);
+			if (netBrowseInfoRead(bad, c, &out) != -1) {
+				check("version 2 fields cut anywhere are refused", 0);
+				break;
+			}
+			if (c + 7 >= n) {
+				check("version 2 fields cut anywhere are refused", 1);
+			}
+		}
+
+		memcpy(bad, buf, n);
+		bad[strAt(buf, n, "v0.5.0") + 7] = 9; // the channel byte, after the label
+		check("a channel nobody knows reads as unpublished", netBrowseInfoRead(bad, n, &out) == n && out.channel == NETBROWSE_CHANNEL_UNPUBLISHED);
+
+		struct netbrowseinfo nob = team();
+		nob.hasbuild = 0;
+		n = netBrowseInfoWrite(bad, sizeof(bad), &nob);
+		check("no bundle sends no bundle id", netBrowseInfoRead(bad, n, &out) == n && !out.hasbuild && out.build[0] == 0 && out.hasbuildinfo);
+
+		// a server listing more mods than a row keeps: the row takes eight, the rest are stepped over
+		u8 many[NETBROWSE_BLOCK_MAX];
+		s32 at = cut + 1 + NETBROWSE_HASH_LEN + 7 + 1 + NETBROWSE_HASH_LEN;
+		memcpy(many, buf, (size_t)at);
+		many[at++] = 12;
+		for (s32 i = 0; i < 12; i++) {
+			many[at++] = 1;
+			many[at++] = (u8)('a' + i);
+			memset(many + at, i, NETBROWSE_MODHASH_LEN);
+			at += NETBROWSE_MODHASH_LEN;
+		}
+		many[3] = (u8)((at - 5) & 0xff);
+		many[4] = (u8)((at - 5) >> 8);
+		r = netBrowseInfoRead(many, at, &out);
+		check("twelve listed mods fill eight and the rest are stepped over", r == at && out.listed == NETBROWSE_LISTED && !strcmp(out.mods[7].name, "h") && out.mods[7].hash[0] == 7);
+		n = netBrowseInfoWrite(buf, sizeof(buf), &in); // put buf back
 	}
 
 	// what comes off the network is not trusted
@@ -121,6 +204,11 @@ int main(void)
 		struct netbrowseinfo lng = team();
 		memset(lng.stage, 'S', sizeof(lng.stage)); // no NUL at all
 		memset(lng.captain, 'c', sizeof(lng.captain));
+		memset(lng.buildlabel, 'l', sizeof(lng.buildlabel));
+		lng.listed = 20; // more than a row holds: eight go on the wire
+		for (s32 i = 0; i < NETBROWSE_LISTED; i++) {
+			memset(lng.mods[i].name, 'm', sizeof(lng.mods[i].name));
+		}
 		n = netBrowseInfoWrite(buf, sizeof(buf), &lng);
 		r = netBrowseInfoRead(buf, n, &out);
 		check("strings with no terminator are cut to their field", r == n && strlen(out.stage) == NETBROWSE_STAGE_LEN - 1 && strlen(out.captain) == NETBROWSE_NAME_LEN - 1);

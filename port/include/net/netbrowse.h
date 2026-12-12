@@ -26,6 +26,20 @@
  *   str stage      the stage table's row name ("STAGE_EXTRACTION"); u8 length, bytes
  *   str captain    a captain's name, "" for none
  *
+ * Version 2 adds which build this is (net/netbuild.h, the feature where pd
+ * can say which build it is). Advertised only: nothing here decides who may
+ * join, so it needed no protocol bump, and a version 1 reader steps over it.
+ *
+ *   u8 hasbuild    1 when a bundle manifest ships beside the server's binary
+ *   u8 build[32]   the bundle id (zero when hasbuild is 0)
+ *   str label      the manifest's label; a self-built binary's commit
+ *   u8 channel     NETBROWSE_CHANNEL_*
+ *   u8 modset[32]  the ordered mod set id
+ *   u8 listed      then per mod, in roster order: str name, u8 hash[8] (the
+ *                  first 8 bytes of its mod hash). As many as fit the
+ *                  block; listed < mods means the list was cut, and the
+ *                  mod set id still covers them all
+ *
  * A reader skips whatever a later version adds by the body length. A
  * server that sends no block (kai's own, an older fojo) is still a row:
  * it just has no mode.
@@ -51,10 +65,19 @@
 #define NETBROWSE_SEAT_TAKEN 1 // a player sits there
 #define NETBROWSE_SEAT_BUDDY 2 // a Perfect Buddy will
 
+#define NETBROWSE_CHANNEL_UNPUBLISHED 0 // NETBUILD_CHANNEL_*
+#define NETBROWSE_CHANNEL_STABLE      1
+#define NETBROWSE_CHANNEL_TEST        2
+
 #define NETBROWSE_SEATS     8
 #define NETBROWSE_STAGE_LEN 40
 #define NETBROWSE_NAME_LEN  16 // NET_MAX_NAME
-#define NETBROWSE_BLOCK_MAX 128
+#define NETBROWSE_HASH_LEN  32 // NETBUILD_HASH_LEN
+#define NETBROWSE_LABEL_LEN 41 // NETBUILD_LABEL_LEN
+#define NETBROWSE_LISTED    8  // mods a block names; the mod set id covers the rest
+#define NETBROWSE_MODNAME_LEN 21
+#define NETBROWSE_MODHASH_LEN 8
+#define NETBROWSE_BLOCK_MAX 512
 
 struct netbrowseinfo {
 	u8 mode;
@@ -69,6 +92,18 @@ struct netbrowseinfo {
 	u32 modsdigest;
 	char stage[NETBROWSE_STAGE_LEN];
 	char captain[NETBROWSE_NAME_LEN];
+	// version 2: which build (all zero from a version 1 server)
+	u8 hasbuildinfo;               // the block said which build; the rest of these are filled
+	u8 hasbuild;                   // a bundle id follows
+	u8 build[NETBROWSE_HASH_LEN];
+	char buildlabel[NETBROWSE_LABEL_LEN];
+	u8 channel;                    // NETBROWSE_CHANNEL_*
+	u8 modset[NETBROWSE_HASH_LEN];
+	u8 listed;
+	struct {
+		char name[NETBROWSE_MODNAME_LEN];
+		u8 hash[NETBROWSE_MODHASH_LEN];
+	} mods[NETBROWSE_LISTED];
 };
 
 // write the block into dst. returns its size, or 0 when it does not fit

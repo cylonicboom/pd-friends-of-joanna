@@ -12,6 +12,7 @@
 #include "net/netmsg.h"
 #include "net/netsignin.h"
 #include "net/netmods.h"
+#include "net/netbuild.h"
 #include "net/netprop.h"
 #include "net/demo.h"
 #include "net/netmaster.h"
@@ -1118,7 +1119,10 @@ static s32 netQueryRateAllowed(const ENetAddress *address, u8 querytype)
 
 static void netServerQueryResponse(ENetAddress *address, u8 querytype)
 {
-	static u8 data[1024];
+	// 1400: room for the fojo block's build fields on top of the summary and
+	// a full scoreboard, and still one unfragmented datagram on an ordinary
+	// 1500-byte link. Kept to 1024 where it can be (below).
+	static u8 data[1400];
 	static ENetBuffer ebuf;
 	struct netbuf buf = { .data = data, .size = sizeof(data) };
 
@@ -1127,20 +1131,39 @@ static void netServerQueryResponse(ENetAddress *address, u8 querytype)
 	netbufWriteU16(&buf, 0); // space for size
 
 	netmsgQuerySummaryWrite(&buf);
+
+	// the details go last but are written first, to know their length
+	static u8 details[1400];
+	struct netbuf dbuf = { .data = details, .size = sizeof(details) };
+	netbufStartWrite(&dbuf);
+	if (querytype == NET_QUERYTYPE_DETAILS) {
+		netmsgQueryDetailsWrite(&dbuf);
+	}
+
 	// fojo: what kai's summary cannot say - the mode, the stage by name, the
-	// seats, the captain (net/netbrowse.h). After the summary, before the
-	// details; the master's heartbeat does not carry it.
+	// seats, the captain, which build (net/netbrowse.h). After the summary,
+	// before the details; the master's heartbeat does not carry it.
 	{
 		struct netbrowseinfo info;
 		u8 block[NETBROWSE_BLOCK_MAX];
+		s32 n;
 		netBrowseDescribe(&info);
-		const s32 n = netBrowseInfoWrite(block, sizeof(block), &info);
+		// browsers built before the build fields hold a 1024-byte reply:
+		// name fewer mods rather than send them one they would cut. The mod
+		// set id still covers every mod.
+		for (;;) {
+			n = netBrowseInfoWrite(block, sizeof(block), &info);
+			if (n <= 0 || info.listed == 0 || buf.wp + (u32)n + dbuf.wp + sizeof(u16) <= 1024) {
+				break;
+			}
+			info.listed--;
+		}
 		if (n > 0) {
 			netbufWriteData(&buf, block, (u32)n);
 		}
 	}
-	if (querytype == NET_QUERYTYPE_DETAILS) {
-		netmsgQueryDetailsWrite(&buf);
+	if (dbuf.wp) {
+		netbufWriteData(&buf, details, dbuf.wp);
 	}
 
 	netbufWriteU16(&buf, 0); // space for checksum
@@ -1437,6 +1460,10 @@ s32 netStartServer(u16 port, s32 maxclients)
 	g_NetHost->duplicatePeers = 4;
 	g_NetHost->maximumPacketSize = 64 * 1024;
 	g_NetHost->maximumWaitingData = 1024 * 1024;
+
+	// which build this is reads every file of every mounted mod: pay for it
+	// now, not on the first browser's query
+	netBuildWarm();
 
 	// a LAN-only host needs the intercept to stay quiet to outsiders, so it
 	// is installed then whatever Net.Server.AllowInfoQuery says; the query

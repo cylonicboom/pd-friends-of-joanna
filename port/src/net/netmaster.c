@@ -728,7 +728,7 @@ void netBrowserTick(void)
 
 	// 1) drain all pending datagrams (master list pages + direct query replies)
 	for (;;) {
-		static u8 rxbuf[1024];
+		static u8 rxbuf[1500]; // a query reply runs to 1400 (net.c netServerQueryResponse)
 		ENetAddress from;
 		ENetBuffer eb;
 		memset(&from, 0, sizeof(from));
