@@ -1407,11 +1407,22 @@ s32 netStartServer(u16 port, s32 maxclients)
 	netClientReadConfig(g_NetLocalClient, 0);
 	g_NetLocalProfileBackup = g_PlayerConfigsArray[0];
 
-	// kai's dedicated host is a pawnless spectator (is_spectator, zero panels).
-	// fojo's is not: the host keeps seat 0 and its pawn is a ghost (proto 90,
-	// netGhostTick), in a team mission and in a combat simulator lobby alike,
-	// and the spectator-host seating is on the cut list. So nothing is marked
-	// here; the blind mirror in mainTick ticks the ghost like any other seat.
+	// Who the dedicated host is depends on what it serves (her ruling,
+	// 2026-12-10):
+	//   - a Team Missions server keeps seat 0 and its pawn is a ghost (proto
+	//     90, netGhostTick). The host runs the mission; it needs a body.
+	//   - a Combat Simulator server (--dedicated with a playlist, no --team)
+	//     is kai's pawnless spectator: is_spectator, zero panels. Clients fill
+	//     the seats from 0 (mpStartMatch, netPlayersAllocate), nothing of the
+	//     host's stands in the arena or the rankings, and the blind mirror in
+	//     mainTick ticks remote seats only.
+	// Set once, here: the playlist is loaded in netInit, and a server does not
+	// change mode while it runs.
+	if (g_NetDedicatedLatch && g_NetPlaylist.count > 0 && !sysArgCheck("--team")) {
+		g_NetLocalClient->is_spectator = 1;
+		g_SpectatorPanelCount = 0;
+		sysLogPrintf(LOG_NOTE, "NET: combat simulator server: the host takes no seat");
+	}
 
 	// Combatant-capacity cap (NET_MAX_CLIENTS = MAX_PLAYERS + 1). The host
 	// always holds client slot 0; whether it can host MAX_PLAYERS *remote*

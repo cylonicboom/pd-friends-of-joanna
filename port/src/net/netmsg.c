@@ -4304,6 +4304,10 @@ u32 netmsgSvcPropPickupWrite(struct netbuf *dst, struct netclient *actcl, struct
 	// host exactly. (proto 54)
 	netbufWriteU8(dst, showmsg ? 1 : 0);
 	netbufWritePropPtr(dst, prop);
+	// --netdiag: who the host gave what (tools/nettest reads it)
+	netDiagLogf("pickup", "client=%d seat=%d syncid=%u type=%d",
+			actcl ? (s32)actcl->id : -1, actcl ? (s32)actcl->playernum : -1,
+			prop ? (u32)prop->syncid : 0u, prop ? (s32)prop->type : -1);
 	return dst->error;
 }
 

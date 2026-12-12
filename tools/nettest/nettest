@@ -66,6 +66,7 @@ LATE_CLIENT_AT=""       # seconds after the host launch to start one more client
 EXPECT_REJOIN=0         # 1: the late client must get in after cl1 left (host-left-alone)
 ARENA_PLAYLIST=""       # scenarios/<file>: the host is a Combat Simulator server on this playlist (--playlist) instead of a --team one
 HOST_CAPTAINS=0         # 1: Captain.Enable=1 in the host's pd.ini
+ARENA_LOOP=1            # 0 (arena): one match played through, no lobby -> match -> lobby -> match; a pickup by a client is expected instead
 EXPECT_CAPTAIN=0        # 1 (arena): cl1 is made captain from the host's console; its picks must land and cl2's be refused
 PORT=27150
 WATCHDOG=25
@@ -132,7 +133,7 @@ PY
 cat > "$RUN/run.json" <<JSON
 {"scenario":"$SCENARIO","started":$(date +%s),"secs":$RUN_SECS,"sha":"$SHA","clients":$CLIENTS,
  "stageindex":$TEAM_STAGE,"stagenum":"$STAGENUM","roles":$ROLES_JSON,"difficulty":$TEAM_DIFF,
- "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"expect_complete":$EXPECT_COMPLETE,"expect_rejoin":$EXPECT_REJOIN,"arena":$([ -n "$ARENA_PLAYLIST" ] && echo 1 || echo 0),"expect_captain":$EXPECT_CAPTAIN}
+ "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"arena_loop":$ARENA_LOOP,"expect_complete":$EXPECT_COMPLETE,"expect_rejoin":$EXPECT_REJOIN,"arena":$([ -n "$ARENA_PLAYLIST" ] && echo 1 || echo 0),"expect_captain":$EXPECT_CAPTAIN}
 JSON
 
 launch() { # name display secs driver args...

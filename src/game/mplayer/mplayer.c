@@ -703,6 +703,35 @@ void mpStartMatch(void) {
 	}
 #endif
 
+#ifndef PLATFORM_N64
+	// netplay (Kai be46717, his mpStartMatch): the host seats the humans here.
+	// One chrslots bit per connected client, dense from 0, in client-table
+	// order - the same order netPlayersAllocate hands out playernums. Without
+	// it a server that never opened the Combat Simulator menus starts with no
+	// human bit at all: numplayers is 0, one pawn is allocated, every remote
+	// client's cl->player is NULL (no pickups, no damage from them) and no
+	// human has an mpchr (the rankings list only the sims).
+	if (g_NetMode == NETMODE_SERVER) {
+		s32 slot = 0;
+
+		for (i = 1; i < g_NetMaxClients; i++) {
+			if (g_NetClients[i].jip_pending_unspectate) {
+				g_NetClients[i].jip_pending_unspectate = 0;
+				g_NetClients[i].is_spectator = 0;
+			}
+		}
+
+		g_MpSetup.chrslots &= MPCHRSLOTS_BOTS_MASK;
+
+		for (i = 0; i < g_NetMaxClients; i++) {
+			if (g_NetClients[i].state >= CLSTATE_LOBBY && !g_NetClients[i].is_spectator && slot < MAX_PLAYERS) {
+				g_MpSetup.chrslots |= MPCHRSLOT(slot);
+				slot++;
+			}
+		}
+	}
+#endif
+
 	mpConfigureQuickTeamSimulants();
 
 	if (!challengeIsFeatureUnlocked(MPFEATURE_ONEHITKILLS)) {

@@ -150,7 +150,26 @@ def arena_checks(results, meta, procs, host, clients):
     check(results, "host: waited for the ready-up", first_start >= 0 and 0 <= first_ready < first_start,
           "no match started" if first_start < 0 else ("a ready came first" if 0 <= first_ready < first_start else "a match started before anyone readied"))
 
-    for p in procs.values():
+    # every human got a seat: the host seats the clients at match start
+    # (mpStartMatch) and takes none itself. A server that seats nobody still
+    # runs a match - with no pawn for anyone, so no pickups, no damage from
+    # them, and rankings that list only the sims.
+    seated = re.findall(r"ARENA: starting .*? humans=(\d+)[^\n]*\n(?:(?!ARENA: starting)[\s\S])*?playermgrAllocatePlayers -> (\d+)", hostlog)
+    check(results, "host: every human got a seat",
+          bool(seated) and all(h == n for h, n in seated),
+          ", ".join(f"{h} human(s), {n} pawn(s)" for h, n in seated) or "no match started", skip=not seated)
+    check(results, "host: takes no seat itself", "the host takes no seat" in hostlog,
+          "said so at start" if "the host takes no seat" in hostlog else "no such line: the host is a combatant")
+
+    loop = meta.get("arena_loop", 1)
+    if not loop:
+        # one match, played: the host gave a client something it walked over
+        picks = [f for _, _, f in host.diag.get("pickup", [])] if host else []
+        mine = [f for f in picks if f.get("client") not in (None, "-1", "0")]
+        check(results, "host: a client picked something up", bool(mine),
+              f"{len(mine)} pickup(s) granted to clients, {len(picks) - len(mine)} to sims")
+
+    for p in procs.values() if loop else ():
         seq = stages(p)
         # hub -> a match -> hub -> a match
         shape = [st != hub for st in seq]
@@ -201,6 +220,8 @@ def arena_checks(results, meta, procs, host, clients):
             check(results, f"{clients[1].name}: a crew pick is refused", refused,
                   "told it is the host's or a captain's" if refused else "no refusal reached the player")
 
+    if not loop:
+        return
     back = hostlog.count("ARENA: match over, back to the lobby")
     check(results, "host: came back to the lobby after the match", back >= 1, f"{back} return(s)")
     starts = hostlog.count("ARENA: starting")
