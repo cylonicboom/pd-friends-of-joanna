@@ -1850,6 +1850,50 @@ static const s32 *seatRoleOptions(s32 playernum, s32 *count) {
   return g_SeatRolesWithoutPad;
 }
 
+// fojo: the roles seat `seat` can take, as the role dropdown offers them.
+// Seat 0 is always the Operative.
+s32 mainmenuSeatRoleOptions(s32 seat, const s32 **options) {
+  static const s32 operative[] = { PLAYERROLE_BOND };
+  s32 count;
+
+  if (seat == 0) {
+    *options = operative;
+    return 1;
+  }
+
+  *options = seatRoleOptions(seat, &count);
+  return count;
+}
+
+// fojo: give a seat one of the roles it is offered. A seat that just became
+// a buddy rolls who it is. Returns false for a role the seat is not offered.
+bool mainmenuSetSeatRole(s32 seat, s32 role) {
+  const s32 *options;
+  const s32 count = mainmenuSeatRoleOptions(seat, &options);
+  s32 i;
+
+  for (i = 0; i < count; i++) {
+    if (options[i] == role) {
+      break;
+    }
+  }
+
+  if (i == count) {
+    return false;
+  }
+
+  const s32 was = g_Vars.playerroles[seat];
+
+  g_Vars.playerroles[seat] = role;
+
+  if (role == PLAYERROLE_BUDDY && was != PLAYERROLE_BUDDY) {
+    g_Vars.buddyoperative[seat] = -1;
+    tmBuddySeatOperative(seat);
+  }
+
+  return true;
+}
+
 MenuItemHandlerResult
 menuhandlerBuddyOptionsPlayerAssign(s32 operation, struct menuitem *item,
                                     union handlerdata *data, s32 playernum) {
@@ -1874,18 +1918,10 @@ menuhandlerBuddyOptionsPlayerAssign(s32 operation, struct menuitem *item,
       g_Vars.playerroles[playernum] = PLAYERROLE_BOND;
       break;
     }
+    // a seat that just became a buddy rolls who it is, so the row under it
+    // shows the result and can be changed
     if (data->dropdown.value < (uintptr_t)count) {
-      const s32 was = g_Vars.playerroles[playernum];
-
-      g_Vars.playerroles[playernum] = options[data->dropdown.value];
-
-      // a seat that just became a buddy rolls who it is, so the row under
-      // it shows the result and can be changed
-      if (options[data->dropdown.value] == PLAYERROLE_BUDDY &&
-          was != PLAYERROLE_BUDDY) {
-        g_Vars.buddyoperative[playernum] = -1;
-        tmBuddySeatOperative(playernum);
-      }
+      mainmenuSetSeatRole(playernum, options[data->dropdown.value]);
     }
   } break;
   case MENUOP_GETSELECTEDINDEX: {

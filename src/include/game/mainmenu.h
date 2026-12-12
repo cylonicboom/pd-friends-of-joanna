@@ -16,6 +16,8 @@ extern struct menudialogdef g_ExitGameMenuDialog;
 #endif
 
 void updatePlayerNames();
+s32 mainmenuSeatRoleOptions(s32 seat, const s32 **options);
+bool mainmenuSetSeatRole(s32 seat, s32 role);
 void updatePlayerName(u32 playernum);
 void teamMissionConfigStrUpdateMarquee();
 char* teamMissionConfigStrGetMarquee(struct menuitem *item);
