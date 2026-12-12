@@ -971,8 +971,9 @@ void imguiSkinMatchDrawPanel(struct chrdata *chr)
 
 			u32 garmentCount = 0;
 			for (u32 i = 0; i < (u32)body->width * body->height; i++) if (body->mask[i * 2 + 1]) garmentCount++;
-			ImGui::Text("bare skin %d texels · under garment %u · %s", body->nbare, garmentCount / (grid * grid),
-				body->ready ? "measured" : body->pending ? "waiting for pixels" : "need >= 4 bare texels");
+			ImGui::Text("bare skin %d texels · under garment %u · %s%s", body->nbare, garmentCount / (grid * grid),
+				body->ready ? "measured" : body->pending ? "waiting for pixels" : "need >= 4 bare texels here or on the model's other textures",
+				body->borrowed ? " · bare skin lent by the model's other textures" : "");
 			if (body->ready) {
 				skinSwatch("dark", body->dark);
 				skinSwatch("light", body->light);
