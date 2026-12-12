@@ -1957,6 +1957,16 @@ void bgBuildTables(s32 stagenum)
 		}
 	}
 
+#ifndef PLATFORM_N64
+	// the blind server died on a NULL g_MpRoomVisibility with mplayerisrunning
+	// set (salmacis, 2026-12-11, bgChooseRoomsToLoad). this is its only
+	// assignment: say what it saw. NULL here and a crash later = the flag was
+	// off at this point; an address here and NULL later = something wrote
+	// over the pointer.
+	sysLogPrintf(LOG_NOTE, "bgBuildTables: stage 0x%02x mplayerisrunning=%d roomcount=%d g_MpRoomVisibility=%p",
+			stagenum, g_Vars.mplayerisrunning, g_Vars.roomcount, (void *)g_MpRoomVisibility);
+#endif
+
 	for (i = 0; i < g_Vars.roomcount; i++) {
 		g_Rooms[i].vtxbatches = NULL;
 		g_Rooms[i].numlights = 0;
@@ -6251,6 +6261,15 @@ void bgChooseRoomsToLoad(void)
 			}
 		}
 	}
+
+#ifndef PLATFORM_N64
+	// the other half of the note in bgBuildTables: the line before the crash.
+	// it does not stop the crash; whether to guard is a separate call.
+	if (g_Vars.mplayerisrunning && g_MpRoomVisibility == NULL) {
+		sysLogPrintf(LOG_ERROR, "bgChooseRoomsToLoad: g_MpRoomVisibility is NULL with mplayerisrunning set: stage 0x%02x player %d roomcount=%d allocated=%d",
+				g_Vars.stagenum, g_Vars.currentplayernum, g_Vars.roomcount, g_NumRoomsAllocated);
+	}
+#endif
 
 	// Update visibility per player
 	if (g_Vars.mplayerisrunning) {
