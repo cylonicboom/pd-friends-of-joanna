@@ -2796,7 +2796,12 @@ void playerTickCutscene(bool arg0)
 	// playing. the host's press still skips, and its script ending the scene
 	// ends it for everyone - that's the seam a "players may skip" server
 	// setting uses: allowed request in, host fakes the press here.
-	if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
+	//
+	// proto 98: the request exists. a press is a vote (netteam.c); the host
+	// counts them and presses here itself once more than half have asked.
+	if (g_CutsceneCurTotalFrame60f > 30) {
+		buttons = netTeamCutscenePress(buttons);
+	} else if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
 		buttons = 0;
 	}
 #endif

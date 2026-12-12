@@ -43,6 +43,7 @@
 #include "game/objectives.h"
 #include "game/options.h"
 #include "lib/joy.h"
+#include "input.h"
 #include "lib/anim.h"
 #include "game/playermgr.h"
 #include "game/mplayer/mplayer.h"
@@ -1183,6 +1184,163 @@ void netHubPendingTick(void)
 	}
 }
 
+/* ------------------------------------------------------------------------
+ * The crew skips a cutscene (proto 98).
+ *
+ * A cutscene in a team mission belongs to the wire: the host's script plays
+ * it and SVC_CUTSCENE mirrors it, so one player skipping locally tore that
+ * machine's intro out from under the scene (player.c, playerTickCutscene).
+ * A press is a vote instead. Every player gets one per cutscene - the whole
+ * run of shots, however many animations the script chains (Defection's intro
+ * is five) - and when more than half of the players in the mission have
+ * asked, the host presses the button itself and the scene ends for everyone,
+ * down the same path a host's own skip always took. A dedicated host has no player and no vote. A listen
+ * host's press is a vote like anyone's under Net.Team.CutsceneSkip=1; with
+ * the setting at 0 only a listen host can skip, as before.
+ * ---------------------------------------------------------------------- */
+
+s32 g_NetTeamCutsceneSkip = 1;
+
+static u32 s_skipVotes = 0;      // bit per client id, for the cutscene playing now
+static u8 s_skipPassed = 0;      // the host presses until the cutscene is over
+static u32 s_skipSentTick = 0;   // client: when our last ask went out
+
+static s32 netTeamCutscenePlaying(void)
+{
+	// tickmode alone, not in_cutscene: that one is only true while the
+	// current shot has frames left, and the votes have to last the whole
+	// chain of shots
+	return g_Vars.tickmode == TICKMODE_CUTSCENE;
+}
+
+static s32 netTeamCutsceneVoter(const struct netclient *cl)
+{
+	if (cl->state < CLSTATE_GAME || cl->is_spectator || !cl->player) {
+		return 0;
+	}
+	// --dedicated: the host's seat is a ghost nobody plays
+	return !(cl == g_NetLocalClient && g_NetHostGhost);
+}
+
+static void netTeamCutsceneCount(s32 *votes, s32 *voters)
+{
+	*votes = 0;
+	*voters = 0;
+	for (s32 i = 0; i < g_NetMaxClients; i++) {
+		const struct netclient *cl = &g_NetClients[i];
+		if (!netTeamCutsceneVoter(cl)) {
+			continue;
+		}
+		(*voters)++;
+		if (s_skipVotes & (1u << cl->id)) {
+			(*votes)++;
+		}
+	}
+}
+
+void netTeamCutsceneVote(struct netclient *cl, s16 animnum)
+{
+	s32 votes, voters;
+
+	if (g_NetMode != NETMODE_SERVER || !cl || !g_NetTeamCutsceneSkip || !NET_COOP_GAME()
+			|| !netTeamCutscenePlaying() || !netTeamCutsceneVoter(cl) || cl->id >= 32) {
+		sysLogPrintf(LOG_NOTE, "TEAM: cutscene skip from client %d (anim 0x%04x) not counted: setting=%d playing=%d voter=%d",
+				cl ? (s32)cl->id : -1, (u32)(u16)animnum, g_NetTeamCutsceneSkip, netTeamCutscenePlaying(),
+				cl ? netTeamCutsceneVoter(cl) : 0);
+		return;
+	}
+	if (s_skipPassed || (s_skipVotes & (1u << cl->id))) {
+		return;
+	}
+	s_skipVotes |= 1u << cl->id;
+	netTeamCutsceneCount(&votes, &voters);
+	netChatPrintf(NULL, "[server] %s wants to skip the cutscene (%d of %d, %d needed)",
+			cl->settings.name, votes, voters, voters / 2 + 1);
+}
+
+/**
+ * Host, every frame. The count is taken again each frame so a voter leaving
+ * (or the last holdout leaving) settles the vote without another press.
+ */
+void netTeamCutsceneTick(void)
+{
+	s32 votes, voters;
+
+	if (g_NetMode == NETMODE_CLIENT) {
+		// A client asks from here, not from playerTickCutscene: that only
+		// runs for a player with a body, and a seat the scene hides (every
+		// seat but the operative's, in most intros) has none, so its press
+		// was never read. The local player's input is always pad 0.
+		// Asked again at most once a second while a button is down: the host
+		// keeps one vote per player, and an ask it could not count yet (the
+		// scene had not started there) is not lost.
+		if (g_NetLocalClient && NET_COOP_GAME() && netTeamCutscenePlaying()
+				&& g_CutsceneCurTotalFrame60f > 30
+				&& (joyGetButtons(0, 0xffffffff) || inputKeyJustPressed(VK_ESCAPE))
+				&& (s_skipSentTick == 0 || g_NetTick - s_skipSentTick >= 60u)) {
+			s_skipSentTick = g_NetTick ? g_NetTick : 1;
+			sysLogPrintf(LOG_NOTE, "NET: asked the host to skip the cutscene (anim 0x%04x)", (u32)(u16)g_CutsceneAnimNum);
+			netbufStartWrite(&g_NetMsgRel);
+			netmsgClcCutsceneSkipWrite(&g_NetMsgRel, g_CutsceneAnimNum);
+			netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
+		}
+		return;
+	}
+	if (g_NetMode != NETMODE_SERVER) {
+		return;
+	}
+	if (!netTeamCutscenePlaying()) {
+		s_skipVotes = 0;
+		s_skipPassed = 0;
+		return;
+	}
+	if (s_skipPassed || !s_skipVotes) {
+		return;
+	}
+	netTeamCutsceneCount(&votes, &voters);
+	if (voters > 0 && votes * 2 > voters) {
+		s_skipPassed = 1;
+		netChatPrintf(NULL, "[server] skipping the cutscene (%d of %d)", votes, voters);
+		sysLogPrintf(LOG_NOTE, "TEAM: cutscene 0x%04x skipped by vote, %d of %d", (u32)(u16)g_CutsceneAnimNum, votes, voters);
+	}
+}
+
+/**
+ * playerTickCutscene hands over the buttons it read for the current player
+ * and gets back the ones that count. Offline and outside a team mission:
+ * untouched.
+ *   client   never a local skip (the vote is netTeamCutsceneTick's)
+ *   host     its own press is a vote too when the crew decides; and once a
+ *            vote has passed the host presses, whoever's turn it is
+ */
+u32 netTeamCutscenePress(u32 buttons)
+{
+	if (!g_NetMode || !NET_COOP_GAME()) {
+		return buttons;
+	}
+	if (g_NetMode == NETMODE_CLIENT) {
+		// the ask goes out from netTeamCutsceneTick; here the press is only
+		// kept from skipping this machine's copy of the scene
+		return 0;
+	}
+	if (s_skipPassed) {
+		return buttons | A_BUTTON;
+	}
+	if (buttons && g_NetTeamCutsceneSkip && g_NetLocalClient && netTeamCutsceneVoter(g_NetLocalClient)) {
+		s32 others = 0;
+		for (s32 i = 0; i < g_NetMaxClients; i++) {
+			if (&g_NetClients[i] != g_NetLocalClient && netTeamCutsceneVoter(&g_NetClients[i])) {
+				others++;
+			}
+		}
+		if (others > 0) {
+			netTeamCutsceneVote(g_NetLocalClient, g_CutsceneAnimNum);
+			return 0;
+		}
+	}
+	return buttons;
+}
+
 s32 netClientSendConsole(const char *line)
 {
 	if (g_NetMode != NETMODE_CLIENT || !g_NetLocalClient) {
@@ -1508,6 +1666,10 @@ void netCutsceneHistoryReset(void)
 {
 	s_csCount = 0;
 	s_csScriptAnim = -1;
+	// a new stage: the same scene may play again, and gets a fresh vote
+	s_skipVotes = 0;
+	s_skipPassed = 0;
+	s_skipSentTick = 0;
 }
 
 void netCutsceneScriptStarted(s16 animnum)

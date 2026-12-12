@@ -318,6 +318,23 @@ def run(rundir):
 
     if meta.get("arena"):
         arena_checks(results, meta, procs, host, clients)
+
+    # the crew skips a cutscene (EXPECT_SKIPVOTE, proto 98): cl1 votes alone and
+    # the scene plays on; cl2 votes and the host ends it for everyone
+    if meta.get("expect_skipvote") and host:
+        hl = host.log
+        first = hl.find("wants to skip the cutscene (1 of 2")
+        second = hl.find("wants to skip the cutscene (2 of 2")
+        skipped = hl.find("skipping the cutscene")
+        check(results, "host: one vote of two does not skip", first >= 0 and (skipped < 0 or skipped > second > first),
+              "first vote counted, scene kept playing" if first >= 0 else "no first vote reached the host")
+        check(results, "host: the second vote skips", 0 <= first < second < skipped,
+              "skipped after the second vote" if 0 <= first < second < skipped else f"first={first >= 0} second={second >= 0} skipped={skipped >= 0}")
+        for p in procs.values():
+            cs = [(rt, f) for _, rt, f in p.diag.get("team", []) if f.get("tickmode") == "6"]
+            play = [(rt, f) for _, rt, f in p.diag.get("team", []) if f.get("tickmode") == "1" and f.get("cutscene") == "0"]
+            check(results, f"{p.name}: the intro ended early", bool(cs) and bool(play) and len(cs) < 50,  # Defection's intro runs 62 s unskipped
+                  f"{len(cs)} cutscene second(s), then {len(play)} of gameplay")
         return finish(rundir, meta, procs, results)
 
     # 3. stage + team flag

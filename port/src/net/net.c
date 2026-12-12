@@ -2531,6 +2531,7 @@ static void netServerEvReceive(struct netclient *cl)
 			case CLC_DOOR_ACTIVATE: rc = netmsgClcDoorActivateRead(&cl->in, cl); break;
 			case CLC_TEAM_READY: rc = netmsgClcTeamReadyRead(&cl->in, cl); break;
 			case CLC_CONSOLE: rc = netmsgClcConsoleRead(&cl->in, cl); break;
+			case CLC_CUTSCENE_SKIP: rc = netmsgClcCutsceneSkipRead(&cl->in, cl); break;
 			default:
 				rc = 1;
 				break;
@@ -3050,6 +3051,7 @@ void netEndFrame(void)
 
 	// fojo: armed Team Missions start (--team) once the lobby fills; per-second team diag.
 	netTeamServerTick();
+	netTeamCutsceneTick();
 	netTeamLobbyTick();
 	netMenuLobbyTick(); // a client arriving in the hub sees the lobby (proto 97)
 	netTeamDiagTick();
@@ -8793,6 +8795,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Net.Team.Stage", &g_NetTeamStageIndex, -1, NUM_SOLOSTAGES - 1);
 	configRegisterInt("Net.Team.Difficulty", &g_NetTeamDifficulty, DIFF_A, DIFF_PD);
 	configRegisterString("Net.Team.Roles", g_NetTeamRolesCfg, sizeof(g_NetTeamRolesCfg));
+	configRegisterInt("Net.Team.CutsceneSkip", &g_NetTeamCutsceneSkip, 0, 1);
 	configRegisterInt("Net.Server.UnlockAll", &g_NetServerUnlockAll, 0, 1);
 	configRegisterUInt("Net.Team.Earned", &g_NetTeamEarned, 0, 0xffffffffu);
 	configRegisterUInt("Net.Client.InRate", &g_NetClientInRate, 0, 10 * 1024 * 1024);
