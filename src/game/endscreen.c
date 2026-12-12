@@ -37,6 +37,9 @@
 #include "data.h"
 #include "types.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "net/net.h" // netTeamEndscreenChoice (proto 99)
+#endif
 
 #define DEBUG_ENDSCREEN(fmt, ...) \
 	do { if (g_DebugEndscreen) printf(fmt, ##__VA_ARGS__); } while (0)
@@ -52,6 +55,13 @@ u8 endscreenGetLastCompletedMission(void)
 MenuItemHandlerResult endscreenHandleDeclineMission(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_SET) {
+#ifndef PLATFORM_N64
+		// netplay: a decline is "back to the lobby" for everyone, the host's
+		// to carry out (netteam.c, proto 99); -1 names no mission
+		if (netTeamEndscreenChoice(-1)) {
+			return 0;
+		}
+#endif
 		menuPopDialog();
 		menuPopDialog();
 		mpSetPaused(MPPAUSEMODE_UNPAUSED);

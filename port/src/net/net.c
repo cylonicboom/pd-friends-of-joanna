@@ -2532,6 +2532,7 @@ static void netServerEvReceive(struct netclient *cl)
 			case CLC_TEAM_READY: rc = netmsgClcTeamReadyRead(&cl->in, cl); break;
 			case CLC_CONSOLE: rc = netmsgClcConsoleRead(&cl->in, cl); break;
 			case CLC_CUTSCENE_SKIP: rc = netmsgClcCutsceneSkipRead(&cl->in, cl); break;
+			case CLC_TEAM_NEXT: rc = netmsgClcTeamNextRead(&cl->in, cl); break;
 			default:
 				rc = 1;
 				break;

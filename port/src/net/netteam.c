@@ -1472,6 +1472,72 @@ static s32 netTeamEmptyMissionTick(void)
 	return 1;
 }
 
+/* ------------------------------------------------------------------------
+ * The endscreen's choice (proto 99).
+ *
+ * A team mission's endscreen is the solo one: Accept loads the next mission,
+ * Replay the same one, Decline the Institute - each on the machine that
+ * pressed it. Online that took one client off into a mission of its own while
+ * the host counted down to the lobby (her run of 2026-12-11: Defection beaten,
+ * Accept, the client alone in Investigation until it timed out).
+ *
+ * Now the choice is the host's to carry out. Whoever presses first decides:
+ * the lobby's mission becomes the one that choice names, and everyone goes
+ * back to the lobby there and then. The mission after the one just played is
+ * only given when its objectives were completed on the host; it is then
+ * startable for as long as this server runs, whatever the host's save says.
+ * ---------------------------------------------------------------------- */
+
+void netTeamEndscreenAsk(struct netclient *cl, s32 want)
+{
+	const s32 cur = g_NetTeamStageIndex;
+	const char *who = cl ? cl->settings.name : "?";
+
+	if (g_NetMode != NETMODE_SERVER || !cl || !g_MissionConfig.isteam || !g_MainIsEndscreen
+			|| netTeamInHub() || g_MainChangeToStageNum >= 0
+			|| cl->state < CLSTATE_GAME || cl->is_spectator) {
+		sysLogPrintf(LOG_NOTE, "TEAM: endscreen choice %d from client %d not taken (endscreen=%d hub=%d)",
+				want, cl ? (s32)cl->id : -1, (s32)g_MainIsEndscreen, netTeamInHub());
+		return;
+	}
+
+	if (want == cur + 1 && want < NUM_SOLOSTAGES) {
+		if (!objectiveIsAllComplete()) {
+			netChatPrintf(NULL, "[server] %s asked for the next mission, but this one was not completed", who);
+			return;
+		}
+		netTeamEarn(want);
+		g_NetTeamStageIndex = want;
+		s_lobbyDirty = 1;
+		netChatPrintf(NULL, "[server] %s accepted the next mission", who);
+	} else if (want == cur - 1 && want >= 0 && netTeamStageUnlocked(want)) {
+		g_NetTeamStageIndex = want;
+		s_lobbyDirty = 1;
+		netChatPrintf(NULL, "[server] %s picked the previous mission", who);
+	} else {
+		// the same mission again, a decline, or anything else: the lobby as it is
+		netChatPrintf(NULL, "[server] %s: back to the lobby", who);
+	}
+	sysLogPrintf(LOG_NOTE, "TEAM: endscreen choice by client %d: stage index %d -> %d, lobby now", (s32)cl->id, cur, g_NetTeamStageIndex);
+	s_hubAtTick = g_NetTick ? g_NetTick : 1; // netTeamPostMissionTick sends everyone back this frame
+}
+
+s32 netTeamEndscreenChoice(s32 stageindex)
+{
+	if (!g_NetMode || !g_NetLocalClient || !g_MissionConfig.isteam || netTeamInHub()) {
+		return 0;
+	}
+	if (g_NetMode == NETMODE_CLIENT) {
+		sysLogPrintf(LOG_NOTE, "NET: endscreen choice sent to the host: stage index %d", stageindex);
+		netbufStartWrite(&g_NetMsgRel);
+		netmsgClcTeamNextWrite(&g_NetMsgRel, (s8)stageindex);
+		netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
+	} else {
+		netTeamEndscreenAsk(g_NetLocalClient, stageindex);
+	}
+	return 1;
+}
+
 static void netTeamPostMissionTick(void)
 {
 	if (netTeamEmptyMissionTick()) {

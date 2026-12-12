@@ -6621,6 +6621,25 @@ u32 netmsgSvcTeamHubRead(struct netbuf *src, struct netclient *srccl)
 	return src->error;
 }
 
+u32 netmsgClcTeamNextWrite(struct netbuf *dst, s8 stageindex)
+{
+	netbufWriteU8(dst, CLC_TEAM_NEXT);
+	netbufWriteS8(dst, stageindex);
+	return dst->error;
+}
+
+u32 netmsgClcTeamNextRead(struct netbuf *src, struct netclient *srccl)
+{
+	const s8 stageindex = netbufReadS8(src);
+	if (src->error) {
+		return src->error;
+	}
+	if (g_NetMode == NETMODE_SERVER) {
+		netTeamEndscreenAsk(srccl, stageindex);
+	}
+	return 0;
+}
+
 u32 netmsgClcCutsceneSkipWrite(struct netbuf *dst, s16 animnum)
 {
 	netbufWriteU8(dst, CLC_CUTSCENE_SKIP);

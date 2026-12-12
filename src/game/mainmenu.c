@@ -52,6 +52,9 @@
 #ifndef PLATFORM_N64 // All Solos in Multi Mod
 #include "game/filelist.h"
 #include "romdata.h"
+#ifndef PLATFORM_N64
+#include "net/net.h" // netTeamEndscreenChoice (proto 99)
+#endif
 #endif
 // port/src/net/netmenu.c: the online screens (kai's, list from servers.json)
 extern struct menudialogdef g_NetMenuDialog;
@@ -919,6 +922,14 @@ MenuItemHandlerResult menuhandlerAcceptMission(s32 operation,
                                                struct menuitem *item,
                                                union handlerdata *data) {
 	if (operation == MENUOP_SET) {
+#ifndef PLATFORM_N64
+		// netplay: in a team mission the choice is the host's to carry out
+		// (netteam.c, proto 99). Accept, Replay and Replay Previous all end
+		// here with the mission they want in g_MissionConfig.stageindex.
+		if (netTeamEndscreenChoice(g_MissionConfig.stageindex)) {
+			return 0;
+		}
+#endif
 		menuStop();
 
 #ifndef PLATFORM_N64 // PC port: mod file slots are reset per mission
