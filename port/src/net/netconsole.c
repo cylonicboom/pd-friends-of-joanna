@@ -45,6 +45,7 @@
 #include "lib/main.h"
 #include "system.h"
 #include "config.h"
+#include "mod.h"
 #include "net/net.h"
 #include "net/playlist.h"
 #include "net/netbrowse.h"
@@ -435,7 +436,7 @@ static void netConHelp(void)
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
 	netConPrintf("loadout [<item> <seat 1-%d|op>]   (a Team Mission's items; the item is its number in the list)", MAX_PLAYERS);
-	netConPrintf("buddies [0-%d]   (a Team Mission's Perfect Buddies, in the seats after the people)", MAX_SEATS - 1);
+	netConPrintf("buddies [0-%d] | buddies pick <n> <operative|random>   (a Team Mission's Perfect Buddies, in the seats after the people)", MAX_SEATS - 1);
 	netConPrintf("match [list|random|n|name] | sims [0-8 [meat|easy|normal|hard|perfect|dark]]   (a Combat Simulator lobby's)");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
@@ -860,6 +861,74 @@ static void netConBuddiesReply(void)
 	} else {
 		netConPrintf("buddies %d", g_NetTeamBuddies);
 	}
+
+	// who each one is, when the mods have operatives to wear
+	if (modOperativeCount() > 0) {
+		for (s32 i = 0; i < g_NetTeamBuddies && i < (s32)ARRAYCOUNT(g_NetTeamBuddyOps); i++) {
+			const s32 op = modOperativeIndexForHash(g_NetTeamBuddyOps[i]);
+			const struct modoperative *o = op >= 0 ? modOperativeAt(op) : NULL;
+			netConPrintf("buddy %d: %s", i + 1, o ? o->name : "random");
+		}
+	}
+}
+
+// an operative by name or short name, any case; -1 for none
+static s32 netConOperativeNamed(const char *name)
+{
+	const s32 n = modOperativeCount();
+
+	for (s32 pass = 0; pass < 2; pass++) {
+		for (s32 i = 0; i < n; i++) {
+			const struct modoperative *o = modOperativeAt(i);
+			if (o && strcasecmp(pass == 0 ? o->name : o->shortname, name) == 0) {
+				return i;
+			}
+		}
+	}
+	return -1;
+}
+
+// buddies pick <n> <operative|random>: who buddy n wears
+static s32 netConBuddiesPick(const char *arg)
+{
+	char *end;
+	const long n = strtol(arg, &end, 10);
+
+	while (*end == ' ') {
+		end++;
+	}
+	if (end == arg || n < 1 || n > (long)ARRAYCOUNT(g_NetTeamBuddyOps) || !*end) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("buddies: buddies pick <1-%d> <operative|random>", (s32)ARRAYCOUNT(g_NetTeamBuddyOps));
+		return 0;
+	}
+
+	u32 hash = 0;
+	if (strcasecmp(end, "random") != 0) {
+		const s32 op = netConOperativeNamed(end);
+		if (op < 0) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf(modOperativeCount() > 0
+					? "buddies: no operative is called %s"
+					: "buddies: the mods have no operatives - every buddy is the game's own (%s)", end);
+			return 0;
+		}
+		hash = modOperativeHash(op);
+	}
+	if (!netConMaySet("roles")) {
+		if (s_conFrom) {
+			s_conFrom->ok = 0;
+		}
+		netConPrintf("buddies: not yours to set - that is the host's, or a captain's");
+		return 0;
+	}
+	netTeamSetBuddyOp((s32)n - 1, hash);
+	netConCaptainDiary("buddies", "pick %ld %s", n, end);
+	return 1;
 }
 
 static void netConBuddies(const char *arg)
@@ -872,7 +941,11 @@ static void netConBuddies(const char *arg)
 		return;
 	}
 
-	if (*arg) {
+	if (strncasecmp(arg, "pick", 4) == 0 && (arg[4] == ' ' || arg[4] == '\0')) {
+		if (!netConBuddiesPick(arg[4] ? arg + 5 : arg + 4)) {
+			return;
+		}
+	} else if (*arg) {
 		char *end;
 		const long n = strtol(arg, &end, 10);
 

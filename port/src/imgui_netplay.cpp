@@ -34,6 +34,7 @@
 extern "C" {
 #include "game/lang.h"
 #include "net/net.h"
+#include "mod.h"
 #include "net/netmsg.h"
 #include "net/netmods.h"
 #include "net/netservers.h"
@@ -891,6 +892,29 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 			}
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("They take the seats after the people, six seats in all.");
+			}
+			// who each one is, from the mods' roster
+			const s32 nops = modOperativeCount();
+			for (int b = 0; nops > 0 && b < n && b < (int)(sizeof(lb->buddyops) / sizeof(lb->buddyops[0])); b++) {
+				const s32 cur = modOperativeIndexForHash(lb->buddyops[b]);
+				const struct modoperative *curop = cur >= 0 ? modOperativeAt(cur) : NULL;
+				char label[24];
+				snprintf(label, sizeof(label), "Buddy %d", b + 1);
+				ImGui::SetNextItemWidth(200.0f);
+				if (ImGui::BeginCombo(label, curop ? curop->name : "random")) {
+					if (ImGui::Selectable("random", cur < 0)) {
+						netLobbyCmdf("buddies pick %d random", b + 1);
+					}
+					for (s32 k = 0; k < nops; k++) {
+						const struct modoperative *op = modOperativeAt(k);
+						ImGui::PushID(k);
+						if (op && ImGui::Selectable(op->name, k == cur)) {
+							netLobbyCmdf("buddies pick %d %s", b + 1, op->name);
+						}
+						ImGui::PopID();
+					}
+					ImGui::EndCombo();
+				}
 			}
 		} else if (n > 0) {
 			ImGui::TextDisabled("+ %d Perfect %s", n, n == 1 ? "Buddy" : "Buddies");

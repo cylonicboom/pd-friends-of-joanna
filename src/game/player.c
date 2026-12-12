@@ -5982,9 +5982,14 @@ void playerTick(bool arg0)
 					s32 buddybody = BODY_DARK_COMBAT;
 					s32 buddyhead = HEAD_VD;
 
-					// fojo: a team mission's buddy wears her seat's operative
-					if (g_MissionConfig.isteam) {
-						fojoBuddyIdentity(playermgrBuddySeatAt(i), &buddybody, &buddyhead);
+					// fojo: a team mission's buddy wears her seat's operative. Online
+					// the broadcast says so (NETBUDDY_DRESSED), and a client dresses
+					// its copy from its own roster: mod body/head numbers are each
+					// machine's own
+					if (g_MissionConfig.isteam
+							&& fojoBuddyIdentity(playermgrBuddySeatAt(i), &buddybody, &buddyhead)
+							&& stageGetIndex(g_Vars.stagenum) != STAGEINDEX_MBR) {
+						g_NetBuddySpawnIndex = i | NETBUDDY_DRESSED;
 					}
 
 					if (stageGetIndex(g_Vars.stagenum) == STAGEINDEX_AIRBASE) {

@@ -46,6 +46,8 @@
 #include "input.h"
 #include "lib/anim.h"
 #include "game/playermgr.h"
+#include "game/tmbuddy.h"
+#include "mod.h"
 #include "game/mplayer/mplayer.h"
 #include "lib/main.h"
 #include "system.h"
@@ -68,6 +70,8 @@ s32 g_NetTeamArmed = 0; // --team given: netTeamServerTick auto-starts at --team
 u8 g_NetTeamRoles[MAX_PLAYERS] = { PLAYERROLE_BOND, PLAYERROLE_COOP, PLAYERROLE_NONE, PLAYERROLE_NONE };
 char g_NetTeamRolesCfg[16] = "b,c,n,n";
 s32 g_NetTeamBuddies = 0; // Perfect Buddies a start seats after the people (Net.Team.Buddies)
+u32 g_NetTeamBuddyOps[MAX_SEATS - 1]; // who each buddy is, by modOperativeHash; 0 = rolled at start
+static void netTeamSeatedBuddyOps(const u8 *roles, u32 *ops); // the lobby's picks on the seats a start fills
 
 extern s32 g_MainChangeToStageNum; // pdmain.c
 
@@ -203,7 +207,7 @@ void netTeamInitFromArgs(void)
  * and re-derived from the roles, player count from the roles, stage change.
  * stageindex is the solo stage index (g_SoloStages).
  */
-void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles)
+void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles, const u32 *buddyops)
 {
 	if (stageindex < 0 || stageindex >= NUM_SOLOSTAGES) {
 		sysLogPrintf(LOG_ERROR, "NET: netTeamEnterStage bad stage index %d", stageindex);
@@ -249,7 +253,11 @@ void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles)
 			role = PLAYERROLE_NONE;
 		}
 		g_Vars.playerroles[i] = role;
-		g_Vars.buddyoperative[i] = -1;
+		// who the buddy is: the lobby's pick on the host, the host's roll on a
+		// client. A hash this roster lacks (or 0) rolls one here, which only
+		// the host ever does - it sends what it rolled.
+		g_Vars.buddyoperative[i] = (role == PLAYERROLE_BUDDY && buddyops && buddyops[i])
+			? modOperativeIndexForHash(buddyops[i]) : -1;
 	}
 	// no operative in what arrived: playermgrResetTeamPlayers falls back to seat 0
 
@@ -258,6 +266,7 @@ void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles)
 	// as the Team Missions accept does it (mainmenu.c): the buddies are the
 	// buddy seats. Both ends count them; only the host spawns them (player.c)
 	g_Vars.numaibuddies = playermgrCountBuddySeats();
+	tmBuddySettleSeats();
 	setNumPlayers(getNumTeamPlayerRoleAssignments());
 	lvSetDifficulty(difficulty);
 	titleSetNextMode(TITLEMODE_SKIP);
@@ -506,11 +515,13 @@ void netTeamServerTick(void)
 	// the same seating as the window's start: only the clients in the lobby
 	// get their seat's role, the rest are PLAYERROLE_NONE. One start per arm.
 	u8 roles[MAX_SEATS];
+	u32 ops[MAX_SEATS];
 	netTeamSeatedRoles(roles);
+	netTeamSeatedBuddyOps(roles, ops);
 	const s32 idx = g_NetTeamStageIndex;
 	g_NetTeamArmed = 0; // one start per arm; the stage stays selected for the lobby window
 	s_teamArmedTick = 0;
-	netTeamEnterStage(idx, g_NetTeamDifficulty, roles);
+	netTeamEnterStage(idx, g_NetTeamDifficulty, roles, ops);
 }
 
 /**
@@ -636,6 +647,7 @@ void netTeamLobbyBuild(void)
 	lb->difficulty = (u8)g_NetTeamDifficulty;
 	memcpy(lb->roles, g_NetTeamRoles, sizeof(lb->roles));
 	lb->numbuddies = (u8)g_NetTeamBuddies;
+	memcpy(lb->buddyops, g_NetTeamBuddyOps, sizeof(lb->buddyops));
 
 	for (s32 i = 0; i < g_NetMaxClients && lb->numclients < NET_MAX_CLIENTS; i++) {
 		struct netclient *cl = &g_NetClients[i];
@@ -1146,6 +1158,33 @@ s32 netTeamBuddySeats(s32 seated)
 	return n < 0 ? 0 : n;
 }
 
+/**
+ * The lobby's operative picks on the seats a start gave buddies: the first
+ * buddy seat gets the first pick, and so on. 0 everywhere else.
+ */
+static void netTeamSeatedBuddyOps(const u8 *roles, u32 *ops)
+{
+	s32 k = 0;
+
+	for (s32 i = 0; i < MAX_SEATS; i++) {
+		ops[i] = 0;
+		if (roles[i] == PLAYERROLE_BUDDY && k < (s32)ARRAYCOUNT(g_NetTeamBuddyOps)) {
+			ops[i] = g_NetTeamBuddyOps[k++];
+		}
+	}
+}
+
+void netTeamSetBuddyOp(s32 index, u32 ophash)
+{
+	if (index < 0 || index >= (s32)ARRAYCOUNT(g_NetTeamBuddyOps)) {
+		return;
+	}
+	if (g_NetTeamBuddyOps[index] != ophash) {
+		g_NetTeamBuddyOps[index] = ophash;
+		s_lobbyDirty = 1;
+	}
+}
+
 s32 netTeamSetBuddies(s32 count)
 {
 	count = count < 0 ? 0 : count > MAX_SEATS - 1 ? MAX_SEATS - 1 : count;
@@ -1163,11 +1202,13 @@ s32 netTeamStart(void)
 	}
 
 	u8 roles[MAX_SEATS];
+	u32 ops[MAX_SEATS];
 	netTeamSeatedRoles(roles);
+	netTeamSeatedBuddyOps(roles, ops);
 
 	const s32 idx = g_NetTeamStageIndex;
 	s_teamArmedTick = 0;
-	netTeamEnterStage(idx, g_NetTeamDifficulty, roles);
+	netTeamEnterStage(idx, g_NetTeamDifficulty, roles, ops);
 	return 1;
 }
 

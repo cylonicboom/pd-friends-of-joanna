@@ -213,7 +213,8 @@ static const struct netconpage s_conPages[] = {
 		"`loadout: <why>`." },
 	{ "buddies", "show or set a Team Mission's Perfect Buddies",
 		"buddies\n"
-		"buddies <0-5>",
+		"buddies <0-5>\n"
+		"buddies pick <1-5> <operative|random>",
 		"How many Perfect Buddies the next Team Mission seats. They sit in the\n"
 		"seats after the people, six seats in all, so with four players at most\n"
 		"two come. The count is kept on the host (Net.Team.Buddies), which spawns\n"
@@ -221,10 +222,22 @@ static const struct netconpage s_conPages[] = {
 		"Combat Simulator lobby has none.\n"
 		"The reply is `buddies <n>`, or `buddies <n> (<m> fit beside <p>\n"
 		"players)` when the lobby has too many people for all of them. Reading is\n"
-		"anyone's; on a client the line goes to the host, which answers.\n"
+		"anyone's; on a client the line goes to the host, which answers. When the\n"
+		"mods have operatives, a line per buddy follows: `buddy <n>: <name>`, or\n"
+		"`buddy <n>: random`.\n"
 		"Setting is the host's, or a captain's while Captain.Allow lists roles;\n"
 		"anyone else gets `buddies: not yours to set - that is the host's, or a\n"
 		"captain's`. A count out of range gets `buddies: buddies <0-5>`." },
+	{ "buddies pick", "choose who a Perfect Buddy is",
+		"buddies pick <1-5> <operative|random>",
+		"Buddy <n> wears that operative from the mods' roster, named by its name\n"
+		"or short name in any case; random rolls one when the mission starts.\n"
+		"Buddies are counted in seat order, the first after the people being 1.\n"
+		"The host rolls and sends who each buddy is with the mission start, so\n"
+		"every machine dresses the same buddy the same. The reply is the\n"
+		"`buddies` reply. A name the roster lacks gets `buddies: no operative is\n"
+		"called <name>`; with no operatives at all every buddy is the game's own\n"
+		"and the pick is refused saying so. Rights as `buddies`." },
 	{ "match", "show or pick a Combat Simulator lobby's next match",
 		"match\n"
 		"match list\n"

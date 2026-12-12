@@ -44,6 +44,7 @@
 #include "game/mplayer/mplayer.h" // mpSetPaused
 #include "game/pak.h"     // pakIsGamepakReady (netDedicatedBootTick)
 #include "lib/main.h"     // mainChangeToStage
+#include "mod.h"
 #include "net/net.h"
 #include "net/netbrowse.h"
 #include "net/netsignin.h"
@@ -3943,6 +3944,42 @@ static MenuItemHandlerResult menuhandlerCapBuddies(s32 operation, struct menuite
 	return 0;
 }
 
+// who buddy n is (item->param3, from 0): Random, or an operative from the
+// mods' roster. Hidden past the lobby's count and when there is no roster.
+static MenuItemHandlerResult menuhandlerCapBuddyOp(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	const s32 index = item->param3;
+	const s32 count = modOperativeCount();
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_ROLES) || count <= 0
+			|| index >= g_NetTeamLobby.numbuddies || index >= (s32)ARRAYCOUNT(g_NetTeamLobby.buddyops);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = count + 1;
+		break;
+	case MENUOP_GETOPTIONTEXT: {
+		if (data->dropdown.value == 0) {
+			return (intptr_t)"Random";
+		}
+		const struct modoperative *op = modOperativeAt((s32)data->dropdown.value - 1);
+		return (intptr_t)(op ? op->name : "");
+	}
+	case MENUOP_SET: {
+		const struct modoperative *op = data->dropdown.value ? modOperativeAt((s32)data->dropdown.value - 1) : NULL;
+		netLobbyCmdf("buddies pick %d %s", index + 1, op ? op->name : "random");
+		break;
+	}
+	case MENUOP_GETSELECTEDINDEX: {
+		const s32 op = index < (s32)ARRAYCOUNT(g_NetTeamLobby.buddyops)
+			? modOperativeIndexForHash(g_NetTeamLobby.buddyops[index]) : -1;
+		data->dropdown.value = op >= 0 ? op + 1 : 0;
+		break;
+	}
+	}
+	return 0;
+}
+
 // the three pd mode knobs (item->param3: 0 health, 1 damage, 2 accuracy). A
 // slider says SET on every step, so the line goes out from the dialog's tick
 // once the slider has rested half a second.
@@ -4313,6 +4350,7 @@ static MenuItemHandlerResult menuhandlerCapLoadout(s32 operation, struct menuite
 }
 
 #define CAPROLE(n) { MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Seat " #n, (n) - 1, menuhandlerCapRole }
+#define CAPBUDDY(n) { MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Buddy " #n, (n) - 1, menuhandlerCapBuddyOp }
 
 static struct menuitem g_NetCaptainMenuItems[] = {
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextCapWho, 0, NULL },
@@ -4325,6 +4363,11 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 	CAPROLE(3),
 	CAPROLE(4),
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Perfect Buddies", 0, menuhandlerCapBuddies },
+	CAPBUDDY(1),
+	CAPBUDDY(2),
+	CAPBUDDY(3),
+	CAPBUDDY(4),
+	CAPBUDDY(5),
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mission Loadout...\n", 0, menuhandlerCapLoadout },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Health", 255, menuhandlerCapOption },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Damage", 255, menuhandlerCapOption },
@@ -4341,6 +4384,7 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 };
 
 #undef CAPROLE
+#undef CAPBUDDY
 
 static struct menudialogdef g_NetCaptainDialog = {
 	MENUDIALOGTYPE_DEFAULT,
