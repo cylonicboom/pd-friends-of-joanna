@@ -38,6 +38,9 @@
 #include "lib/snd.h"
 #include "lib/str.h"
 #include "lib/vi.h"
+#ifndef PLATFORM_N64
+#include "net/net.h"
+#endif
 #include "mod.h"
 #include "game/fojofriends.h"
 #include "game/missionrow.h"
@@ -6780,6 +6783,20 @@ MenuItemHandlerResult menuhandlerAbortMission(s32 operation,
                                               union handlerdata *data) {
 	if (operation == MENUOP_SET) {
 		g_Vars.currentplayer->aborted = true;
+
+		// netplay: a client's abort leaves the session and nothing else. The
+		// host owns the stage end, so a local mainEndStage only pushed this
+		// client's endscreen over a level that kept running. netDisconnect ends
+		// the stage itself and takes the player back to the Institute; the
+		// others carry on, and a dedicated host returns to the hub once the
+		// last of them has gone (netTeamEmptyMissionTick).
+#ifndef PLATFORM_N64
+		if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME()) {
+			netDisconnect();
+			return 0;
+		}
+#endif
+
 		mainEndStage();
 	}
 
