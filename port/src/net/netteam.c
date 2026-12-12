@@ -1552,30 +1552,44 @@ static u32 s_emptyAtTick = 0;
  * dedicated host left alone in the stage would turn every newcomer away until
  * it restarted. Two seconds after the last remote leaves, go back to the hub.
  * A listen host is a player and may carry on alone; this is dedicated only.
+ *
+ * A Combat Simulator match is the same: with no human left in it the sims
+ * fight on by themselves, and a human who comes back is seated as a late
+ * joiner - a spectator with nobody to watch, mouse look off, waiting for a
+ * round that only ends on the score or time limit. So a match with no seated
+ * human (a late joiner still waiting does not count) goes back to the lobby
+ * the same way, through netArenaReturnToLobby so a waiting joiner goes too.
  */
 static s32 netTeamEmptyMissionTick(void)
 {
-	if (!g_NetDedicatedLatch || !g_MissionConfig.isteam || netTeamInHub() || g_MainChangeToStageNum >= 0) {
+	const s32 arena = netArenaIsServer();
+
+	if (!g_NetDedicatedLatch || !(g_MissionConfig.isteam || arena) || netTeamInHub() || g_MainChangeToStageNum >= 0) {
 		s_emptyAtTick = 0;
 		return 0;
 	}
 	for (s32 i = 0; i < NET_MAX_CLIENTS + 1; i++) {
 		const struct netclient *cl = &g_NetClients[i];
-		if (cl != g_NetLocalClient && cl->state >= CLSTATE_LOBBY) {
+		if (cl != g_NetLocalClient && cl->state >= CLSTATE_LOBBY
+				&& !(arena && (cl->is_spectator || cl->jip_pending_unspectate))) {
 			s_emptyAtTick = 0;
 			return 0;
 		}
 	}
 	if (s_emptyAtTick == 0) {
 		s_emptyAtTick = g_NetTick + 120u;
-		sysLogPrintf(LOG_NOTE, "NET: everyone left the mission, back to the lobby in 2s");
+		sysLogPrintf(LOG_NOTE, "NET: everyone left the %s, back to the lobby in 2s", arena ? "match" : "mission");
 		return 0;
 	}
 	if (g_NetTick < s_emptyAtTick) {
 		return 0;
 	}
 	s_emptyAtTick = 0;
-	netTeamReturnToHub();
+	if (arena) {
+		netArenaReturnToLobby();
+	} else {
+		netTeamReturnToHub();
+	}
 	return 1;
 }
 
@@ -1698,11 +1712,28 @@ void netTeamReturnToHub(void)
 	g_Vars.lvmpbotlevel = 0;
 
 	for (s32 i = 0; i < NET_MAX_CLIENTS + 1; i++) {
-		g_NetClients[i].ready = 0;
-		if (g_NetClients[i].state >= CLSTATE_LOBBY) {
-			g_NetClients[i].state = CLSTATE_LOBBY;
+		struct netclient *cl = &g_NetClients[i];
+		cl->ready = 0;
+		if (cl->state >= CLSTATE_LOBBY) {
+			cl->state = CLSTATE_LOBBY;
+		}
+		// a late joiner waiting for the next round is in the lobby now like
+		// everyone else. Left a spectator, the arena's ready count passed
+		// over them (netArenaHumans), so a lobby of late joiners could never
+		// start; only mpStartMatch cleared the flag, and it never ran.
+		if (g_NetMode == NETMODE_SERVER && cl->jip_pending_unspectate) {
+			cl->jip_pending_unspectate = 0;
+			cl->jip_snapshot_sent = 0;
+			cl->is_spectator = 0;
 		}
 	}
+	// the same on this side: a client is only a spectator here while it
+	// waits as a late joiner, and the next stage start says what it is.
+	// Left set, netPlayerOwnsMouse kept mouse look off in the next match.
+	if (g_NetMode == NETMODE_CLIENT && g_NetLocalClient) {
+		g_NetLocalClient->is_spectator = 0;
+	}
+	netSpectateStop();
 	s_lobbyDirty = 1;
 	netRestoreLocalProfileToSlot0();
 
