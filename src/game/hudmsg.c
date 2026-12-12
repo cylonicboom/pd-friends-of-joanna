@@ -66,6 +66,11 @@ u32 g_HudmsgColours[] = {
 	/*10*/ 0xaa55ff00, // purple
 };
 
+#ifndef PLATFORM_N64
+// a colour index can come off the wire (SVC_CHR_LINE): bound it
+const s32 g_NumHudmsgColours = ARRAYCOUNT(g_HudmsgColours);
+#endif
+
 s32 g_HudPaddingY = 10;
 s32 g_HudPaddingX = 24;
 s32 g_NumHudMessages = 0;

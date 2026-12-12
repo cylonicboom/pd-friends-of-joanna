@@ -2095,6 +2095,27 @@ void netServerBroadcastChrTalk(struct prop *prop, s32 audioid)
 	netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
 }
 
+// A guard's line, text and maybe voice (proto 101): aiSpeak sends both
+// (NETLINE_VOICE | NETLINE_SPEECH) in place of SVC_CHR_TALK; a quip's text goes
+// as NETLINE_PLAIN beside its SVC_CHR_TALK, since a quip can show text when its
+// voice is skipped. Same reach as the voice: co-op and team missions, synced
+// chrs only - a chr with no syncid runs its own list on the client (chraTick),
+// so its line already shows there and sending it would show it twice.
+void netServerBroadcastChrLine(struct prop *prop, s32 audioid, s32 textid, u8 colour, u8 flags)
+{
+	if (g_NetMode != NETMODE_SERVER || !NET_COOP_GAME() || !prop || !prop->syncid) {
+		return;
+	}
+
+	if (!(flags & NETLINE_VOICE) && textid < 0) {
+		return;
+	}
+
+	netbufStartWrite(&g_NetMsgRel);
+	netmsgSvcChrLineWrite(&g_NetMsgRel, prop, audioid, textid, colour, flags);
+	netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
+}
+
 void netServerKick(struct netclient *cl, const u32 reason)
 {
 	if (g_NetMode != NETMODE_SERVER) {
@@ -2618,6 +2639,7 @@ static void netClientEvReceive(struct netclient *cl)
 			case SVC_OBJECTIVE: rc = netmsgSvcObjectiveRead(&cl->in, cl); break;
 			case SVC_CHR_SPAWN: rc = netmsgSvcChrSpawnRead(&cl->in, cl); break;
 			case SVC_CHR_TALK: rc = netmsgSvcChrTalkRead(&cl->in, cl); break;
+			case SVC_CHR_LINE: rc = netmsgSvcChrLineRead(&cl->in, cl); break;
 			case SVC_STAGE_FLAGS: rc = netmsgSvcStageFlagsRead(&cl->in, cl); break;
 			case SVC_ALARM: rc = netmsgSvcAlarmRead(&cl->in, cl); break;
 			case SVC_TEAM_LOBBY: rc = netmsgSvcTeamLobbyRead(&cl->in, cl); break;

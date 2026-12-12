@@ -57,6 +57,7 @@
 #define SVC_CTC_CAPTURE  0x5c // Capture-the-Case: one-shot "case captured/scored" event (capturer wire-key + captured team) — drives the SFX_MP_SCOREPOINT + 3-way HUD on clients, since the scoring branch returns TICKOP_NONE so no SVC_PROP_PICKUP fires
 #define SVC_TEAM_HUB     0x5f // fojo: back to the hub after a team mission (empty) - host -> all (proto 91)
 #define SVC_DENIED       0x61 // fojo: {str reason} to one client right before a DISCONNECT_VERIFY kick (proto 94)
+#define SVC_CHR_LINE     0x63 // fojo: {prop, u16 audioid, s16 textid, u8 colour, u8 flags NETLINE_*} - a guard's line as text (and voice), host -> all (proto 101)
 #define SVC_CHALLENGE    0x62 // fojo: {nonce[32], serverid[32]} to a client at connect; the client answers with CLC_AUTH (proto 95)
 #define SVC_MODLIST      0x60 // fojo: {u8 verdict, modlist} the server's mods, to one client before SVC_AUTH or before a DISCONNECT_FILES kick (proto 93)
 #define SVC_TEAM_LOBBY   0x5e // fojo: Team Missions lobby (stage, difficulty, roles, seated clients) — host -> hub clients, 1s + on change (netteam.c)
@@ -165,6 +166,9 @@ u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl);
 // PSTYPE_CHRTALK sound on the chr — NPC AI (and thus its speech) is server-only.
 u32 netmsgSvcChrTalkWrite(struct netbuf *dst, struct prop *prop, s32 audioid);
 u32 netmsgSvcChrTalkRead(struct netbuf *src, struct netclient *srccl);
+
+u32 netmsgSvcChrLineWrite(struct netbuf *dst, struct prop *prop, s32 audioid, s32 textid, u8 colour, u8 flags);
+u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl);
 
 // SVC_STAGE_FLAGS (co-op): mirror the host-authoritative g_StageFlags bitfield
 // (u32) so the client's flag-gated logic — OBJECTIVETYPE_COMPFLAGS objectives,

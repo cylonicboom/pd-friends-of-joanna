@@ -34,6 +34,8 @@
 #include "game/botcmd.h"
 #include "game/modelmgr.h"
 #include "game/propsnd.h"
+#include "game/hudmsg.h"
+#include "lib/snd.h"
 #include "system.h"
 #include "romdata.h"
 #include "fs.h"
@@ -2250,6 +2252,65 @@ u32 netmsgSvcChrTalkRead(struct netbuf *src, struct netclient *srccl)
 	psStopSound(chrprop, PSTYPE_CHRTALK, 0xffff);
 	psCreate(0, chrprop, audioid, -1, -1, PSFLAG_FORPROP, 0, PSTYPE_CHRTALK,
 			0, -1, 0, -1, -1, -1, -1);
+
+	return src->error;
+}
+
+u32 netmsgSvcChrLineWrite(struct netbuf *dst, struct prop *prop, s32 audioid, s32 textid, u8 colour, u8 flags)
+{
+	netbufWriteU8(dst, SVC_CHR_LINE);
+	netbufWritePropPtr(dst, prop);
+	netbufWriteU16(dst, (u16)audioid);
+	netbufWriteS16(dst, (s16)textid);
+	netbufWriteU8(dst, colour);
+	netbufWriteU8(dst, flags);
+	return dst->error;
+}
+
+/**
+ * A guard's line as the host's script spoke it (proto 101). The voice plays
+ * on the chr as SVC_CHR_TALK does; the text goes to this machine's own seat
+ * through the same calls the host made, so the player's subtitle options and
+ * the sound filter decide here, as they do for the host's own player.
+ */
+u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl)
+{
+	struct prop *chrprop = netbufReadPropPtr(src);
+	const u16 audioid = netbufReadU16(src);
+	const s16 textid = netbufReadS16(src);
+	const u8 colour = netbufReadU8(src);
+	const u8 flags = netbufReadU8(src);
+	s32 channelnum = -1;
+
+	if (src->error || srccl->state < CLSTATE_GAME) {
+		return src->error;
+	}
+
+	if ((flags & NETLINE_VOICE) && chrprop && chrprop->chr) {
+		psStopSound(chrprop, PSTYPE_CHRTALK, 0xffff);
+		channelnum = psCreate(0, chrprop, audioid, -1, -1, PSFLAG_FORPROP | PSFLAG_FORHUDMSG, 0,
+				PSTYPE_CHRTALK, 0, -1, 0, -1, -1, -1, -1);
+	}
+
+	if (textid < 0 || colour >= g_NumHudmsgColours || sndIsFiltered(audioid)
+			|| !g_NetLocalClient || !g_Vars.players[g_NetLocalClient->playernum]) {
+		return src->error;
+	}
+
+	char *text = langGet(textid);
+
+	if (text) {
+		const s32 prevplayernum = g_Vars.currentplayernum;
+		setCurrentPlayerNum(g_NetLocalClient->playernum);
+
+		if (flags & NETLINE_SPEECH) {
+			hudmsgCreateAsSubtitle(text, HUDMSGTYPE_INGAMESUBTITLE, colour, channelnum);
+		} else {
+			hudmsgCreateWithColour(text, HUDMSGTYPE_INGAMESUBTITLE, colour);
+		}
+
+		setCurrentPlayerNum(prevplayernum);
+	}
 
 	return src->error;
 }

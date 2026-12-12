@@ -4749,8 +4749,13 @@ bool aiSpeak(void)
 		channelnum = psPlayFromProp((s8)cmd[7], audio_id, 0, g_Vars.chrdata->prop, PSTYPE_CHRTALK, PSFLAG_FORHUDMSG);
 	}
 
-	// The script only runs on the host; hand the line to clients (co-op only).
-	netServerBroadcastChrTalk(g_Vars.chrdata->prop, audio_id);
+#ifndef PLATFORM_N64
+	// The script only runs on the host; hand the line to clients (co-op only),
+	// the voice and the subtitle together. The client checks its own subtitle
+	// options and the sound filter, as the host does below for its player.
+	netServerBroadcastChrLine(g_Vars.chrdata->prop, audio_id, text ? text_id : -1,
+			cmd[8], NETLINE_VOICE | NETLINE_SPEECH);
+#endif
 
 	if (text && !sndIsFiltered(audio_id)) {
 		hudmsgCreateAsSubtitle(text, HUDMSGTYPE_INGAMESUBTITLE, cmd[8], channelnum);
@@ -7540,6 +7545,11 @@ bool aiSayQuip(void)
 						{
 							hudmsgCreateWithColour(text, HUDMSGTYPE_INGAMESUBTITLE, cmd[9]);
 						}
+
+#ifndef PLATFORM_N64
+						// the quip's text, for clients (its voice went as SVC_CHR_TALK above)
+						netServerBroadcastChrLine(g_Vars.chrdata->prop, audioid, g_QuipTexts[cmd[8] - 1][1 + column], cmd[9], NETLINE_PLAIN);
+#endif
 					} else if (cmd[8]) {
 						text = langGet(g_QuipTexts[cmd[8] - 1][1 + (rerouted ? column : g_Vars.chrdata->tude)]);
 
@@ -7549,6 +7559,11 @@ bool aiSayQuip(void)
 						{
 							hudmsgCreateWithColour(text, HUDMSGTYPE_INGAMESUBTITLE, cmd[9]);
 						}
+
+#ifndef PLATFORM_N64
+						// the quip's text, for clients (its voice went as SVC_CHR_TALK above)
+						netServerBroadcastChrLine(g_Vars.chrdata->prop, audioid, g_QuipTexts[cmd[8] - 1][1 + (rerouted ? column : g_Vars.chrdata->tude)], cmd[9], NETLINE_PLAIN);
+#endif
 					}
 				} else {
 					// Audio was played recently - try and find a different one
@@ -7599,6 +7614,11 @@ bool aiSayQuip(void)
 							{
 								hudmsgCreateWithColour(text, HUDMSGTYPE_INGAMESUBTITLE, cmd[9]);
 							}
+
+#ifndef PLATFORM_N64
+							// the quip's text, for clients (its voice went as SVC_CHR_TALK above)
+							netServerBroadcastChrLine(g_Vars.chrdata->prop, audioid, g_QuipTexts[cmd[8] - 1][i], cmd[9], NETLINE_PLAIN);
+#endif
 						}
 					} else {
 						g_Vars.chrdata->soundtimer = 0;
