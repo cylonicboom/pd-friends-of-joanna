@@ -261,6 +261,15 @@ s32 videoGetCenterWindow(void)
 
 f32 videoGetAspect(void)
 {
+	// The blind server has no window, so nothing ever fills the dimensions in
+	// and this read 0. The game divides by it: every seat's c_perspaspect and
+	// c_scalex came out 0, a remote player's crosshair -inf, the shot direction
+	// built from it NaN - and so the velocity of anything she threw, which the
+	// clients then refused (a thrown mine hanging where it spawned, 2026-12-11).
+	// Nobody looks through this picture; it only has to be a real ratio.
+	if (g_NetDedicatedMode == 1 || !(gfx_current_dimensions.aspect_ratio > 0.0f)) {
+		return 4.0f / 3.0f;
+	}
 	return gfx_current_dimensions.aspect_ratio;
 }
 
