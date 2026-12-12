@@ -23,6 +23,15 @@ id is the sha256 of those bytes. Nothing else names a build.
         may be one entry or a whole index, such as a release's
         foj-<tag>-dossier.json. An id already there is kept as it was;
         nothing is ever dropped.
+    dossier.py modhash <dir>
+    dossier.py modhash <manifest> --folder data/mods/<name>
+        a mod folder's hash, from its files or from a bundle manifest's
+        rows for that folder (the same answer when nothing changed).
+    dossier.py modset <name>=<modhash>...
+        the mod set id of those mods, in that order (roster order).
+    dossier.py pubhex <pem>
+        an ed25519 public key as the 64 hex digits pd compiles in
+        (port/include/net/netbuildkeys.h).
     dossier.py sign <file> --key <pem>        write <file>.sig
     dossier.py verify <file> --pub <pem> [--sig <sig>]
         exit 0 only when the signature checks out against that public key.
@@ -31,6 +40,17 @@ Signatures are ed25519 over the exact file bytes, made and checked with the
 openssl command line (3.0 or newer, which every GitHub runner has), written
 as one line of base64 - 64 bytes once decoded, so anything holding an
 ed25519 verifier (the helper's, pd's vendored monocypher) can check them.
+
+The mod hash and the mod set id are what pd advertises beside the bundle id
+(port/include/net/netbuild.h says the exact bytes; pd's side is
+port/src/net/netbuildid.c, and tools/ci/nettest-romfree checks that the two
+agree):
+
+    mod hash    sha256 of "fojo-mod/1\n" then, per file under the folder
+                sorted by path bytes: path NUL size NUL sha256-hex "\n".
+                Names starting with '.' are skipped, symlinks followed.
+    mod set id  sha256 of "fojo-modset/1\n" then, per mod in roster order:
+                lowercased folder name NUL mod-hash-hex "\n".
 
 Channel is deliberately not in the manifest: promoting a test build to
 stable must not change its id. Which index lists a bundle says its channel.
@@ -226,6 +246,88 @@ def cmd_index(a):
 	print(f"{a.out}: {len(idx['bundles'])} bundles, {added} new")
 
 
+MOD_DEPTH = 24  # pd's walk gives up past this many folders deep (a symlink loop)
+
+
+def mod_rows(root):
+	"""(path bytes, size, sha256 hex) for every file a mod hash covers."""
+	rows = []
+
+	def walk(rel, depth):
+		if depth > MOD_DEPTH:
+			die(f"{root}: more than {MOD_DEPTH} folders deep (a symlink loop?)")
+		here = os.path.join(root, rel) if rel else root
+		for name in os.listdir(here):
+			if name.startswith("."):
+				continue
+			sub = f"{rel}/{name}" if rel else name
+			full = os.path.join(root, sub)
+			try:
+				st = os.stat(full)
+			except OSError:
+				continue  # a dangling link
+			if stat.S_ISDIR(st.st_mode):
+				walk(sub, depth + 1)
+			elif stat.S_ISREG(st.st_mode):
+				rows.append((sub.encode("utf-8", "surrogateescape"), st.st_size, sha256_file(full)))
+
+	walk("", 0)
+	return rows
+
+
+def mod_hash(rows):
+	h = hashlib.sha256(b"fojo-mod/1\n")
+	for path, size, digest in sorted(rows, key=lambda r: r[0]):
+		h.update(path + b"\0" + str(size).encode("ascii") + b"\0" + digest.encode("ascii") + b"\n")
+	return h.hexdigest()
+
+
+def cmd_modhash(a):
+	if a.folder is None:
+		if not os.path.isdir(a.path):
+			die(f"{a.path} is not a folder")
+		print(mod_hash(mod_rows(a.path)))
+		return
+	_, obj = read_manifest(a.path)
+	prefix = a.folder.strip("/") + "/"
+	rows = []
+	for r in obj["files"]:
+		if not r["path"].startswith(prefix):
+			continue
+		rel = r["path"][len(prefix):]
+		if any(part.startswith(".") for part in rel.split("/")):
+			continue
+		rows.append((rel.encode("utf-8"), r["size"], r["sha256"]))
+	if not rows:
+		die(f"{a.path} lists nothing under {prefix}")
+	print(mod_hash(rows))
+
+
+def cmd_modset(a):
+	h = hashlib.sha256(b"fojo-modset/1\n")
+	for arg in a.mods:
+		name, sep, digest = arg.rpartition("=")
+		if not sep or not name or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+			die(f"{arg}: expected <folder>=<64 lowercase hex digits>")
+		h.update(name.lower().encode("utf-8") + b"\0" + digest.encode("ascii") + b"\n")
+	print(h.hexdigest())
+
+
+ED25519_SPKI = bytes.fromhex("302a300506032b6570032100")
+
+
+def cmd_pubhex(a):
+	with open(a.pem, "r", encoding="ascii") as f:
+		lines = [l.strip() for l in f if l.strip() and not l.startswith("-----")]
+	try:
+		der = base64.b64decode("".join(lines), validate=True)
+	except ValueError as e:
+		die(f"{a.pem}: not a PEM key ({e})")
+	if len(der) != 44 or not der.startswith(ED25519_SPKI):
+		die(f"{a.pem}: not an ed25519 public key")
+	print(der[12:].hex())
+
+
 def openssl(args, **kw):
 	try:
 		return subprocess.run(["openssl", *args], check=False, capture_output=True, **kw)
@@ -302,6 +404,19 @@ def main():
 	s.add_argument("--from", dest="frm")
 	s.add_argument("entries", nargs="*")
 	s.set_defaults(fn=cmd_index)
+
+	s = sub.add_parser("modhash")
+	s.add_argument("path")
+	s.add_argument("--folder")
+	s.set_defaults(fn=cmd_modhash)
+
+	s = sub.add_parser("modset")
+	s.add_argument("mods", nargs="*")
+	s.set_defaults(fn=cmd_modset)
+
+	s = sub.add_parser("pubhex")
+	s.add_argument("pem")
+	s.set_defaults(fn=cmd_pubhex)
 
 	s = sub.add_parser("sign")
 	s.add_argument("file")

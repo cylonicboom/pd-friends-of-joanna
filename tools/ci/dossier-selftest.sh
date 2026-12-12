@@ -86,6 +86,38 @@ $d sign "$t/i.json" --key "$t/k.pem" >/dev/null
 printf ' ' >> "$t/i.json"
 $d verify "$t/i.json" --pub "$t/k.pub" >/dev/null 2>&1 && fail "an index with a byte added verifies" || ok "an index with a byte added is refused"
 
+# the mod hash and the mod set id (what pd advertises; port/src/net/netbuildid.c)
+mkdir -p "$t/m/sub"
+printf 'cfg\n' > "$t/m/modconfig.txt"; printf 'deep\n' > "$t/m/sub/f.bin"
+h1=$($d modhash "$t/m")
+printf 'junk' > "$t/m/.DS_Store"; mkdir -p "$t/m/.git"; printf 'x' > "$t/m/.git/HEAD"
+[ "$($d modhash "$t/m")" = "$h1" ] && ok "hidden files do not change a mod hash" || fail "a .DS_Store changed the mod hash"
+printf 'cfg!\n' > "$t/m/modconfig.txt"
+[ "$($d modhash "$t/m")" != "$h1" ] && ok "a changed file changes the mod hash" || fail "a changed file kept the mod hash"
+printf 'cfg\n' > "$t/m/modconfig.txt"
+mv "$t/m/sub/f.bin" "$t/m/f.bin"
+[ "$($d modhash "$t/m")" != "$h1" ] && ok "a moved file changes the mod hash" || fail "a moved file kept the mod hash"
+mv "$t/m/f.bin" "$t/m/sub/f.bin"
+mkdir -p "$t/bm/data/mods"; cp -R "$t/m" "$t/bm/data/mods/mx"; rm -rf "$t/bm/data/mods/mx/.git" "$t/bm/data/mods/mx/.DS_Store"
+$d manifest "$t/bm" --label v0 --commit abc --platform x86_64-linux >/dev/null
+[ "$($d modhash "$t/bm/manifest.json" --folder data/mods/mx)" = "$h1" ] && ok "a mod hash works out the same from a bundle manifest" || fail "the manifest's rows give another mod hash"
+a=$(printf '%064d' 1); b=$(printf '%064d' 2)
+s1=$($d modset one=$a two=$b); s2=$($d modset two=$b one=$a); s3=$($d modset ONE=$a two=$b)
+[ "$s1" != "$s2" ] && ok "roster order changes the mod set id" || fail "the mod set id ignores order"
+[ "$s1" = "$s3" ] && ok "the folder's case does not" || fail "the folder's case changed the mod set id"
+[ "$($d pubhex "$t/k.pub" | wc -c)" -eq 65 ] && ok "a public key prints as 64 hex digits" || fail "pubhex did not print 64 hex digits"
+
+# every .pub in dossier-keys/ is the key pd compiles in
+keys="$here/../../port/include/net/netbuildkeys.h"
+for ch in stable test; do
+	pub="$here/dossier-keys/$ch.pub"
+	upper=$(echo "$ch" | tr a-z A-Z)
+	want=""
+	[ -f "$pub" ] && want=$($d pubhex "$pub")
+	have=$(sed -n "s/^#define NETBUILD_KEY_$upper *\"\([0-9a-f]*\)\"/\1/p" "$keys")
+	[ "$want" = "$have" ] && ok "pd's $ch key matches dossier-keys/$ch.pub" || fail "netbuildkeys.h's $ch key is '$have' but dossier-keys/$ch.pub says '$want'"
+done
+
 if [ "$fails" -ne 0 ]; then
 	echo "$fails check(s) failed"
 	exit 1
