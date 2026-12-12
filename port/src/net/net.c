@@ -2305,17 +2305,16 @@ s32 netDisconnect(void)
 				g_PlayerConfigsArray[i].options |= OPTION_ASKEDSAVEPLAYER;
 			}
 		}
-		// end the stage immediately. A team mission is the exception: leaving
-		// one is not finishing it, and with the clients already reset above
-		// every seat reads as local, so mainEndStage pushed a mission-complete
-		// screen for each of them. Stop spectating and mark the stage over
-		// (so nothing later this frame ends it again) without any of that.
-		if (g_MissionConfig.isteam) {
-			netSpectateStop();
-			g_MainIsEndscreen = true;
-		} else {
-			mainEndStage();
-		}
+		// end the stage immediately, without its end screens: leaving is not
+		// finishing. In a team mission, with the clients already reset above,
+		// every seat read as local and got a mission-complete screen. In a
+		// Combat Sim match mpEndMatch queued the match-ending menus, which
+		// opened later over the Institute (a drop can land after the client
+		// is already there) and held the computer until dismissed. Stop
+		// spectating and mark the stage over, so nothing later this frame
+		// ends it again.
+		netSpectateStop();
+		g_MainIsEndscreen = true;
 		// try to drop back to main menu with 1 player
 		mpSetPaused(MPPAUSEMODE_UNPAUSED);
 		g_MpSetup.chrslots = 1;
