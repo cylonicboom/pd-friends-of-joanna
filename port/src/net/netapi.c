@@ -16,8 +16,8 @@
  * Off unless --api-port N (0 = any free port) or Net.Api.Port is set. Binds 127.0.0.1 only
  * (the sidecar connects there), and any local process can reach a loopback
  * port, so every datagram carries a token: pd mints one at startup and
- * writes {port, token, pid, proto} to $S/api.json (mode 0600) for the
- * sidecar to read. A datagram with the wrong token gets no reply at all.
+ * writes {port, token, pid, proto, build, build_label, channel, modset}
+ * to $S/api.json (mode 0600) for the sidecar to read. A datagram with the wrong token gets no reply at all.
  *
  * Lines run through netConsoleExecFrom with the API as their origin, so
  * what the intercom may run is Api.Allow's business (netconsole.c), not
@@ -44,6 +44,7 @@
 #include "platform.h"
 #include "net/netenet.h"
 #include "net/net.h"
+#include "net/netbuild.h"
 #include "types.h"
 #include "config.h"
 #include "system.h"
@@ -110,18 +111,42 @@ s32 netRandomBytes(u8 *out, s32 n)
 #endif
 }
 
+// a label as a json string body: it came from a manifest, so quotes,
+// backslashes and control bytes do not get to end the string early
+static void netApiJsonSafe(const char *in, char *out, u32 outlen)
+{
+	u32 w = 0;
+	for (; *in && w + 1 < outlen; in++) {
+		const u8 c = (u8)*in;
+		out[w++] = (c < 0x20 || c > 0x7e || c == '"' || c == '\\') ? '?' : (char)c;
+	}
+	out[w] = '\0';
+}
+
 static void netApiWriteInfo(void)
 {
+	// which build, beside proto, for the sidecar's server record (the
+	// feature where pd can say which build it is: net/netbuild.h). build is
+	// "" when no bundle manifest ships beside the binary. First: it uses
+	// fsFullPath, whose buffer path below would otherwise share
+	const struct netbuild *b = netBuildLocal();
 	const char *path = fsFullPath(NETAPI_FILE);
-	char body[256];
-	const s32 n = snprintf(body, sizeof(body), "{\"port\":%u,\"token\":\"%s\",\"pid\":%ld,\"proto\":%d}\n",
+	char body[512];
+	char build[NETBUILD_HEX_LEN + 1] = "", modset[NETBUILD_HEX_LEN + 1], label[NETBUILD_LABEL_LEN];
+	if (b->hasbundle) {
+		netBuildHex(b->bundle, build);
+	}
+	netBuildHex(b->modset, modset);
+	netApiJsonSafe(b->label, label, sizeof(label));
+	const s32 n = snprintf(body, sizeof(body), "{\"port\":%u,\"token\":\"%s\",\"pid\":%ld,\"proto\":%d,"
+			"\"build\":\"%s\",\"build_label\":\"%s\",\"channel\":\"%s\",\"modset\":\"%s\"}\n",
 			s_apiBoundPort, s_apiToken, (long)
 #ifdef _WIN32
 			_getpid()
 #else
 			getpid()
 #endif
-			, NET_PROTOCOL_VER);
+			, NET_PROTOCOL_VER, build, label, netBuildChannelName(b->channel), modset);
 
 #ifndef _WIN32
 	// 0600 from the first byte: the token is what keeps other local users off the port

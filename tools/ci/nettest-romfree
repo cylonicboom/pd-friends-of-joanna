@@ -45,6 +45,43 @@ run netservers_test $CC -std=gnu11 -Wall -Wextra -DNETSERVERS_TEST -Iport/includ
 	tools/nettest/netservers_test.c
 run netbrowse_test $CC -std=gnu11 -Wall -Wextra -DNETBROWSE_TEST -Iport/include \
 	tools/nettest/netbrowse_test.c
+run netbuild_test $CC -std=gnu11 -Wall -Wextra -DNETBUILD_TEST -Iport/include \
+	tools/nettest/netbuild_test.c
+
+# pd and the release tooling must name a build the same way: a made-up bundle
+# with a mod in it, its ids from both sides
+echo "== netbuild_ids"
+if ! [ -x "$OUT/netbuild_test" ]; then
+	echo "FAIL netbuild_ids: netbuild_test did not build"; fail=$((fail + 1))
+elif ! command -v python3 > /dev/null; then
+	echo "SKIP netbuild_ids: no python3"
+else
+	E=$OUT/bundle
+	mkdir -p "$E/data/mods/mod_one/files/sub" "$E/data/mods/Mod_Two"
+	printf 'modname mod_one\n' > "$E/data/mods/mod_one/modconfig.txt"
+	head -c 70000 /dev/urandom > "$E/data/mods/mod_one/files/sub/big.bin"
+	printf 'x' > "$E/data/mods/mod_one/.DS_Store"
+	printf 'modname two\n' > "$E/data/mods/Mod_Two/modconfig.txt"
+	printf 'pd' > "$E/pd"
+	python3 tools/ci/dossier.py manifest "$E" --label test --commit 0000000 --platform x86_64-linux -o "$E/manifest.json" > /dev/null
+	ok=1
+	for m in mod_one Mod_Two; do
+		c=$("$OUT/netbuild_test" modhash "$E/data/mods/$m")
+		py=$(python3 tools/ci/dossier.py modhash "$E/data/mods/$m")
+		fm=$(python3 tools/ci/dossier.py modhash "$E/manifest.json" --folder "data/mods/$m")
+		[ -n "$c" ] && [ "$c" = "$py" ] && [ "$c" = "$fm" ] || { echo "  $m: pd $c, dossier $py, from the manifest $fm"; ok=0; }
+		eval "h_$m=\$c"
+	done
+	# shellcheck disable=SC2154
+	c=$("$OUT/netbuild_test" modset "mod_one=$h_mod_one" "Mod_Two=$h_Mod_Two")
+	py=$(python3 tools/ci/dossier.py modset "mod_one=$h_mod_one" "Mod_Two=$h_Mod_Two")
+	[ -n "$c" ] && [ "$c" = "$py" ] || { echo "  mod set: pd $c, dossier $py"; ok=0; }
+	c=$("$OUT/netbuild_test" id "$E/manifest.json")
+	py=$(python3 tools/ci/dossier.py id "$E/manifest.json")
+	[ -n "$c" ] && [ "$c" = "$py" ] || { echo "  bundle id: pd $c, dossier $py"; ok=0; }
+	if [ $ok = 1 ]; then echo "PASS netbuild_ids: mod hashes, mod set id and bundle id agree"; else echo "FAIL netbuild_ids"; fail=$((fail + 1)); fi
+	ran=$((ran + 1))
+fi
 run netpass_test $CC -std=gnu11 -Wall -Wextra -Iport/include port/src/net/netpass.c \
 	port/external/monocypher.c port/external/monocypher-ed25519.c tools/nettest/netpass_test.c
 
