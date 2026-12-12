@@ -2305,8 +2305,17 @@ s32 netDisconnect(void)
 				g_PlayerConfigsArray[i].options |= OPTION_ASKEDSAVEPLAYER;
 			}
 		}
-		// end the stage immediately
-		mainEndStage();
+		// end the stage immediately. A team mission is the exception: leaving
+		// one is not finishing it, and with the clients already reset above
+		// every seat reads as local, so mainEndStage pushed a mission-complete
+		// screen for each of them. Stop spectating and mark the stage over
+		// (so nothing later this frame ends it again) without any of that.
+		if (g_MissionConfig.isteam) {
+			netSpectateStop();
+			g_MainIsEndscreen = true;
+		} else {
+			mainEndStage();
+		}
 		// try to drop back to main menu with 1 player
 		mpSetPaused(MPPAUSEMODE_UNPAUSED);
 		g_MpSetup.chrslots = 1;
