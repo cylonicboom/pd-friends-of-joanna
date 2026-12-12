@@ -6515,6 +6515,10 @@ s32 projectileTick(struct defaultobj *obj, bool *embedded)
 	f32 shield;
 	s32 i;
 
+#ifndef PLATFORM_N64
+	netProbeProjTicked(prop); // --netprobe: the `still=` on a `loose` line
+#endif
+
 	if (g_Vars.lvupdate240 > 0) {
 		if (obj->type == OBJTYPE_WEAPON && ((struct weaponobj *)obj)->weaponnum == WEAPON_SKROCKET) {
 			result = rocketTickFbw((struct weaponobj *) obj);
@@ -14680,6 +14684,10 @@ void objBounce(struct defaultobj *obj, struct coord *gundir2d)
 void objSetDropped(struct prop *prop, u32 droptype)
 {
 	struct prop *parent = prop->parent;
+
+#ifndef PLATFORM_N64
+	netProbeDrop(prop, droptype);
+#endif
 
 	if (parent) {
 		struct defaultobj *obj = prop->obj;

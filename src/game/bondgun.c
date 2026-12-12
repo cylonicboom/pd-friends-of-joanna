@@ -4831,6 +4831,12 @@ struct defaultobj *bgunCreateThrownProjectile2(struct chrdata *chr, struct gset 
 		}
 	}
 
+#ifndef PLATFORM_N64
+	if (g_NetProbe && obj) {
+		char pb[240];
+		netProbef("throw2", "by_chr=%d %s", chr ? (s32)chr->chrnum : -1, netProbeProp(obj->prop, pb, sizeof(pb)));
+	}
+#endif
 	return obj;
 }
 
@@ -4875,6 +4881,7 @@ struct defaultobj *bgunCreateThrownProjectile(s32 handnum, struct gset *gset)
 #ifndef PLATFORM_N64
 	// don't do anything if we're not the authority
 	if (g_NetMode == NETMODE_CLIENT) {
+		netProbef("throw_cl", "hand=%d wpn=%d player=%d", handnum, (s32)gset->weaponnum, g_Vars.currentplayernum);
 		return NULL;
 	}
 #endif
@@ -5047,6 +5054,12 @@ struct defaultobj *bgunCreateThrownProjectile(s32 handnum, struct gset *gset)
 
 #ifndef PLATFORM_N64
 		if (obj) {
+			if (g_NetProbe) {
+				char pb[240];
+				netProbef("throw", "hand=%d player=%d remote=%d %s", handnum, g_Vars.currentplayernum,
+						g_Vars.currentplayer ? (s32)g_Vars.currentplayer->isremote : -1,
+						netProbeProp(obj->prop, pb, sizeof(pb)));
+			}
 			netSyncPropSpawn(obj->prop);
 	}
 #endif

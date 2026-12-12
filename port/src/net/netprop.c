@@ -283,6 +283,10 @@ void netSyncPropSpawn(struct prop *prop)
 	for (u32 i = 0; i < 8; i++) {
 		if (g_NetSpawnRecent[i].syncid == prop->syncid
 				&& (u32)(g_Vars.lvframe60 - g_NetSpawnRecent[i].frame) < 4u) {
+			if (g_NetProbe) {
+				char pb[240];
+				netProbef("spawn_tx", "dedup %s", netProbeProp(prop, pb, sizeof(pb)));
+			}
 			return;
 		}
 	}
@@ -303,10 +307,18 @@ void netSyncPropSpawn(struct prop *prop)
 					prop->obj->type, prop->obj->modelnum);
 			s_locallogged++;
 		}
+		if (g_NetProbe) {
+			char pb[240];
+			netProbef("spawn_tx", "keptlocal %s", netProbeProp(prop, pb, sizeof(pb)));
+		}
 		prop->syncid = 0;
 		return;
 	}
 
+	if (g_NetProbe) {
+		char pb[240];
+		netProbef("spawn_tx", "sent %s", netProbeProp(prop, pb, sizeof(pb)));
+	}
 	netmsgSvcPropSpawnWrite(&g_NetMsgRel, prop);
 	netmsgSvcPropMoveWrite(&g_NetMsgRel, prop, NULL);
 	netPropLogEvent(prop, NETPROP_EV_WIRE_SPAWN_TX, 0);

@@ -2907,6 +2907,9 @@ u32 netmsgSvcPropMoveWrite(struct netbuf *dst, struct prop *prop, struct coord *
 			|| prop->type == PROPTYPE_DOOR)
 		&& prop->obj != NULL;
 	u8 flags = has_obj ? 1 : 0;
+	const bool probe = g_NetProbe && has_obj && prop->type != PROPTYPE_DOOR && !prop->parent
+			&& (prop->type == PROPTYPE_WEAPON || (prop->obj->hidden & OBJHFLAG_PROJECTILE))
+			&& netProbeFirstN(prop->syncid, 0, 8);
 
 	struct projectile *projectile = NULL;
 	if (has_obj) {
@@ -2959,6 +2962,11 @@ u32 netmsgSvcPropMoveWrite(struct netbuf *dst, struct prop *prop, struct coord *
 	const bool posq = g_NetPosQuant && netPosFitsQuant(&prop->pos);
 	if (posq) {
 		flags |= (1 << 5);
+	}
+
+	if (probe) {
+		char pb[240];
+		netProbef("move_tx", "flags=0x%02x %s", flags, netProbeProp(prop, pb, sizeof(pb)));
 	}
 
 	netbufWriteU8(dst, SVC_PROP_MOVE);
@@ -3332,6 +3340,15 @@ u32 netmsgSvcPropMoveRead(struct netbuf *src, struct netclient *srccl)
 				sysLogPrintf(LOG_WARNING, "NET: SVC_PROP_MOVE: obj body for syncid %u unapplied (resolved %d type %d proj %d) — consumed",
 						wiresid, prop != NULL, prop ? prop->type : -1, projectile != NULL);
 			}
+		}
+
+		if (g_NetProbe && (!prop || (prop->type != PROPTYPE_DOOR && !prop->parent
+				&& (prop->type == PROPTYPE_WEAPON || (flags & (1 << 1)))))
+				&& netProbeFirstN(wiresid, 1, 8)) {
+			char pb[240];
+			netProbef("move_rx", "wire=%u flags=0x%02x applied=%d wirepos=(%.0f,%.0f,%.0f) %s", wiresid, flags,
+					(objok && (!(flags & (1 << 1)) || projectile)) ? 1 : 0, pos.x, pos.y, pos.z,
+					netProbeProp(prop, pb, sizeof(pb)));
 		}
 
 		if (flags & (1 << 1)) {
@@ -3998,6 +4015,10 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 		struct prop *existing = netSyncIdToProp(syncid);
 		if (existing && existing->obj
 				&& (existing->type == PROPTYPE_WEAPON || existing->type == PROPTYPE_OBJ)) {
+			if (g_NetProbe) {
+				char pb[240];
+				netProbef("spawn_rx", "replace %s", netProbeProp(existing, pb, sizeof(pb)));
+			}
 			netPropFreeSynced(existing, NETPROP_FREE_RESPAWN);
 		} else if (existing) {
 			sysLogPrintf(LOG_WARNING, "NET: spawn %u collides with existing prop type %d — dropping spawn",
@@ -4023,6 +4044,7 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 				netPropLogEvent(prop, NETPROP_EV_WIRE_SPAWN_DROP, NETPROP_DROP_BADMODEL);
 				propFree(prop); // don't leak the bare allocation
 			}
+			netProbef("spawn_rx", "dropped badmodel sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
 			return 1;
 		}
 		setupLoadModeldef(modelnum);
@@ -4045,6 +4067,7 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 				netPropLogEvent(prop, NETPROP_EV_WIRE_SPAWN_DROP, NETPROP_DROP_SLOTSFULL);
 				propFree(prop);
 			}
+			netProbef("spawn_rx", "dropped slotsfull sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
 			return 1;
 		}
 		struct weaponobj tmp = {
@@ -4218,6 +4241,10 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 	prop->pos = pos;
 
 	netPropLogEvent(prop, NETPROP_EV_WIRE_SPAWN_RX, 0);
+	if (g_NetProbe) {
+		char pb[240];
+		netProbef("spawn_rx", "made %s", netProbeProp(prop, pb, sizeof(pb)));
+	}
 
 	// Fly-by-wire: record/engage if this is the local pawn's own powered
 	// projectile (see netFbwOnSpawn above).

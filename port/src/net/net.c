@@ -1321,6 +1321,7 @@ void netInit(void)
 	// set; the file is opened by netDiagOpen at netStartServer / netStartClient.
 	// NOTE: this is the NETPLAY diagnostic log — the system/boot log is a
 	// separate file (pd.log) enabled with --log.
+	netProbeInit();
 	const char *argnetdiag = sysArgGetString("--netdiag");
 	if (!argnetdiag || !argnetdiag[0]) {
 		argnetdiag = sysArgGetString("--diag");
@@ -3817,6 +3818,7 @@ void netEndFrame(void)
 	// ready-up, as a Team Missions server does (netlobby.c).
 	(void)humans_connected;
 	netArenaServerTick();
+	netProbeTick();
 
 	// Vote machine: server side. When a match ends (g_MpSetup.paused becomes
 	// MPPAUSEMODE_GAMEOVER while we're still in CLSTATE_GAME on the host),
@@ -4259,6 +4261,7 @@ void netSyncIdsAllocate(void)
 {
 	// Fresh lifecycle ring + audit counters per stage.
 	netPropLogReset();
+	netProbeStageReset();
 	netPropAuditReset();
 
 	// allocate sync ids sequentially for all active or paused props

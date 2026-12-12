@@ -1302,6 +1302,18 @@ void netKillFeedAdd(const char *shooter, const char *victim, u8 shooter_team, u8
 // offline, where expiry keys off lvframe60 which resets each stage.
 void netKillFeedClear(void);
 
+// netprobe.c: --netprobe / Net.Probe, what happens to loose weapons and thrown things
+extern s32 g_NetProbe;
+void netProbeInit(void);
+void netProbeStageReset(void);
+void netProbef(const char *ev, const char *fmt, ...);
+const char *netProbeProp(const struct prop *prop, char *buf, u32 len);
+s32 netProbeFirstN(u32 syncid, s32 rx, s32 n);
+void netProbeDrop(struct prop *prop, u32 droptype);
+void netProbeDeath(struct chrdata *chr);
+void netProbeProjTicked(struct prop *prop);
+void netProbeTick(void);
+
 // Kill feed: collect up to `max` live (non-expired) entries into `out`, freshest
 // first, with colours resolved. Expires dead entries as a side effect. Returns
 // the number written. The actual per-viewport drawing lives in hudmsg.c
