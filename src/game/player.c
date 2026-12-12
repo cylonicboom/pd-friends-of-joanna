@@ -5956,12 +5956,17 @@ void playerTick(bool arg0)
 				&& g_Vars.lvframenum > 20
 				// fojo: a team mission's buddies spawn beside the operative,
 				// not whichever seat happens to tick first
-				&& (!g_MissionConfig.isteam || g_Vars.currentplayer == g_Vars.bond)) {
+				&& (!g_MissionConfig.isteam || g_Vars.currentplayer == g_Vars.bond)
+				// fojo: online, the host spawns them and says so on the wire
+				// (SVC_CHR_SPAWN, proto 102); a client's own would be a second
+				// set nobody else sees
+				&& g_NetMode != NETMODE_CLIENT) {
 			g_Vars.aibuddiesspawned = true;
 
 			// Spawn coop bots
 			for (i = 0; i < g_Vars.numaibuddies && i < ARRAYCOUNT(g_Vars.aibuddies); i++) {
 				prop = NULL;
+				g_NetBuddySpawnIndex = i; // the broadcast says which buddy this is
 
 				// fojo: who this buddy is, kept with the buddy. the seats can
 				// change under a running mission (hot join), she does not
@@ -6223,6 +6228,8 @@ void playerTick(bool arg0)
 
 				g_Vars.aibuddies[i] = prop;
 			}
+
+			g_NetBuddySpawnIndex = -1;
 		}
 	} else if (g_Vars.tickmode == TICKMODE_GE_FADEIN || g_Vars.tickmode == TICKMODE_GE_FADEOUT) {
 		playerRemoveChrBody();

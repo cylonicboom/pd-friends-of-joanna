@@ -211,6 +211,20 @@ static const struct netconpage s_conPages[] = {
 		"captain's`. It is refused while a mission runs, for a seat off the\n"
 		"operative's side and for an item the mission does not have, each with\n"
 		"`loadout: <why>`." },
+	{ "buddies", "show or set a Team Mission's Perfect Buddies",
+		"buddies\n"
+		"buddies <0-5>",
+		"How many Perfect Buddies the next Team Mission seats. They sit in the\n"
+		"seats after the people, six seats in all, so with four players at most\n"
+		"two come. The count is kept on the host (Net.Team.Buddies), which spawns\n"
+		"them beside the operative; every other machine shows the host's. A\n"
+		"Combat Simulator lobby has none.\n"
+		"The reply is `buddies <n>`, or `buddies <n> (<m> fit beside <p>\n"
+		"players)` when the lobby has too many people for all of them. Reading is\n"
+		"anyone's; on a client the line goes to the host, which answers.\n"
+		"Setting is the host's, or a captain's while Captain.Allow lists roles;\n"
+		"anyone else gets `buddies: not yours to set - that is the host's, or a\n"
+		"captain's`. A count out of range gets `buddies: buddies <0-5>`." },
 	{ "match", "show or pick a Combat Simulator lobby's next match",
 		"match\n"
 		"match list\n"

@@ -185,6 +185,20 @@ void netBrowseDescribe(struct netbrowseinfo *out)
 			out->seattaken[out->numseats] = taken;
 			out->numseats++;
 		}
+
+		// the Perfect Buddies the next start seats after the people (proto
+		// 102): co-op seats a buddy fills, as many as fit beside the lobby
+		s32 seated = 0;
+		for (s32 c = 0; c < g_NetTeamLobby.numclients; c++) {
+			if (g_NetTeamLobby.clients[c].seat >= 0) {
+				seated++;
+			}
+		}
+		for (s32 k = netTeamBuddySeats(seated); k > 0 && out->numseats < NETBROWSE_SEATS; k--) {
+			out->seatrole[out->numseats] = 'c';
+			out->seattaken[out->numseats] = NETBROWSE_SEAT_BUDDY;
+			out->numseats++;
+		}
 	} else {
 		stage = stageGetName(g_MpSetup.stagenum);
 	}

@@ -119,6 +119,7 @@ static const struct netconverb s_conVerbs[] = {
 	{ "unready",    CONV_PLAYER },
 	{ "options",    CONV_PLAYER | CONV_FORWARD }, // the mission's knobs: anyone reads them on the host; setting re-checks the rights (netConMaySet)
 	{ "loadout",    CONV_PLAYER | CONV_FORWARD }, // a Team Mission's items and who holds each: anyone reads it on the host; dealing re-checks the rights as `roles`
+	{ "buddies",    CONV_PLAYER | CONV_FORWARD }, // a Team Mission's Perfect Buddies: anyone reads them on the host; setting re-checks the rights as `roles`
 	{ "match",      CONV_PLAYER | CONV_FORWARD }, // a Combat Simulator lobby's next match: anyone reads it on the host; picking re-checks the rights (netConMaySet)
 	{ "sims",       CONV_PLAYER | CONV_FORWARD }, // ...and its simulants, the same way
 	{ "captain",    CONV_PLAYER }, // bare: who holds rights; `key [new]` is the player's own; `standing ...` re-checks as `standing`; the rest is root's
@@ -434,6 +435,7 @@ static void netConHelp(void)
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
 	netConPrintf("loadout [<item> <seat 1-%d|op>]   (a Team Mission's items; the item is its number in the list)", MAX_PLAYERS);
+	netConPrintf("buddies [0-%d]   (a Team Mission's Perfect Buddies, in the seats after the people)", MAX_SEATS - 1);
 	netConPrintf("match [list|random|n|name] | sims [0-8 [meat|easy|normal|hard|perfect|dark]]   (a Combat Simulator lobby's)");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
@@ -836,6 +838,68 @@ static u8 *netConOptionPtr(s32 i)
 // `options` | `options <name>` | `options <name> <0-255>`: read by anyone,
 // set by root or whoever netConMaySet says. A change made during a mission
 // is the next mission's, as a stage or difficulty pick is.
+/**
+ * buddies: how many Perfect Buddies the next Team Mission seats, in the seats
+ * after the people. A `roles` right, as `loadout` is: who is on the team is
+ * part of who plays what.
+ */
+static void netConBuddiesReply(void)
+{
+	s32 seated = 0;
+
+	netTeamLobbyBuild();
+	for (s32 i = 0; i < g_NetTeamLobby.numclients; i++) {
+		if (g_NetTeamLobby.clients[i].seat >= 0) {
+			seated++;
+		}
+	}
+
+	const s32 fit = netTeamBuddySeats(seated);
+	if (fit < g_NetTeamBuddies) {
+		netConPrintf("buddies %d (%d fit beside %d %s)", g_NetTeamBuddies, fit, seated, seated == 1 ? "player" : "players");
+	} else {
+		netConPrintf("buddies %d", g_NetTeamBuddies);
+	}
+}
+
+static void netConBuddies(const char *arg)
+{
+	if (!netConIsHost()) {
+		return;
+	}
+	if (netArenaIsServer()) {
+		netConPrintf("buddies: a Team Missions lobby's - this is a Combat Simulator one");
+		return;
+	}
+
+	if (*arg) {
+		char *end;
+		const long n = strtol(arg, &end, 10);
+
+		while (*end == ' ') {
+			end++;
+		}
+		if (end == arg || *end || n < 0 || n > MAX_SEATS - 1) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("buddies: buddies <0-%d>", MAX_SEATS - 1);
+			return;
+		}
+		if (!netConMaySet("roles")) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("buddies: not yours to set - that is the host's, or a captain's");
+			return;
+		}
+		netTeamSetBuddies((s32)n);
+		netConCaptainDiary("buddies", "%ld", n);
+	}
+
+	netConBuddiesReply();
+}
+
 /**
  * loadout: the picked mission's items and who holds each (game/loadout.c).
  * The table is the host's. Dealing an item is a `roles` right: who carries
@@ -1418,6 +1482,8 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConOptions(arg);
 	} else if (strcmp(cmd, "loadout") == 0) {
 		netConLoadout(arg);
+	} else if (strcmp(cmd, "buddies") == 0) {
+		netConBuddies(arg);
 	} else if (strcmp(cmd, "match") == 0) {
 		netConMatch(arg);
 	} else if (strcmp(cmd, "sims") == 0) {

@@ -67,6 +67,7 @@ static void netTeamSeatedRoles(u8 *roles); // the seats a start fills, both ways
 s32 g_NetTeamArmed = 0; // --team given: netTeamServerTick auto-starts at --team-wait. the window never sets it.
 u8 g_NetTeamRoles[MAX_PLAYERS] = { PLAYERROLE_BOND, PLAYERROLE_COOP, PLAYERROLE_NONE, PLAYERROLE_NONE };
 char g_NetTeamRolesCfg[16] = "b,c,n,n";
+s32 g_NetTeamBuddies = 0; // Perfect Buddies a start seats after the people (Net.Team.Buddies)
 
 extern s32 g_MainChangeToStageNum; // pdmain.c
 
@@ -235,31 +236,38 @@ void netTeamEnterStage(s32 stageindex, s32 difficulty, const u8 *roles)
 	g_MissionConfig.difficulty = difficulty;
 	g_MissionConfig.stageindex = stageindex;
 	g_MissionConfig.stagenum = g_SoloStages[stageindex].stagenum;
-	g_Vars.numaibuddies = 0;
 
 	// coop/anti numbers back to -1 so playermgrResetTeamPlayers derives them
 	// from the roles (it only assigns a number that is still < 0)
 	playermgrDisableTeamPlayers(false);
-	for (s32 i = 0; i < MAX_PLAYERS; i++) {
-		g_Vars.playerroles[i] = roles[i];
-	}
-	// the wire carries the players' seats. the buddy-only seats past them are
-	// not on it yet, and this machine's own menu must not leak into the room
-	for (s32 i = MAX_PLAYERS; i < MAX_SEATS; i++) {
-		g_Vars.playerroles[i] = PLAYERROLE_NONE;
+	// every seat comes off the wire (proto 102): the people's, then the
+	// Perfect Buddies' after them. this machine's own Team Missions menu
+	// (its buddy seats, who they were) must not leak into the room.
+	for (s32 i = 0; i < MAX_SEATS; i++) {
+		u8 role = roles[i];
+		if (role > PLAYERROLE_BUDDY || (i >= MAX_PLAYERS && role != PLAYERROLE_BUDDY)) {
+			role = PLAYERROLE_NONE;
+		}
+		g_Vars.playerroles[i] = role;
+		g_Vars.buddyoperative[i] = -1;
 	}
 	// no operative in what arrived: playermgrResetTeamPlayers falls back to seat 0
 
 	titleSetNextStage(g_MissionConfig.stagenum);
 	playermgrResetTeamPlayers();
+	// as the Team Missions accept does it (mainmenu.c): the buddies are the
+	// buddy seats. Both ends count them; only the host spawns them (player.c)
+	g_Vars.numaibuddies = playermgrCountBuddySeats();
 	setNumPlayers(getNumTeamPlayerRoleAssignments());
 	lvSetDifficulty(difficulty);
 	titleSetNextMode(TITLEMODE_SKIP);
 
-	sysLogPrintf(LOG_NOTE, "NET: team mission enter: stage 0x%02x (index %d) diff %d roles {%d,%d,%d,%d} players %d bond=%d coop=%d anti=%d",
+	sysLogPrintf(LOG_NOTE, "NET: team mission enter: stage 0x%02x (index %d) diff %d roles {%d,%d,%d,%d,%d,%d} players %d buddies %d bond=%d coop=%d anti=%d",
 			g_MissionConfig.stagenum, stageindex, difficulty,
 			g_Vars.playerroles[0], g_Vars.playerroles[1], g_Vars.playerroles[2], g_Vars.playerroles[3],
-			getNumTeamPlayerRoleAssignments(), g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.antiplayernum);
+			g_Vars.playerroles[4], g_Vars.playerroles[5],
+			getNumTeamPlayerRoleAssignments(), g_Vars.numaibuddies,
+			g_Vars.bondplayernum, g_Vars.coopplayernum, g_Vars.antiplayernum);
 
 	mainChangeToStage(g_MissionConfig.stagenum);
 }
@@ -497,7 +505,7 @@ void netTeamServerTick(void)
 
 	// the same seating as the window's start: only the clients in the lobby
 	// get their seat's role, the rest are PLAYERROLE_NONE. One start per arm.
-	u8 roles[MAX_PLAYERS];
+	u8 roles[MAX_SEATS];
 	netTeamSeatedRoles(roles);
 	const s32 idx = g_NetTeamStageIndex;
 	g_NetTeamArmed = 0; // one start per arm; the stage stays selected for the lobby window
@@ -627,6 +635,7 @@ void netTeamLobbyBuild(void)
 	lb->stageindex = (s8)g_NetTeamStageIndex;
 	lb->difficulty = (u8)g_NetTeamDifficulty;
 	memcpy(lb->roles, g_NetTeamRoles, sizeof(lb->roles));
+	lb->numbuddies = (u8)g_NetTeamBuddies;
 
 	for (s32 i = 0; i < g_NetMaxClients && lb->numclients < NET_MAX_CLIENTS; i++) {
 		struct netclient *cl = &g_NetClients[i];
@@ -1097,14 +1106,54 @@ s32 netTeamCanStart(char *why, u32 whylen)
  */
 static void netTeamSeatedRoles(u8 *roles)
 {
+	s32 next = 0;
+
 	netTeamLobbyBuild();
-	memset(roles, PLAYERROLE_NONE, MAX_PLAYERS);
+	memset(roles, PLAYERROLE_NONE, MAX_SEATS);
 	for (s32 i = 0; i < g_NetTeamLobby.numclients; i++) {
 		const s32 seat = g_NetTeamLobby.clients[i].seat;
 		if (seat >= 0 && seat < MAX_PLAYERS) {
 			roles[seat] = g_NetTeamRoles[seat];
+			if (seat + 1 > next) {
+				next = seat + 1;
+			}
 		}
 	}
+
+	// the Perfect Buddies sit in the seats after the people (proto 102). The
+	// people's seats are the first ones (netTeamLobbyBuild hands them out in
+	// order), so players[] stays dense and wire playernum is still the seat.
+	for (s32 k = netTeamBuddySeats(next); k > 0 && next < MAX_SEATS; k--) {
+		roles[next++] = PLAYERROLE_BUDDY;
+	}
+}
+
+/**
+ * How many Perfect Buddies a start gives this many seated people: the count
+ * the lobby asks for, as far as the seats go.
+ */
+s32 netTeamBuddySeats(s32 seated)
+{
+	s32 room = MAX_SEATS - seated;
+	s32 n = g_NetTeamBuddies;
+
+	if (room < 0) {
+		room = 0;
+	}
+	if (n > room) {
+		n = room;
+	}
+	return n < 0 ? 0 : n;
+}
+
+s32 netTeamSetBuddies(s32 count)
+{
+	count = count < 0 ? 0 : count > MAX_SEATS - 1 ? MAX_SEATS - 1 : count;
+	if (g_NetTeamBuddies != count) {
+		g_NetTeamBuddies = count;
+		s_lobbyDirty = 1;
+	}
+	return count;
 }
 
 s32 netTeamStart(void)
@@ -1113,7 +1162,7 @@ s32 netTeamStart(void)
 		return 0;
 	}
 
-	u8 roles[MAX_PLAYERS];
+	u8 roles[MAX_SEATS];
 	netTeamSeatedRoles(roles);
 
 	const s32 idx = g_NetTeamStageIndex;

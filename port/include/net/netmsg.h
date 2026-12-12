@@ -158,7 +158,7 @@ u32 netmsgSvcObjectiveRead(struct netbuf *src, struct netclient *srccl);
 // { syncid:u32, bodynum:s16, headnum:s16, spawnflags:u32, angle:f32, pos:coord,
 // rooms[8] }. AI is gated off on co-op clients, so the client spawns with a NULL
 // ailist; position/anim/weapons/HP all arrive via the chr-state broadcast.
-u32 netmsgSvcChrSpawnWrite(struct netbuf *dst, struct prop *prop, f32 angle, u32 spawnflags);
+u32 netmsgSvcChrSpawnWrite(struct netbuf *dst, struct prop *prop, f32 angle, u32 spawnflags, s8 buddy);
 u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl);
 
 // SVC_CHR_TALK (co-op): an NPC played a voice line (quip/conversation). Wire:

@@ -870,6 +870,32 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 		}
 	}
 	ImGui::EndTable();
+
+	// Perfect Buddies (proto 102): a count, seated after the people at start
+	if (!arena) {
+		const int n = lb->numbuddies;
+		if ((rights & NETRIGHT_ROLES) && !inmission) {
+			static const char *const counts[] = { "none", "1", "2", "3", "4", "5" };
+			ImGui::SetNextItemWidth(120.0f);
+			if (ImGui::BeginCombo("Perfect Buddies", counts[n < MAX_SEATS ? n : 0])) {
+				for (int k = 0; k < MAX_SEATS && k < (int)(sizeof(counts) / sizeof(counts[0])); k++) {
+					if (ImGui::Selectable(counts[k], k == n)) {
+						if (host) {
+							netTeamSetBuddies(k);
+						} else {
+							netLobbyCmdf("buddies %d", k);
+						}
+					}
+				}
+				ImGui::EndCombo();
+			}
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("They take the seats after the people, six seats in all.");
+			}
+		} else if (n > 0) {
+			ImGui::TextDisabled("+ %d Perfect %s", n, n == 1 ? "Buddy" : "Buddies");
+		}
+	}
 }
 
 // the mission loadout: who holds each item the picked mission deals. Anyone

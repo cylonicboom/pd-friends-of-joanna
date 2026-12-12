@@ -2069,14 +2069,16 @@ void netServerNotifyLives(s32 victimplayernum, s32 count, bool shared)
 
 // Replicate a host runtime chr spawn (reinforcement/clone) to clients so they
 // create a matching chr shell with the host's syncid. Reliable — sent once.
-void netServerBroadcastChrSpawn(struct prop *prop, f32 angle, u32 spawnflags)
+s32 g_NetBuddySpawnIndex = -1;
+
+void netServerBroadcastChrSpawn(struct prop *prop, f32 angle, u32 spawnflags, s8 buddy)
 {
 	if (g_NetMode != NETMODE_SERVER || !prop || !prop->chr || !prop->syncid) {
 		return;
 	}
 
 	netbufStartWrite(&g_NetMsgRel);
-	netmsgSvcChrSpawnWrite(&g_NetMsgRel, prop, angle, spawnflags);
+	netmsgSvcChrSpawnWrite(&g_NetMsgRel, prop, angle, spawnflags, buddy);
 	netSend(NULL, &g_NetMsgRel, true, NETCHAN_DEFAULT);
 }
 
@@ -8826,6 +8828,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Net.Team.Stage", &g_NetTeamStageIndex, -1, NUM_SOLOSTAGES - 1);
 	configRegisterInt("Net.Team.Difficulty", &g_NetTeamDifficulty, DIFF_A, DIFF_PD);
 	configRegisterString("Net.Team.Roles", g_NetTeamRolesCfg, sizeof(g_NetTeamRolesCfg));
+	configRegisterInt("Net.Team.Buddies", &g_NetTeamBuddies, 0, MAX_SEATS - 1);
 	configRegisterInt("Net.Team.CutsceneSkip", &g_NetTeamCutsceneSkip, 0, 1);
 	configRegisterInt("Net.Server.UnlockAll", &g_NetServerUnlockAll, 0, 1);
 	configRegisterUInt("Net.Team.Earned", &g_NetTeamEarned, 0, 0xffffffffu);

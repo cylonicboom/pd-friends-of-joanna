@@ -17081,7 +17081,7 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 							&& NET_COOP_GAME()
 							&& prop->syncid && g_NetLocalClient
 							&& g_NetLocalClient->state == CLSTATE_GAME) {
-						netServerBroadcastChrSpawn(prop, angle, spawnflags);
+						netServerBroadcastChrSpawn(prop, angle, spawnflags, (s8)g_NetBuddySpawnIndex);
 					}
 #endif
 

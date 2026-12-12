@@ -1446,7 +1446,9 @@ u32 netmsgSvcStageStartWrite(struct netbuf *dst)
 		netbufWriteU8(dst, g_MissionConfig.pdmodehealth);
 		netbufWriteU8(dst, g_MissionConfig.pdmodedamage);
 		netbufWriteU8(dst, g_MissionConfig.pdmodeaccuracy);
-		for (s32 i = 0; i < MAX_PLAYERS; ++i) {
+		// a role for every seat (proto 102): the Perfect Buddies sit in the
+		// seats after the people
+		for (s32 i = 0; i < MAX_SEATS; ++i) {
 			netbufWriteU8(dst, g_Vars.playerroles[i]);
 		}
 		netbufWriteU8(dst, g_NetHostGhost); // fojo (proto 90): the host's pawn is a ghost (--dedicated)
@@ -1669,10 +1671,12 @@ u32 netmsgSvcStageStartRead(struct netbuf *src, struct netclient *srccl)
 		const u8 pdhealth = netbufReadU8(src);
 		const u8 pddamage = netbufReadU8(src);
 		const u8 pdaccuracy = netbufReadU8(src);
-		u8 roles[MAX_PLAYERS];
-		for (s32 i = 0; i < MAX_PLAYERS; ++i) {
+		u8 roles[MAX_SEATS];
+		for (s32 i = 0; i < MAX_SEATS; ++i) {
 			roles[i] = netbufReadU8(src);
-			if (roles[i] > PLAYERROLE_BOND) {
+			// a person's role only where a person can sit (proto 102)
+			if (roles[i] > PLAYERROLE_BUDDY
+					|| (i >= MAX_PLAYERS && roles[i] != PLAYERROLE_BUDDY)) {
 				roles[i] = PLAYERROLE_NONE;
 			}
 		}
@@ -2088,7 +2092,7 @@ u32 netmsgSvcObjectiveRead(struct netbuf *src, struct netclient *srccl)
 	return src->error;
 }
 
-u32 netmsgSvcChrSpawnWrite(struct netbuf *dst, struct prop *prop, f32 angle, u32 spawnflags)
+u32 netmsgSvcChrSpawnWrite(struct netbuf *dst, struct prop *prop, f32 angle, u32 spawnflags, s8 buddy)
 {
 	struct chrdata *chr = prop->chr;
 
@@ -2100,6 +2104,7 @@ u32 netmsgSvcChrSpawnWrite(struct netbuf *dst, struct prop *prop, f32 angle, u32
 	netbufWriteF32(dst, angle);
 	netbufWriteCoord(dst, &prop->pos);
 	netbufWriteRooms(dst, prop->rooms, ARRAYCOUNT(prop->rooms));
+	netbufWriteS8(dst, buddy); // proto 102: the aibuddies[] slot, -1 for none
 
 	return dst->error;
 }
@@ -2326,6 +2331,7 @@ u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl)
 	RoomNum rooms[8];
 	netbufReadCoord(src, &pos);
 	netbufReadRooms(src, rooms, ARRAYCOUNT(rooms));
+	const s8 buddy = netbufReadS8(src); // proto 102
 
 	if (src->error || syncid == 0) {
 		return src->error;
@@ -2362,6 +2368,18 @@ u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl)
 			spawnflags | SPAWNFLAG_ALLOWONSCREEN);
 	if (prop) {
 		prop->syncid = syncid;
+
+		// a Perfect Buddy (proto 102): the host spawned it, this machine
+		// spawns none of its own (player.c), so the slot is filled from here.
+		// Everything that asks after a buddy (the radar, the buddy commands,
+		// the console's `who`) reads g_Vars.aibuddies. Its side is set now so
+		// nothing local treats it as an enemy before the first chr state.
+		if (buddy >= 0 && buddy < MAX_AIBUDDIES && g_MissionConfig.isteam && prop->chr) {
+			g_Vars.aibuddies[buddy] = prop;
+			g_Vars.aibuddyoperative[buddy] = -1;
+			prop->chr->team = TEAM_ALLY;
+			prop->chr->squadron = SQUADRON_01;
+		}
 	}
 
 	return src->error;
@@ -6804,6 +6822,7 @@ u32 netmsgSvcTeamLobbyWrite(struct netbuf *dst)
 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 		netbufWriteU8(dst, lb->roles[i]);
 	}
+	netbufWriteU8(dst, lb->numbuddies); // fojo (proto 102)
 	netbufWriteU8(dst, lb->numclients);
 	for (s32 i = 0; i < lb->numclients; i++) {
 		netbufWriteU8(dst, lb->clients[i].id);
@@ -6849,6 +6868,10 @@ u32 netmsgSvcTeamLobbyRead(struct netbuf *src, struct netclient *srccl)
 	const u8 hostghost = netbufReadU8(src); // fojo (proto 91)
 	for (s32 i = 0; i < MAX_PLAYERS; i++) {
 		lb.roles[i] = netbufReadU8(src);
+	}
+	lb.numbuddies = netbufReadU8(src); // fojo (proto 102)
+	if (lb.numbuddies > MAX_SEATS - 1) {
+		lb.numbuddies = MAX_SEATS - 1;
 	}
 	const u8 n = netbufReadU8(src);
 	for (s32 i = 0; i < n; i++) {

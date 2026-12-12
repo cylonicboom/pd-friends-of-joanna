@@ -3665,6 +3665,20 @@ static const char *menutextTeamLobbySeat(struct menuitem *item)
 	return tmp[seat];
 }
 
+// the Perfect Buddies the start seats after the people (proto 102), or
+// nothing when there are none
+static const char *menutextTeamLobbyBuddies(struct menuitem *item)
+{
+	static char tmp[40];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+
+	if (!lb->valid || lb->mode == NETLOBBY_ARENA || lb->numbuddies == 0) {
+		return "";
+	}
+	snprintf(tmp, sizeof(tmp), "+ %d Perfect %s\n", lb->numbuddies, lb->numbuddies == 1 ? "Buddy" : "Buddies");
+	return tmp;
+}
+
 static const char *menutextTeamLobbyStatus(struct menuitem *item)
 {
 	if (!g_NetTeamLobby.valid) {
@@ -3740,6 +3754,7 @@ static struct menuitem g_NetTeamLobbyMenuItems[] = {
 	LOBBYSEAT(1),
 	LOBBYSEAT(2),
 	LOBBYSEAT(3),
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyBuddies, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, 0, (uintptr_t)&menutextTeamLobbyReady, 0, menuhandlerTeamLobbyReady },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextTeamLobbyStatus, 0, NULL },
@@ -3899,6 +3914,30 @@ static MenuItemHandlerResult menuhandlerCapRole(s32 operation, struct menuitem *
 				data->dropdown.value = k;
 			}
 		}
+		break;
+	}
+	return 0;
+}
+
+// how many Perfect Buddies the start seats after the people (proto 102). A
+// `roles` right, as the host has it for the `buddies` verb.
+static MenuItemHandlerResult menuhandlerCapBuddies(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "None", "1", "2", "3", "4", "5" };
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return netCapArena() || !netCapHas(NETRIGHT_ROLES);
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = MAX_SEATS < (s32)ARRAYCOUNT(opts) ? MAX_SEATS : ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)(data->dropdown.value < ARRAYCOUNT(opts) ? opts[data->dropdown.value] : "");
+	case MENUOP_SET:
+		netLobbyCmdf("buddies %d", (s32)data->dropdown.value);
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetTeamLobby.numbuddies;
 		break;
 	}
 	return 0;
@@ -4285,6 +4324,7 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 	CAPROLE(2),
 	CAPROLE(3),
 	CAPROLE(4),
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Perfect Buddies", 0, menuhandlerCapBuddies },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mission Loadout...\n", 0, menuhandlerCapLoadout },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Health", 255, menuhandlerCapOption },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Damage", 255, menuhandlerCapOption },
