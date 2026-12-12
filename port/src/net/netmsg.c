@@ -24,6 +24,7 @@
 #include "game/player.h"
 #include "game/playermgr.h"
 #include "game/bondgun.h"
+#include "game/loadout.h"
 #include "game/game_0b0fd0.h"
 #include "game/inv.h"
 #include "game/menu.h"
@@ -1458,6 +1459,17 @@ u32 netmsgSvcStageStartWrite(struct netbuf *dst)
 				ncl->state = CLSTATE_GAME;
 			}
 		}
+		// fojo (proto 100): the mission loadout, the host's table as the lobby
+		// left it. Nothing when it is not this stage's (a --team boot that
+		// never built a lobby): everything is then the operative's everywhere.
+		{
+			const s32 n = (g_Loadout.stagenum == g_MissionConfig.stagenum) ? g_Loadout.numitems : 0;
+			netbufWriteU8(dst, (u8)n);
+			for (s32 i = 0; i < n; i++) {
+				netbufWriteU8(dst, (u8)g_Loadout.weaponnums[i]);
+				netbufWriteS8(dst, g_Loadout.holders[i]);
+			}
+		}
 		return dst->error;
 	}
 
@@ -1685,6 +1697,20 @@ u32 netmsgSvcStageStartRead(struct netbuf *src, struct netclient *srccl)
 				ncl->player = NULL;
 			}
 		}
+		// fojo (proto 100): the mission loadout
+		u8 loitems[LOADOUT_MAX_ITEMS];
+		s8 loholders[LOADOUT_MAX_ITEMS];
+		s32 lonum = 0;
+		const u8 lowire = netbufReadU8(src);
+		for (s32 i = 0; i < lowire; i++) {
+			const u8 weaponnum = netbufReadU8(src);
+			const s8 holder = netbufReadS8(src);
+			if (lonum < LOADOUT_MAX_ITEMS) {
+				loitems[lonum] = weaponnum;
+				loholders[lonum] = holder;
+				lonum++;
+			}
+		}
 		if (src->error) {
 			return src->error;
 		}
@@ -1697,6 +1723,7 @@ u32 netmsgSvcStageStartRead(struct netbuf *src, struct netclient *srccl)
 		g_MissionConfig.pdmodehealth = pdhealth;
 		g_MissionConfig.pdmodedamage = pddamage;
 		g_MissionConfig.pdmodeaccuracy = pdaccuracy;
+		loadoutNetSet(g_SoloStages[stageindex].stagenum, (s32)difficulty, lonum, loitems, loholders);
 		netTeamEnterStage((s32)stageindex, (s32)difficulty, roles);
 		return src->error;
 	}
@@ -6740,6 +6767,13 @@ u32 netmsgSvcTeamLobbyWrite(struct netbuf *dst)
 		for (s32 i = 0; i < lb->nummatches; i++) {
 			netbufWriteStr(dst, lb->matches[i]);
 		}
+	} else {
+		// fojo (proto 100): the mission's items and who holds each
+		netbufWriteU8(dst, lb->numitems);
+		for (s32 i = 0; i < lb->numitems; i++) {
+			netbufWriteU8(dst, lb->items[i]);
+			netbufWriteS8(dst, lb->holders[i]);
+		}
 	}
 	return dst->error;
 }
@@ -6798,8 +6832,19 @@ u32 netmsgSvcTeamLobbyRead(struct netbuf *src, struct netclient *srccl)
 		if (lb.next >= lb.nummatches) {
 			lb.next = -1;
 		}
-	} else if (lb.mode != NETLOBBY_TEAM) {
+	} else {
 		lb.mode = NETLOBBY_TEAM;
+		// fojo (proto 100)
+		const u8 ni = netbufReadU8(src);
+		for (s32 i = 0; i < ni; i++) {
+			const u8 weaponnum = netbufReadU8(src);
+			const s8 holder = netbufReadS8(src);
+			if (lb.numitems < NETLOBBY_ITEMS) {
+				lb.items[lb.numitems] = weaponnum;
+				lb.holders[lb.numitems] = (holder >= 0 && holder < MAX_PLAYERS) ? holder : -1;
+				lb.numitems++;
+			}
+		}
 	}
 
 	if (src->error) {

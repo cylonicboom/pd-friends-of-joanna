@@ -872,6 +872,64 @@ static void imguiNetplayDrawSeatTable(bool inmission)
 	ImGui::EndTable();
 }
 
+// the mission loadout: who holds each item the picked mission deals. Anyone
+// in the lobby reads it; whoever may set roles deals it.
+static void imguiNetplayDrawLoadout(u8 rights, bool inmission)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const bool deals = (rights & NETRIGHT_ROLES) && !inmission;
+
+	if (lb->mode == NETLOBBY_ARENA || !lb->numitems) {
+		return;
+	}
+	ImGui::SeparatorText("Mission loadout");
+	for (int i = 0; i < lb->numitems; i++) {
+		char name[48];
+		char label[NET_MAX_NAME + 32];
+		const int holder = netTeamLoadoutHolder(lb, i);
+
+		netTeamLoadoutName(lb->items[i], name, sizeof(name));
+		auto seatlabel = [&](int seat) {
+			const char *who = "nobody yet";
+			for (int c = 0; c < lb->numclients; c++) {
+				if (lb->clients[c].seat == seat) {
+					who = lb->clients[c].name;
+				}
+			}
+			snprintf(label, sizeof(label), "seat %d: %s%s", seat + 1, who,
+					lb->roles[seat] == PLAYERROLE_BOND ? " (operative)" : "");
+		};
+
+		seatlabel(holder);
+		if (!deals) {
+			ImGui::Text("%s", name);
+			ImGui::SameLine(220.0f);
+			ImGui::TextDisabled("%s", label);
+			continue;
+		}
+		ImGui::PushID(1000 + i);
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::BeginCombo(name, label)) {
+			for (int seat = 0; seat < MAX_PLAYERS; seat++) {
+				const int role = lb->roles[seat];
+				if (role != PLAYERROLE_BOND && role != PLAYERROLE_COOP) {
+					continue;
+				}
+				seatlabel(seat);
+				if (ImGui::Selectable(label, seat == holder) && seat != holder) {
+					if (role == PLAYERROLE_BOND) {
+						netLobbyCmdf("loadout %d op", (int)lb->items[i]);
+					} else {
+						netLobbyCmdf("loadout %d %d", (int)lb->items[i], seat + 1);
+					}
+				}
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::PopID();
+	}
+}
+
 // the three pd mode knobs, for whoever may set them: a slider's line goes
 // out when it is let go, not on every step
 static void imguiNetplayDrawOptions(u8 rights)
@@ -1102,6 +1160,7 @@ static void imguiNetplayDrawLobby(void)
 	}
 
 	if (lb->valid) {
+		imguiNetplayDrawLoadout(rights, false);
 		imguiNetplayDrawOptions(rights);
 	}
 }

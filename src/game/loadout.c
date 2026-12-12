@@ -80,6 +80,13 @@ void loadoutRebuild(s32 stagenum, s32 difficulty)
 		return;
 	}
 
+	// a net client's list and holders are the host's (loadoutNetSet): its own
+	// setup file can differ from the host's, and two lists would deal the
+	// players different things on different machines
+	if (g_NetMode == NETMODE_CLIENT) {
+		return;
+	}
+
 	old = g_Loadout;
 	g_Loadout.stagenum = stagenum;
 	g_Loadout.difficulty = difficulty;
@@ -214,6 +221,30 @@ void loadoutSetHolderSeat(s32 index, s32 seat)
 }
 
 /**
+ * A net client: take the host's items and holders as they came with the
+ * stage start. A holder is a seat, which under net is the player number, or
+ * -1 for whoever is the operative.
+ */
+void loadoutNetSet(s32 stagenum, s32 difficulty, s32 numitems, const u8 *weaponnums, const s8 *holders)
+{
+	s32 i;
+
+	g_Loadout.stagenum = stagenum;
+	g_Loadout.difficulty = difficulty;
+	g_Loadout.numitems = 0;
+
+	for (i = 0; i < numitems && g_Loadout.numitems < LOADOUT_MAX_ITEMS; i++) {
+		if (!loadoutIsDealable(weaponnums[i])) {
+			continue;
+		}
+
+		g_Loadout.weaponnums[g_Loadout.numitems] = weaponnums[i];
+		g_Loadout.holders[g_Loadout.numitems] = (holders[i] >= 0 && holders[i] < MAX_PLAYERS) ? holders[i] : -1;
+		g_Loadout.numitems++;
+	}
+}
+
+/**
  * Whether a player is given an intro weapon as the stage starts or as they
  * start a new life. Guns, and everything outside a Team Mission, are given
  * as they always were. A Team Mission's items go to their holder alone.
@@ -222,9 +253,10 @@ void loadoutSetHolderSeat(s32 index, s32 seat)
  * and not by the menu's roles. A holder who is not there, or is a
  * counter-operative, loses the item to the operative.
  *
- * In a net game everything is the operative's for now: the picks are not
- * sent, and each machine deciding from its own menu would give the players
- * different things on different machines.
+ * In a net game the table is the host's on every machine: the host reads
+ * the stage and keeps the holders (netTeamLoadoutSync), and they ride the
+ * stage start to the clients (loadoutNetSet). A seat is the player number
+ * there.
  */
 bool loadoutPlayerGets(s32 weaponnum, s32 playernum)
 {
@@ -235,7 +267,7 @@ bool loadoutPlayerGets(s32 weaponnum, s32 playernum)
 		return true;
 	}
 
-	if (g_NetMode == NETMODE_NONE && g_Loadout.stagenum == g_Vars.stagenum) {
+	if (g_Loadout.stagenum == g_Vars.stagenum) {
 		for (i = 0; i < g_Loadout.numitems; i++) {
 			if (g_Loadout.weaponnums[i] == weaponnum) {
 				holder = g_Loadout.holders[i];
@@ -248,6 +280,12 @@ bool loadoutPlayerGets(s32 weaponnum, s32 playernum)
 			|| !g_Vars.players[holder]
 			|| g_Vars.antiplayers[holder]) {
 		holder = g_Vars.bondplayernum;
+	}
+
+	if (g_NetMode != NETMODE_NONE && playernum == holder) {
+		// one line per item per life, on every machine: the same line on each
+		// is the deal having crossed the wire
+		sysLogPrintf(LOG_NOTE, "loadout: item 0x%02x goes to player %d", weaponnum, playernum);
 	}
 
 	return playernum == holder;

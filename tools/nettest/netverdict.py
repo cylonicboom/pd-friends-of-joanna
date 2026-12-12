@@ -319,6 +319,19 @@ def run(rundir):
     if meta.get("arena"):
         arena_checks(results, meta, procs, host, clients)
 
+    # the captain deals an item (EXPECT_LOADOUT "0x2e:2", proto 100): the host
+    # took the deal, and every machine gave the item to that player alone
+    if meta.get("expect_loadout") and host:
+        import re as _re
+        item, want = meta["expect_loadout"].split(":")
+        took = f"loadout {item} " in host.log and f": seat {int(want) + 1}" in host.log
+        check(results, "host: the deal was taken", took,
+              "the console answered with the new holder" if took else "no `loadout 0x.. <name>: seat n` reply in the host's log")
+        for name, p in procs.items():
+            got = sorted(set(_re.findall(r"loadout: item %s goes to player (\d+)" % item, p.log)))
+            check(results, f"{name}: the item went to player {want} alone", got == [want],
+                  f"players {got}" if got else "no `loadout: item` line")
+
     # the crew skips a cutscene (EXPECT_SKIPVOTE, proto 98): cl1 votes alone and
     # the scene plays on; cl2 votes and the host ends it for everyone
     if meta.get("expect_skipvote") and host:

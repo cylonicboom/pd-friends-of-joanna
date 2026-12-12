@@ -189,6 +189,28 @@ static const struct netconpage s_conPages[] = {
 		"Captain.Allow lists options; anyone else gets `options: not yours to\n"
 		"set - that is the host's, or a captain's`. A value out of range gets\n"
 		"`options: <name> takes 0 to 255 (128 is the game's own)`." },
+	{ "loadout", "show or deal a Team Mission's items",
+		"loadout\n"
+		"loadout <item> <seat>\n"
+		"loadout <item> op",
+		"A Team Mission's items and gadgets are each held by one player on the\n"
+		"operative's side; guns go to everyone. The table is kept on the host,\n"
+		"read from the picked mission at the picked difficulty, and sent with\n"
+		"the mission start so every machine gives the same things to the same\n"
+		"seats. A Combat Simulator lobby has none.\n"
+		"Alone: a line per item, `loadout 0x<nn> <name>: seat <n>`, with\n"
+		"` (the operative)` when the item follows the operative's role, or\n"
+		"`loadout: this mission deals no items`. Reading is anyone's; on a\n"
+		"client the line goes to the host, which answers.\n"
+		"<item> is the number the list shows, hex or decimal. <seat> is 1 to 4\n"
+		"as `roles` counts them and must be the operative's or a coop seat; op\n"
+		"gives the item back to whoever is the operative. An item held by a seat\n"
+		"that is later made anti or nobody returns to the operative.\n"
+		"Dealing is the host's, or a captain's while Captain.Allow lists roles;\n"
+		"anyone else gets `loadout: not yours to set - that is the host's, or a\n"
+		"captain's`. It is refused while a mission runs, for a seat off the\n"
+		"operative's side and for an item the mission does not have, each with\n"
+		"`loadout: <why>`." },
 	{ "match", "show or pick a Combat Simulator lobby's next match",
 		"match\n"
 		"match list\n"

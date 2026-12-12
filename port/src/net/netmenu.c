@@ -4135,6 +4135,144 @@ static s32 netCaptainDialogHandler(s32 operation, struct menudialogdef *dialogde
 	return 0;
 }
 
+/* the mission loadout: a row per item the picked mission deals, each a
+ * dropdown of the seats on the operative's side. A `roles` right. */
+
+static char s_capLoadoutNames[NETLOBBY_ITEMS][40];
+
+static void netCapLoadoutNames(void)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+
+	for (s32 i = 0; i < NETLOBBY_ITEMS; i++) {
+		s_capLoadoutNames[i][0] = '\0';
+		if (i < lb->numitems) {
+			netTeamLoadoutName(lb->items[i], s_capLoadoutNames[i], sizeof(s_capLoadoutNames[i]));
+		}
+	}
+}
+
+// the k-th seat that can hold an item as the lobby's roles stand, or -1
+static s32 netCapLoadoutSeatAt(s32 k)
+{
+	for (s32 seat = 0; seat < MAX_PLAYERS; seat++) {
+		const u8 role = g_NetTeamLobby.roles[seat];
+		if ((role == PLAYERROLE_BOND || role == PLAYERROLE_COOP) && k-- == 0) {
+			return seat;
+		}
+	}
+	return -1;
+}
+
+static const char *netCapLoadoutSeatText(s32 seat)
+{
+	static char tmp[NET_MAX_NAME + 24];
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const char *who = "nobody yet";
+
+	if (seat < 0) {
+		return "";
+	}
+	for (s32 i = 0; i < lb->numclients; i++) {
+		if (lb->clients[i].seat == seat) {
+			who = lb->clients[i].name;
+		}
+	}
+	snprintf(tmp, sizeof(tmp), "Seat %d: %s%s", seat + 1, who, lb->roles[seat] == PLAYERROLE_BOND ? " (op)" : "");
+	return tmp;
+}
+
+static MenuItemHandlerResult menuhandlerCapLoadoutRow(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+	const s32 index = item->param3;
+
+	switch (operation) {
+	case MENUOP_CHECKHIDDEN:
+		return index >= lb->numitems;
+	case MENUOP_GETOPTIONCOUNT: {
+		s32 count = 0;
+		while (netCapLoadoutSeatAt(count) >= 0) {
+			count++;
+		}
+		data->dropdown.value = count;
+		break;
+	}
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)netCapLoadoutSeatText(netCapLoadoutSeatAt(data->dropdown.value));
+	case MENUOP_SET: {
+		const s32 seat = netCapLoadoutSeatAt(data->dropdown.value);
+		if (index < lb->numitems && seat >= 0) {
+			if (lb->roles[seat] == PLAYERROLE_BOND) {
+				netLobbyCmdf("loadout %d op", (s32)lb->items[index]);
+			} else {
+				netLobbyCmdf("loadout %d %d", (s32)lb->items[index], seat + 1);
+			}
+		}
+		break;
+	}
+	case MENUOP_GETSELECTEDINDEX: {
+		const s32 holder = netTeamLoadoutHolder(lb, index);
+		data->dropdown.value = 0;
+		for (s32 k = 0; netCapLoadoutSeatAt(k) >= 0; k++) {
+			if (netCapLoadoutSeatAt(k) == holder) {
+				data->dropdown.value = k;
+			}
+		}
+		break;
+	}
+	}
+	return 0;
+}
+
+static s32 netCapLoadoutDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation == MENUOP_TICK) {
+		netCapLoadoutNames();
+		if ((g_NetMode == NETMODE_NONE || netCapArena() || !netCapHas(NETRIGHT_ROLES) || !g_NetTeamLobby.numitems)
+				&& menuIsDialogOpen(dialogdef)) {
+			menuPopDialog();
+		}
+	}
+	return 0;
+}
+
+#define CAPLOADOUT(n) { MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)s_capLoadoutNames[n], n, menuhandlerCapLoadoutRow }
+
+static struct menuitem g_NetCapLoadoutMenuItems[] = {
+	CAPLOADOUT(0), CAPLOADOUT(1), CAPLOADOUT(2), CAPLOADOUT(3),
+	CAPLOADOUT(4), CAPLOADOUT(5), CAPLOADOUT(6), CAPLOADOUT(7),
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+#undef CAPLOADOUT
+
+static struct menudialogdef g_NetCapLoadoutDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Mission Loadout",
+	g_NetCapLoadoutMenuItems,
+	netCapLoadoutDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+static MenuItemHandlerResult menuhandlerCapLoadout(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return netCapArena() || !netCapHas(NETRIGHT_ROLES);
+	}
+	if (operation == MENUOP_CHECKDISABLED) {
+		return g_NetTeamLobby.numitems == 0; // nothing to deal out on this mission
+	}
+	if (operation == MENUOP_SET) {
+		netCapLoadoutNames();
+		menuPushDialog(&g_NetCapLoadoutDialog);
+	}
+	return 0;
+}
+
 #define CAPROLE(n) { MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Seat " #n, (n) - 1, menuhandlerCapRole }
 
 static struct menuitem g_NetCaptainMenuItems[] = {
@@ -4147,6 +4285,7 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 	CAPROLE(2),
 	CAPROLE(3),
 	CAPROLE(4),
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mission Loadout...\n", 0, menuhandlerCapLoadout },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Health", 255, menuhandlerCapOption },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Damage", 255, menuhandlerCapOption },
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Accuracy", 255, menuhandlerCapOption },

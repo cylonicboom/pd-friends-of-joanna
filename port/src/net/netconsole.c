@@ -118,6 +118,7 @@ static const struct netconverb s_conVerbs[] = {
 	{ "ready",      CONV_PLAYER },
 	{ "unready",    CONV_PLAYER },
 	{ "options",    CONV_PLAYER | CONV_FORWARD }, // the mission's knobs: anyone reads them on the host; setting re-checks the rights (netConMaySet)
+	{ "loadout",    CONV_PLAYER | CONV_FORWARD }, // a Team Mission's items and who holds each: anyone reads it on the host; dealing re-checks the rights as `roles`
 	{ "match",      CONV_PLAYER | CONV_FORWARD }, // a Combat Simulator lobby's next match: anyone reads it on the host; picking re-checks the rights (netConMaySet)
 	{ "sims",       CONV_PLAYER | CONV_FORWARD }, // ...and its simulants, the same way
 	{ "captain",    CONV_PLAYER }, // bare: who holds rights; `key [new]` is the player's own; `standing ...` re-checks as `standing`; the rest is root's
@@ -432,6 +433,7 @@ static void netConHelp(void)
 	netConPrintf("status | players | kick <id|name> | say <text> | servers [refresh] | signin [status|browser|cancel]");
 	netConPrintf("stage [n|name|list] | roles [b,c,a,n] | diff [0-3] | start | ready | unready");
 	netConPrintf("options [enemyhealth|enemydamage|enemyaccuracy [0-255]]");
+	netConPrintf("loadout [<item> <seat 1-%d|op>]   (a Team Mission's items; the item is its number in the list)", MAX_PLAYERS);
 	netConPrintf("match [list|random|n|name] | sims [0-8 [meat|easy|normal|hard|perfect|dark]]   (a Combat Simulator lobby's)");
 	netConPrintf("captain | nominate <id|name> | vote yes|no | captain <id|name> | captain none|veto|sign");
 	netConPrintf("verdict <joinid> accept|deny [account:<x>] [owns-uuid] [reason] | endmission | lua <code> | quit");
@@ -834,6 +836,87 @@ static u8 *netConOptionPtr(s32 i)
 // `options` | `options <name>` | `options <name> <0-255>`: read by anyone,
 // set by root or whoever netConMaySet says. A change made during a mission
 // is the next mission's, as a stage or difficulty pick is.
+/**
+ * loadout: the picked mission's items and who holds each (game/loadout.c).
+ * The table is the host's. Dealing an item is a `roles` right: who carries
+ * what is part of who plays what, and the lobby's rights mask has no bit to
+ * spare for a right of its own.
+ */
+static void netConLoadout(const char *arg)
+{
+	char why[80];
+	char name[48];
+
+	if (!netConIsHost()) {
+		return;
+	}
+	if (netArenaIsServer()) {
+		netConPrintf("loadout: a Team Missions lobby's - this is a Combat Simulator one");
+		return;
+	}
+
+	netTeamLobbyBuild(); // syncs the table to the picked stage when in the hub
+	const struct netteamlobby *lb = &g_NetTeamLobby;
+
+	if (*arg) {
+		char *end;
+		const long weaponnum = strtol(arg, &end, 0);
+		s32 seat = -2;
+
+		while (*end == ' ') {
+			end++;
+		}
+		if (end != arg && (strcasecmp(end, "op") == 0 || strcasecmp(end, "operative") == 0)) {
+			seat = -1;
+		} else if (end != arg && isdigit((unsigned char)end[0]) && end[1] == '\0'
+				&& end[0] >= '1' && end[0] < '1' + MAX_PLAYERS) {
+			seat = end[0] - '1';
+		}
+		if (seat == -2) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("loadout: loadout <item> <seat 1-%d|op> - the item is its number in the list", MAX_PLAYERS);
+			return;
+		}
+		if (!netConMaySet("roles")) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("loadout: not yours to set - that is the host's, or a captain's");
+			return;
+		}
+		if (!netTeamSetLoadout((s32)weaponnum, seat, why, sizeof(why))) {
+			if (s_conFrom) {
+				s_conFrom->ok = 0;
+			}
+			netConPrintf("loadout: %s", why);
+			return;
+		}
+		netTeamLobbyBuild();
+		netTeamLoadoutName((s32)weaponnum, name, sizeof(name));
+		for (s32 i = 0; i < lb->numitems; i++) {
+			if (lb->items[i] == weaponnum) {
+				const s32 holder = netTeamLoadoutHolder(lb, i);
+				netConCaptainDiary("loadout", "0x%02x %s seat=%d", (u32)weaponnum, name, holder + 1);
+				netConPrintf("loadout 0x%02x %s: seat %d%s", (u32)weaponnum, name, holder + 1,
+						lb->holders[i] < 0 ? " (the operative)" : "");
+			}
+		}
+		return;
+	}
+
+	if (!lb->numitems) {
+		netConPrintf("loadout: this mission deals no items");
+		return;
+	}
+	for (s32 i = 0; i < lb->numitems; i++) {
+		netTeamLoadoutName(lb->items[i], name, sizeof(name));
+		netConPrintf("loadout 0x%02x %s: seat %d%s", (u32)lb->items[i], name, netTeamLoadoutHolder(lb, i) + 1,
+				lb->holders[i] < 0 ? " (the operative)" : "");
+	}
+}
+
 static void netConOptions(const char *arg)
 {
 	char name[24], val[16];
@@ -1333,6 +1416,8 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConSignin(arg);
 	} else if (strcmp(cmd, "options") == 0) {
 		netConOptions(arg);
+	} else if (strcmp(cmd, "loadout") == 0) {
+		netConLoadout(arg);
 	} else if (strcmp(cmd, "match") == 0) {
 		netConMatch(arg);
 	} else if (strcmp(cmd, "sims") == 0) {

@@ -52,6 +52,8 @@
 #include "game/mainmenu.h"
 #include "game/menu.h"
 #include "game/filemgr.h"
+#include "game/loadout.h"
+#include "game/bondgun.h"
 #include "mpk.h"
 #include "net/net.h"
 #include "net/netmsg.h"
@@ -658,6 +660,17 @@ void netTeamLobbyBuild(void)
 	lb->next = -1;
 	if (netArenaIsServer()) {
 		netArenaLobbyFill(lb);
+	} else {
+		// proto 100: the mission's items and their holders
+		netTeamLoadoutSync();
+		if (g_NetTeamStageIndex >= 0 && g_NetTeamStageIndex < NUM_SOLOSTAGES
+				&& g_Loadout.stagenum == g_SoloStages[g_NetTeamStageIndex].stagenum) {
+			for (s32 i = 0; i < g_Loadout.numitems && i < NETLOBBY_ITEMS; i++) {
+				lb->items[i] = (u8)g_Loadout.weaponnums[i];
+				lb->holders[i] = g_Loadout.holders[i];
+				lb->numitems++;
+			}
+		}
 	}
 }
 
@@ -670,7 +683,10 @@ static s32 netTeamLobbyChanged(const struct netteamlobby *a, const struct nettea
 			|| memcmp(a->options, b->options, sizeof(a->options)) != 0
 			|| a->next != b->next || a->numsims != b->numsims || a->simdiff != b->simdiff
 			|| a->nummatches != b->nummatches
-			|| memcmp(a->matches, b->matches, sizeof(a->matches)) != 0) {
+			|| memcmp(a->matches, b->matches, sizeof(a->matches)) != 0
+			|| a->numitems != b->numitems
+			|| memcmp(a->items, b->items, sizeof(a->items)) != 0
+			|| memcmp(a->holders, b->holders, sizeof(a->holders)) != 0) {
 		return 1;
 	}
 	for (s32 i = 0; i < a->numclients; i++) {
@@ -860,6 +876,97 @@ void netTeamSetDifficulty(s32 difficulty)
 		g_NetTeamDifficulty = difficulty;
 		s_lobbyDirty = 1;
 	}
+}
+
+/* the mission loadout (game/loadout.c): the host's table, set from the lobby */
+
+static s32 netTeamLoadoutSeatOk(const u8 *roles, s32 seat)
+{
+	return seat >= 0 && seat < MAX_PLAYERS
+		&& (roles[seat] == PLAYERROLE_BOND || roles[seat] == PLAYERROLE_COOP);
+}
+
+void netTeamLoadoutName(s32 weaponnum, char *out, u32 outlen)
+{
+	const char *name = (loadoutIsDealable(weaponnum) && g_Weapons[weaponnum]) ? bgunGetName(weaponnum) : NULL;
+	u32 n = 0;
+
+	if (!outlen) {
+		return;
+	}
+	while (name && *name && *name != '\n' && n + 1 < outlen) {
+		out[n++] = *name++;
+	}
+	out[n] = '\0';
+	if (!n) {
+		snprintf(out, outlen, "item 0x%02x", (u32)weaponnum);
+	}
+}
+
+s32 netTeamLoadoutHolder(const struct netteamlobby *lb, s32 index)
+{
+	if (index >= 0 && index < lb->numitems && netTeamLoadoutSeatOk(lb->roles, lb->holders[index])) {
+		return lb->holders[index];
+	}
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		if (lb->roles[i] == PLAYERROLE_BOND) {
+			return i;
+		}
+	}
+	return 0;
+}
+
+/**
+ * Host. Keep g_Loadout on the picked stage and difficulty, and give back to
+ * the operative anything held by a seat the roles no longer put on the
+ * operative's side. Hub only: the read loads the stage's setup file, and a
+ * mission in progress keeps the table it started with.
+ */
+void netTeamLoadoutSync(void)
+{
+	if (g_NetMode != NETMODE_SERVER || netArenaIsServer()
+			|| g_StageNum != STAGE_CITRAINING || g_MainChangeToStageNum >= 0
+			|| g_NetTeamStageIndex < 0 || g_NetTeamStageIndex >= NUM_SOLOSTAGES) {
+		return;
+	}
+
+	loadoutRebuild(g_SoloStages[g_NetTeamStageIndex].stagenum, g_NetTeamDifficulty);
+
+	for (s32 i = 0; i < g_Loadout.numitems; i++) {
+		const s32 seat = g_Loadout.holders[i];
+		if (seat >= 0 && (!netTeamLoadoutSeatOk(g_NetTeamRoles, seat) || g_NetTeamRoles[seat] == PLAYERROLE_BOND)) {
+			g_Loadout.holders[i] = -1;
+		}
+	}
+}
+
+s32 netTeamSetLoadout(s32 weaponnum, s32 seat, char *why, u32 whylen)
+{
+	netTeamLoadoutSync();
+
+	if (g_StageNum != STAGE_CITRAINING || g_MainChangeToStageNum >= 0) {
+		snprintf(why, whylen, "a mission is running - the loadout is set in the lobby");
+		return 0;
+	}
+	for (s32 i = 0; i < g_Loadout.numitems; i++) {
+		if (g_Loadout.weaponnums[i] != weaponnum) {
+			continue;
+		}
+		if (seat >= 0 && !netTeamLoadoutSeatOk(g_NetTeamRoles, seat)) {
+			snprintf(why, whylen, "seat %d is not on the operative's side", seat + 1);
+			return 0;
+		}
+		if (seat >= 0 && g_NetTeamRoles[seat] == PLAYERROLE_BOND) {
+			seat = -1; // stored as "whoever is the operative", as the solo menu has it
+		}
+		if (g_Loadout.holders[i] != seat) {
+			g_Loadout.holders[i] = (s8)seat;
+			s_lobbyDirty = 1;
+		}
+		return 1;
+	}
+	snprintf(why, whylen, "this mission has no item 0x%02x", (u32)weaponnum);
+	return 0;
 }
 
 void netTeamSetRole(s32 seat, u8 role)

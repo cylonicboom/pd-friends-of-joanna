@@ -3423,10 +3423,16 @@ MenuItemHandlerResult menuhandlerTeamLoadoutHub(s32 operation,
                                                 struct menuitem *item,
                                                 union handlerdata *data) {
   if (operation == MENUOP_CHECKDISABLED) {
-    // nothing to deal out on this mission, or a net game, where the picks
-    // are not sent yet (game/loadout.c)
+    // a net game deals from the lobby (the Captain menu, the Netplay
+    // window, the `loadout` verb): the list there is the host's, and this
+    // menu's own read of the stage must not replace it
+    if (g_NetMode != NETMODE_NONE) {
+      return true;
+    }
+
+    // nothing to deal out on this mission
     teamLoadoutRefresh();
-    return loadoutNumItems() == 0 || g_NetMode != NETMODE_NONE;
+    return loadoutNumItems() == 0;
   }
 
   if (operation == MENUOP_SET) {
