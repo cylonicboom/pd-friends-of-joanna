@@ -19,6 +19,18 @@
 # is what the binaries report. If the tag you give does not match it the run
 # still promotes, but says so, because the files will be named after the tag
 # while the game inside says the config's version.
+#
+# Every bundle also gets a dossier (tools/ci/dossier.py): a manifest.json
+# listing each file with its size and sha256, placed inside the bundle beside
+# the binary, and signed. The manifest's own sha256 is the bundle id, the one
+# thing the auto updater asks for. A pre-release is the test channel and is
+# signed with FOJO_DOSSIER_KEY_TEST; a full release is stable and is signed
+# with FOJO_DOSSIER_KEY_STABLE. Both are repository secrets holding an ed25519
+# private key in PEM. Each signature is checked against the public key in
+# tools/ci/dossier-keys/<channel>.pub before anything is uploaded. Without a
+# key the run still promotes, with unsigned manifests and a warning; the run
+# summary says which it was. The release also gets foj-<tag>-dossier.json(.sig),
+# the index entries for its bundles, ready to merge into the channel's index.
 name: Promote a run
 
 on:
@@ -64,8 +76,103 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh run download "${{ inputs.run_id }}" -D ci-artifacts
 
+      - name: Check the dossier tool
+        run: sh tools/ci/dossier-selftest.sh
+
+      - name: Write each bundle's manifest
+        id: dossier
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEY_STABLE: ${{ secrets.FOJO_DOSSIER_KEY_STABLE }}
+          KEY_TEST: ${{ secrets.FOJO_DOSSIER_KEY_TEST }}
+        run: |
+          tag="${{ steps.run.outputs.tag }}"
+          sha="${{ steps.run.outputs.sha }}"
+          pre=$(gh release view "$tag" --json isPrerelease -q .isPrerelease 2>/dev/null || true)
+          case "$pre" in
+            true)  channel=test;   key="$KEY_TEST" ;;
+            false) channel=stable; key="$KEY_STABLE" ;;
+            *) echo "no release tagged $tag. make it first (Releases > Draft a new release, tag $tag), then run this again."; exit 1 ;;
+          esac
+          keyfile="$RUNNER_TEMP/dossier-$channel.pem"
+          if [ -n "$key" ]; then (umask 077; printf '%s\n' "$key" > "$keyfile"); fi
+          pub="tools/ci/dossier-keys/$channel.pub"
+          signed=verified
+          if [ ! -f "$keyfile" ]; then
+            signed=unsigned
+            echo "::warning::no FOJO_DOSSIER_KEY_$(echo "$channel" | tr a-z A-Z) secret: the $channel manifests go out unsigned, and the updater will not trust them"
+          elif [ ! -f "$pub" ]; then
+            signed=unchecked
+            echo "::warning::$pub is not in the tree, so the $channel signatures could not be checked before upload"
+          fi
+          {
+            echo "### Dossier for $tag ($channel)"
+            echo
+            echo "| platform | bundle id | files | signature |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for dir in ci-artifacts/foj-*; do
+            [ -d "$dir" ] || continue
+            plat=${dir##*/foj-}
+            id=$(python3 tools/ci/dossier.py manifest "$dir" --label "$tag" --commit "$sha" --platform "$plat")
+            if [ -f "$keyfile" ]; then
+              python3 tools/ci/dossier.py sign "$dir/manifest.json" --key "$keyfile" -o "$dir/manifest.sig"
+              if [ -f "$pub" ]; then
+                python3 tools/ci/dossier.py verify "$dir/manifest.json" --pub "$pub" --sig "$dir/manifest.sig"
+              fi
+            fi
+            python3 tools/ci/dossier.py check "$dir"
+            n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["files"]))' "$dir/manifest.json")
+            echo "| $plat | \`$id\` | $n | $signed |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$plat $id"
+          done
+          rm -f "$keyfile"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
       - name: Bundle
         run: sh tools/ci/bundle.sh "${{ steps.run.outputs.tag }}" ci-artifacts ci-release
+
+      - name: Write the release's index entries
+        env:
+          KEY_STABLE: ${{ secrets.FOJO_DOSSIER_KEY_STABLE }}
+          KEY_TEST: ${{ secrets.FOJO_DOSSIER_KEY_TEST }}
+        run: |
+          tag="${{ steps.run.outputs.tag }}"
+          channel="${{ steps.dossier.outputs.channel }}"
+          base="https://github.com/${{ github.repository }}/releases/download/$tag"
+          entries=""
+          for dir in ci-artifacts/foj-*; do
+            [ -d "$dir" ] || continue
+            plat=${dir##*/foj-}
+            archive=""
+            for ext in zip tar.gz tar.xz; do
+              if [ -f "ci-release/foj-$tag-$plat.$ext" ]; then archive="ci-release/foj-$tag-$plat.$ext"; fi
+            done
+            [ -n "$archive" ] || { echo "no archive for $plat in ci-release"; exit 1; }
+            cp "$dir/manifest.json" "ci-release/foj-$tag-$plat.manifest.json"
+            if [ -f "$dir/manifest.sig" ]; then cp "$dir/manifest.sig" "ci-release/foj-$tag-$plat.manifest.sig"; fi
+            python3 tools/ci/dossier.py entry "$dir/manifest.json" "$archive" \
+              --url "$base/$(basename "$archive")" \
+              --manifest-url "$base/foj-$tag-$plat.manifest.json" \
+              -o "$RUNNER_TEMP/entry-$plat.json"
+            entries="$entries $RUNNER_TEMP/entry-$plat.json"
+          done
+          python3 tools/ci/dossier.py index "ci-release/foj-$tag-dossier.json" $entries
+          if [ "$channel" = test ]; then key="$KEY_TEST"; else key="$KEY_STABLE"; fi
+          if [ -n "$key" ]; then
+            keyfile="$RUNNER_TEMP/dossier-index.pem"
+            (umask 077; printf '%s\n' "$key" > "$keyfile")
+            python3 tools/ci/dossier.py sign "ci-release/foj-$tag-dossier.json" --key "$keyfile"
+            rm -f "$keyfile"
+            pub="tools/ci/dossier-keys/$channel.pub"
+            if [ -f "$pub" ]; then
+              python3 tools/ci/dossier.py verify "ci-release/foj-$tag-dossier.json" --pub "$pub"
+            fi
+          fi
+          {
+            echo
+            echo "Index entries: \`foj-$tag-dossier.json\`. Adding them to the $channel index is its own step: see tools/ci/dossier-keys/README.md."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Put the files on the release
         env:
