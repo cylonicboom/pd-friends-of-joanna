@@ -13,9 +13,9 @@ fanfic-coupled, upstreamable as-is.
 
 ## Using it
 
-- **Players window** (`` `players `` in the awesome bar): the `kb+m` column has
-  a radio button on every seated row. Click one to give that player the
-  keyboard and mouse.
+- **Seats window** (`` `seats `` in the awesome bar): the `kb+m` column has
+  a radio button on every seat. Click one to give that seat the keyboard and
+  mouse.
 - **Awesome bar** (Ctrl+P), `>` commands:
   - `Pass KB+M to next player` — the next seated player after the current owner
   - `KB+M to player 1` … `KB+M to player 4` — `kbm2` finds the second
@@ -36,8 +36,8 @@ The saved value is never rewritten by a drop. So:
 - a player who drops and comes back gets the keyboard back
 - the title screen and menus, where only player 1 is seated, always land on
   player 1, so the menus are never left without a mouse
-- in the Players window a free seat that holds the saved value shows `saved`,
-  and the stand-in's tooltip says why they have it
+- in the Seats window the radio sits on the saved seat, and while that seat
+  is empty its tooltip names the player who has the keyboard and mouse
 
 ## What moves
 

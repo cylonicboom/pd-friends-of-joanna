@@ -81,14 +81,12 @@ static char g_ProfNewName[MPPROFILE_NAME_MAX + 1] = "";
 static char g_ProfEditName[MPPROFILE_NAME_MAX + 1] = "";
 static bool g_ProfConfirmDelete = false;
 static char g_ProfMessage[128] = "";
-static s32 g_ProfSeatPick = 0;        // the seat the Seat button targets
 static s32 g_ProfPakPick = -1;        // the serial the Move button targets
 
-// one seat change, run by imguiProfilesRunRequests after the frame
-enum { PROFREQ_NONE, PROFREQ_SEAT, PROFREQ_UNSEAT, PROFREQ_MOVE };
+// a move to another pak, run by imguiProfilesRunRequests after the frame
+enum { PROFREQ_NONE, PROFREQ_MOVE };
 static s32 g_ProfReq = PROFREQ_NONE;
 static struct fileguid g_ProfReqGuid = { 0, 0 };
-static s32 g_ProfReqSeat = -1;
 static s32 g_ProfReqSerial = -1;
 
 // where a profile lives, for a person: the game pak, a pool page, a --player pak
@@ -374,7 +372,7 @@ static void profDrawTable(void)
 	ImGui::EndTable();
 }
 
-static const char *profSeatError(s32 ret)
+const char *imguiProfilesSeatError(s32 ret)
 {
 	switch (ret) {
 	case MPPROFILE_SEAT_PAKERROR:  return "pak error, nothing moved";
@@ -384,80 +382,13 @@ static const char *profSeatError(s32 ret)
 	}
 }
 
-// who is in a seat, for the seat picker
-static void profSeatLabel(s32 seat, char *out, size_t outlen)
-{
-	const struct mpplayerconfig *cfg = &g_PlayerConfigsArray[seat];
-	const bool isdefault = (!cfg->fileguid.fileid && !cfg->fileguid.deviceserial)
-		|| cfg->fileguid.deviceserial == 0xFFFF;
-	char name[16];
-
-	profCopyName(name, sizeof(name), cfg->base.name);
-	snprintf(out, outlen, "%d: %s%s", seat + 1, name[0] ? name : "-", isdefault ? " (default)" : "");
-}
-
+// where a profile sits; seating is done in the Seats window
 static void profDrawSeat(const profilerow &row)
 {
-	char label[48];
-	const bool locked = mpProfileSeatsLocked() != 0;
-	const bool unsaved = saveQueueIsDirty() != 0;
-	const bool pending = g_ProfReq != PROFREQ_NONE || unsaved;
-
-	if (g_ProfSeatPick < 0 || g_ProfSeatPick >= MAX_PLAYERS) {
-		g_ProfSeatPick = 0;
-	}
-
-	ImGui::BeginDisabled(locked || pending);
-
-	profSeatLabel(g_ProfSeatPick, label, sizeof(label));
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
-	if (ImGui::BeginCombo("##seatpick", label)) {
-		for (s32 p = 0; p < MAX_PLAYERS; p++) {
-			char opt[48];
-			profSeatLabel(p, opt, sizeof(opt));
-			ImGui::PushID(p);
-			if (ImGui::Selectable(opt, p == g_ProfSeatPick)) {
-				g_ProfSeatPick = p;
-			}
-			ImGui::PopID();
-		}
-		ImGui::EndCombo();
-	}
-
-	ImGui::SameLine();
-	ImGui::BeginDisabled(row.seat >= 0);
-	if (ImGui::Button("Seat")) {
-		g_ProfReq = PROFREQ_SEAT;
-		g_ProfReqGuid = row.guid;
-		g_ProfReqSeat = g_ProfSeatPick;
-	}
-	ImGui::EndDisabled();
-	if (row.seat >= 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-		ImGui::SetTooltip("Already in seat %d. Unseat it there first.", row.seat + 1);
-	}
-
 	if (row.seat >= 0) {
-		ImGui::SameLine();
-		if (ImGui::Button("Unseat")) {
-			g_ProfReq = PROFREQ_UNSEAT;
-			g_ProfReqGuid = row.guid;
-			g_ProfReqSeat = row.seat;
-		}
-	}
-
-	ImGui::EndDisabled();
-
-	if (locked) {
-		ImGui::SameLine();
-		ImGui::TextDisabled("seats change between missions");
-	} else if (unsaved) {
-		ImGui::SameLine();
-		ImGui::TextDisabled("saving...");
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("Edits are waiting to be written. Seats unlock when the save queue\n"
-					"flushes (next idle frame, %u frames at most).",
-					saveQueueDeadlineFrames() - saveQueueFramesPending());
-		}
+		ImGui::TextDisabled("in seat %d", row.seat + 1);
+	} else {
+		ImGui::TextDisabled("not seated");
 	}
 }
 
@@ -542,7 +473,7 @@ static void profDrawPak(const profilerow &row)
 	ImGui::EndDisabled();
 
 	if (row.seat >= 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-		ImGui::SetTooltip("Loaded in seat %d. Unseat it first.", row.seat + 1);
+		ImGui::SetTooltip("Loaded in seat %d. Unseat it in Seats first.", row.seat + 1);
 	} else if (row.pakreadonly && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 		ImGui::SetTooltip("On a --player-ro pak, which is never written.");
 	}
@@ -586,27 +517,6 @@ void imguiProfilesRunRequests(void)
 		}
 
 		return;
-	}
-
-	if (req == PROFREQ_UNSEAT) {
-		// only if the profile asked about is still the one there
-		if (mpProfileSeatOf(&g_ProfReqGuid) != g_ProfReqSeat) {
-			profSay("%s", "seat changed under the request; nothing done");
-			return;
-		}
-
-		ret = mpProfileUnseat(g_ProfReqSeat);
-	} else {
-		ret = mpProfileSeat(&g_ProfReqGuid, g_ProfReqSeat);
-	}
-
-	if (ret == MPPROFILE_SEAT_OK) {
-		char msg[64];
-		snprintf(msg, sizeof(msg), req == PROFREQ_SEAT ? "seated in %d" : "seat %d back to its default",
-				g_ProfReqSeat + 1);
-		profSay("%s", msg);
-	} else {
-		profSay("%s", profSeatError(ret));
 	}
 }
 
@@ -734,7 +644,7 @@ static void profDrawEdit(void)
 	}
 	ImGui::EndDisabled();
 	if (row.seat >= 0 && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-		ImGui::SetTooltip("Loaded in seat %d. Unseat it first.", row.seat + 1);
+		ImGui::SetTooltip("Loaded in seat %d. Unseat it in Seats first.", row.seat + 1);
 	}
 }
 
