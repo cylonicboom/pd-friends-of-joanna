@@ -211,6 +211,7 @@ static struct skinmatchsidecar *findSidecar(s32 owner, u16 id, s32 texnum, s32 k
 struct lkey {
 	f32 L;
 	u32 i;
+	const struct skinmatchbody *src; // whose rgba i indexes: this texture, or a sibling lending bare skin
 };
 
 static int cmpLkey(const void *a, const void *b)
@@ -259,6 +260,7 @@ static s32 gatherSorted(const struct skinmatchbody *body, s32 layer, struct lkey
 		skinmatchSrgbToOklab(body->rgba[i * 4], body->rgba[i * 4 + 1], body->rgba[i * 4 + 2], lab);
 		keys[count].L = lab[0];
 		keys[count].i = i;
+		keys[count].src = body;
 		count++;
 	}
 
@@ -275,7 +277,8 @@ static void meanOklab(const struct skinmatchbody *body, const struct lkey *keys,
 	for (j = s; j < s + k; j++) {
 		f32 lab[3];
 		u32 i = keys[j].i;
-		skinmatchSrgbToOklab(body->rgba[i * 4], body->rgba[i * 4 + 1], body->rgba[i * 4 + 2], lab);
+		const u8 *px = keys[j].src->rgba;
+		skinmatchSrgbToOklab(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], lab);
 		acc[0] += lab[0];
 		acc[1] += lab[1];
 		acc[2] += lab[2];
@@ -299,9 +302,10 @@ static void quantileProfile(const struct skinmatchbody *body, const struct lkey 
 
 		for (j = s; j < e; j++) {
 			u32 i = keys[j].i;
-			acc[0] += srgbToLin(body->rgba[i * 4]);
-			acc[1] += srgbToLin(body->rgba[i * 4 + 1]);
-			acc[2] += srgbToLin(body->rgba[i * 4 + 2]);
+			const u8 *px = keys[j].src->rgba;
+			acc[0] += srgbToLin(px[i * 4]);
+			acc[1] += srgbToLin(px[i * 4 + 1]);
+			acc[2] += srgbToLin(px[i * 4 + 2]);
 		}
 
 		out[q * 3] = acc[0] / (e - s);
@@ -373,28 +377,96 @@ static void fitGarment(struct skinmatchbody *body, s32 layer, struct lkey *bare,
 		g->tint[c] = clampf(g->off[c] / g->alpha, 0.0f, 1.0f);
 	}
 
-	f32 a2 = clampf(g->alpha + body->nudge[layer - 1] / 100.0f, 0.02f, 0.98f);
+	// an un-nudged layer keeps its fit exactly: folding through tint would
+	// clamp a negative offset to 0 and move the layer with nobody asking
+	if (body->nudge[layer - 1] != 0.0f) {
+		f32 a2 = clampf(g->alpha + body->nudge[layer - 1] / 100.0f, 0.02f, 0.98f);
 
-	for (c = 0; c < 3; c++) {
-		g->gain[c] = g->gain[c] * (1.0f - a2) / (1.0f - g->alpha);
-		g->off[c] = g->tint[c] * a2;
+		for (c = 0; c < 3; c++) {
+			g->gain[c] = g->gain[c] * (1.0f - a2) / (1.0f - g->alpha);
+			g->off[c] = g->tint[c] * a2;
+		}
 	}
 
 	g->opaque = (g->gain[0] + g->gain[1] + g->gain[2]) / 3.0f < 0.15f;
 	g->valid = 1;
 }
 
+/**
+ * Bare skin lent by the model's other masked textures, appended to keys after
+ * the n already there and sorted with them. A body texture is one tile of
+ * the model: tights are usually a leg texture with no bare skin of its own,
+ * and the skin they cover is on a hand or a face-of-neck texture beside it.
+ * Siblings are entries with the same model (id) whose pixels have arrived.
+ */
+static s32 lendBare(const struct skinmatchbody *body, struct lkey *keys, s32 n, s32 cap)
+{
+	s32 i;
+
+	for (i = 0; i < SKINMATCH_MAX_BODIES; i++) {
+		const struct skinmatchbody *s = &g_SkinBodies[i];
+
+		if (s == body || !s->used || s->id != body->id || !s->rgba || !s->mask || s->denied) {
+			continue;
+		}
+
+		if (n + (s32)(texW(s) * texH(s)) > cap) {
+			continue;
+		}
+
+		n += gatherSorted(s, 0, keys + n);
+	}
+
+	qsort(keys, n, sizeof(struct lkey), cmpLkey);
+	return n;
+}
+
+static s32 lendCapacity(const struct skinmatchbody *body)
+{
+	s32 cap = 0;
+	s32 i;
+
+	for (i = 0; i < SKINMATCH_MAX_BODIES; i++) {
+		const struct skinmatchbody *s = &g_SkinBodies[i];
+
+		if (s->used && s->id == body->id && s->rgba && s->mask) {
+			cap += texW(s) * texH(s);
+		}
+	}
+
+	return cap;
+}
+
+static void measureBare(struct skinmatchbody *body, const struct lkey *bare, s32 nbare)
+{
+	// the 6% tails at either end, the same picks the mockup settled on
+	s32 k = nbare * 6 / 100;
+	if (k < 1) k = 1;
+	meanOklab(body, bare, 0, k, body->dark);
+	meanOklab(body, bare, nbare - k, k, body->light);
+
+	// the tone: the middle fifth by L, which no crease or highlight reaches
+	s32 ms = nbare * 2 / 5;
+	s32 me = nbare * 3 / 5;
+	if (me <= ms) me = ms + 1;
+	meanOklab(body, bare, ms, me - ms, body->mid);
+	body->ready = 1;
+}
+
 void skinmatchBodyRemeasure(struct skinmatchbody *body)
 {
 	body->ready = 0;
+	body->borrowed = 0;
 
 	if (!body->mask || !body->rgba || !body->width || !body->height) {
 		return;
 	}
 
 	u32 n = texW(body) * texH(body);
-	struct lkey *bare = malloc(n * sizeof(struct lkey));
-	struct lkey *keys = malloc(n * sizeof(struct lkey));
+	s32 cap = lendCapacity(body);
+	if (cap < (s32)n) cap = n;
+	struct lkey *bare = malloc(cap * sizeof(struct lkey));
+	struct lkey *keys = malloc(cap * sizeof(struct lkey));
 
 	if (!bare || !keys) {
 		free(bare);
@@ -405,24 +477,31 @@ void skinmatchBodyRemeasure(struct skinmatchbody *body)
 	s32 nbare = gatherSorted(body, 0, bare);
 	body->nbare = nbare;
 
-	if (nbare >= 4) {
-		// the 6% tails at either end, the same picks the mockup settled on
-		s32 k = nbare * 6 / 100;
-		if (k < 1) k = 1;
-		meanOklab(body, bare, 0, k, body->dark);
-		meanOklab(body, bare, nbare - k, k, body->light);
+	if (nbare >= SKINMATCH_MIN_OWN_BARE) {
+		measureBare(body, bare, nbare);
+	}
 
-		// the tone: the middle fifth by L, which no crease or highlight reaches
-		s32 ms = nbare * 2 / 5;
-		s32 me = nbare * 3 / 5;
-		if (me <= ms) me = ms + 1;
-		meanOklab(body, bare, ms, me - ms, body->mid);
-		body->ready = 1;
+	// A texture short of bare skin of its own borrows its model's. Only where
+	// it would otherwise draw nothing (descriptors) or fit nothing (garments),
+	// so every texture that matched before draws exactly as it did.
+	s32 nfit = nbare;
+
+	if (nbare < SKINMATCH_MIN_FIT_BARE) {
+		s32 nlent = lendBare(body, bare, nbare, cap);
+
+		if (nlent > nbare) {
+			body->borrowed = 1;
+			nfit = nlent;
+
+			if (!body->ready && nlent >= SKINMATCH_MIN_OWN_BARE) {
+				measureBare(body, bare, nlent);
+			}
+		}
 	}
 
 	s32 layer;
 	for (layer = 1; layer <= SKINMATCH_MAX_LAYERS; layer++) {
-		fitGarment(body, layer, bare, nbare, keys);
+		fitGarment(body, layer, bare, nfit, keys);
 	}
 
 	free(bare);
@@ -975,6 +1054,26 @@ bool skinmatchWantsPixels(u8 type, u16 id, s32 texnum)
 	return false;
 }
 
+/**
+ * A texture that borrowed (or wanted to borrow) bare skin is measured again
+ * when a sibling's pixels arrive, since that sibling may be the lender. The
+ * mask is marked dirty so the renderer sends the new uniforms.
+ */
+static void relendSiblings(const struct skinmatchbody *from)
+{
+	s32 i;
+
+	for (i = 0; i < SKINMATCH_MAX_BODIES; i++) {
+		struct skinmatchbody *s = &g_SkinBodies[i];
+
+		if (s != from && s->used && s->id == from->id && s->rgba && !s->denied
+				&& s->nbare < SKINMATCH_MIN_FIT_BARE) {
+			skinmatchBodyRemeasure(s);
+			s->maskdirty = 1;
+		}
+	}
+}
+
 void skinmatchOnTexturePixels(u8 type, u16 id, s32 texnum, const u8 *rgba, u32 width, u32 height)
 {
 	struct skinmatchbody *b = skinmatchBodyFor(type, -1, id, texnum, false);
@@ -999,6 +1098,7 @@ void skinmatchOnTexturePixels(u8 type, u16 id, s32 texnum, const u8 *rgba, u32 w
 			if (b->rgba) {
 				memcpy(b->rgba, rgba, (size_t)width * height * 4);
 				skinmatchBodyRemeasure(b);
+				relendSiblings(b);
 			}
 
 			b->pending = 0;
@@ -1060,9 +1160,11 @@ bool skinmatchResolve(const struct skinmatchbody *body, const struct skinmatchhe
 			memcpy(gain, g->gain, 3 * sizeof(f32));
 			memcpy(off, g->off, 3 * sizeof(f32));
 		} else {
-			// identity: an unfitted or opaque layer draws its texels unchanged
-			// as skin, which is the least surprising thing to do with them
-			gain[0] = gain[1] = gain[2] = 1.0f;
+			// an unfitted or opaque layer is cloth as far as anyone can tell:
+			// a negative gain tells the shader to leave its texels as drawn.
+			// (It used to send identity, which remapped them as bare skin and
+			// painted opaque tights the head's skin tone.)
+			gain[0] = gain[1] = gain[2] = -1.0f;
 			off[0] = off[1] = off[2] = 0.0f;
 		}
 	}

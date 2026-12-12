@@ -46,6 +46,11 @@ extern "C" {
  */
 
 #define SKINMATCH_MAX_LAYERS 4
+// Bare skin a body texture needs of its own to be measured, and to fit its
+// garment layers. Below these it borrows the bare skin of its model's other
+// masked textures (see skinmatchBodyRemeasure).
+#define SKINMATCH_MIN_OWN_BARE 4
+#define SKINMATCH_MIN_FIT_BARE 8
 #define SKINMATCH_MAX_TAGS 16
 // One body entry per masked body TEXTURE in use, one head entry per tagged
 // head, one sidecar per .skin.* file found by the ext_tex scan. The shipped
@@ -90,7 +95,8 @@ struct skinmatchbody {
 	f32 dark[3];
 	f32 light[3];
 	f32 mid[3];     // the body's tone: mean Oklab of the middle fifth of its bare skin by L
-	s32 nbare;
+	s32 nbare;      // bare skin texels of this texture's own
+	u8 borrowed;    // measured or fitted with bare skin lent by the model's other textures
 	struct skinmatchgarment garment[SKINMATCH_MAX_LAYERS];
 	f32 nudge[SKINMATCH_MAX_LAYERS]; // opacity delta, percent
 	f32 strength;   // 0-1 how far masked texels move toward the head tone
