@@ -5439,4 +5439,7 @@ extern "C" int playerGetLocalCount(void);
 int playerGetLocalCount(void);
 #endif
 #define LOCALPLAYERCOUNT() playerGetLocalCount()
+// Bytes a head name takes up in an aicmd (set_chr_head), its NUL included.
+#define AICMD_HEADNAME_LEN 24
+
 #endif

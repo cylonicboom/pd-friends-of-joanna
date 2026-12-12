@@ -22,7 +22,7 @@ source so it cannot drift. Two ways to use a command from Lua:
 
 See [`luascripting.md`](luascripting.md) for the `ctx`/`pd` API and
 [`ailists.md`](ailists.md) for the action-block model (IDs, labels,
-yielding). **447 commands** documented below.
+yielding). **448 commands** documented below.
 
 > **Control flow in Lua overrides.** Commands with a `label` operand
 > (`goto_*`, `if_*`, `try_*`) jump *within the original bytecode*. In a
@@ -480,6 +480,7 @@ yielding). **447 commands** documented below.
 | `0x01E3` | `if_playernum_is_coop(playernum, label)` | `aiIfPlayerNumIsCoop` | `01 E3`(opcode) + `playernum`(u8) + `label`(u8) | 4 | Follow the label if g_Vars.coopplayers[playernum] is set (fojo, PC port only). |
 | `0x01E4` | `set_coop_playernum(playernum)` | `aiSetCoopPlayerNum` | `01 E4`(opcode) + `playernum`(u8) | 3 | Set the current chr's coopplayernum to playernum if that player is a coop player, else -1 (fojo, PC port only). |
 | `0x01E5` | `try_spawn_operative_at_chr(operative, chrnum, ailist, spawnflags, label)` | `aiTrySpawnOperativeAtChr` | `01 E5`(opcode) + `operative`(u8) + `chrnum`(u8) + `ailist`(u16 BE) + `spawnflags`(u32 BE) + `label`(u8) | 11 | Attempts to spawn a Team Missions operative at the given chr: her head, her wardrobe's combat body and her guns, all from her modconfig Operative block. |
+| `0x01E6` | `set_chr_head(chr, name)` | `aiSetChrHead` | `01 E6`(opcode) + `chr`(u8) + `aistr_ch(name, 0)`(u8) + `aistr_ch(name, 1)`(u8) + `aistr_ch(name, 2)`(u8) + `aistr_ch(name, 3)`(u8) + `aistr_ch(name, 4)`(u8) + `aistr_ch(name, 5)`(u8) + `aistr_ch(name, 6)`(u8) + `aistr_ch(name, 7)`(u8) + `aistr_ch(name, 8)`(u8) + `aistr_ch(name, 9)`(u8) + `aistr_ch(name, 10)`(u8) + `aistr_ch(name, 11)`(u8) + `aistr_ch(name, 12)`(u8) + `aistr_ch(name, 13)`(u8) + `aistr_ch(name, 14)`(u8) + `aistr_ch(name, 15)`(u8) + `aistr_ch(name, 16)`(u8) + `aistr_ch(name, 17)`(u8) + `aistr_ch(name, 18)`(u8) + `aistr_ch(name, 19)`(u8) + `aistr_ch(name, 20)`(u8) + `aistr_ch(name, 21)`(u8) + `aistr_ch(name, 22)`(u8) + `0`(u8) | 27 | Give the chr the head with this name, keeping its body: a vanilla name ("head_cassandra") or one a mod registered ("head_foslerfer"). |
 
 \* length differs from `g_CommandLengths[]` (usually a variable-length
 command such as one with an embedded string).

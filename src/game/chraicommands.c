@@ -32,6 +32,8 @@
 #include "game/bg.h"
 #include "game/stagetable.h"
 #include "game/fojofriends.h"
+#include "game/luaai.h"
+#include "system.h"
 #include "mod.h"
 #include "fs.h"
 #include "game/env.h"
@@ -10626,6 +10628,34 @@ bool aiTrySpawnOperativeAtChr(void)
 	} else {
 		g_Vars.aioffset += 11;
 	}
+
+	return false;
+}
+
+/**
+ * @cmd 01e6
+ */
+bool aiSetChrHead(void)
+{
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	struct chrdata *chr = chrFindById(g_Vars.chrdata, cmd[2]);
+	char name[AICMD_HEADNAME_LEN];
+	s32 headnum;
+
+	memcpy(name, &cmd[3], sizeof(name));
+	name[sizeof(name) - 1] = '\0';
+
+	headnum = modLookupHeadnumByName(name);
+
+	// The swap is the Lua toolkit's: it refuses players, the dead, Combat
+	// Simulator and a chr with no ground under it, and re-gives held guns.
+	if (chr && headnum >= 0 && chr->headnum != headnum) {
+		if (!chraiLuaChrSetBody(chr->chrnum, chr->bodynum, headnum)) {
+			sysLogPrintf(LOG_WARNING, "set_chr_head: chr 0x%02x kept its head, swap to %s refused", cmd[2], name);
+		}
+	}
+
+	g_Vars.aioffset += 3 + AICMD_HEADNAME_LEN;
 
 	return false;
 }

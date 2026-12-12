@@ -2712,4 +2712,12 @@ function ai.try_spawn_operative_at_chr(ctx, operative, chrnum, ailist, spawnflag
   return ctx:run(0x01E5, (operative) & 0xff, (chrnum) & 0xff, u16(ailist), u32(spawnflags), (label) & 0xff)
 end
 
+-- 0x01E6  Give the chr the head with this name, keeping its body: a vanilla name ("head_cassandra") or one a mod registered ("head_foslerfer").
+ai.OPCODE["set_chr_head"] = 0x01E6
+function ai.set_chr_head(ctx, chr, name)
+  return ctx:run(0x01E6, (chr) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff, (0) & 0xff)
+  -- NOTE: operand(s) aistr_ch(name, 0), aistr_ch(name, 1), aistr_ch(name, 2), aistr_ch(name, 3), aistr_ch(name, 4), aistr_ch(name, 5), aistr_ch(name, 6), aistr_ch(name, 7), aistr_ch(name, 8), aistr_ch(name, 9), aistr_ch(name, 10), aistr_ch(name, 11), aistr_ch(name, 12), aistr_ch(name, 13), aistr_ch(name, 14), aistr_ch(name, 15), aistr_ch(name, 16), aistr_ch(name, 17), aistr_ch(name, 18), aistr_ch(name, 19), aistr_ch(name, 20), aistr_ch(name, 21), aistr_ch(name, 22) could not be resolved to a parameter and
+  -- are packed as 0; pass via ctx:run directly if you need them.
+end
+
 return ai

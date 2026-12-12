@@ -4414,6 +4414,31 @@
 	label,
 
 /**
+ * One byte of a string literal for an ailist: s[i], or 0 past its end. An
+ * ailist is a u8 array, so a name rides in it a byte at a time.
+ */
+#define aistr_ch(s, i) ((u8)(sizeof(s) > (i) ? (s)[(i)] : 0))
+
+/**
+ * Give the chr the head with this name, keeping its body: a vanilla name
+ * ("head_cassandra") or one a mod registered ("head_foslerfer"). The head is
+ * looked up when the command runs, so a mod head needs no fixed number.
+ * Does nothing when no loaded head has the name, so the chr keeps the head
+ * it spawned with. The chr's model is rebuilt: use it on a chr that is
+ * standing on ground, before the cutscene or scene that shows it. Missions
+ * only, not Combat Simulator (fojo, PC port only).
+ */
+#define set_chr_head(chr, name) \
+	mkshort(0x01e6), \
+	chr, \
+	aistr_ch(name, 0), aistr_ch(name, 1), aistr_ch(name, 2), aistr_ch(name, 3), \
+	aistr_ch(name, 4), aistr_ch(name, 5), aistr_ch(name, 6), aistr_ch(name, 7), \
+	aistr_ch(name, 8), aistr_ch(name, 9), aistr_ch(name, 10), aistr_ch(name, 11), \
+	aistr_ch(name, 12), aistr_ch(name, 13), aistr_ch(name, 14), aistr_ch(name, 15), \
+	aistr_ch(name, 16), aistr_ch(name, 17), aistr_ch(name, 18), aistr_ch(name, 19), \
+	aistr_ch(name, 20), aistr_ch(name, 21), aistr_ch(name, 22), 0,
+
+/**
  * No-op on the PC port: AIO detection moved to mainInit. Kept so setup files
  * that carry it still parse (fojo).
  *
