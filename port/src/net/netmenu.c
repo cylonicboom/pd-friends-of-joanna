@@ -42,10 +42,13 @@
 #include "game/title.h"   // titleSetNextMode / setNumPlayers (Host Online lobby reload)
 #include "game/pdmode.h"  // titleSetNextStage
 #include "game/mplayer/mplayer.h" // mpSetPaused
+#include "game/mplayer/setup.h"     // the captain's Match Setup
+#include "game/mplayer/scenarios.h" // menuhandlerMpOpenOptions
 #include "game/pak.h"     // pakIsGamepakReady (netDedicatedBootTick)
 #include "lib/main.h"     // mainChangeToStage
 #include "mod.h"
 #include "net/net.h"
+#include "net/netmsg.h"
 #include "net/netbrowse.h"
 #include "net/netsignin.h"
 #include "net/netmaster.h"
@@ -4167,6 +4170,103 @@ static struct menudialogdef g_NetCaptainKickDialog = {
 	NULL,
 };
 
+/* a captain's Match Setup: the offline Game Setup screens, opened over the
+ * hub's world - a fresh CITRAINING, which is the world they were made for -
+ * and sent whole to the host as CLC_ADMIN_SETUP (netArenaTakeSetup). A
+ * `match` right. The people's own rows are left off the Teams screen while
+ * it is open: their teams are the host's, and the setup doesn't carry them. */
+
+extern s32 g_MpArenaListAll; // setup.c: the arena list shows every arena
+
+static u32 s_capSetupHumans = 0;
+
+// what the host has applied, as far as kai's lobby state says it: the
+// arena, scenario, options and limits. Weapons and sims stay this machine's
+// (the last match's, after one), which the lobby state doesn't carry.
+static void netCapSetupSeed(void)
+{
+	const struct netlobbystate *ls = &g_NetLobbyState;
+
+	if (!ls->valid) {
+		return;
+	}
+	g_MpSetup.stagenum = ls->stagenum;
+	if (ls->scenario < MPSCENARIO_COUNT) {
+		g_MpSetup.scenario = ls->scenario;
+	}
+	g_MpSetup.options = (g_MpSetup.options & MPOPTION_HOSTSPECTATOR) | (ls->options & ~(u64)MPOPTION_HOSTSPECTATOR);
+	g_MpSetup.scorelimit = ls->scorelimit;
+	g_MpSetup.timelimit = ls->timelimit;
+	g_MpSetup.teamscorelimit = ls->teamscorelimit;
+}
+
+static s32 netCapSetupDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	switch (operation) {
+	case MENUOP_OPEN:
+		g_MpArenaListAll = 1;
+		s_capSetupHumans = (u32)(g_MpSetup.chrslots & MPCHRSLOTS_PLAYERS_MASK);
+		g_MpSetup.chrslots &= ~(u32)MPCHRSLOTS_PLAYERS_MASK;
+		break;
+	case MENUOP_CLOSE:
+		g_MpArenaListAll = 0;
+		g_MpSetup.chrslots |= s_capSetupHumans;
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerCapSetupSend(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation != MENUOP_SET) {
+		return 0;
+	}
+	if (g_NetMode == NETMODE_CLIENT && g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY
+			&& netCapArena() && netCapHas(NETRIGHT_MATCH)) {
+		netbufStartWrite(&g_NetMsgRel);
+		netmsgClcAdminSetupWrite(&g_NetMsgRel);
+		netSend(g_NetLocalClient, &g_NetMsgRel, true, NETCHAN_CONTROL);
+		netChatLogPush("match setup sent to the host");
+	}
+	menuPopDialog();
+	return 0;
+}
+
+static struct menuitem g_NetCapSetupMenuItems[] = {
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_019, (uintptr_t)&mpMenuTextScenarioShortName, (void *)&g_MpScenarioMenuDialog }, // "Scenario"
+	{ MENUITEMTYPE_SELECTABLE, 0, 0, L_MPMENU_021, 0, menuhandlerMpOpenOptions }, // "Options"
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_020, (uintptr_t)&mpMenuTextArenaName, (void *)&g_MpArenaMenuDialog }, // "Arena"
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_023, 0, (void *)&g_MpWeaponsMenuDialog }, // "Weapons"
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_024, 0, (void *)&g_MpLimitsMenuDialog }, // "Limits"
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_025, 0, (void *)&g_MpSimulantsMenuDialog }, // "Simulants"
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_022, 0, (void *)&g_MpTeamsMenuDialog }, // "Teams"
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Use for the next match\n", 0, menuhandlerCapSetupSend },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+static struct menudialogdef g_NetCapSetupDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Match Setup",
+	g_NetCapSetupMenuItems,
+	netCapSetupDialogHandler,
+	MENUDIALOGFLAG_LITERAL_TEXT,
+	NULL,
+};
+
+static MenuItemHandlerResult menuhandlerCapSetup(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return g_NetMode != NETMODE_CLIENT || !netCapArena() || !netCapHas(NETRIGHT_MATCH);
+	}
+	if (operation == MENUOP_SET) {
+		netCapSetupSeed();
+		menuPushDialog(&g_NetCapSetupDialog);
+	}
+	return 0;
+}
+
 static MenuItemHandlerResult menuhandlerCapKick(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_CHECKHIDDEN) {
@@ -4375,6 +4475,7 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Accuracy", 255, menuhandlerCapOption },
 	// a Combat Simulator lobby's
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Next Match", 0, menuhandlerCapMatch },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Match Setup...\n", 0, menuhandlerCapSetup },
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Simulants", 0, menuhandlerCapSims },
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sim Difficulty", 0, menuhandlerCapSimDiff },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
