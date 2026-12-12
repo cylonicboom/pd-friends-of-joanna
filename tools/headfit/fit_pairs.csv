@@ -1,0 +1,161 @@
+head_bucket,body_bucket,pair_scale_s,n_pairs,n_heads,n_bodies,N_median,N_q1,N_q3,N_iqr,N_min,N_max,engine_now_family_types,engine_now_roster_types,N_median_less_head_yoffset,reduced_abs_err_median,reduced_abs_err_max
+PD 0 DEFAULT,PD 0 DEFAULT,1,2035,55,37,0,0,0,0,-4,25,0,0,0,,
+PD 0 DEFAULT,PD 1 FEMALE,1,1375,55,25,-40,-40,-39,1,-45,-24,-45,-45,-40,,
+PD 0 DEFAULT,PD 2 FEMALEGUARD,1,110,55,2,4,4,4,0,0,19,5,5,4,,
+PD 0 DEFAULT,PD 4 CASS,1,55,55,1,-14,-14,-14,0,-18,1,-20,-20,-14,,
+PD 0 DEFAULT,PD 5 MRBLONDE,1,55,55,1,-39,-39,-39,0,-43,-24,-35,-35,-39,,
+PD 0 DEFAULT,GE male,1.09,1760,55,32,-67,-67,-67,0,-100,-42,-35,-35|0,-67,0,15
+PD 0 DEFAULT,GE female,1.09,550,55,10,-75,-80,-73,7,-84,-51,-35,-35|0,-75,0,15
+PD 0 DEFAULT,rig: GE male guard,1.09,1210,55,22,-67,-67,-67,0,-83,-52,-35,-35|0,-67,0,15
+PD 0 DEFAULT,rig: GE Bond and Bond variants,1.09,275,55,5,-57,-57,-57,0,-61,-42,-35,-35|0,-57,0,15
+PD 0 DEFAULT,rig: Boris,1.09,55,55,1,-63,-63,-63,0,-67,-48,-35,-35|0,-63,0,15
+PD 0 DEFAULT,rig: Ourumov,1.09,55,55,1,-62,-62,-62,0,-66,-47,-35,-35|0,-62,0,15
+PD 0 DEFAULT,rig: Valentin / Santa,1.09,55,55,1,-88,-88,-88,0,-92,-73,-35,-35|0,-88,0,15
+PD 0 DEFAULT,rig: GE Jaws,1.09,55,55,1,-96,-96,-96,0,-100,-81,-35,-35|0,-96,0,15
+PD 0 DEFAULT,rig: GE small,1.09,55,55,1,-79,-79,-79,0,-83,-64,-35,-35|0,-79,0,15
+PD 0 DEFAULT,rig: GE Natalya,1.09,110,55,2,-66,-66,-66,0,-70,-51,-35,-35|0,-66,0,15
+PD 0 DEFAULT,rig: GE Xenia,1.09,110,55,2,-73,-73,-73,0,-77,-58,-35,-35|0,-73,0,15
+PD 0 DEFAULT,rig: GE Mayday,1.09,55,55,1,-75,-75,-75,0,-79,-60,-35,-35|0,-75,0,15
+PD 0 DEFAULT,rig: GE female short,1.09,275,55,5,-80,-80,-80,0,-84,-65,-35,-35|0,-80,0,15
+PD 0 DEFAULT,"GE-listed, type 3 (Maian rig)",1,55,55,1,-58,-58,-58,0,-62,-43,-65,-65,-58,,
+PD 0 DEFAULT,unknown,not assigned (N at 1),110,55,2,-11,-29,-4,25,-33,11,0,0,-11,,
+PD 1 FEMALE,PD 0 DEFAULT,1,592,16,37,40,40,41,1,39,68,35,35,40,,
+PD 1 FEMALE,PD 1 FEMALE,1,400,16,25,0,0,1,1,-2,19,0,0,1,,
+PD 1 FEMALE,PD 2 FEMALEGUARD,1,32,16,2,44,43.75,44,0.25,43,62,40,40,44,,
+PD 1 FEMALE,PD 4 CASS,1,16,16,1,26,25.75,26,0.25,25,44,20,20,26,,
+PD 1 FEMALE,PD 5 MRBLONDE,1,16,16,1,1,0.75,1,0.25,0,19,0,0,1,,
+PD 1 FEMALE,GE male,1.09,512,16,32,-27,-28,-21.75,6.25,-57,1,0,0|35,-27,0,18
+PD 1 FEMALE,GE female,1.09,160,16,10,-35,-40,-26.75,13.25,-41,-8,0,0|35,-31,0,18
+PD 1 FEMALE,rig: GE male guard,1.09,352,16,22,-27,-28,-27,1,-40,-9,0,0|35,-27,0,18
+PD 1 FEMALE,rig: GE Bond and Bond variants,1.09,80,16,5,-17,-17.25,-17,0.25,-18,1,0,0|35,-17,0,18
+PD 1 FEMALE,rig: Boris,1.09,16,16,1,-23,-23.25,-23,0.25,-24,-5,0,0|35,-23,0,18
+PD 1 FEMALE,rig: Ourumov,1.09,16,16,1,-22,-22.25,-22,0.25,-23,-4,0,0|35,-22,0,18
+PD 1 FEMALE,rig: Valentin / Santa,1.09,16,16,1,-48,-48.25,-48,0.25,-49,-30,0,0|35,-48,0,18
+PD 1 FEMALE,rig: GE Jaws,1.09,16,16,1,-56,-56.25,-56,0.25,-57,-38,0,0|35,-56,0,18
+PD 1 FEMALE,rig: GE small,1.09,16,16,1,-39,-39.25,-39,0.25,-40,-21,0,0|35,-39,0,18
+PD 1 FEMALE,rig: GE Natalya,1.09,32,16,2,-26,-26.25,-26,0.25,-27,-8,0,0|35,-26,0,18
+PD 1 FEMALE,rig: GE Xenia,1.09,32,16,2,-33,-33.25,-33,0.25,-34,-15,0,0|35,-33,0,18
+PD 1 FEMALE,rig: GE Mayday,1.09,16,16,1,-35,-35.25,-35,0.25,-36,-17,0,0|35,-35,0,18
+PD 1 FEMALE,rig: GE female short,1.09,80,16,5,-40,-40.25,-40,0.25,-41,-22,0,0|35,-40,0,18
+PD 1 FEMALE,"GE-listed, type 3 (Maian rig)",1,16,16,1,-18,-18.25,-18,0.25,-19,0,-30,-30|0,-18,,
+PD 1 FEMALE,unknown,not assigned (N at 1),32,16,2,32,11,36,25,10,54,35,35,32.5,,
+PD 2 FEMALEGUARD,PD 0 DEFAULT,1,111,3,37,-4,-4,-4,0,-4,6,-5,-5,-4,,
+PD 2 FEMALEGUARD,PD 1 FEMALE,1,75,3,25,-44,-44,-43,1,-45,-43,-45,-45,-44,,
+PD 2 FEMALEGUARD,PD 2 FEMALEGUARD,1,6,3,2,0,0,0,0,0,0,0,0,0,,
+PD 2 FEMALEGUARD,PD 4 CASS,1,3,3,1,-18,-18,-18,0,-18,-18,-20,-20,-18,,
+PD 2 FEMALEGUARD,PD 5 MRBLONDE,1,3,3,1,-43,-43,-43,0,-43,-43,-40,-40,-43,,
+PD 2 FEMALEGUARD,GE male,1.09,96,3,32,-71,-71,-71,0,-100,-61,-40,-40|-5,-71,0,0
+PD 2 FEMALEGUARD,GE female,1.09,30,3,10,-81.5,-84,-77,7,-84,-70,-40,-40|-5,-81.5,0,0
+PD 2 FEMALEGUARD,rig: GE male guard,1.09,66,3,22,-71,-71,-71,0,-83,-71,-40,-40|-5,-71,0,0
+PD 2 FEMALEGUARD,rig: GE Bond and Bond variants,1.09,15,3,5,-61,-61,-61,0,-61,-61,-40,-40|-5,-61,0,0
+PD 2 FEMALEGUARD,rig: Boris,1.09,3,3,1,-67,-67,-67,0,-67,-67,-40,-40|-5,-67,0,0
+PD 2 FEMALEGUARD,rig: Ourumov,1.09,3,3,1,-66,-66,-66,0,-66,-66,-40,-40|-5,-66,0,0
+PD 2 FEMALEGUARD,rig: Valentin / Santa,1.09,3,3,1,-92,-92,-92,0,-92,-92,-40,-40|-5,-92,0,0
+PD 2 FEMALEGUARD,rig: GE Jaws,1.09,3,3,1,-100,-100,-100,0,-100,-100,-40,-40|-5,-100,0,0
+PD 2 FEMALEGUARD,rig: GE small,1.09,3,3,1,-83,-83,-83,0,-83,-83,-40,-40|-5,-83,0,0
+PD 2 FEMALEGUARD,rig: GE Natalya,1.09,6,3,2,-70,-70,-70,0,-70,-70,-40,-40|-5,-70,0,0
+PD 2 FEMALEGUARD,rig: GE Xenia,1.09,6,3,2,-77,-77,-77,0,-77,-77,-40,-40|-5,-77,0,0
+PD 2 FEMALEGUARD,rig: GE Mayday,1.09,3,3,1,-79,-79,-79,0,-79,-79,-40,-40|-5,-79,0,0
+PD 2 FEMALEGUARD,rig: GE female short,1.09,15,3,5,-84,-84,-84,0,-84,-84,-40,-40|-5,-84,0,0
+PD 2 FEMALEGUARD,"GE-listed, type 3 (Maian rig)",1,3,3,1,-62,-62,-62,0,-62,-62,-70,-70,-62,,
+PD 2 FEMALEGUARD,unknown,not assigned (N at 1),6,3,2,-20.5,-33,-8,25,-33,-8,-5,-5,-20.5,,
+PD 4 CASS,PD 0 DEFAULT,1,37,1,37,15,15,15,0,15,25,15,15,15,,
+PD 4 CASS,PD 1 FEMALE,1,25,1,25,-25,-25,-24,1,-26,-24,-25,-25,-25,,
+PD 4 CASS,PD 2 FEMALEGUARD,1,2,1,2,19,19,19,0,19,19,20,20,19,,
+PD 4 CASS,PD 4 CASS,1,1,1,1,1,1,1,0,1,1,0,0,1,,
+PD 4 CASS,PD 5 MRBLONDE,1,1,1,1,-24,-24,-24,0,-24,-24,-20,-20,-24,,
+PD 4 CASS,GE male,1.09,32,1,32,-52,-52,-52,0,-81,-42,-20,-20|15,-52,0,0
+PD 4 CASS,GE female,1.09,10,1,10,-62.5,-65,-58,7,-65,-51,-20,-20|15,-62.5,0,0
+PD 4 CASS,rig: GE male guard,1.09,22,1,22,-52,-52,-52,0,-64,-52,-20,-20|15,-52,0,0
+PD 4 CASS,rig: GE Bond and Bond variants,1.09,5,1,5,-42,-42,-42,0,-42,-42,-20,-20|15,-42,0,0
+PD 4 CASS,rig: Boris,1.09,1,1,1,-48,-48,-48,0,-48,-48,-20,-20|15,-48,0,0
+PD 4 CASS,rig: Ourumov,1.09,1,1,1,-47,-47,-47,0,-47,-47,-20,-20|15,-47,0,0
+PD 4 CASS,rig: Valentin / Santa,1.09,1,1,1,-73,-73,-73,0,-73,-73,-20,-20|15,-73,0,0
+PD 4 CASS,rig: GE Jaws,1.09,1,1,1,-81,-81,-81,0,-81,-81,-20,-20|15,-81,0,0
+PD 4 CASS,rig: GE small,1.09,1,1,1,-64,-64,-64,0,-64,-64,-20,-20|15,-64,0,0
+PD 4 CASS,rig: GE Natalya,1.09,2,1,2,-51,-51,-51,0,-51,-51,-20,-20|15,-51,0,0
+PD 4 CASS,rig: GE Xenia,1.09,2,1,2,-58,-58,-58,0,-58,-58,-20,-20|15,-58,0,0
+PD 4 CASS,rig: GE Mayday,1.09,1,1,1,-60,-60,-60,0,-60,-60,-20,-20|15,-60,0,0
+PD 4 CASS,rig: GE female short,1.09,5,1,5,-65,-65,-65,0,-65,-65,-20,-20|15,-65,0,0
+PD 4 CASS,"GE-listed, type 3 (Maian rig)",1,1,1,1,-43,-43,-43,0,-43,-43,-50,-50,-43,,
+PD 4 CASS,unknown,not assigned (N at 1),2,1,2,-1.5,-7.75,4.75,12.5,-14,11,15,15,-1.5,,
+PD 5 MRBLONDE,PD 0 DEFAULT,1,37,1,37,39,39,39,0,39,49,35,35,39,,
+PD 5 MRBLONDE,PD 1 FEMALE,1,25,1,25,-1,-1,0,1,-2,0,-10,-10,-1,,
+PD 5 MRBLONDE,PD 2 FEMALEGUARD,1,2,1,2,43,43,43,0,43,43,40,40,43,,
+PD 5 MRBLONDE,PD 4 CASS,1,1,1,1,25,25,25,0,25,25,15,15,25,,
+PD 5 MRBLONDE,PD 5 MRBLONDE,1,1,1,1,0,0,0,0,0,0,0,0,0,,
+PD 5 MRBLONDE,GE male,1.09,32,1,32,-28,-28,-28,0,-57,-18,0,0|35,-28,0,0
+PD 5 MRBLONDE,GE female,1.09,10,1,10,-38.5,-41,-34,7,-41,-27,0,0|35,-38.5,0,0
+PD 5 MRBLONDE,rig: GE male guard,1.09,22,1,22,-28,-28,-28,0,-40,-28,0,0|35,-28,0,0
+PD 5 MRBLONDE,rig: GE Bond and Bond variants,1.09,5,1,5,-18,-18,-18,0,-18,-18,0,0|35,-18,0,0
+PD 5 MRBLONDE,rig: Boris,1.09,1,1,1,-24,-24,-24,0,-24,-24,0,0|35,-24,0,0
+PD 5 MRBLONDE,rig: Ourumov,1.09,1,1,1,-23,-23,-23,0,-23,-23,0,0|35,-23,0,0
+PD 5 MRBLONDE,rig: Valentin / Santa,1.09,1,1,1,-49,-49,-49,0,-49,-49,0,0|35,-49,0,0
+PD 5 MRBLONDE,rig: GE Jaws,1.09,1,1,1,-57,-57,-57,0,-57,-57,0,0|35,-57,0,0
+PD 5 MRBLONDE,rig: GE small,1.09,1,1,1,-40,-40,-40,0,-40,-40,0,0|35,-40,0,0
+PD 5 MRBLONDE,rig: GE Natalya,1.09,2,1,2,-27,-27,-27,0,-27,-27,0,0|35,-27,0,0
+PD 5 MRBLONDE,rig: GE Xenia,1.09,2,1,2,-34,-34,-34,0,-34,-34,0,0|35,-34,0,0
+PD 5 MRBLONDE,rig: GE Mayday,1.09,1,1,1,-36,-36,-36,0,-36,-36,0,0|35,-36,0,0
+PD 5 MRBLONDE,rig: GE female short,1.09,5,1,5,-41,-41,-41,0,-41,-41,0,0|35,-41,0,0
+PD 5 MRBLONDE,"GE-listed, type 3 (Maian rig)",1,1,1,1,-19,-19,-19,0,-19,-19,-30,-30,-19,,
+PD 5 MRBLONDE,unknown,not assigned (N at 1),2,1,2,22.5,16.25,28.75,12.5,10,35,35,35,22.5,,
+GE male,PD 0 DEFAULT,0.92,1924,52,37,67,67,68,1,57,106,35,0|35,67,0,10
+GE male,PD 1 FEMALE,0.92,1300,52,25,27,27,28,1,16,57,0,-45|0,27,0,0
+GE male,PD 2 FEMALEGUARD,0.92,104,52,2,71,71,71,0,61,100,40,5|40,71,0,0
+GE male,PD 4 CASS,0.92,52,52,1,53,53,53,0,43,82,20,-20|20,53,0,0
+GE male,PD 5 MRBLONDE,0.92,52,52,1,28,28,28,0,18,57,0,-35|0,28,0,0
+GE male,GE male,1,1664,52,32,0,0,5,5,-39,39,0,-35|0|35,0,0,0
+GE male,GE female,1,520,52,10,-8,-13,-1,12,-23,30,0,-35|0|35,-8,0,0
+GE male,rig: GE male guard,1,1144,52,22,0,0,0,0,-22,29,0,-35|0|35,0,0,0
+GE male,rig: GE Bond and Bond variants,1,260,52,5,10,10,10,0,0,39,0,-35|0|35,10,0,0
+GE male,rig: Boris,1,52,52,1,4,4,4,0,-6,33,0,-35|0|35,4,0,0
+GE male,rig: Ourumov,1,52,52,1,5,5,5,0,-5,34,0,-35|0|35,5,0,0
+GE male,rig: Valentin / Santa,1,52,52,1,-21,-21,-21,0,-31,8,0,-35|0|35,-21,0,0
+GE male,rig: GE Jaws,1,52,52,1,-29,-29,-29,0,-39,0,0,-35|0|35,-29,0,0
+GE male,rig: GE small,1,52,52,1,-12,-12,-12,0,-22,17,0,-35|0|35,-12,0,0
+GE male,rig: GE Natalya,1,104,52,2,1,1,1,0,-9,30,0,-35|0|35,1,0,0
+GE male,rig: GE Xenia,1,104,52,2,-6,-6,-6,0,-16,23,0,-35|0|35,-6,0,0
+GE male,rig: GE Mayday,1,52,52,1,-8,-8,-8,0,-18,21,0,-35|0|35,-8,0,0
+GE male,rig: GE female short,1,260,52,5,-13,-13,-13,0,-23,16,0,-35|0|35,-13,0,0
+GE male,"GE-listed, type 3 (Maian rig)",0.92,52,52,1,9,9,9,0,-1,38,-30,-65|-30,9,,
+GE male,unknown,not assigned (N at 1),104,52,2,55.5,38,63,25,28,92,35,0|35,55.5,,
+GE female,PD 0 DEFAULT,0.92,259,7,37,80,74,80,6,66,90,35,0|35,80,0,10
+GE female,PD 1 FEMALE,0.92,175,7,25,40,34,40,6,25,41,0,-45|0,40,0,0
+GE female,PD 2 FEMALEGUARD,0.92,14,7,2,84,77.5,84,6.5,70,84,40,5|40,84,0,0
+GE female,PD 4 CASS,0.92,7,7,1,66,60,66,6,52,66,20,-20|20,66,0,0
+GE female,PD 5 MRBLONDE,0.92,7,7,1,41,35,41,6,27,41,0,-35|0,41,0,0
+GE female,GE male,1,224,7,32,13,6,13,7,-30,23,0,-35|0|35,13,0,0
+GE female,GE female,1,70,7,10,0,-4.25,7,11.25,-14,14,0,-35|0|35,0,0,0
+GE female,rig: GE male guard,1,154,7,22,8,6,13,7,-13,13,0,-35|0|35,8,0,0
+GE female,rig: GE Bond and Bond variants,1,35,7,5,23,16,23,7,9,23,0,-35|0|35,23,0,0
+GE female,rig: Boris,1,7,7,1,17,11,17,6,3,17,0,-35|0|35,17,0,0
+GE female,rig: Ourumov,1,7,7,1,18,12,18,6,4,18,0,-35|0|35,18,0,0
+GE female,rig: Valentin / Santa,1,7,7,1,-8,-14,-8,6,-22,-8,0,-35|0|35,-8,0,0
+GE female,rig: GE Jaws,1,7,7,1,-16,-22,-16,6,-30,-16,0,-35|0|35,-16,0,0
+GE female,rig: GE small,1,7,7,1,1,-5,1,6,-13,1,0,-35|0|35,1,0,0
+GE female,rig: GE Natalya,1,14,7,2,14,7.5,14,6.5,0,14,0,-35|0|35,14,0,0
+GE female,rig: GE Xenia,1,14,7,2,7,0.5,7,6.5,-7,7,0,-35|0|35,7,0,0
+GE female,rig: GE Mayday,1,7,7,1,5,-1,5,6,-9,5,0,-35|0|35,5,0,0
+GE female,rig: GE female short,1,35,7,5,0,-7,0,7,-14,0,0,-35|0|35,0,0,0
+GE female,"GE-listed, type 3 (Maian rig)",0.92,7,7,1,22,16,22,6,8,22,-30,-65|-30,22,,
+GE female,unknown,not assigned (N at 1),14,7,2,56.5,51,74.75,23.75,37,76,35,0|35,56.5,,
+unknown,PD 0 DEFAULT,not assigned (N at 1),555,15,37,41,6,66,60,-189,83,,0|35,57,,
+unknown,PD 1 FEMALE,not assigned (N at 1),375,15,25,1,-39,26,65,-230,34,,-45|0,17,,
+unknown,PD 2 FEMALEGUARD,not assigned (N at 1),30,15,2,45,6.5,67.75,61.25,-185,77,,5|40,61,,
+unknown,PD 4 CASS,not assigned (N at 1),15,15,1,27,-9,47.5,56.5,-203,59,,-20|20,43,,
+unknown,PD 5 MRBLONDE,not assigned (N at 1),15,15,1,2,-34,22.5,56.5,-228,34,,-35|0,18,,
+unknown,GE male,not assigned (N at 1),480,15,32,-26,-62,-1,61,-285,16,,-35|0|35,-12,,
+unknown,GE female,not assigned (N at 1),150,15,10,-32,-70,-13,57,-269,7,,-35|0|35,-23,,
+unknown,rig: GE male guard,not assigned (N at 1),330,15,22,-26,-67,-7,60,-268,6,,-35|0|35,-13,,
+unknown,rig: GE Bond and Bond variants,not assigned (N at 1),75,15,5,-16,-57,9,66,-246,16,,-35|0|35,0,,
+unknown,rig: Boris,not assigned (N at 1),15,15,1,-22,-58,-1.5,56.5,-252,10,,-35|0|35,-6,,
+unknown,rig: Ourumov,not assigned (N at 1),15,15,1,-21,-57,-0.5,56.5,-251,11,,-35|0|35,-5,,
+unknown,rig: Valentin / Santa,not assigned (N at 1),15,15,1,-47,-83,-26.5,56.5,-277,-15,,-35|0|35,-31,,
+unknown,rig: GE Jaws,not assigned (N at 1),15,15,1,-55,-91,-34.5,56.5,-285,-23,,-35|0|35,-39,,
+unknown,rig: GE small,not assigned (N at 1),15,15,1,-38,-74,-17.5,56.5,-268,-6,,-35|0|35,-22,,
+unknown,rig: GE Natalya,not assigned (N at 1),30,15,2,-25,-63.5,-2.25,61.25,-255,7,,-35|0|35,-9,,
+unknown,rig: GE Xenia,not assigned (N at 1),30,15,2,-32,-70.5,-9.25,61.25,-262,0,,-35|0|35,-16,,
+unknown,rig: GE Mayday,not assigned (N at 1),15,15,1,-34,-70,-13.5,56.5,-264,-2,,-35|0|35,-18,,
+unknown,rig: GE female short,not assigned (N at 1),75,15,5,-39,-80,-14,66,-269,-7,,-35|0|35,-23,,
+unknown,"GE-listed, type 3 (Maian rig)",not assigned (N at 1),15,15,1,-17,-53,3.5,56.5,-247,15,,-65|-30,-1,,
+unknown,unknown,not assigned (N at 1),30,15,2,28,-4,43.75,47.75,-218,69,,0|35,37,,

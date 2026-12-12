@@ -1,0 +1,431 @@
+kind,name,mod,file,family,bucket,type_now,type_model,ismale,dup_of,entry_scale,yoffset,field,value,type_constant,value_minus_constant,can_carry_field,loop_n,loop_ymin,loop_ymax,loop_w,open_loops,reliable,flag
+head,headdark_combat,(vanilla),Cheaddark_combatZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,1,yes,
+head,headelvis,(vanilla),CheadelvisZ,PD,PD 3 MAIAN,3,3,1,,1,,rimy,,,,no,0,,,,0,no,skipped: non-human
+head,headross,(vanilla),CheadrossZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headcarrington,(vanilla),CheadcarringtonZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headmrblonde,(vanilla),CheadmrblondeZ,PD,PD 5 MRBLONDE,5,5,1,,1,,rimy,30,30,0,no,9,-24,30,93,1,yes,
+head,headtrent,(vanilla),CheadtrentZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headddshock,(vanilla),CheadddshockZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headgraham,(vanilla),CheadgrahamZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headdark_frock,(vanilla),Cheaddark_frockZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 95, rim_w 92)"
+head,headsecretary,(vanilla),CheadsecretaryZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,1,yes,
+head,headcassandra,(vanilla),CheadcassandraZ,PD,PD 4 CASS,4,4,0,,1,,rimy,54,54,0,no,6,12,54,86,1,yes,
+head,headtheking,(vanilla),CheadthekingZ,PD,PD 3 MAIAN,3,3,1,,1,,rimy,,,,no,0,,,,0,no,skipped: non-human
+head,headfem_guard,(vanilla),Cheadfem_guardZ,PD,PD 0 DEFAULT,0,0,0,,1,,rimy,73,69,4,no,9,14,73,89,1,yes,
+head,headjon,(vanilla),CheadjonZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,94,2,yes,hat-cut mesh: open edges in the upper half
+head,headmark2,(vanilla),Cheadmark2Z,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headchrist,(vanilla),CheadchristZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headruss,(vanilla),CheadrussZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headgrey,(vanilla),CheadgreyZ,PD,PD 3 MAIAN,3,3,1,,1,,rimy,,,,no,0,,,,0,no,skipped: non-human
+head,headgrey,(vanilla),CheadgreyZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,11,29,-18,no,5,-29,11,36,2,no,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 117, rim_w 222); vanilla entry -18 from its type constant; cannot carry a field"
+head,headdarling,(vanilla),CheaddarlingZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headrobert,(vanilla),CheadrobertZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headfem_guard2,(vanilla),Cheadfem_guard2Z,PD,PD 0 DEFAULT,0,0,0,,1,,rimy,69,69,0,no,9,14,69,93,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 146, rim_w 133)"
+head,headbrian,(vanilla),CheadbrianZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headjamie,(vanilla),CheadjamieZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headduncan2,(vanilla),Cheadduncan2Z,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headbiotech,(vanilla),CheadbiotechZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,"heads.csv rim columns include other open edges (rim_ymax 125, rim_w 93)"
+head,headneil2,(vanilla),Cheadneil2Z,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headedmcg,(vanilla),CheadedmcgZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headanka,(vanilla),CheadankaZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,2,yes,hat-cut mesh: open edges in the upper half
+head,headleslie_s,(vanilla),Cheadleslie_sZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,2,yes,hat-cut mesh: open edges in the upper half
+head,headmatt_c,(vanilla),Cheadmatt_cZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headpeer_s,(vanilla),Cheadpeer_sZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,54,69,-15,no,9,0,54,93,2,no,hat-cut mesh: open edges in the upper half; vanilla entry -15 from its type constant; cannot carry a field
+head,headeileen_t,(vanilla),Cheadeileen_tZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,2,yes,hat-cut mesh: open edges in the upper half
+head,headandy_r,(vanilla),Cheadandy_rZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headben_r,(vanilla),Cheadben_rZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headsteve_k,(vanilla),Cheadsteve_kZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headjonathan,(vanilla),CheadjonathanZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headmaian_s,(vanilla),Cheadmaian_sZ,PD,PD 3 MAIAN,3,3,1,,1,,rimy,,,,no,0,,,,0,no,skipped: non-human
+head,headshaun,(vanilla),CheadshaunZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CheadbeauZ,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headeileen_h,(vanilla),Cheadeileen_hZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,2,yes,hat-cut mesh: open edges in the upper half
+head,headscott_h,(vanilla),Cheadscott_hZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headsanchez,(vanilla),CheadsanchezZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headdarkaqua,(vanilla),CheaddarkaquaZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,92,2,yes,hat-cut mesh: open edges in the upper half
+head,headddsniper,(vanilla),CheadddsniperZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 116, rim_w 176)"
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CheadbeauZ,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CheadbeauZ,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CheadbeauZ,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headbeau,(vanilla),CheadbeauZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CheadbeauZ,1,,rimy,69,69,0,no,9,15,69,90,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 86, rim_w 90)"
+head,headgriffey,(vanilla),CheadgriffeyZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headmoto,(vanilla),CheadmotoZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headkeith,(vanilla),CheadkeithZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,3,yes,hat-cut mesh: open edges in the upper half
+head,headwinner,(vanilla),CheadwinnerZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,13,29,-16,no,6,-33,13,91,2,no,hat-cut mesh: open edges in the upper half; vanilla entry -16 from its type constant; cannot carry a field
+head,a51faceplate,(vanilla),Ca51faceplateZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,,69,,no,0,,,,0,no,skipped: non-human
+head,headelvis_gogs,(vanilla),Cheadelvis_gogsZ,PD,PD 3 MAIAN,3,3,1,,1,,rimy,,,,no,0,,,,0,no,skipped: non-human
+head,headstevem,(vanilla),CheadstevemZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headdark_snow,(vanilla),Cheaddark_snowZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,92,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 92, rim_w 165)"
+head,headpresident,(vanilla),CheadpresidentZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,head_vd,(vanilla),Chead_vdZ,PD,PD 1 FEMALE,1,1,0,,1,,rimy,29,29,0,no,6,-17,29,91,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 68, rim_w 160)"
+head,headken,(vanilla),CheadkenZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headjoel,(vanilla),CheadjoelZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headtim,(vanilla),CheadtimZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headgrant,(vanilla),CheadgrantZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headpenny,(vanilla),CheadpennyZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headrobin,(vanilla),CheadrobinZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headalex,(vanilla),CheadalexZ,PD,PD 2 FEMALEGUARD,2,2,0,,1,,rimy,73,73,0,no,9,14,73,89,2,yes,hat-cut mesh: open edges in the upper half
+head,headjulianne,(vanilla),CheadjulianneZ,PD,PD 2 FEMALEGUARD,2,2,0,,1,,rimy,73,73,0,no,9,14,73,89,2,yes,hat-cut mesh: open edges in the upper half
+head,headlaura,(vanilla),CheadlauraZ,PD,PD 2 FEMALEGUARD,2,2,0,,1,,rimy,73,73,0,no,9,14,73,89,2,yes,hat-cut mesh: open edges in the upper half
+head,headdavec,(vanilla),CheaddavecZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 93, rim_w 117)"
+head,headcook,(vanilla),CheadcookZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headpryce,(vanilla),CheadpryceZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headsilke,(vanilla),CheadsilkeZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,neck loop has a gap or an edge shared by two triangles; hat-cut mesh: open edges in the upper half
+head,headsmith,(vanilla),CheadsmithZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headgareth,(vanilla),CheadgarethZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headmurchie,(vanilla),CheadmurchieZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headwong,(vanilla),CheadwongZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headcarter,(vanilla),CheadcarterZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,90,2,yes,hat-cut mesh: open edges in the upper half
+head,headtintin,(vanilla),CheadtintinZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headmunton,(vanilla),CheadmuntonZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,1,yes,
+head,headstamper,(vanilla),CheadstamperZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headjones,(vanilla),CheadjonesZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,headphelps,(vanilla),CheadphelpsZ,PD,PD 0 DEFAULT,0,0,1,,1,,rimy,69,69,0,no,9,15,69,93,2,yes,hat-cut mesh: open edges in the upper half
+head,head_natalya,mod_aio_characters,Cheadnatalya_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,3,-11,14,yes,5,-28,3,95,1,yes,
+head,head_xenia,mod_aio_characters,Cheadxenia_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-4,-11,7,yes,5,-50,-4,77,1,yes,
+head,head_trevelyan,mod_aio_characters,Cheadtrevelyan_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-5,2,-7,yes,5,-32,-5,101,1,yes,
+head,head_ourumov,mod_aio_characters,Cheadourumov_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,7,2,5,yes,5,-40,7,109,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 89, rim_w 109)"
+head,head_brosnan,mod_aio_characters,Cheadbrosnan_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,12,69,-57,yes,13,-42,12,87,1,no,unknown family: no pair scale assigned
+head,head_dalton,mod_aio_characters,Cheaddalton_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_connery,mod_aio_characters,Cheadconnery_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_moore,mod_aio_characters,Cheadmoore_aio_charactersZ,unknown,unknown,0,0,1,mod_aio_characters:Cheaddalton_aio_charactersZ,1,,rimy,12,69,-57,yes,13,-42,12,87,1,no,unknown family: no pair scale assigned
+head,head_lazenby,mod_aio_characters,Cheadlazenby_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cheadconnery_aio_charactersZ,1,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_jaws,mod_aio_characters,Cheadjaws_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-27,2,-29,yes,5,-58,-27,111,1,yes,
+head,head_snowguard,mod_aio_characters,Cheadsnowguard_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-10,2,-12,yes,7,-38,-10,153,2,yes,hat-cut mesh: open edges in the upper half
+head,head_brosnan2,mod_aio_characters,Cheadbrosnan2_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,12,69,-57,yes,13,-42,12,87,1,no,unknown family: no pair scale assigned
+head,head_oddjob,mod_aio_characters,Cheadoddjob_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-10,2,-12,yes,5,-61,-10,144,2,yes,hat-cut mesh: open edges in the upper half
+head,head_daved,mod_aio_characters,Cheaddaved_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_daved2,mod_aio_characters,Cheaddaved2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 52, rim_w 120)"
+head,head_mishkin,mod_aio_characters,Cheadmishkin_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_boris,mod_aio_characters,Cheadboris_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,6,2,4,yes,5,-40,6,85,2,yes,"heads.csv rim columns include other open edges (rim_ymax 76, rim_w 133)"
+head,head_valentin,mod_aio_characters,Cheadvalentin_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-19,2,-21,yes,5,-61,-19,130,1,yes,
+head,head_mayday,mod_aio_characters,Cheadmayday_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-6,-11,5,yes,5,-55,-6,110,1,yes,neck loop has a gap or an edge shared by two triangles
+head,head_baronsamedi,mod_aio_characters,Cheadbaronsamedi_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-46,2,102,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 124, rim_w 165)"
+head,head_baronsamedi2,mod_aio_characters,Cheadbaronsamedi2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-46,2,102,1,yes,
+head,head_balaclava,mod_aio_characters,Cheadbalaclava_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,1,yes,
+head,head_dwayne,mod_aio_characters,Cheaddwayne_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_santa,mod_aio_characters,Cheadsanta_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-19,2,-21,yes,5,-61,-19,130,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 72, rim_w 139)"
+head,head_elf,mod_aio_characters,Cheadelf_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,-10,2,-12,yes,9,-61,-10,144,1,yes,
+head,head_pilot,mod_aio_characters,Cheadpilot_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,"heads.csv rim columns include other open edges (rim_ymax 75, rim_w 148)"
+head,head_marion,mod_aio_characters,Cheadmarion_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_karl,mod_aio_characters,Cheadkarl_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_karl2,mod_aio_characters,Cheadkarl2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 73, rim_w 143)"
+head,head_martin,mod_aio_characters,Cheadmartin_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_mark0,mod_aio_characters,Cheadmark0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_duncan0,mod_aio_characters,Cheadduncan0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_duncan01,mod_aio_characters,Cheadduncan01_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 48, rim_w 120)"
+head,head_jones0,mod_aio_characters,Cheadjones0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_grant0,mod_aio_characters,Cheadgrant0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_robin0,mod_aio_characters,Cheadrobin0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_graeme,mod_aio_characters,Cheadgraeme_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_graeme2,mod_aio_characters,Cheadgraeme2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 37, rim_w 120)"
+head,head_steve_e,mod_aio_characters,Cheadsteve_e_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_ken0,mod_aio_characters,Cheadken0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_mandy,mod_aio_characters,Cheadmandy_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_vivien,mod_aio_characters,Cheadvivien_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_sally,mod_aio_characters,Cheadsally_aio_charactersZ,GE,GE female,0,7,0,,1,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joel0,mod_aio_characters,Cheadjoel0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,111,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joe2,mod_aio_characters,Cheadjoe2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joe,mod_aio_characters,Cheadjoe_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cheadjoe2_aio_charactersZ,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_scott_h0,mod_aio_characters,Cheadscott_h0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_steveh,mod_aio_characters,Cheadsteveh_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_jim,mod_aio_characters,Cheadjim_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_jim2,mod_aio_characters,Cheadjim2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 88, rim_w 127)"
+head,head_neil0,mod_aio_characters,Cheadneil0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_lee,mod_aio_characters,Cheadlee_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_chris,mod_aio_characters,Cheadchris_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_chris2,mod_aio_characters,Cheadchris2_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 59, rim_w 121)"
+head,head_des,mod_aio_characters,Cheaddes_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_shaun0,mod_aio_characters,Cheadshaun0_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_pete,mod_aio_characters,Cheadpete_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_alan,mod_aio_characters,Cheadalan_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_bandoverflow,mod_aio_characters,Cheadbandoverflow_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_wreck,mod_aio_characters,Cheadwreck_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_subdrag,mod_aio_characters,Cheadsubdrag_aio_charactersZ,GE,GE male,0,6,1,,1,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_galore,mod_aio_characters,Cheadgalore_aio_charactersZ,unknown,unknown,0,0,0,,1,,rimy,3,69,-66,yes,5,-28,3,95,1,no,unknown family: no pair scale assigned
+head,head_sogun,mod_aio_characters,Cheadsogun_aio_charactersZ,unknown,unknown,0,0,1,(vanilla):CheadjoelZ,1,,rimy,69,69,0,yes,9,15,69,93,2,no,unknown family: no pair scale assigned; hat-cut mesh: open edges in the upper half
+head,head_mrkane,mod_aio_characters,Cheadmrkane_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,2,69,-67,yes,5,-38,2,101,2,no,unknown family: no pair scale assigned; hat-cut mesh: open edges in the upper half
+head,head_paris,mod_aio_characters,Cheadparis_aio_charactersZ,unknown,unknown,0,0,0,,1,,rimy,-3,69,-72,yes,5,-45,-3,69,1,no,unknown family: no pair scale assigned
+head,head_donkey,mod_aio_characters,Cheaddonkey_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,,69,,yes,0,,,,0,no,skipped: non-human
+head,head_caseydark,mod_aio_characters,Cheadcaseydark_aio_charactersZ,unknown,unknown,1,1,0,,1,,rimy,29,29,0,yes,5,-16,29,91,4,no,unknown family: no pair scale assigned; hat-cut mesh: open edges in the upper half
+head,head_hamm,mod_aio_characters,Cheadhamm_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,28,69,-41,yes,5,-20,28,80,1,no,unknown family: no pair scale assigned
+head,head_drno,mod_aio_characters,Cheaddrno_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,12,69,-57,yes,13,-42,12,87,1,no,unknown family: no pair scale assigned
+head,head_wailin,mod_aio_characters,Cheadwailin_aio_charactersZ,unknown,unknown,0,0,0,,1,,rimy,-4,69,-73,yes,5,-50,-4,77,1,no,unknown family: no pair scale assigned
+head,head_auric,mod_aio_characters,Cheadauric_aio_charactersZ,unknown,unknown,0,0,1,mod_aio_characters:Cheadvalentin_aio_charactersZ,1,,rimy,-19,69,-88,yes,5,-61,-19,130,1,no,unknown family: no pair scale assigned
+head,head_elektra,mod_aio_characters,Cheadelektra_aio_charactersZ,unknown,unknown,1,1,0,,1,,rimy,,29,,yes,0,,,,0,no,no neck loop found
+head,head_mrx,mod_aio_characters,Cheadmrx_aio_charactersZ,unknown,unknown,5,5,1,,1,,rimy,,30,,yes,0,,,,0,no,no neck loop found
+head,head_skedar,mod_aio_characters,Cheadskedar_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,,69,,yes,0,,,,0,no,skipped: non-human
+head,head_carroll,mod_aio_characters,Cheadcarroll_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,,69,,yes,0,,,,0,no,skipped: non-human
+head,head_carroll_sinister,mod_aio_characters,Cheadcarroll_sinister_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,,69,,yes,0,,,,0,no,skipped: non-human
+head,head_christmasjones,mod_aio_characters,Cheadchristmasjones_aio_charactersZ,unknown,unknown,1,1,0,,1,,rimy,,29,,yes,0,,,,0,no,no neck loop found
+head,head_cj,mod_aio_characters,Cheadcj_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,43,69,-26,yes,14,-10,43,124,2,no,unknown family: no pair scale assigned; hat-cut mesh: open edges in the upper half
+head,head_mactonight,mod_aio_characters,Cheadmactonight_aio_charactersZ,unknown,unknown,0,0,1,,1,,rimy,258,69,189,yes,54,203,258,183,1,no,"unknown family: no pair scale assigned; hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 207, rim_w 183); neck loop is above y 100"
+head,head_mikado,mod_fojo-characters-port4p,CheadMikado_combatZ,PD,PD 1 FEMALE,1,1,0,,,-12,rimy,30,29,1,yes,6,-1,30,82,1,yes,
+head,head_mikado_frock,mod_fojo-characters-port4p,CheadMikado_frockZ,PD,PD 1 FEMALE,1,1,0,,,-12,rimy,30,29,1,yes,6,-1,30,82,1,yes,
+head,head_mikado_snow,mod_fojo-characters-port4p,CheadMikado_snowZ,PD,PD 1 FEMALE,1,1,0,,,-12,rimy,30,29,1,yes,6,-1,30,82,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 111, rim_w 103)"
+head,head_mikado_aqua,mod_fojo-characters-port4p,CheadMikadoaquaZ,PD,PD 1 FEMALE,1,1,0,,,-12,rimy,30,29,1,yes,6,-1,30,82,2,yes,hat-cut mesh: open edges in the upper half
+head,head_foslerfer,mod_fojo-characters-port4p,CheadFoslerferZ,unknown,unknown,1,1,0,,.88,-54,rimy,73,29,44,yes,9,24,73,89,1,no,unknown family: no pair scale assigned
+head,head_catherine,mod_fojo-characters-port4p,CheadCatherineZ,unknown,unknown,1,1,0,,.88,-50,rimy,69,29,40,yes,9,14,69,93,1,no,unknown family: no pair scale assigned
+head,head_willow,mod_fojo-characters-port4p,CheadWillowZ,unknown,unknown,1,1,0,,.88,-50,rimy,59,29,30,yes,6,27,59,110,1,no,unknown family: no pair scale assigned
+head,head_ace,mod_fojo-characters-port4p,CheadAceZ,unknown,unknown,1,1,1,,.88,-54,rimy,69,29,40,yes,9,15,69,93,1,no,unknown family: no pair scale assigned
+head,head_alan,mod_gex_characters,CheadalanZ,GE,GE male,6,6,1,mod_aio_characters:Cheadalan_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_balaclava,mod_gex_characters,CheadbalaclavaZ,GE,GE male,6,6,1,mod_aio_characters:Cheadbalaclava_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,1,yes,
+head,head_bandoverflow,mod_gex_characters,CheadbandoverflowZ,GE,GE male,6,6,1,mod_aio_characters:Cheadbandoverflow_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_baronsamedi2,mod_gex_characters,Cheadbaronsamedi2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadbaronsamedi2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-46,2,102,1,yes,
+head,head_baronsamedi,mod_gex_characters,CheadbaronsamediZ,GE,GE male,6,6,1,mod_aio_characters:Cheadbaronsamedi_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-46,2,102,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 124, rim_w 165)"
+head,head_boris,mod_gex_characters,CheadborisZ,GE,GE male,6,6,1,mod_aio_characters:Cheadboris_aio_charactersZ,1.0,,rimy,6,2,4,yes,5,-40,6,85,2,yes,"heads.csv rim columns include other open edges (rim_ymax 76, rim_w 133)"
+head,head_chris2,mod_gex_characters,Cheadchris2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadchris2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 59, rim_w 121)"
+head,head_chris,mod_gex_characters,CheadchrisZ,GE,GE male,6,6,1,mod_aio_characters:Cheadchris_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_connery,mod_gex_characters,CheadconneryZ,GE,GE male,6,6,1,mod_aio_characters:Cheadconnery_aio_charactersZ,1.0,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_dalton,mod_gex_characters,CheaddaltonZ,GE,GE male,6,6,1,mod_aio_characters:Cheaddalton_aio_charactersZ,1.0,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_daved2,mod_gex_characters,Cheaddaved2Z,GE,GE male,6,6,1,mod_aio_characters:Cheaddaved2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 52, rim_w 120)"
+head,head_daved,mod_gex_characters,CheaddavedZ,GE,GE male,6,6,1,mod_aio_characters:Cheaddaved_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_des,mod_gex_characters,CheaddesZ,GE,GE male,6,6,1,mod_aio_characters:Cheaddes_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_duncan01,mod_gex_characters,Cheadduncan01Z,GE,GE male,6,6,1,mod_aio_characters:Cheadduncan01_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 48, rim_w 120)"
+head,head_duncan0,mod_gex_characters,Cheadduncan0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadduncan0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_dwayne,mod_gex_characters,CheaddwayneZ,GE,GE male,6,6,1,mod_aio_characters:Cheaddwayne_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_elf,mod_gex_characters,CheadelfZ,GE,GE male,6,6,1,mod_aio_characters:Cheadelf_aio_charactersZ,1.0,,rimy,-10,2,-12,yes,9,-61,-10,144,1,yes,
+head,head_graeme2,mod_gex_characters,Cheadgraeme2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadgraeme2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 37, rim_w 120)"
+head,head_graeme,mod_gex_characters,CheadgraemeZ,GE,GE male,6,6,1,mod_aio_characters:Cheadgraeme_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_grant0,mod_gex_characters,Cheadgrant0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadgrant0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_jaws,mod_gex_characters,CheadjawsZ,GE,GE male,6,6,1,mod_aio_characters:Cheadjaws_aio_charactersZ,1.0,,rimy,-27,2,-29,yes,5,-58,-27,111,1,yes,
+head,head_jim2,mod_gex_characters,Cheadjim2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadjim2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,4,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 88, rim_w 127)"
+head,head_jim,mod_gex_characters,CheadjimZ,GE,GE male,6,6,1,mod_aio_characters:Cheadjim_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joe2,mod_gex_characters,Cheadjoe2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadjoe2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joe,mod_gex_characters,CheadjoeZ,GE,GE male,6,6,1,mod_aio_characters:Cheadjoe2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_joel0,mod_gex_characters,Cheadjoel0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadjoel0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,111,2,yes,hat-cut mesh: open edges in the upper half
+head,head_jones0,mod_gex_characters,Cheadjones0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadjones0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_karl2,mod_gex_characters,Cheadkarl2Z,GE,GE male,6,6,1,mod_aio_characters:Cheadkarl2_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 73, rim_w 143)"
+head,head_karl,mod_gex_characters,CheadkarlZ,GE,GE male,6,6,1,mod_aio_characters:Cheadkarl_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_ken0,mod_gex_characters,Cheadken0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadken0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_lazenby,mod_gex_characters,CheadlazenbyZ,GE,GE male,6,6,1,mod_aio_characters:Cheadconnery_aio_charactersZ,1.0,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_lee,mod_gex_characters,CheadleeZ,GE,GE male,6,6,1,mod_aio_characters:Cheadlee_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_mandy,mod_gex_characters,CheadmandyZ,GE,GE female,7,7,0,mod_aio_characters:Cheadmandy_aio_charactersZ,1.0,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_marion,mod_gex_characters,CheadmarionZ,GE,GE female,7,7,0,mod_aio_characters:Cheadmarion_aio_charactersZ,1.0,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_mark0,mod_gex_characters,Cheadmark0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadmark0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_martin,mod_gex_characters,CheadmartinZ,GE,GE male,6,6,1,mod_aio_characters:Cheadmartin_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_mayday,mod_gex_characters,CheadmaydayZ,GE,GE female,7,7,0,mod_aio_characters:Cheadmayday_aio_charactersZ,1.0,,rimy,-6,-11,5,yes,5,-55,-6,110,1,yes,neck loop has a gap or an edge shared by two triangles
+head,head_mishkin,mod_gex_characters,CheadmishkinZ,GE,GE male,6,6,1,mod_aio_characters:Cheadmishkin_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_natalya,mod_gex_characters,CheadnatalyaZ,GE,GE female,7,7,0,mod_aio_characters:Cheadnatalya_aio_charactersZ,1.0,,rimy,3,-11,14,yes,5,-28,3,95,1,yes,
+head,head_neil0,mod_gex_characters,Cheadneil0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadneil0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_oddjob,mod_gex_characters,CheadoddjobZ,GE,GE male,6,6,1,mod_aio_characters:Cheadoddjob_aio_charactersZ,1.0,,rimy,-10,2,-12,yes,5,-61,-10,144,2,yes,hat-cut mesh: open edges in the upper half
+head,head_ourumov,mod_gex_characters,CheadourumovZ,GE,GE male,6,6,1,mod_aio_characters:Cheadourumov_aio_charactersZ,1.0,,rimy,7,2,5,yes,5,-40,7,109,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 89, rim_w 109)"
+head,head_pete,mod_gex_characters,CheadpeteZ,GE,GE male,6,6,1,mod_aio_characters:Cheadpete_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_pilot,mod_gex_characters,CheadpilotZ,GE,GE male,6,6,1,mod_aio_characters:Cheadpilot_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,"heads.csv rim columns include other open edges (rim_ymax 75, rim_w 148)"
+head,head_robin0,mod_gex_characters,Cheadrobin0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadrobin0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_gexbrosnanZ,mod_gex_characters,CheadgexcarringtonZ,GE,GE male,6,6,1,mod_aio_characters:Cheadbrosnan_aio_charactersZ,1.0,,rimy,12,2,10,yes,13,-42,12,87,1,yes,
+head,head_gexduncan2Z,mod_gex_characters,Cheadgexduncan2Z,GE,GE male,6,6,1,,1.0,,rimy,2,2,0,yes,5,-46,2,102,1,yes,
+head,head_gexddsniperZ,mod_gex_characters,CheadgexddsniperZ,GE,GE male,6,6,1,,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_gexmotoZ,mod_gex_characters,CheadgexmotoZ,GE,GE male,6,6,1,,1.0,,rimy,12,2,10,yes,13,-42,12,87,3,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 78, rim_w 135)"
+head,head_sally,mod_gex_characters,CheadsallyZ,GE,GE female,7,7,0,mod_aio_characters:Cheadsally_aio_charactersZ,1.0,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_santa,mod_gex_characters,CheadsantaZ,GE,GE male,6,6,1,mod_aio_characters:Cheadsanta_aio_charactersZ,1.0,,rimy,-19,2,-21,yes,5,-61,-19,130,2,yes,"hat-cut mesh: open edges in the upper half; heads.csv rim columns include other open edges (rim_ymax 72, rim_w 139)"
+head,head_scott_h0,mod_gex_characters,Cheadscott_h0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadscott_h0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_shaun0,mod_gex_characters,Cheadshaun0Z,GE,GE male,6,6,1,mod_aio_characters:Cheadshaun0_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_adzy,mod_gex_characters,CheadsnowguardZ,GE,GE male,6,6,1,mod_aio_characters:Cheadsnowguard_aio_charactersZ,1.0,,rimy,-10,2,-12,yes,7,-38,-10,153,2,yes,hat-cut mesh: open edges in the upper half
+head,head_steve_e,mod_gex_characters,Cheadsteve_eZ,GE,GE male,6,6,1,mod_aio_characters:Cheadsteve_e_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_steveh,mod_gex_characters,CheadstevehZ,GE,GE male,6,6,1,mod_aio_characters:Cheadsteveh_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_subdrag,mod_gex_characters,CheadsubdragZ,GE,GE male,6,6,1,mod_aio_characters:Cheadsubdrag_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_trevelyan,mod_gex_characters,CheadtrevelyanZ,GE,GE male,6,6,1,mod_aio_characters:Cheadtrevelyan_aio_charactersZ,1.0,,rimy,-5,2,-7,yes,5,-32,-5,101,1,yes,
+head,head_valentin,mod_gex_characters,CheadvalentinZ,GE,GE male,6,6,1,mod_aio_characters:Cheadvalentin_aio_charactersZ,1.0,,rimy,-19,2,-21,yes,5,-61,-19,130,1,yes,
+head,head_vivien,mod_gex_characters,CheadvivienZ,GE,GE female,7,7,0,mod_aio_characters:Cheadvivien_aio_charactersZ,1.0,,rimy,-11,-11,0,yes,5,-28,-11,97,2,yes,hat-cut mesh: open edges in the upper half
+head,head_wreck,mod_gex_characters,CheadwreckZ,GE,GE male,6,6,1,mod_aio_characters:Cheadwreck_aio_charactersZ,1.0,,rimy,2,2,0,yes,5,-38,2,101,2,yes,hat-cut mesh: open edges in the upper half
+head,head_xenia,mod_gex_characters,CheadxeniaZ,GE,GE female,7,7,0,mod_aio_characters:Cheadxenia_aio_charactersZ,1.0,,rimy,-4,-11,7,yes,5,-50,-4,77,1,yes,
+body,djbond,(vanilla),CdjbondZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,79,69,10,no,13,25,79,86,1,no,vanilla entry +10 from its type constant; cannot carry a field
+body,connery,(vanilla),CconneryZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,79,69,10,no,13,12,79,86,1,no,vanilla entry +10 from its type constant; cannot carry a field
+body,dalton,(vanilla),CdaltonZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,77,69,8,no,13,23,77,86,1,no,vanilla entry +8 from its type constant; cannot carry a field
+body,moore,(vanilla),CmooreZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,79,69,10,no,13,25,79,86,1,no,vanilla entry +10 from its type constant; cannot carry a field
+body,dark_combat,(vanilla),Cdark_combatZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,elvis1,(vanilla),Celvis1Z,PD,PD 3 MAIAN,3,3,1,,1,,collary,,,,no,0,,,,0,no,skipped: non-human
+body,area51guard,(vanilla),Carea51guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,overall,(vanilla),CoverallZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,carrington,(vanilla),CcarringtonZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,mrblonde,(vanilla),CmrblondeZ,PD,PD 5 MRBLONDE,5,5,1,,1,,collary,69,30,39,no,9,15,69,93,1,no,"measured stub top is 69; shipped head sits at 30, constant used"
+body,skedar,(vanilla),CskedarZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,,69,,no,0,,,,0,no,skipped: skel 28
+body,trent,(vanilla),CtrentZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,ddshock,(vanilla),CddshockZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,labtech,(vanilla),ClabtechZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,22,69,93,1,yes,
+body,stripes,(vanilla),CstripesZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,dark_frock,(vanilla),Cdark_frockZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,dark_trench,(vanilla),Cdark_trenchZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-7,29,92,1,yes,
+body,officeworker,(vanilla),CofficeworkerZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,21,69,93,1,yes,
+body,officeworker2,(vanilla),Cofficeworker2Z,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,21,69,93,1,yes,
+body,secretary,(vanilla),CsecretaryZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-2,29,91,1,yes,
+body,cassandra,(vanilla),CcassandraZ,PD,PD 4 CASS,4,4,0,,1,,collary,55,55,0,no,6,28,55,86,1,yes,
+body,theking,(vanilla),CthekingZ,PD,PD 3 MAIAN,3,3,1,,1,,collary,,,,no,0,,,,0,no,skipped: non-human
+body,fem_guard,(vanilla),Cfem_guardZ,PD,PD 2 FEMALEGUARD,2,2,0,,1,,collary,73,73,0,no,9,24,73,89,1,yes,
+body,dd_labtech,(vanilla),Cdd_labtechZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,dd_secguard,(vanilla),Cdd_secguardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,drcarroll,(vanilla),CdrcarrollZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,,69,,no,0,,,,0,no,skipped: skel 40
+body,eyespy,(vanilla),CeyespyZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,,69,,no,0,,,,0,no,skipped: skel 42
+body,dark_ripped,(vanilla),Cdark_rippedZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,5,-6,29,91,1,yes,
+body,dd_guard,(vanilla),Cdd_guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,21,69,93,1,yes,
+body,dd_shock_inf,(vanilla),Cdd_shock_infZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,testchr,(vanilla),CtestchrZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,33,69,-36,no,7,32,33,2,1,no,body has its own head; more than 60 vertices on matrix 0; vanilla entry -36 from its type constant; cannot carry a field
+body,biotech,(vanilla),CbiotechZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,32,69,93,1,yes,
+body,fbiguy,(vanilla),CfbiguyZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,24,69,93,1,yes,
+body,ciaguy,(vanilla),CciaguyZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,a51trooper,(vanilla),Ca51trooperZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,a51airman,(vanilla),Ca51airmanZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,chicrob,(vanilla),CchicrobZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,,69,,no,0,,,,0,no,skipped: skel 52
+body,steward,(vanilla),CstewardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,70,69,1,no,9,30,70,93,1,yes,
+body,stewardess,(vanilla),CstewardessZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,0,29,91,1,yes,
+body,president,(vanilla),CpresidentZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,stewardess_coat,(vanilla),Cstewardess_coatZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,5,13,29,91,1,no,partial neck loop: does not go round the y axis
+body,miniskedar,(vanilla),CminiskedarZ,PD,PD 0 DEFAULT,0,0,1,,0.75,,collary,,69,,no,0,,,,0,no,skipped: skel 28
+body,nsa_lackey,(vanilla),Cnsa_lackeyZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,pres_security,(vanilla),Cpres_securityZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,negotiator,(vanilla),CnegotiatorZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,g5_guard,(vanilla),Cg5_guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,pelagic_guard,(vanilla),Cpelagic_guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,g5_swat_guard,(vanilla),Cg5_swat_guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,alaskan_guard,(vanilla),Calaskan_guardZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,24,69,93,1,yes,
+body,maian_soldier,(vanilla),Cmaian_soldierZ,PD,PD 3 MAIAN,3,3,1,,1,,collary,,,,no,0,,,,0,no,skipped: non-human
+body,president_clone,(vanilla),Cpresident_cloneZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,president_clone,(vanilla),Cpresident_cloneZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):Cpresident_cloneZ,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,dark_af1,(vanilla),Cdark_af1Z,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,darkwet,(vanilla),CdarkwetZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,92,1,yes,
+body,darkaqualung,(vanilla),CdarkaqualungZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,92,1,yes,
+body,darksnow,(vanilla),CdarksnowZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,92,1,yes,
+body,darklab,(vanilla),CdarklabZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,femlabtech,(vanilla),CfemlabtechZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,ddsniper,(vanilla),CddsniperZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,pilotaf1,(vanilla),Cpilotaf1Z,PD,PD 0 DEFAULT,0,0,1,,1,,collary,70,69,1,no,9,15,70,93,1,yes,
+body,cilabtech,(vanilla),CcilabtechZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,cifemtech,(vanilla),CcifemtechZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,carreveningsuit,(vanilla),CcarreveningsuitZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,jonathon,(vanilla),CjonathonZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,cisoldier,(vanilla),CcisoldierZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,69,69,0,no,9,15,69,93,1,yes,
+body,skedarking,(vanilla),CskedarkingZ,PD,PD 0 DEFAULT,0,0,1,,1,,collary,,69,,no,0,,,,0,no,skipped: skel 28
+body,elviswaistcoat,(vanilla),CelviswaistcoatZ,PD,PD 3 MAIAN,3,3,1,,1,,collary,,,,no,0,,,,0,no,skipped: non-human
+body,dark_leather,(vanilla),Cdark_leatherZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,dark_negotiator,(vanilla),Cdark_negotiatorZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,29,29,0,no,6,-17,29,91,1,yes,
+body,body_natalya,mod_aio_characters,Cnatalya_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_xenia,mod_aio_characters,Cxenia_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-4,-11,7,yes,5,-50,-4,77,1,yes,
+body,body_trevelyan,mod_aio_characters,Ctrevelyan_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-5,2,-7,yes,5,-32,-5,101,1,yes,
+body,body_ourumov,mod_aio_characters,Courumov_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,7,2,5,yes,5,-40,7,109,1,yes,
+body,body_spicebond,mod_aio_characters,Cspicebond_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_djbond2,mod_aio_characters,Cdjbond2_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_dalton2,mod_aio_characters,Cdalton2_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_connery2,mod_aio_characters,Cconnery2_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_moore2,mod_aio_characters,Cmoore2_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_lazenby,mod_aio_characters,Clazenby_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_jaws,mod_aio_characters,Cjaws_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-27,2,-29,yes,5,-58,-27,111,1,yes,
+body,body_snowguard,mod_aio_characters,Csnowguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-10,2,-12,yes,7,-38,-10,153,1,yes,
+body,body_snowbond,mod_aio_characters,Csnowbond_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,12,2,10,yes,11,-42,12,88,2,yes,neck loop has a gap or an edge shared by two triangles; more than 60 vertices on matrix 0
+body,body_oddjob,mod_aio_characters,Coddjob_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-10,2,-12,yes,5,-61,-10,144,1,yes,
+body,body_techman,mod_aio_characters,Ctechman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greatguard,mod_aio_characters,Cgreatguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_suitbond,mod_aio_characters,Csuitbond_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cconnery2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_boilerbond,mod_aio_characters,Cboilerbond_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_boilertrev,mod_aio_characters,Cboilertrev_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-5,2,-7,yes,5,-32,-5,101,1,yes,
+body,body_timberbond,mod_aio_characters,Ctimberbond_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_eltonwaistcoat,mod_aio_characters,Celtonwaistcoat_aio_charactersZ,GE,"GE-listed, type 3 (Maian rig)",3,3,1,,1,,collary,11,,,yes,5,-29,11,36,1,no,listed in mod_gex_characters but typed 3 on the PD rig: treated as its type; no type constant for type 3
+body,body_boris,mod_aio_characters,Cboris_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,6,2,4,yes,5,-40,6,85,1,yes,
+body,body_valentin,mod_aio_characters,Cvalentin_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,-19,2,-21,yes,5,-61,-19,130,1,yes,
+body,body_mayday,mod_aio_characters,Cmayday_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-6,-11,5,yes,5,-55,-6,110,1,yes,
+body,body_baronsamedi,mod_aio_characters,Cbaronsamedi_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-46,2,102,1,yes,
+body,body_baronsamedi2,mod_aio_characters,Cbaronsamedi2_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cbaronsamedi_aio_charactersZ,1,,collary,2,2,0,yes,5,-46,2,102,1,yes,
+body,body_santa,mod_aio_characters,Csanta_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cvalentin_aio_charactersZ,1,,collary,-19,2,-21,yes,5,-61,-19,130,1,yes,
+body,body_elf,mod_aio_characters,Celf_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Coddjob_aio_charactersZ,1,,collary,-10,2,-12,yes,5,-61,-10,144,1,yes,
+body,body_oliveguard,mod_aio_characters,Coliveguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_pilot,mod_aio_characters,Cpilot_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_trevguard,mod_aio_characters,Ctrevguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_armourguard,mod_aio_characters,Carmourguard_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Ctrevguard_aio_charactersZ,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greatguard2,mod_aio_characters,Cgreatguard2_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_bluecamguard,mod_aio_characters,Cbluecamguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_blueman,mod_aio_characters,Cblueman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greyman,mod_aio_characters,Cgreyman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_moonguard,mod_aio_characters,Cmoonguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_moonfemale,mod_aio_characters,Cmoonfemale_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_camguard,mod_aio_characters,Ccamguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greyguard,mod_aio_characters,Cgreyguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_rusguard,mod_aio_characters,Crusguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_commguard,mod_aio_characters,Ccommguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_navyguard,mod_aio_characters,Cnavyguard_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_fattechwoman,mod_aio_characters,Cfattechwoman_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-11,-11,0,yes,5,-28,-11,98,1,yes,
+body,body_techwoman,mod_aio_characters,Ctechwoman_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_jeanwoman,mod_aio_characters,Cjeanwoman_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_bluewoman,mod_aio_characters,Cbluewoman_aio_charactersZ,GE,GE female,0,7,0,,1,,collary,-11,-11,0,yes,5,-28,-11,98,1,yes,
+body,body_cardiman,mod_aio_characters,Ccardiman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_checkman,mod_aio_characters,Ccheckman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_redman,mod_aio_characters,Credman_aio_charactersZ,GE,GE male,0,6,1,,1,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_bondalps,mod_aio_characters,Cbondalps_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cconnery2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_bondranch,mod_aio_characters,Cbondranch_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cconnery2_aio_charactersZ,1,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_galoreplane,mod_aio_characters,Cgaloreplane_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cspicebond_aio_charactersZ,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_galoreranch,mod_aio_characters,Cgaloreranch_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cspicebond_aio_charactersZ,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_soguntron,mod_aio_characters,Csoguntron_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,,69,,yes,0,,,,0,no,skipped: non-human
+body,body_carroll3,mod_aio_characters,Ccarroll3_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,,69,,yes,0,,,,0,no,skipped: non-human
+body,body_natalya_xmas,mod_aio_characters,Cnatalya_xmas_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cnatalya_aio_charactersZ,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_natalya_elf,mod_aio_characters,Cnatalya_elf_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cnatalya_aio_charactersZ,1,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_caseydark,mod_aio_characters,Ccaseydark_aio_charactersZ,PD,PD 1 FEMALE,1,1,0,,1,,collary,28,29,-1,yes,5,-7,28,91,1,yes,
+body,body_everetthamm,mod_aio_characters,Ceveretthamm_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,65,69,-4,yes,13,11,65,77,1,no,unknown family: no pair scale assigned
+body,body_xenia_xmas,mod_aio_characters,Cxenia_xmas_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cxenia_aio_charactersZ,1,,collary,-4,-11,7,yes,5,-50,-4,77,1,yes,
+body,body_mrx,mod_aio_characters,Cmrx_aio_charactersZ,PD,PD 5 MRBLONDE,5,5,1,,1.1499999762,,collary,,30,,yes,0,,,,0,no,no neck loop found
+body,body_silverwoman,mod_aio_characters,Csilverwoman_aio_charactersZ,GE,GE female,0,7,0,mod_aio_characters:Cjeanwoman_aio_charactersZ,1,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_jaws_blue,mod_aio_characters,Cjaws_blue_aio_charactersZ,GE,GE male,0,6,1,mod_aio_characters:Cjaws_aio_charactersZ,1,,collary,-27,2,-29,yes,5,-58,-27,111,1,yes,
+body,body_femspy_blu,mod_aio_characters,Cfemspy_blu_aio_charactersZ,PD,PD 2 FEMALEGUARD,2,2,0,,1,,collary,73,73,0,yes,9,24,73,89,1,yes,
+body,body_cj,mod_aio_characters,Ccj_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,40,69,-29,yes,5,13,40,101,1,no,unknown family: no pair scale assigned
+body,body_carroll2,mod_aio_characters,Ccarroll2_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,,69,,yes,0,,,,0,no,skipped: non-human
+body,body_skedar2,mod_aio_characters,Cskedar2_aio_charactersZ,unknown,unknown,0,0,1,,1,,collary,,69,,yes,0,,,,0,no,skipped: non-human
+body,body_mikado_combat,mod_fojo-characters-port4p,CMikado_combatZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_mikado_frock,mod_fojo-characters-port4p,CMikado_frockZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_mikado_ripped,mod_fojo-characters-port4p,CMikado_rippedZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,81,1,yes,
+body,body_mikado_leather,mod_fojo-characters-port4p,CMikado_leatherZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_mikado_negotiator,mod_fojo-characters-port4p,CMikado_negotiatorZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_mikado_af1,mod_fojo-characters-port4p,CMikado_af1Z,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_mikado_snow,mod_fojo-characters-port4p,CMikado_snowZ,PD,PD 1 FEMALE,1,1,0,,1.0,,collary,30,29,1,yes,6,-1,30,82,1,yes,
+body,body_cs_fosler,mod_fojo-characters-port4p,Cdark_combatZ,PD,PD 1 FEMALE,1,1,0,(vanilla):Cdark_combatZ,1.0,,collary,29,29,0,yes,6,-17,29,91,1,yes,
+body,body_cs_catherine,mod_fojo-characters-port4p,Cdark_combatZ,PD,PD 1 FEMALE,1,1,0,(vanilla):Cdark_combatZ,1.0,,collary,29,29,0,yes,6,-17,29,91,1,yes,
+body,body_cs_willow,mod_fojo-characters-port4p,Cdark_combatZ,PD,PD 1 FEMALE,1,1,0,(vanilla):Cdark_combatZ,1.0,,collary,29,29,0,yes,6,-17,29,91,1,yes,
+body,body_cs_ace,mod_fojo-characters-port4p,CcisoldierZ,PD,PD 0 DEFAULT,0,0,1,(vanilla):CcisoldierZ,1.0,,collary,69,69,0,yes,9,15,69,93,1,yes,
+body,body_armourguard,mod_gex_characters,CarmourguardZ,GE,GE male,6,6,1,mod_aio_characters:Ctrevguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_baronsamedi2,mod_gex_characters,Cbaronsamedi2Z,GE,GE male,6,6,1,mod_aio_characters:Cbaronsamedi_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-46,2,102,1,yes,
+body,body_baronsamedi,mod_gex_characters,CbaronsamediZ,GE,GE male,6,6,1,mod_aio_characters:Cbaronsamedi_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-46,2,102,1,yes,
+body,body_bluecamguard,mod_gex_characters,CbluecamguardZ,GE,GE male,6,6,1,mod_aio_characters:Cbluecamguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_blueman,mod_gex_characters,CbluemanZ,GE,GE male,6,6,1,mod_aio_characters:Cblueman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_bluewoman,mod_gex_characters,CbluewomanZ,GE,GE female,7,7,0,mod_aio_characters:Cbluewoman_aio_charactersZ,0.95,,collary,-11,-11,0,yes,5,-28,-11,98,1,yes,
+body,body_boilerbond,mod_gex_characters,CboilerbondZ,GE,GE male,6,6,1,mod_aio_characters:Cboilerbond_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_boilertrev,mod_gex_characters,CboilertrevZ,GE,GE male,6,6,1,mod_aio_characters:Cboilertrev_aio_charactersZ,0.94,,collary,-5,2,-7,yes,5,-32,-5,101,1,yes,
+body,body_boris,mod_gex_characters,CborisZ,GE,GE male,6,6,1,mod_aio_characters:Cboris_aio_charactersZ,0.94,,collary,6,2,4,yes,5,-40,6,85,1,yes,
+body,body_camguard,mod_gex_characters,CcamguardZ,GE,GE male,6,6,1,mod_aio_characters:Ccamguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_cardiman,mod_gex_characters,CcardimanZ,GE,GE male,6,6,1,mod_aio_characters:Ccardiman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_checkman,mod_gex_characters,CcheckmanZ,GE,GE male,6,6,1,mod_aio_characters:Ccheckman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_commguard,mod_gex_characters,CcommguardZ,GE,GE male,6,6,1,mod_aio_characters:Ccommguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_connery2,mod_gex_characters,Cconnery2Z,GE,GE male,6,6,1,mod_aio_characters:Cconnery2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_dalton2,mod_gex_characters,Cdalton2Z,GE,GE male,6,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_djbond2,mod_gex_characters,Cdjbond2Z,GE,GE male,6,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_elf,mod_gex_characters,CelfZ,GE,GE male,6,6,1,mod_aio_characters:Coddjob_aio_charactersZ,0.94,,collary,-10,2,-12,yes,5,-61,-10,144,1,yes,
+body,body_eltonwaistcoat,mod_gex_characters,CeltonwaistcoatZ,GE,"GE-listed, type 3 (Maian rig)",3,3,1,mod_aio_characters:Celtonwaistcoat_aio_charactersZ,0.94,,collary,11,,,yes,5,-29,11,36,1,no,listed in mod_gex_characters but typed 3 on the PD rig: treated as its type; no type constant for type 3
+body,body_fattechwoman,mod_gex_characters,CfattechwomanZ,GE,GE female,7,7,0,mod_aio_characters:Cfattechwoman_aio_charactersZ,0.95,,collary,-11,-11,0,yes,5,-28,-11,98,1,yes,
+body,body_greatguard2,mod_gex_characters,Cgreatguard2Z,GE,GE male,6,6,1,mod_aio_characters:Cgreatguard2_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greatguard,mod_gex_characters,CgreatguardZ,GE,GE male,6,6,1,mod_aio_characters:Cgreatguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greyguard,mod_gex_characters,CgreyguardZ,GE,GE male,6,6,1,mod_aio_characters:Cgreyguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_greyman,mod_gex_characters,CgreymanZ,GE,GE male,6,6,1,mod_aio_characters:Cgreyman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_jaws,mod_gex_characters,CjawsZ,GE,GE male,6,6,1,mod_aio_characters:Cjaws_aio_charactersZ,0.94,,collary,-27,2,-29,yes,5,-58,-27,111,1,yes,
+body,body_jeanwoman,mod_gex_characters,CjeanwomanZ,GE,GE female,7,7,0,mod_aio_characters:Cjeanwoman_aio_charactersZ,0.95,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_lazenby,mod_gex_characters,ClazenbyZ,GE,GE male,6,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_mayday,mod_gex_characters,CmaydayZ,GE,GE female,7,7,0,mod_aio_characters:Cmayday_aio_charactersZ,0.95,,collary,-6,-11,5,yes,5,-55,-6,110,1,yes,
+body,body_moonrakerfoid,mod_gex_characters,CmoonfemaleZ,GE,GE female,7,7,0,mod_aio_characters:Cmoonfemale_aio_charactersZ,0.95,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_moonrakermoid,mod_gex_characters,CmoonguardZ,GE,GE male,6,6,1,mod_aio_characters:Cmoonguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_moore2,mod_gex_characters,Cmoore2Z,GE,GE male,6,6,1,mod_aio_characters:Cdjbond2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_natalya,mod_gex_characters,CnatalyaZ,GE,GE female,7,7,0,mod_aio_characters:Cnatalya_aio_charactersZ,0.95,,collary,3,-11,14,yes,5,-28,3,95,1,yes,
+body,body_navyguard,mod_gex_characters,CnavyguardZ,GE,GE male,6,6,1,mod_aio_characters:Cnavyguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_oddjob,mod_gex_characters,CoddjobZ,GE,GE male,6,6,1,mod_aio_characters:Coddjob_aio_charactersZ,0.94,,collary,-10,2,-12,yes,5,-61,-10,144,1,yes,
+body,body_oliveguard,mod_gex_characters,ColiveguardZ,GE,GE male,6,6,1,mod_aio_characters:Coliveguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_ourumov,mod_gex_characters,CourumovZ,GE,GE male,6,6,1,mod_aio_characters:Courumov_aio_charactersZ,0.94,,collary,7,2,5,yes,5,-40,7,109,1,yes,
+body,body_pilot,mod_gex_characters,CpilotZ,GE,GE male,6,6,1,mod_aio_characters:Cpilot_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_cheeseman,mod_gex_characters,CredmanZ,GE,GE male,6,6,1,mod_aio_characters:Credman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_rusguard,mod_gex_characters,CrusguardZ,GE,GE male,6,6,1,mod_aio_characters:Crusguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_santa,mod_gex_characters,CsantaZ,GE,GE male,6,6,1,mod_aio_characters:Cvalentin_aio_charactersZ,0.94,,collary,-19,2,-21,yes,5,-61,-19,130,1,yes,
+body,body_snowbond,mod_gex_characters,CsnowbondZ,GE,GE male,6,6,1,mod_aio_characters:Csnowbond_aio_charactersZ,0.94,,collary,12,2,10,yes,11,-42,12,88,2,yes,neck loop has a gap or an edge shared by two triangles; more than 60 vertices on matrix 0
+body,body_snowguard,mod_gex_characters,CsnowguardZ,GE,GE male,6,6,1,mod_aio_characters:Csnowguard_aio_charactersZ,0.94,,collary,-10,2,-12,yes,7,-38,-10,153,1,yes,
+body,body_spicebond,mod_gex_characters,CspicebondZ,GE,GE male,6,6,1,mod_aio_characters:Cspicebond_aio_charactersZ,0.94,,collary,3,2,1,yes,5,-28,3,95,1,yes,
+body,body_suitbond,mod_gex_characters,CsuitbondZ,GE,GE male,6,6,1,mod_aio_characters:Cconnery2_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_techman,mod_gex_characters,CtechmanZ,GE,GE male,6,6,1,mod_aio_characters:Ctechman_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_techwoman,mod_gex_characters,CtechwomanZ,GE,GE female,7,7,0,mod_aio_characters:Ctechwoman_aio_charactersZ,0.95,,collary,-11,-11,0,yes,5,-28,-11,97,1,yes,
+body,body_timberbond,mod_gex_characters,CtimberbondZ,GE,GE male,6,6,1,mod_aio_characters:Ctimberbond_aio_charactersZ,0.94,,collary,12,2,10,yes,13,-42,12,87,1,yes,
+body,body_trevelyan,mod_gex_characters,CtrevelyanZ,GE,GE male,6,6,1,mod_aio_characters:Ctrevelyan_aio_charactersZ,0.94,,collary,-5,2,-7,yes,5,-32,-5,101,1,yes,
+body,body_trevguard,mod_gex_characters,CtrevguardZ,GE,GE male,6,6,1,mod_aio_characters:Ctrevguard_aio_charactersZ,0.94,,collary,2,2,0,yes,5,-38,2,101,1,yes,
+body,body_valentin,mod_gex_characters,CvalentinZ,GE,GE male,6,6,1,mod_aio_characters:Cvalentin_aio_charactersZ,0.94,,collary,-19,2,-21,yes,5,-61,-19,130,1,yes,
+body,body_xenia,mod_gex_characters,CxeniaZ,GE,GE female,7,7,0,,0.95,,collary,-4,-11,7,yes,5,-50,-4,77,1,yes,
