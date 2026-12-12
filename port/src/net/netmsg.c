@@ -904,60 +904,125 @@ u32 netmsgClcAdminSetupWrite(struct netbuf *dst)
 	return dst->error;
 }
 
+/**
+ * Host: a pushed setup into g_MpSetup and the sim configs, as kai's admin
+ * path always committed it. Starts nothing; the caller decides that.
+ */
+void netMatchSetupCommit(const struct netmatchsetup *in)
+{
+	g_MpSetup.stagenum = in->stagenum;
+	g_MpSetup.scenario = in->scenario;
+	g_MpSetup.scorelimit = in->scorelimit;
+	g_MpSetup.timelimit = in->timelimit;
+	g_MpSetup.teamscorelimit = in->teamscorelimit;
+	g_MpSetup.chrslots = in->chrslots & (MPCHRSLOTS_PLAYERS_MASK | NET_MPCHRSLOTS_BOTS_MASK); // net cap: extras are offline-only
+	// Preserve the sticky host-spectator flag (the dedicated host is a spectator).
+	g_MpSetup.options = (g_MpSetup.options & MPOPTION_HOSTSPECTATOR)
+			| (in->options & ~(u64)MPOPTION_HOSTSPECTATOR);
+	memcpy(g_MpSetup.weapons, in->weapons, sizeof(g_MpSetup.weapons));
+	g_MpSetup.kohstatichill = in->kohstatichill;
+	for (s32 i = 0; i < 4; ++i) {
+		g_MpSetup.ctcteambase[i] = in->ctcteambase[i];
+	}
+	g_MpSetup.htbstaticpad = in->htbstaticpad;
+	g_MpSetup.htmstaticpad = in->htmstaticpad;
+	g_MpSetup.paintclaimtime = in->paintclaimtime;
+	g_MpSetup.zonescoretime = in->zonescoretime;
+	g_MpSetup.zonecapturetime = in->zonecapturetime;
+	g_MpSetup.elimlivesmode = in->elimlivesmode;
+	g_MpSetup.elimlives = in->elimlives;
+	g_MpSetup.racelaps = in->racelaps;
+	g_MpSetup.racepitytime = in->racepitytime;
+	g_MpSetup.respawndelay = in->respawndelay;
+	g_MpChallengeNumPlayers = in->challengenumplayers; // proto 87: challenge difficulty override
+	strcpy(g_MpSetup.name, "server");
+
+	for (u8 i = 0; i < in->numbots && i < NET_MAX_BOTS; ++i) {
+		struct mpbotconfig *bot = &g_BotConfigsArray[i];
+		bot->base.mpheadnum = in->bots[i].head;
+		bot->base.mpbodynum = in->bots[i].body;
+		bot->base.team = in->bots[i].team;
+		bot->type = in->bots[i].type;
+		bot->difficulty = netmsgSanitizeBotDifficulty(in->bots[i].diff);
+		strncpy(bot->base.name, in->bots[i].name, sizeof(bot->base.name) - 1);
+		bot->base.name[sizeof(bot->base.name) - 1] = '\0';
+	}
+	g_BotCount = in->botcount;
+}
+
 u32 netmsgClcAdminSetupRead(struct netbuf *src, struct netclient *srccl)
 {
-	// Read everything into temporaries first, so an unauthorized or malformed
+	// Read everything into a temporary first, so an unauthorized or malformed
 	// push never corrupts the server's pending g_MpSetup / bot configs.
-	const u8 stagenum = netbufReadU8(src);
-	const u8 scenario = netbufReadU8(src);
-	const u8 scorelimit = netbufReadU8(src);
-	const u8 timelimit = netbufReadU8(src);
-	const u16 teamscorelimit = netbufReadU16(src);
-	const u32 chrslots = netbufReadU32(src); // u32 since proto 75
-	const u64 options = netbufReadU64(src);
-	u8 weapons[NUM_MPWEAPONSLOTS];
-	netbufReadData(src, weapons, sizeof(weapons));
-	const u8 kohstatichill = netbufReadU8(src);
-	u8 ctcteambase[4];
+	struct netmatchsetup in;
+	memset(&in, 0, sizeof(in));
+	in.stagenum = netbufReadU8(src);
+	in.scenario = netbufReadU8(src);
+	in.scorelimit = netbufReadU8(src);
+	in.timelimit = netbufReadU8(src);
+	in.teamscorelimit = netbufReadU16(src);
+	in.chrslots = netbufReadU32(src); // u32 since proto 75
+	in.options = netbufReadU64(src);
+	netbufReadData(src, in.weapons, sizeof(in.weapons));
+	in.kohstatichill = netbufReadU8(src);
 	for (s32 i = 0; i < 4; ++i) {
-		ctcteambase[i] = netbufReadU8(src);
+		in.ctcteambase[i] = netbufReadU8(src);
 	}
-	const u8 htbstaticpad = netbufReadU8(src);
-	const u8 htmstaticpad = netbufReadU8(src);
-	const u8 paintclaimtime = netbufReadU8(src);
-	const u8 zonescoretime = netbufReadU8(src);
-	const u8 zonecapturetime = netbufReadU8(src);
-	const u8 elimlivesmode = netbufReadU8(src);
-	const u8 elimlives = netbufReadU8(src);
-	const u8 racelaps = netbufReadU8(src);
-	const u8 racepitytime = netbufReadU8(src);
-	const u8 respawndelay = netbufReadU8(src);
-	const u8 challengenumplayers = netbufReadU8(src); // proto 87
-	const u8 botcount = netbufReadU8(src);
-	const u8 numbots = netbufReadU8(src);
+	in.htbstaticpad = netbufReadU8(src);
+	in.htmstaticpad = netbufReadU8(src);
+	in.paintclaimtime = netbufReadU8(src);
+	in.zonescoretime = netbufReadU8(src);
+	in.zonecapturetime = netbufReadU8(src);
+	in.elimlivesmode = netbufReadU8(src);
+	in.elimlives = netbufReadU8(src);
+	in.racelaps = netbufReadU8(src);
+	in.racepitytime = netbufReadU8(src);
+	in.respawndelay = netbufReadU8(src);
+	in.challengenumplayers = netbufReadU8(src); // proto 87
+	in.botcount = netbufReadU8(src);
+	in.numbots = netbufReadU8(src);
 
-	struct {
-		u8 head, body, team, type, diff;
-		char name[36];
-	} tmpbots[NET_MAX_BOTS];
-	if (numbots > NET_MAX_BOTS) {
-		sysLogPrintf(LOG_WARNING, "NET: CLC_ADMIN_SETUP bad bot count %u", numbots);
+	if (in.numbots > NET_MAX_BOTS) {
+		sysLogPrintf(LOG_WARNING, "NET: CLC_ADMIN_SETUP bad bot count %u", in.numbots);
 		return 1;
 	}
-	for (u8 i = 0; i < numbots; ++i) {
-		tmpbots[i].head = netbufReadHeadSlot(src); // proto 95
-		tmpbots[i].body = netbufReadBodySlot(src);
-		tmpbots[i].team = netbufReadU8(src);
-		tmpbots[i].type = netbufReadU8(src);
-		tmpbots[i].diff = netbufReadU8(src);
+	for (u8 i = 0; i < in.numbots; ++i) {
+		in.bots[i].head = netbufReadHeadSlot(src); // proto 95
+		in.bots[i].body = netbufReadBodySlot(src);
+		in.bots[i].team = netbufReadU8(src);
+		in.bots[i].type = netbufReadU8(src);
+		in.bots[i].diff = netbufReadU8(src);
 		const char *nm = netbufReadStr(src);
-		strncpy(tmpbots[i].name, nm ? nm : "", sizeof(tmpbots[i].name) - 1);
-		tmpbots[i].name[sizeof(tmpbots[i].name) - 1] = '\0';
+		strncpy(in.bots[i].name, nm ? nm : "", sizeof(in.bots[i].name) - 1);
+		in.bots[i].name[sizeof(in.bots[i].name) - 1] = '\0';
 	}
 
 	if (src->error) {
 		sysLogPrintf(LOG_WARNING, "NET: malformed CLC_ADMIN_SETUP from client %u", srccl->id);
 		return 1;
+	}
+
+	// Same bound as the SVC_STAGE_START reader: scenario indexes the
+	// g_MpScenarios[] function-pointer table. Whoever sent it is still
+	// remote, and chrslots is masked on commit for exactly this reason.
+	if (g_NetMode == NETMODE_SERVER && (u32)in.scenario >= MPSCENARIO_COUNT) {
+		sysLogPrintf(LOG_WARNING, "NET: CLC_ADMIN_SETUP from client %u rejected: bad scenario %d", srccl->id, (s32)in.scenario);
+		if (srccl->is_admin) {
+			netAdminReply(srccl, "setup: invalid scenario");
+		}
+		return 0;
+	}
+
+	// fojo: not the admin in control, on a Combat Simulator lobby server - a
+	// captain's Match Setup (netmenu.c). It sets up the next match, and the
+	// lobby's ready-up starts it; netArenaTakeSetup judges the rights.
+	if (g_NetMode == NETMODE_SERVER && netArenaIsServer()
+			&& !(srccl->is_admin && g_NetAdminController == srccl->id)) {
+		char why[96];
+		if (!netArenaTakeSetup(srccl, &in, why, sizeof(why))) {
+			netChatPrintf(srccl, "[server] match setup: %s", why);
+		}
+		return 0;
 	}
 
 	// Authorization: must be the in-control admin, server-side, in the lobby.
@@ -985,55 +1050,8 @@ u32 netmsgClcAdminSetupRead(struct netbuf *src, struct netclient *srccl)
 		return 0;
 	}
 
-	// Same bound as the SVC_STAGE_START reader: scenario indexes the
-	// g_MpScenarios[] function-pointer table. An admin is authenticated but
-	// still remote, and chrslots right below is already masked for exactly
-	// this reason.
-	if ((u32)scenario >= MPSCENARIO_COUNT) {
-		sysLogPrintf(LOG_WARNING, "NET: CLC_ADMIN_SETUP from client %u rejected: bad scenario %d", srccl->id, (s32)scenario);
-		netAdminReply(srccl, "setup: invalid scenario");
-		return 0;
-	}
-
 	// Commit.
-	g_MpSetup.stagenum = stagenum;
-	g_MpSetup.scenario = scenario;
-	g_MpSetup.scorelimit = scorelimit;
-	g_MpSetup.timelimit = timelimit;
-	g_MpSetup.teamscorelimit = teamscorelimit;
-	g_MpSetup.chrslots = chrslots & (MPCHRSLOTS_PLAYERS_MASK | NET_MPCHRSLOTS_BOTS_MASK); // net cap: extras are offline-only
-	// Preserve the sticky host-spectator flag (the dedicated host is a spectator).
-	g_MpSetup.options = (g_MpSetup.options & MPOPTION_HOSTSPECTATOR)
-			| (options & ~(u64)MPOPTION_HOSTSPECTATOR);
-	memcpy(g_MpSetup.weapons, weapons, sizeof(g_MpSetup.weapons));
-	g_MpSetup.kohstatichill = kohstatichill;
-	for (s32 i = 0; i < 4; ++i) {
-		g_MpSetup.ctcteambase[i] = ctcteambase[i];
-	}
-	g_MpSetup.htbstaticpad = htbstaticpad;
-	g_MpSetup.htmstaticpad = htmstaticpad;
-	g_MpSetup.paintclaimtime = paintclaimtime;
-	g_MpSetup.zonescoretime = zonescoretime;
-	g_MpSetup.zonecapturetime = zonecapturetime;
-	g_MpSetup.elimlivesmode = elimlivesmode;
-	g_MpSetup.elimlives = elimlives;
-	g_MpSetup.racelaps = racelaps;
-	g_MpSetup.racepitytime = racepitytime;
-	g_MpSetup.respawndelay = respawndelay;
-	g_MpChallengeNumPlayers = challengenumplayers; // proto 87: challenge difficulty override
-	strcpy(g_MpSetup.name, "server");
-
-	for (u8 i = 0; i < numbots; ++i) {
-		struct mpbotconfig *bot = &g_BotConfigsArray[i];
-		bot->base.mpheadnum = tmpbots[i].head;
-		bot->base.mpbodynum = tmpbots[i].body;
-		bot->base.team = tmpbots[i].team;
-		bot->type = tmpbots[i].type;
-		bot->difficulty = netmsgSanitizeBotDifficulty(tmpbots[i].diff);
-		strncpy(bot->base.name, tmpbots[i].name, sizeof(bot->base.name) - 1);
-		bot->base.name[sizeof(bot->base.name) - 1] = '\0';
-	}
-	g_BotCount = botcount;
+	netMatchSetupCommit(&in);
 
 	// Mirror the local apply paths (mpApplyConfig / the wad-load tail at
 	// mplayer.c) which all end with this. It force-unlocks the features implied
@@ -1046,7 +1064,7 @@ u32 netmsgClcAdminSetupRead(struct netbuf *src, struct netclient *srccl)
 	challengeForceUnlockBotFeatures();
 
 	netAdminReply(srccl, "setup: starting match (stage=0x%02x scenario=%d bots=%d)",
-			(u32)stagenum, (s32)scenario, (s32)botcount);
+			(u32)in.stagenum, (s32)in.scenario, (s32)in.botcount);
 	sysLogPrintf(LOG_NOTE, "NET: admin client %u pushed setup, starting match", srccl->id);
 	mpStartMatch();
 	g_NetVote.state = NETVOTE_IDLE;

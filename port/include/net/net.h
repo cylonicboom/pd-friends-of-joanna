@@ -740,6 +740,33 @@ void netArenaNoteApplied(const struct playlistentry *resolved, s32 index); // ho
 s32 netArenaSetMatch(s32 index, char *why, u32 whylen); // host: playlist row (-1 a weighted random one); 0 = refused, 2 = kept for the next lobby
 s32 netArenaSetSims(s32 count, s32 diff, char *why, u32 whylen); // host: diff -1 keeps it; same returns
 s32 netArenaStart(char *why, u32 whylen);      // host: start the match now, ready or not
+
+// one Combat Simulator match's whole setup: the body of CLC_ADMIN_SETUP,
+// which an admin in control sends to start a match and a captain with the
+// `match` right sends to set up the next one (the offline Game Setup screens)
+struct netmatchsetupbot {
+	u8 head, body, team, type, diff;
+	char name[36];
+};
+struct netmatchsetup {
+	u8 stagenum, scenario, scorelimit, timelimit;
+	u16 teamscorelimit;
+	u32 chrslots;
+	u64 options;
+	u8 weapons[NUM_MPWEAPONSLOTS];
+	u8 kohstatichill;
+	u8 ctcteambase[4];
+	u8 htbstaticpad, htmstaticpad;
+	u8 paintclaimtime, zonescoretime, zonecapturetime;
+	u8 elimlivesmode, elimlives;
+	u8 racelaps, racepitytime, respawndelay;
+	u8 challengenumplayers;
+	u8 botcount, numbots;
+	struct netmatchsetupbot bots[NET_MAX_BOTS];
+};
+void netMatchSetupCommit(const struct netmatchsetup *s); // host (netmsg.c): into g_MpSetup and the sims; starts nothing
+s32 netArenaTakeSetup(struct netclient *cl, const struct netmatchsetup *s, char *why, u32 whylen); // host: a captain's setup is the next match; 0 = refused, 1 = applied, 2 = kept for the next lobby
+s32 netArenaIsCustom(void);                    // host: the next match is a captain's own setup, not a playlist row
 void netArenaLobbyFill(struct netteamlobby *lb); // host: the arena half of the lobby
 u8 netLobbyRightsMask(void);                   // host: Captain.Allow as NETRIGHT_* bits
 u8 netLobbyLocalRights(void);                  // either end: what the person at this machine may change (host: all)
@@ -844,6 +871,7 @@ extern char g_NetConClientAllow[128]; // Net.ClientAllow in pd.ini
 extern char g_NetConCaptainAllow[128]; // Captain.Allow in pd.ini: a standing captain's verbs (c-net-captain #526)
 // is this verb one a standing captain holds? Captain.Allow less the floor
 s32 netConCaptainVerb(const char *verb);
+s32 netConClientMay(const struct netclient *cl, const char *verb); // host: may this client set what verb sets (2 = on a captain's rights)
 // why this captain may not kick this client now, or NULL when they may: the
 // floor under a captain's kick (lobby only, not the host's seat, not a standing captain)
 const char *netConCaptainKickRefusal(const struct netclient *by, const struct netclient *target, s32 inhub);

@@ -35,7 +35,9 @@
 #include "bss.h"
 #include "game/mplayer/mplayer.h"
 #include "game/mplayer/setup.h"
+#include "game/challenge.h"
 #include "game/lang.h"
+#include "mpsetups.h"
 #include "game/title.h"
 #include "lib/main.h"
 #include "system.h"
@@ -50,11 +52,17 @@ static struct playlistentry s_arenaEntry;
 static s16 s_arenaIndex = -1;
 static u8 s_arenaHave = 0;
 
+// g_MpSetup holds a captain's own setup (netArenaTakeSetup), not a row:
+// s_arenaEntry then only names it and counts its sims
+static u8 s_arenaCustom = 0;
+
 // picks made during a match, for the lobby that follows it
 #define ARENA_NOPICK (-2)
 static s32 s_pendMatch = ARENA_NOPICK;
 static s32 s_pendSims = -1;
 static s32 s_pendDiff = -1;
+static struct netmatchsetup s_pendSetup;
+static u8 s_pendHaveSetup = 0;
 
 static u32 s_arenaStartTick = 0;
 
@@ -94,6 +102,139 @@ void netArenaNoteApplied(const struct playlistentry *resolved, s32 index)
 	s_arenaEntry = *resolved;
 	s_arenaIndex = (index >= 0 && index < g_NetPlaylist.count) ? (s16)index : -1;
 	s_arenaHave = 1;
+	s_arenaCustom = 0;
+}
+
+s32 netArenaIsCustom(void)
+{
+	return s_arenaHave && s_arenaCustom;
+}
+
+/**
+ * A captain's setup into g_MpSetup, the way kai's admin push commits one,
+ * less the start: the humans stay the ones the host seats (mpStartMatch does
+ * that again anyway), the weapon slots carry no preset's function bans (the
+ * offline Weapons screen has none to give), and what the setup needs is
+ * force-unlocked, as on the admin path.
+ */
+static void netArenaApplySetup(const struct netmatchsetup *in)
+{
+	const u32 humans = g_MpSetup.chrslots & MPCHRSLOTS_PLAYERS_MASK;
+
+	netMatchSetupCommit(in);
+	g_MpSetup.chrslots = (g_MpSetup.chrslots & ~(u32)MPCHRSLOTS_PLAYERS_MASK) | humans;
+	memset(g_MpSlotFnFlags, 0, sizeof(g_MpSlotFnFlags));
+	challengeForceUnlockBotFeatures();
+
+	memset(&s_arenaEntry, 0, sizeof(s_arenaEntry));
+	s_arenaEntry.stagenum = in->stagenum;
+	s_arenaEntry.scenario = (s8)in->scenario;
+	s_arenaEntry.scorelimit = in->scorelimit;
+	s_arenaEntry.timelimit = in->timelimit;
+	s_arenaEntry.teamscorelimit = in->teamscorelimit;
+	s_arenaEntry.mp_options = in->options;
+	s_arenaEntry.weaponpreset = -1;
+	s_arenaEntry.bot_count = in->botcount;
+	s_arenaEntry.bot_difficulty = (in->numbots && in->bots[0].diff <= BOTDIFF_DARK) ? in->bots[0].diff : BOTDIFF_NORMAL;
+	snprintf(s_arenaEntry.name, sizeof(s_arenaEntry.name), "the captain's match");
+	s_arenaIndex = -1;
+	s_arenaHave = 1;
+	s_arenaCustom = 1;
+}
+
+// a captain's setup's sim count or difficulty changed from the lobby's own
+// controls (`sims`): keep the sims it has, make the new ones from the stock
+// profile, drop the ones past the count
+static void netArenaCustomSims(s32 count, s32 diff)
+{
+	const s32 had = s_arenaEntry.bot_count;
+	const u8 prof = diff >= 0 ? (u8)diff
+			: (s_arenaEntry.bot_difficulty <= BOTDIFF_DARK ? s_arenaEntry.bot_difficulty : (u8)BOTDIFF_NORMAL);
+
+	for (s32 i = 0; i < NET_MAX_BOTS; i++) {
+		if (i >= count) {
+			g_MpSetup.chrslots &= ~(u32)MPCHRSLOT(i + MAX_PLAYERS);
+			continue;
+		}
+		if (i >= had || !(g_MpSetup.chrslots & MPCHRSLOT(i + MAX_PLAYERS))) {
+			mpCreateBotFromProfile(i, prof);
+		} else if (diff >= 0) {
+			g_BotConfigsArray[i].difficulty = (u8)diff;
+		}
+	}
+	g_BotCount = count;
+	s_arenaEntry.bot_count = (u8)count;
+	if (diff >= 0) {
+		s_arenaEntry.bot_difficulty = (u8)diff;
+	}
+}
+
+/**
+ * Host: a client's Match Setup (CLC_ADMIN_SETUP from someone who is not the
+ * admin in control). It needs the `match` right - Net.ClientAllow, or a
+ * captain's rights and Captain.Allow - and an arena this build has. In the
+ * lobby it is the next match at once; during a match it is kept and applied
+ * when the lobby comes back, over whatever the vote chose, like a `match`
+ * pick. The latest pick of either kind wins.
+ */
+s32 netArenaTakeSetup(struct netclient *cl, const struct netmatchsetup *in, char *why, u32 whylen)
+{
+	s32 known = 0;
+	struct netmatchsetup clean;
+
+	if (!netArenaIsServer()) {
+		if (why) snprintf(why, whylen, "this is not a Combat Simulator server");
+		return 0;
+	}
+	if (g_NetAdminController != NET_NULL_CLIENT) {
+		if (why) snprintf(why, whylen, "an admin is running this server by hand");
+		return 0;
+	}
+	const s32 may = netConClientMay(cl, "match");
+	if (!may) {
+		if (why) snprintf(why, whylen, "not yours to set up - that is the host's, or a captain's");
+		return 0;
+	}
+	for (s32 i = 0; i < mpGetNumStages(); i++) {
+		if (g_MpArenas[i].stagenum == in->stagenum) {
+			known = 1;
+			break;
+		}
+	}
+	if (!known || in->scenario >= MPSCENARIO_COUNT || in->botcount > NET_MAX_BOTS || in->numbots > NET_MAX_BOTS) {
+		if (why) snprintf(why, whylen, "this server can't play that setup");
+		return 0;
+	}
+
+	// sims as the offline screens make them, kept in the server's ranges
+	clean = *in;
+	for (s32 i = 0; i < clean.numbots; i++) {
+		if (clean.bots[i].team >= MAX_TEAMS) {
+			clean.bots[i].team = 0;
+		}
+		if (clean.bots[i].type > BOTTYPE_VENGE) {
+			clean.bots[i].type = BOTTYPE_GENERAL;
+		}
+	}
+
+	if (may == 2) {
+		sysLogPrintf(LOG_NOTE, "CAPTAIN match %s id=%u setup stage=0x%02x scenario=%u sims=%u%s",
+				cl->settings.name, cl->id, (u32)clean.stagenum, (u32)clean.scenario, (u32)clean.botcount,
+				netArenaInHub() ? "" : " later");
+	}
+
+	if (!netArenaInHub()) {
+		s_pendSetup = clean;
+		s_pendHaveSetup = 1;
+		s_pendMatch = ARENA_NOPICK;
+		netChatPrintf(cl, "[server] your match setup plays after this match");
+		return 2;
+	}
+	netArenaApplySetup(&clean);
+	sysLogPrintf(LOG_NOTE, "ARENA: %s set up the next match: stage 0x%02x scenario %u, %u sims",
+			cl->settings.name, (u32)clean.stagenum, (u32)clean.scenario, (u32)clean.botcount);
+	netChatPrintf(NULL, "[server] %s set up the next match: %s", cl->settings.name, netArenaStageName(clean.stagenum));
+	return 1;
 }
 
 static void netArenaApply(s32 index)
@@ -124,6 +265,7 @@ s32 netArenaSetMatch(s32 index, char *why, u32 whylen)
 	}
 	if (!netArenaInHub()) {
 		s_pendMatch = index < 0 ? -1 : index;
+		s_pendHaveSetup = 0;
 		return 2;
 	}
 	netArenaApply(index);
@@ -150,6 +292,11 @@ s32 netArenaSetSims(s32 count, s32 diff, char *why, u32 whylen)
 			s_pendDiff = diff;
 		}
 		return 2;
+	}
+	if (s_arenaCustom) {
+		// playlistApply would put back the row the captain's setup replaced
+		netArenaCustomSims(count, diff);
+		return 1;
 	}
 	s_arenaEntry.bot_count = (u8)count;
 	if (diff >= 0) {
@@ -225,6 +372,10 @@ void netArenaServerTick(void)
 	if (s_pendMatch != ARENA_NOPICK) {
 		netArenaApply(s_pendMatch);
 		s_pendMatch = ARENA_NOPICK;
+	}
+	if (s_pendHaveSetup) {
+		netArenaApplySetup(&s_pendSetup);
+		s_pendHaveSetup = 0;
 	}
 	if (s_pendSims >= 0) {
 		const s32 count = s_pendSims, diff = s_pendDiff;

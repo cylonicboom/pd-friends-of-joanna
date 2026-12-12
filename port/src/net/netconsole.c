@@ -191,6 +191,27 @@ s32 netConCaptainVerb(const char *verb)
 	return netConListHas(g_NetConCaptainAllow, verb);
 }
 
+/**
+ * May this client set what `verb` sets, when it asks outside the console
+ * (a captain's Match Setup comes as CLC_ADMIN_SETUP, not as a line)? The
+ * rule netConMaySet applies to a client's line: Net.ClientAllow, or a
+ * captain's rights and Captain.Allow. 2 when only the captain's rights
+ * opened it - a captain action, which owes the diary a CAPTAIN line.
+ */
+s32 netConClientMay(const struct netclient *cl, const char *verb)
+{
+	if (g_NetMode != NETMODE_SERVER || !cl) {
+		return 0;
+	}
+	if (cl == g_NetLocalClient || netConListHas(g_NetConClientAllow, verb)) {
+		return 1;
+	}
+	if (netCaptainRights(cl) != NETCAPTAIN_NONE && netConCaptainVerb(verb)) {
+		return 2;
+	}
+	return 0;
+}
+
 // the captain a line came from, or NULL. Asked of the client every time,
 // never remembered: a captain is one for as long as netCaptainRights says so
 // (on the standing list, or in the chair) - in the lobby, in a mission and
@@ -1142,7 +1163,9 @@ static void netConMatch(const char *arg)
 	netTeamLobbyBuild();
 
 	if (!*arg) {
-		if (lb->next >= 0) {
+		if (netArenaIsCustom()) {
+			netConPrintf("match: a captain's own setup on %s, %u sims", netArenaStageName(g_MpSetup.stagenum), lb->numsims);
+		} else if (lb->next >= 0) {
 			netConPrintf("match %d %s, %u sims", (s32)lb->next, g_NetPlaylist.entries[lb->next].name, lb->numsims);
 		} else {
 			netConPrintf("match: none picked yet");
