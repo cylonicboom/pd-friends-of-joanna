@@ -733,6 +733,7 @@ void netTeamLoadoutName(s32 weaponnum, char *out, u32 outlen); // the item's nam
 // the lobby both modes share (netlobby.c, proto 97)
 struct playlistentry;
 s32 netArenaIsServer(void);                    // a dedicated server with a playlist: a Combat Simulator lobby
+const char *netArenaStageName(s32 stagenum);  // any arena's name, mod arenas included; "?" when there is none
 void netArenaServerTick(void);                 // host, every frame: the hub ready-up that starts a match
 void netArenaReturnToLobby(void);              // host: a match and its vote are over - everyone back to the hub
 void netArenaNoteApplied(const struct playlistentry *resolved, s32 index); // host: this is what g_MpSetup now holds

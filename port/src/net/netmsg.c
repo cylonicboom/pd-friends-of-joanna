@@ -6436,15 +6436,9 @@ u32 netmsgSvcLobbyStateWrite(struct netbuf *dst)
 	netbufWriteU8(dst, g_MpSetup.timelimit);
 	netbufWriteU16(dst, g_MpSetup.teamscorelimit);
 
-	// Arena name: search g_MpArenas for the current stagenum
-	const char *arena_raw = "?";
-	for (s32 i = 0; i < 17; i++) {
-		if (g_MpArenas[i].stagenum == g_MpSetup.stagenum) {
-			arena_raw = langGet(g_MpArenas[i].name);
-			break;
-		}
-	}
-	LOBBY_COPY(sbuf, arena_raw, sizeof(sbuf));
+	// Arena name: every row of the arena table this build has, mod arenas
+	// included (the first 17 are only the vanilla ones)
+	LOBBY_COPY(sbuf, netArenaStageName(g_MpSetup.stagenum), sizeof(sbuf));
 	netbufWriteStr(dst, sbuf);
 
 	// Scenario name

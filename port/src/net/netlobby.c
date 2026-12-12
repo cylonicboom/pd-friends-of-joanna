@@ -34,6 +34,8 @@
 #include "data.h"
 #include "bss.h"
 #include "game/mplayer/mplayer.h"
+#include "game/mplayer/setup.h"
+#include "game/lang.h"
 #include "game/title.h"
 #include "lib/main.h"
 #include "system.h"
@@ -55,6 +57,24 @@ static s32 s_pendSims = -1;
 static s32 s_pendDiff = -1;
 
 static u32 s_arenaStartTick = 0;
+
+/**
+ * An arena's name by its stagenum: any row of the arena table (g_MpArenas,
+ * mod arenas included), its custom name first. "?" for a stagenum the table
+ * does not have.
+ */
+const char *netArenaStageName(s32 stagenum)
+{
+	for (s32 i = 0; i < mpGetNumStages(); i++) {
+		if (g_MpArenas[i].stagenum == stagenum) {
+			if (g_MpArenas[i].customname && g_MpArenas[i].customname[0]) {
+				return g_MpArenas[i].customname;
+			}
+			return langGet(g_MpArenas[i].name);
+		}
+	}
+	return "?";
+}
 
 static s32 netArenaInHub(void)
 {
