@@ -1633,6 +1633,176 @@ s32 inputAssignController(s32 cidx, s32 id)
 	return 1;
 }
 
+// Move whatever pads are in slots a and b into each other's slot. A seat's
+// settings (binds, sticks, deadzones, rumble strength) stay with the seat;
+// only the device moves, along with what it can do.
+void inputSwapSlots(s32 a, s32 b)
+{
+	if (a < 0 || b < 0 || a >= INPUT_MAX_CONTROLLERS || b >= INPUT_MAX_CONTROLLERS || a == b) {
+		return;
+	}
+
+	SDL_GameController *pad = pads[a];
+	pads[a] = pads[b];
+	pads[b] = pad;
+
+	const s32 rumble = padsCfg[a].rumbleOn;
+	padsCfg[a].rumbleOn = padsCfg[b].rumbleOn;
+	padsCfg[b].rumbleOn = rumble;
+
+	const s32 slots[2] = { a, b };
+	for (s32 n = 0; n < 2; ++n) {
+		const s32 cidx = slots[n];
+		if (pads[cidx]) {
+			padsCfg[cidx].deviceIndex = inputDeviceIndexFromId(inputControllerGetId(pads[cidx]));
+			SDL_GameControllerSetPlayerIndex(pads[cidx], cidx);
+			connectedMask |= (1 << cidx);
+		} else {
+			padsCfg[cidx].deviceIndex = -1;
+			if (cidx) {
+				connectedMask &= ~(1 << cidx);
+			}
+		}
+	}
+
+	sysLogPrintf(LOG_NOTE, "input: swapped the pads of player %d and player %d", a, b);
+}
+
+// A seat claimed by a press of A. Every pad on the machine is listened to,
+// the ones no seat has as well: SDL hands back the same handle with one more
+// reference for a pad that is already open, and the claim gives its
+// references back when it ends. A pad holding A when the claim starts has to
+// let go first, so the press that asked for the claim never answers it.
+static struct {
+	s32 seat;
+	s32 count;
+	SDL_GameController *pad[INPUT_MAX_CONNECTED_CONTROLLERS];
+	SDL_JoystickID id[INPUT_MAX_CONNECTED_CONTROLLERS];
+	u8 held[INPUT_MAX_CONNECTED_CONTROLLERS];
+} claim = { .seat = -1 };
+
+void inputClaimCancel(void)
+{
+	for (s32 i = 0; i < claim.count; ++i) {
+		if (claim.pad[i]) {
+			SDL_GameControllerClose(claim.pad[i]);
+			claim.pad[i] = NULL;
+		}
+	}
+	claim.count = 0;
+	claim.seat = -1;
+}
+
+s32 inputClaimSeat(void)
+{
+	return claim.seat;
+}
+
+s32 inputClaimStart(s32 seat)
+{
+	inputClaimCancel();
+
+	if (seat < 0 || seat >= INPUT_MAX_CONTROLLERS) {
+		return 0;
+	}
+
+	numJoysticks = SDL_NumJoysticks();
+
+	for (s32 jidx = 0; jidx < numJoysticks && claim.count < INPUT_MAX_CONNECTED_CONTROLLERS; ++jidx) {
+		if (!SDL_IsGameController(jidx)) {
+			continue;
+		}
+		SDL_GameController *pad = SDL_GameControllerOpen(jidx);
+		if (!pad) {
+			continue;
+		}
+		claim.pad[claim.count] = pad;
+		claim.id[claim.count] = inputControllerGetId(pad);
+		claim.held[claim.count] = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_A) != 0;
+		++claim.count;
+	}
+
+	if (!claim.count) {
+		return 0;
+	}
+
+	claim.seat = seat;
+	return 1;
+}
+
+s32 inputClaimPoll(s32 *fromslot)
+{
+	if (fromslot) {
+		*fromslot = -1;
+	}
+
+	if (claim.seat < 0) {
+		return -1;
+	}
+
+	s32 winner = -1;
+
+	for (s32 i = 0; i < claim.count; ++i) {
+		if (!claim.pad[i] || !SDL_GameControllerGetAttached(claim.pad[i])) {
+			continue;
+		}
+		const s32 down = SDL_GameControllerGetButton(claim.pad[i], SDL_CONTROLLER_BUTTON_A) != 0;
+		if (claim.held[i]) {
+			claim.held[i] = down;
+		} else if (down && winner < 0) {
+			winner = i;
+		}
+	}
+
+	if (winner < 0) {
+		return -1;
+	}
+
+	const s32 seat = claim.seat;
+	const SDL_JoystickID id = claim.id[winner];
+	const s32 from = inputControllerGetIndexById(id);
+
+	if (fromslot) {
+		*fromslot = from;
+	}
+
+	if (from >= 0) {
+		inputSwapSlots(seat, from);
+	} else {
+		// a pad no seat had: the seat's own pad, if it has one, goes to the
+		// first empty slot, or is let go when there is none
+		const s32 jidx = inputDeviceIndexFromId(id);
+
+		if (pads[seat]) {
+			s32 freeslot = -1;
+			for (s32 i = 0; i < INPUT_MAX_CONTROLLERS && freeslot < 0; ++i) {
+				if (!pads[i] && i != seat) {
+					freeslot = i;
+				}
+			}
+			if (freeslot >= 0) {
+				inputSwapSlots(seat, freeslot);
+				if (fromslot) {
+					*fromslot = freeslot;
+				}
+			} else {
+				inputCloseController(seat);
+				padsCfg[seat].deviceIndex = -1;
+			}
+		}
+
+		if (jidx >= 0) {
+			pads[seat] = SDL_GameControllerOpen(jidx);
+			if (pads[seat]) {
+				inputInitController(seat, jidx);
+			}
+		}
+	}
+
+	inputClaimCancel();
+	return seat;
+}
+
 void inputKeyBind(s32 idx, u32 ck, s32 bind, u32 vk)
 {
 	if (idx < 0 || idx >= INPUT_MAX_CONTROLLERS || bind >= INPUT_MAX_BINDS || ck >= CK_TOTAL_COUNT) {

@@ -197,6 +197,21 @@ s32 inputGetAssignedControllerId(s32 cidx);
 // returns true on success, false on failure
 s32 inputAssignController(s32 cidx, s32 id);
 
+// swap the controllers in slots a and b; each slot keeps its own settings
+void inputSwapSlots(s32 a, s32 b);
+
+// claim a seat from a pad: after inputClaimStart(seat), the first pad on the
+// machine to press A (one already holding it must let go first) is moved into
+// that seat. inputClaimPoll returns -1 while waiting, the seat once a pad took
+// it, and sets *fromslot to the slot that traded places with the seat: the
+// one the pad came from, or, for a pad no seat had, the one the seat's old
+// pad went to (-1 when none did). The claim is over then. A caller that moved a pad owes joyReset() and a
+// config save. inputClaimSeat is the seat being claimed or -1.
+s32 inputClaimStart(s32 seat);
+s32 inputClaimPoll(s32 *fromslot);
+void inputClaimCancel(void);
+s32 inputClaimSeat(void);
+
 // vk is a value from the virtkey enum above
 s32 inputKeyPressed(u32 vk);
 s32 inputKeyJustPressed(u32 vk);
