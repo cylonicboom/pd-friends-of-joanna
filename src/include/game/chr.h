@@ -11,8 +11,13 @@
  * no override is active -- which is the shipping state, so the cost is one
  * pointer compare per joint per frame.
  *
- * Sized for the largest skeleton the hook can be called for: g_SkelChr has 15
- * joints, g_SkelSkedar has 36. Joints beyond the table are left alone.
+ * Indexed by MATRIX, not by animation part: the row for a joint is its
+ * position node's mtxindex0, the number chrHandleJointPositioned hands
+ * bodyShapeApplyJoint. A part and a matrix are different numbers for the same
+ * joint (the pelvis is part 0 and matrix 4), so a skeleton's part count says
+ * nothing about this table. What has to fit is the highest mtxindex0 on any
+ * body the hook runs for: 14 on every vanilla and mod body measured
+ * (c-joint-scale), well inside 40. A matrix past the table is left alone.
  */
 #define MAX_JOINT_OVERRIDES 40
 extern struct chrdata *g_JointScaleChr;
