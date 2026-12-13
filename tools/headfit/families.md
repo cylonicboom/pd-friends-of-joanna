@@ -53,8 +53,8 @@ joint, not a height. `headspot y`, `foot y` and `standing` include every positio
 | 20 | 468.2 | -96.1 | unknown | - | 468.2 | -108 | 576.1 | 15 / 69 | 93 | 1 | 1 | PD | male | DEFAULT | CcilabtechZ |
 | 20 | 470.0 | -115.2 | unknown | - | 514.3 | -125.4 | 639.7 | -40 / 7 | 109 | 1 | 2 | GE | male | 0, 6 | Courumov_aio_charactersZ, CourumovZ |
 | 20 | 471.9 | -112.3 | GE Bond | 6 | 528.7 | -122.3 | 651 | -42 / 12..105 | 87..127 | 2 | 8 | GE | male | 0, 6 | Cconnery2_aio_charactersZ, Csnowbond_aio_charactersZ, Csuitbond_aio_charactersZ (+5) |
-| 20 | 471.9 | -111.6 | unknown | - | 533.9 | -121.6 | 655.5 | -42 / 12 | 87 | 1 | 8 | GE | male | 0, 6 | Cdjbond2_aio_charactersZ, Cdalton2_aio_charactersZ, Cmoore2_aio_charactersZ (+5) |
-| 20 | 471.9 | -111.5 | unknown | - | 541.3 | -121.5 | 662.8 | -42 / 12 | 87 | 1 | 2 | GE | male | 0, 6 | Ctimberbond_aio_charactersZ, CtimberbondZ |
+| 20 | 471.9 | -111.6 | GE Bond | 6 | 533.9 | -121.6 | 655.5 | -42 / 12 | 87 | 1 | 8 | GE | male | 0, 6 | Cdjbond2_aio_charactersZ, Cdalton2_aio_charactersZ, Cmoore2_aio_charactersZ (+5) |
+| 20 | 471.9 | -111.5 | GE Bond | 6 | 541.3 | -121.5 | 662.8 | -42 / 12 | 87 | 1 | 2 | GE | male | 0, 6 | Ctimberbond_aio_charactersZ, CtimberbondZ |
 | 20 | 471.9 | -111.2 | unknown | - | 542.6 | -121.1 | 663.7 | -42 / 12 | 87 | 1 | 2 | GE | male | 0, 6 | Cboilerbond_aio_charactersZ, CboilerbondZ |
 | 20 | 472.9 | -100.9 | unknown | - | 540.7 | -112.5 | 653.1 | -61 / -19 | 130 | 1 | 4 | GE | male | 0, 6 | Cvalentin_aio_charactersZ, Csanta_aio_charactersZ, CsantaZ (+1) |
 | 20 | 476.1 | -103.2 | GE Natalya | 7 | 523.8 | -112.4 | 636.2 | -28 / 3 | 95 | 2 | 8 | GE | female/male | 0, 6, 7 | Cnatalya_aio_charactersZ, Cspicebond_aio_charactersZ, Cgaloreplane_aio_charactersZ (+5) |
@@ -73,7 +73,7 @@ match a known rig within 0.1; nothing is rounded to the nearest.
 
 | bucket | name | rigs | meshes | rows | sex | headspot y | standing | collar y min / max | collar w | head hitbox y min / max | types in use now |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 6 | GE male | GE Bond, GE male guard | 24 | 56 | male | 521.6..528.7 | 638..651 | -46..-32 / -10..105 | 87..153 | -111..-96 / -10..233 | 0, 6 |
+| 6 | GE male | GE Bond, GE male guard | 26 | 66 | male | 521.6..541.3 | 638..662.8 | -46..-32 / -10..105 | 87..153 | -111..-96 / -10..233 | 0, 6 |
 | 7 | GE female | GE Natalya, GE Xenia | 4 | 11 | female/male | 523.8..579.5 | 636.2..695.9 | -50..-28 / -4..3 | 77..95 | -127..-83 / -4..3 | 0, 6, 7 |
 | 8 | GE female short | GE female civilian, GE female scientist | 5 | 11 | female | 481.4..496.1 | 584.4..602.7 | -28 / -11 | 97..98 | -84..-78 / -11 | 0, 7 |
 | 9 | GE female tall | GE Mayday | 1 | 2 | female | 589 | 705.4 | -55 / -6 | 110 | -140 / -6 | 0, 7 |
@@ -81,7 +81,7 @@ match a known rig within 0.1; nothing is rounded to the nearest.
 | 11 | GE small | GE small | 1 | 4 | male | 410.9 | 505.9 | -61 / -10 | 144 | -82 / -10 | 0, 6 |
 
 - **6 GE male**
-  - GE Bond: mod_aio_characters:Cbondalps_aio_charactersZ, mod_aio_characters:Cbondranch_aio_charactersZ, mod_aio_characters:Cconnery2_aio_charactersZ, mod_aio_characters:Csnowbond_aio_charactersZ, mod_aio_characters:Csuitbond_aio_charactersZ, mod_gex_characters:Cconnery2Z, mod_gex_characters:CsnowbondZ, mod_gex_characters:CsuitbondZ
+  - GE Bond: mod_aio_characters:Cbondalps_aio_charactersZ, mod_aio_characters:Cbondranch_aio_charactersZ, mod_aio_characters:Cconnery2_aio_charactersZ, mod_aio_characters:Cdalton2_aio_charactersZ, mod_aio_characters:Cdjbond2_aio_charactersZ, mod_aio_characters:Clazenby_aio_charactersZ, mod_aio_characters:Cmoore2_aio_charactersZ, mod_aio_characters:Csnowbond_aio_charactersZ, mod_aio_characters:Csuitbond_aio_charactersZ, mod_aio_characters:Ctimberbond_aio_charactersZ, mod_gex_characters:Cconnery2Z, mod_gex_characters:Cdalton2Z, mod_gex_characters:Cdjbond2Z, mod_gex_characters:ClazenbyZ, mod_gex_characters:Cmoore2Z, mod_gex_characters:CsnowbondZ, mod_gex_characters:CsuitbondZ, mod_gex_characters:CtimberbondZ
   - GE male guard: mod_aio_characters:Carmourguard_aio_charactersZ, mod_aio_characters:Cbaronsamedi2_aio_charactersZ, mod_aio_characters:Cbaronsamedi_aio_charactersZ, mod_aio_characters:Cbluecamguard_aio_charactersZ, mod_aio_characters:Cblueman_aio_charactersZ, mod_aio_characters:Cboilertrev_aio_charactersZ, mod_aio_characters:Ccamguard_aio_charactersZ, mod_aio_characters:Ccardiman_aio_charactersZ, mod_aio_characters:Ccheckman_aio_charactersZ, mod_aio_characters:Ccommguard_aio_charactersZ, mod_aio_characters:Cgreatguard2_aio_charactersZ, mod_aio_characters:Cgreatguard_aio_charactersZ, mod_aio_characters:Cgreyguard_aio_charactersZ, mod_aio_characters:Cgreyman_aio_charactersZ, mod_aio_characters:Cmoonguard_aio_charactersZ, mod_aio_characters:Cnavyguard_aio_charactersZ, mod_aio_characters:Coliveguard_aio_charactersZ, mod_aio_characters:Cpilot_aio_charactersZ, mod_aio_characters:Credman_aio_charactersZ, mod_aio_characters:Crusguard_aio_charactersZ, mod_aio_characters:Csnowguard_aio_charactersZ, mod_aio_characters:Ctechman_aio_charactersZ, mod_aio_characters:Ctrevelyan_aio_charactersZ, mod_aio_characters:Ctrevguard_aio_charactersZ, mod_gex_characters:CarmourguardZ, mod_gex_characters:Cbaronsamedi2Z, mod_gex_characters:CbaronsamediZ, mod_gex_characters:CbluecamguardZ, mod_gex_characters:CbluemanZ, mod_gex_characters:CboilertrevZ, mod_gex_characters:CcamguardZ, mod_gex_characters:CcardimanZ, mod_gex_characters:CcheckmanZ, mod_gex_characters:CcommguardZ, mod_gex_characters:Cgreatguard2Z, mod_gex_characters:CgreatguardZ, mod_gex_characters:CgreyguardZ, mod_gex_characters:CgreymanZ, mod_gex_characters:CmoonguardZ, mod_gex_characters:CnavyguardZ, mod_gex_characters:ColiveguardZ, mod_gex_characters:CpilotZ, mod_gex_characters:CredmanZ, mod_gex_characters:CrusguardZ, mod_gex_characters:CsnowguardZ, mod_gex_characters:CtechmanZ, mod_gex_characters:CtrevelyanZ, mod_gex_characters:CtrevguardZ
 - **7 GE female**
   - GE Natalya: mod_aio_characters:Cgaloreplane_aio_charactersZ, mod_aio_characters:Cgaloreranch_aio_charactersZ, mod_aio_characters:Cnatalya_aio_charactersZ, mod_aio_characters:Cnatalya_elf_aio_charactersZ, mod_aio_characters:Cnatalya_xmas_aio_charactersZ, mod_aio_characters:Cspicebond_aio_charactersZ, mod_gex_characters:CnatalyaZ, mod_gex_characters:CspicebondZ
@@ -96,7 +96,7 @@ match a known rig within 0.1; nothing is rounded to the nearest.
 - **11 GE small**
   - GE small: mod_aio_characters:Celf_aio_charactersZ, mod_aio_characters:Coddjob_aio_charactersZ, mod_gex_characters:CelfZ, mod_gex_characters:CoddjobZ
 
-Bodies that are not on the 19-matrix PD rig and match no known GE rig (37 rows):
+Bodies that are not on the 19-matrix PD rig and match no known GE rig (27 rows):
 
 | entry | family | matrices | neck y | foot (legacy) | headspot y | standing | type |
 |---|---|---|---|---|---|---|---|
@@ -114,12 +114,7 @@ Bodies that are not on the 19-matrix PD rig and match no known GE rig (37 rows):
 | (vanilla):CcifemtechZ | PD | 20 | 409.5 | -79.3 | 409.5 | 499.3 | HEADBODYTYPE_FEMALE |
 | (vanilla):CcarreveningsuitZ | PD | 21 | 522 | -4.42 | 522 | 620.5 | HEADBODYTYPE_DEFAULT |
 | mod_aio_characters:Courumov_aio_charactersZ | GE | 20 | 470 | -115.2 | 514.3 | 639.7 | 0 |
-| mod_aio_characters:Cdjbond2_aio_charactersZ | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 0 |
-| mod_aio_characters:Cdalton2_aio_charactersZ | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 0 |
-| mod_aio_characters:Cmoore2_aio_charactersZ | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 0 |
-| mod_aio_characters:Clazenby_aio_charactersZ | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 0 |
 | mod_aio_characters:Cboilerbond_aio_charactersZ | GE | 20 | 471.9 | -111.2 | 542.6 | 663.7 | 0 |
-| mod_aio_characters:Ctimberbond_aio_charactersZ | GE | 20 | 471.9 | -111.5 | 541.3 | 662.8 | 0 |
 | mod_aio_characters:Cboris_aio_charactersZ | GE | 20 | 454.4 | -103.7 | 494.3 | 607.2 | 0 |
 | mod_aio_characters:Cvalentin_aio_charactersZ | GE | 20 | 472.9 | -100.9 | 540.7 | 653.1 | 0 |
 | mod_aio_characters:Csanta_aio_charactersZ | GE | 20 | 472.9 | -100.9 | 540.7 | 653.1 | 0 |
@@ -129,20 +124,15 @@ Bodies that are not on the 19-matrix PD rig and match no known GE rig (37 rows):
 | mod_fojo-characters-port4p:CMikado_af1Z | PD | 20 | 464.9 | -101.7 | 464.9 | 567.7 | 1 |
 | mod_gex_characters:CboilerbondZ | GE | 20 | 471.9 | -111.2 | 542.6 | 663.7 | 6 |
 | mod_gex_characters:CborisZ | GE | 20 | 454.4 | -103.7 | 494.3 | 607.2 | 6 |
-| mod_gex_characters:Cdalton2Z | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 6 |
-| mod_gex_characters:Cdjbond2Z | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 6 |
-| mod_gex_characters:ClazenbyZ | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 6 |
-| mod_gex_characters:Cmoore2Z | GE | 20 | 471.9 | -111.6 | 533.9 | 655.5 | 6 |
 | mod_gex_characters:CourumovZ | GE | 20 | 470 | -115.2 | 514.3 | 639.7 | 6 |
 | mod_gex_characters:CsantaZ | GE | 20 | 472.9 | -100.9 | 540.7 | 653.1 | 6 |
-| mod_gex_characters:CtimberbondZ | GE | 20 | 471.9 | -111.5 | 541.3 | 662.8 | 6 |
 | mod_gex_characters:CvalentinZ | GE | 20 | 472.9 | -100.9 | 540.7 | 653.1 | 6 |
 
 What the measurements say about the split:
 
-- 87 of 109 GE-family body rows fall in a bucket; 20 match no known rig (table above).
+- 97 of 109 GE-family body rows fall in a bucket; 10 match no known rig (table above).
 - bucket 7 holds both sexes by `ismale`.
-- rigs in order of standing height (headspot y in brackets): GE small 505.9 [410.9] -> 11; GE female civilian 584.4 [481.4] -> 8; GE female scientist 602.7 [496.1] -> 8; GE Natalya 636.2 [523.8] -> 7; GE male guard 638 [521.6] -> 6; GE Bond 651 [528.7] -> 6; GE Xenia 695.9 [579.5] -> 7; GE Mayday 705.4 [589] -> 9; GE Jaws 764.9 [625.4] -> 10.
+- rigs in order of standing height (headspot y in brackets): GE small 505.9 [410.9] -> 11; GE female civilian 584.4 [481.4] -> 8; GE female scientist 602.7 [496.1] -> 8; GE Natalya 636.2 [523.8] -> 7; GE male guard 638 [521.6] -> 6; GE Bond 655.5 [533.9] -> 6; GE Xenia 695.9 [579.5] -> 7; GE Mayday 705.4 [589] -> 9; GE Jaws 764.9 [625.4] -> 10.
 - bucket 7 spans 59.6 in standing height, more than the 1.725 between GE Natalya (7) and GE male guard (6).
 - bucket 7 spans 59.6 in standing height, more than the 9.532 between GE Xenia (7) and GE Mayday (9).
 
@@ -168,13 +158,13 @@ length (split y minus lowest y).
 |---|---|---|---|---|---|---|---|---|---|---|
 | PD rig male | 31 | 565.2 (516.7..705.3) n=31 | 468.2 (445.6..712.8) n=31 | 93 (36..93) n=30 | 111 (41..118) n=30 | 15 (-29..32) n=30 | 69 (11..70) n=30 | 23 (0..30) n=31 | 389.3 (246.3..541.3) n=31 | 1, 1.1499999762 |
 | PD rig female | 23 | 567.7 (499.7..638.1) n=23 | 464.9 (409.5..522.2) n=23 | 91 (81..92) n=23 | 87 (49..118) n=23 | -6 (-17..28) n=23 | 29 (28..73) n=23 | 18 (14..44) n=23 | 296.6 (268.5..346.2) n=23 | 1, 1.0 |
-| 6 GE male | 24 | 638 (638..651) n=24 | 521.6 (521.6..528.7) n=24 | 101 (87..153) n=24 | 110 (98..179) n=24 | -38 (-46..-32) n=24 | 2 (-10..105) n=24 | 15 (15..169) n=24 | 395.1 (356.4..395.1) n=24 | 1 |
+| 6 GE male | 26 | 638 (638..662.8) n=26 | 521.6 (521.6..541.3) n=26 | 101 (87..153) n=26 | 110 (98..179) n=26 | -38 (-46..-32) n=26 | 2 (-10..105) n=26 | 15 (15..169) n=26 | 395.1 (356.4..412.7) n=26 | 1 |
 | 7 GE female | 4 | 666 (636.2..695.9) n=4 | 551.6 (523.8..579.5) n=4 | 86 (77..95) n=4 | 96 (91..101) n=4 | -39 (-50..-28) n=4 | -0.5 (-4..3) n=4 | 16 (16..16) n=4 | 340.2 (323.1..381.7) n=4 | 0.95, 1 |
 | 8 GE female short | 5 | 584.4 (584.4..602.7) n=5 | 481.4 (481.4..496.1) n=5 | 97 (97..98) n=5 | 79 (79..79) n=5 | -28 (-28..-28) n=5 | -11 (-11..-11) n=5 | 17 (16..17) n=5 | 328.9 (319.9..360.8) n=5 | 1 |
 | 9 GE female tall | 1 | 705.4 (705.4..705.4) n=1 | 589 (589..589) n=1 | 110 (110..110) n=1 | 99 (99..99) n=1 | -55 (-55..-55) n=1 | -6 (-6..-6) n=1 | 17 (17..17) n=1 | 339.4 (339.4..339.4) n=1 | 1 |
 | 10 GE giant | 1 | 764.9 (764.9..764.9) n=1 | 625.4 (625.4..625.4) n=1 | 111 (111..111) n=1 | 120 (120..120) n=1 | -58 (-58..-58) n=1 | -27 (-27..-27) n=1 | 15 (15..15) n=1 | 473.7 (473.7..473.7) n=1 | 1 |
 | 11 GE small | 1 | 505.9 (505.9..505.9) n=1 | 410.9 (410.9..410.9) n=1 | 144 (144..144) n=1 | 149 (149..149) n=1 | -61 (-61..-61) n=1 | -10 (-10..-10) n=1 | 15 (15..15) n=1 | 387.8 (387.8..387.8) n=1 | 1 |
-| no known rig | 23 | 588 (0..663.7) n=23 | 468.2 (0..542.6) n=23 | 87 (2..130) n=23 | 102 (3..134) n=23 | 11 (-61..32) n=23 | 33 (-19..79) n=23 | 25 (15..669) n=23 | 383.6 (0..456.1) n=23 | 1, 1.0 |
+| no known rig | 21 | 588 (0..663.7) n=21 | 468.2 (0..542.6) n=21 | 91 (2..130) n=21 | 102 (3..134) n=21 | 12 (-61..32) n=21 | 40 (-19..79) n=21 | 23 (15..669) n=21 | 375.2 (0..456.1) n=21 | 1, 1.0 |
 
 ## 3. Seed numbers
 
@@ -220,7 +210,7 @@ against how the game pairs them.
 | boris | unknown | - | 249 |  | 607.2 | 0.410 | 133 | 85 | 0.94 | 1.0 |
 | elf | GE small | 11 | 289 |  | 505.9 | 0.571 | 144 | 144 | 0.94 | 1.0 |
 | jaws | GE Jaws | 10 | 272 |  | 764.9 | 0.356 | 111 | 111 | 0.94 | 1.0 |
-| lazenby | unknown | - | 221 |  | 655.5 | 0.337 | 87 | 87 | 0.94 | 1.0 |
+| lazenby | GE Bond | 6 | 221 |  | 655.5 | 0.337 | 87 | 87 | 0.94 | 1.0 |
 | mayday | GE Mayday | 9 | 261 |  | 705.4 | 0.370 | 110 | 110 | 0.95 | 1.0 |
 | natalya | GE Natalya | 7 | 270 |  | 636.2 | 0.424 | 95 | 95 | 0.95 | 1.0 |
 | oddjob | GE small | 11 | 260 |  | 505.9 | 0.514 | 144 | 144 | 0.94 | 1.0 |

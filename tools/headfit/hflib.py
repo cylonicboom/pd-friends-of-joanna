@@ -364,6 +364,8 @@ def measure_body(d):
 GE_RIGS = [
     ("GE male guard",        20, 480.4, -106.9, 6),
     ("GE Bond",              20, 471.9, -112.3, 6),
+    # ten Bond bodies per mod read -111.6 at the foot; hers, 2026-12-12: Bond
+    ("GE Bond",              20, 471.9, -111.6, 6),
     ("GE Natalya",           20, 476.1, -103.2, 7),
     ("GE Xenia",             20, 492.0, -106.9, 7),
     ("GE female civilian",   20, 410.8,  -94.6, 8),
