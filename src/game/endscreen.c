@@ -119,6 +119,15 @@ MenuDialogHandlerResult endscreenHandleRetryMission(s32 operation, struct menudi
 					bool accept = false;
 
 					if (inputs->back) {
+#ifndef PLATFORM_N64
+						// netplay: Back is a decline, the host's to carry out
+						// (proto 99). Popped here, it left a finished, paused
+						// team mission with no menu and nothing to leave by.
+						if (netTeamEndscreenChoice(-1)) {
+							inputs->back = false;
+							return endscreenAcceptMissionHandleDialog(operation, dialogdef, data);
+						}
+#endif
 						menuPopDialog();
 						menuPopDialog();
 
