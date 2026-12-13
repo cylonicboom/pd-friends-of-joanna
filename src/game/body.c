@@ -1538,10 +1538,48 @@ s32 bodyGetHeadFitBreakdown(s32 headnum, s32 bodynum, struct headfitbreakdown *o
  * Vertices are s16. If any of them would leave that range nothing is moved
  * and false is returned, so the recorded offset stays true.
  */
+/**
+ * modelAttachHead points the head's root nodes at the body's headspot, and
+ * modelIterateDisplayLists climbs parent links with no stop. Walked while the
+ * head is attached, it leaves the head at its last node and goes on through
+ * the body: every body display list after the headspot. A re-bake of an
+ * attached head moved the body's vertices along with the head's, and the
+ * body modeldef is shared, so every chr on that body crouched with it.
+ *
+ * headBakeDetach cuts the head's roots loose for the length of a walk and
+ * headBakeReattach puts the link back, the way modelInitRwData stops at
+ * rootnode->parent.
+ */
+static struct modelnode *headBakeDetach(struct modeldef *headmodeldef)
+{
+	struct modelnode *headspot = headmodeldef->rootnode ? headmodeldef->rootnode->parent : NULL;
+	struct modelnode *node;
+
+	if (headspot) {
+		for (node = headmodeldef->rootnode; node; node = node->next) {
+			node->parent = NULL;
+		}
+	}
+
+	return headspot;
+}
+
+static void headBakeReattach(struct modeldef *headmodeldef, struct modelnode *headspot)
+{
+	struct modelnode *node;
+
+	if (headspot) {
+		for (node = headmodeldef->rootnode; node; node = node->next) {
+			node->parent = headspot;
+		}
+	}
+}
+
 static bool headBakeApply(struct modeldef *headmodeldef, s32 delta)
 {
 	struct modelnode *node;
 	struct modelnode *prev;
+	struct modelnode *headspot;
 	struct modelrodata_bbox *bbox;
 	Gfx *gdl;
 	s32 i;
@@ -1550,6 +1588,7 @@ static bool headBakeApply(struct modeldef *headmodeldef, s32 delta)
 		return true;
 	}
 
+	headspot = headBakeDetach(headmodeldef);
 	node = NULL;
 
 	do {
@@ -1567,6 +1606,7 @@ static bool headBakeApply(struct modeldef *headmodeldef, s32 delta)
 #ifndef PLATFORM_N64
 					sysLogPrintf(LOG_WARNING, "head offset %d would take a vertex out of range (y %d); head left where it was", delta, y);
 #endif
+					headBakeReattach(headmodeldef, headspot);
 					return false;
 				}
 			}
@@ -1589,7 +1629,11 @@ static bool headBakeApply(struct modeldef *headmodeldef, s32 delta)
 		}
 	} while (node);
 
+	// the bbox search climbs the same way: a head without one of its own
+	// would find the body's
 	bbox = modeldefFindBboxRodata(headmodeldef);
+
+	headBakeReattach(headmodeldef, headspot);
 
 	if (bbox != NULL) {
 		bbox->ymin += delta;
