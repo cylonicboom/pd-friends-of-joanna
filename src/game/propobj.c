@@ -16743,6 +16743,17 @@ bool objTestForInteract(struct prop *prop)
 #else
 	const bool noscreen = false;
 #endif
+#ifndef PLATFORM_N64
+	if (g_CiUseDiag && propobjGetCiTagId(prop)) {
+		f32 dx = prop->pos.x - g_Vars.currentplayer->prop->pos.x;
+		f32 dz = prop->pos.z - g_Vars.currentplayer->prop->pos.z;
+		sysLogPrintf(LOG_NOTE, "CIUSE: tag 0x%x onscreen %d healthy %d cannotactivate %d dist %d",
+				propobjGetCiTagId(prop), (prop->flags & PROPFLAG_ONTHISSCREENTHISTICK) != 0,
+				objIsHealthy(obj), (obj->flags & OBJFLAG_CANNOT_ACTIVATE) != 0,
+				(s32) sqrtf(dx * dx + dz * dz));
+	}
+#endif
+
 	if (maybe
 			&& (noscreen || (prop->flags & PROPFLAG_ONTHISSCREENTHISTICK))
 			&& objIsHealthy(obj)

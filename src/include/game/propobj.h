@@ -241,6 +241,9 @@ bool objIsHealthy(struct defaultobj *obj);
 bool objTestForInteract(struct prop *prop);
 bool currentPlayerTryMountHoverbike(struct prop *prop);
 bool propobjInteract(struct prop *prop);
+#ifndef PLATFORM_N64
+extern bool g_CiUseDiag; // fojo: log one Institute use press (prop.c)
+#endif
 void objSetPerimEnabled(struct prop *prop, bool enable);
 bool objUpdateGeometry(struct prop *prop, u8 **start, u8 **end);
 void objGetBbox(struct prop *prop, f32 *radius, f32 *ymax, f32 *ymin);

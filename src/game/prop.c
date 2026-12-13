@@ -2231,6 +2231,10 @@ void propFindForUplink(void)
 	}
 }
 
+#ifndef PLATFORM_N64
+bool g_CiUseDiag = false;
+#endif
+
 bool currentPlayerInteract(bool eyespy)
 {
 	struct prop *prop;
@@ -2258,7 +2262,23 @@ bool currentPlayerInteract(bool eyespy)
 	}
 #endif
 
+#ifndef PLATFORM_N64
+	g_CiUseDiag = g_Vars.stagenum == STAGE_CITRAINING;
+#endif
 	prop = propFindForInteract(eyespy);
+#ifndef PLATFORM_N64
+	if (g_CiUseDiag) {
+		// fojo: after a netplay match Jo's PC at the Institute stays silent
+		// until another PC is used. Say what a press found, and the menu and
+		// net state it was pressed in.
+		sysLogPrintf(LOG_NOTE, "CIUSE: press found %s tag 0x%x: net %d pause %d menus %d root %d prevroot %d endscreen %d",
+				prop ? (prop->type == PROPTYPE_DOOR ? "a door" : "an object") : "nothing",
+				prop && prop->type == PROPTYPE_OBJ ? propobjGetCiTagId(prop) : 0,
+				g_NetMode, g_Vars.currentplayer->pausemode, g_MenuData.count, g_MenuData.root,
+				g_MenuData.prevmenuroot, g_MainIsEndscreen);
+		g_CiUseDiag = false;
+	}
+#endif
 
 	if (prop) {
 #ifndef PLATFORM_N64
