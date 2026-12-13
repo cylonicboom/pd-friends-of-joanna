@@ -493,8 +493,11 @@ static void signinReadStatus(void)
 	}
 }
 
+static void hostVerifyTick(void);
+
 void netSigninTick(void)
 {
+	hostVerifyTick();
 #ifndef _WIN32
 	directoryTick(); // a list fetch in flight, if any
 #endif
@@ -641,4 +644,155 @@ void netConSignin(const char *arg)
 			netConPrintf("signin: nothing going - %s", netVerifyHaveTicket() ? "there is a ticket or a pass here" : "no ticket or pass here");
 			break;
 	}
+}
+
+/* ------------------------------------------------------------------------
+ * A listen host's sign-in check (net/netsignin.h, NETHOSTVERIFY_*): the
+ * helper answers the intercom's `join` events the way the sidecar does on a
+ * dedicated box. Every argument is pd's own: the helper, the data folder,
+ * api.json's path and Net.Auth - nothing from the network.
+ * ---------------------------------------------------------------------- */
+
+#define HOSTVERIFY_SUB_WAIT_MS 15000u // started, never subscribed: it is not working
+
+static s32 s_hvState = NETHOSTVERIFY_OFF;
+static char s_hvNote[170];
+static u32 s_hvStarted = 0;
+#ifndef _WIN32
+static pid_t s_hvPid = 0;
+#endif
+
+static void hostVerifyFail(const char *why)
+{
+	s_hvState = NETHOSTVERIFY_FAILED;
+	snprintf(s_hvNote, sizeof(s_hvNote), "%s", why);
+	sysLogPrintf(LOG_WARNING, "NET: verify: %s", why);
+}
+
+s32 netHostVerifyState(const char **note)
+{
+	if (note) {
+		*note = s_hvNote;
+	}
+	return s_hvState;
+}
+
+void netHostVerifyStop(void)
+{
+#ifndef _WIN32
+	if (s_hvPid > 0) {
+		kill(s_hvPid, SIGTERM);
+		waitpid(s_hvPid, NULL, 0);
+		s_hvPid = 0;
+	}
+#endif
+	s_hvState = NETHOSTVERIFY_OFF;
+	s_hvNote[0] = '\0';
+}
+
+s32 netHostVerifyStart(void)
+{
+	netHostVerifyStop();
+	s_hvStarted = enet_time_get();
+	if (!netApiEnsureOpen()) {
+		hostVerifyFail("the intercom could not open, so nobody can check passes - joins will be turned away");
+		return 0;
+	}
+#ifdef _WIN32
+	hostVerifyFail("not from inside the game on Windows yet - run `fojo-helper verify` yourself");
+	return 0;
+#else
+	char helper[600], dir[560], logpath[600], api[FS_MAXPATH + 1];
+
+	signinHelperPath(helper, sizeof(helper));
+	if (access(helper, X_OK) != 0) {
+		char why[170];
+		snprintf(why, sizeof(why), "no fojo-helper beside the game (%.80s) - joins will be turned away", helper);
+		hostVerifyFail(why);
+		return 0;
+	}
+	if (g_NetAuthUrl[0] && !signinUrlOk(g_NetAuthUrl)) {
+		hostVerifyFail("Net.Auth is not an https address - joins will be turned away");
+		return 0;
+	}
+	signinDataDir(dir, sizeof(dir));
+	snprintf(logpath, sizeof(logpath), "%s/verify.log", dir);
+	snprintf(api, sizeof(api), "%s", netApiInfoPath());
+
+	char *argv[12];
+	s32 n = 0;
+	argv[n++] = helper;
+	argv[n++] = "--data-dir";
+	argv[n++] = dir;
+	argv[n++] = "verify";
+	argv[n++] = "--api";
+	argv[n++] = api;
+	if (g_NetAuthUrl[0]) {
+		argv[n++] = "--auth";
+		argv[n++] = g_NetAuthUrl;
+	}
+	argv[n] = NULL;
+
+	if (g_NetCaBundle[0]) {
+		setenv("FOJO_CA_BUNDLE", fsFullPath(g_NetCaBundle), 1);
+	}
+
+	posix_spawn_file_actions_t fa;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, 1, logpath, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	posix_spawn_file_actions_adddup2(&fa, 1, 2);
+	pid_t pid = 0;
+	const int rc = posix_spawn(&pid, helper, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc != 0) {
+		char why[170];
+		snprintf(why, sizeof(why), "could not start fojo-helper: %s - joins will be turned away", strerror(rc));
+		hostVerifyFail(why);
+		return 0;
+	}
+	static s32 hooked = 0;
+	if (!hooked) {
+		hooked = 1;
+		atexit(netHostVerifyStop); // no helper left behind when the game goes
+	}
+	s_hvPid = pid;
+	s_hvState = NETHOSTVERIFY_STARTING;
+	sysLogPrintf(LOG_NOTE, "NET: verify: started fojo-helper verify (pid %d)", (s32)pid);
+	return 1;
+#endif
+}
+
+static void hostVerifyTick(void)
+{
+#ifndef _WIN32
+	if (s_hvPid <= 0) {
+		return;
+	}
+	int st = 0;
+	const pid_t r = waitpid(s_hvPid, &st, WNOHANG);
+	if (r != 0) {
+		char why[170];
+		s_hvPid = 0;
+		if (r > 0 && WIFEXITED(st)) {
+			snprintf(why, sizeof(why), "fojo-helper stopped (exit %d) - see verify.log beside the ticket; joins will be turned away", WEXITSTATUS(st));
+		} else {
+			snprintf(why, sizeof(why), "fojo-helper stopped - see verify.log beside the ticket; joins will be turned away");
+		}
+		hostVerifyFail(why);
+		return;
+	}
+	if (netApiSubscribed()) {
+		if (s_hvState != NETHOSTVERIFY_ON) {
+			sysLogPrintf(LOG_NOTE, "NET: verify: fojo-helper is listening for joins");
+		}
+		s_hvState = NETHOSTVERIFY_ON;
+		s_hvNote[0] = '\0';
+	} else if (s_hvState == NETHOSTVERIFY_ON
+			|| (enet_time_get() - s_hvStarted) > HOSTVERIFY_SUB_WAIT_MS) {
+		// running but not listening: say so, and keep it - it may come back
+		s_hvState = NETHOSTVERIFY_STARTING;
+		snprintf(s_hvNote, sizeof(s_hvNote), "fojo-helper isn't answering - joins will be turned away until it does");
+	}
+#endif
 }

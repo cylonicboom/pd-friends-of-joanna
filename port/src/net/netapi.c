@@ -310,22 +310,57 @@ static void netApiHandle(const ENetAddress *from, char *msg)
  * Once a frame from pdsched, any mode: open on first call if configured,
  * then take up to NETAPI_PER_FRAME datagrams.
  */
+static void netApiInitOnce(void)
+{
+	if (s_apiInit) {
+		return;
+	}
+	s_apiInit = 1;
+	// --api-port N turns it on at N; --api-port 0 is on at any free port
+	// (api.json says which). Net.Api.Port alone: 0 stays off.
+	s32 on = g_NetApiPort != 0;
+	if (sysArgCheck("--api-port")) {
+		const s32 argport = sysArgGetInt("--api-port", 0);
+		g_NetApiPort = (argport > 0 && argport <= 0xFFFF) ? (u32)argport : 0;
+		on = 1;
+	}
+	if (on) {
+		netApiOpen();
+	}
+}
+
+/**
+ * A listen host that requires sign-in needs the intercom for fojo-helper
+ * to answer on: on as configured if it is, else on at any free port (the
+ * helper reads which from api.json). 1 when it is on.
+ */
+s32 netApiEnsureOpen(void)
+{
+	netApiInitOnce();
+	if (s_apiSock == ENET_SOCKET_NULL) {
+		const u32 keep = g_NetApiPort;
+		g_NetApiPort = 0;
+		netApiOpen();
+		g_NetApiPort = keep;
+	}
+	return s_apiSock != ENET_SOCKET_NULL;
+}
+
+/** Someone said `subscribe` and its lease hasn't run out. */
+s32 netApiSubscribed(void)
+{
+	return s_apiSock != ENET_SOCKET_NULL && s_subUntil && (s32)(enet_time_get() - s_subUntil) <= 0;
+}
+
+/** Where api.json is, for a helper's command line. */
+const char *netApiInfoPath(void)
+{
+	return fsFullPath(NETAPI_FILE);
+}
+
 void netApiTick(void)
 {
-	if (!s_apiInit) {
-		s_apiInit = 1;
-		// --api-port N turns it on at N; --api-port 0 is on at any free port
-		// (api.json says which). Net.Api.Port alone: 0 stays off.
-		s32 on = g_NetApiPort != 0;
-		if (sysArgCheck("--api-port")) {
-			const s32 argport = sysArgGetInt("--api-port", 0);
-			g_NetApiPort = (argport > 0 && argport <= 0xFFFF) ? (u32)argport : 0;
-			on = 1;
-		}
-		if (on) {
-			netApiOpen();
-		}
-	}
+	netApiInitOnce();
 	if (s_apiSock == ENET_SOCKET_NULL) {
 		return;
 	}

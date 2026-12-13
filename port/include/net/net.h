@@ -906,6 +906,8 @@ extern char g_NetVerifyCfg[16];
 extern u32 g_NetVerifyTimeoutSecs;
 extern char g_NetJoinTicket[NET_TICKET_LEN];
 s32 netVerifyRequired(void);
+extern s32 g_NetHostVerify; // fojo: this session's sign-in from the Host tab: -1 Net.Verify decides, 0 anyone, 1 required (fojo-helper checks)
+extern s32 g_NetHostVerifyPick; // Net.Host.SignIn: 0 anyone, 1 required
 void netVerifyLoadTicket(const char *path); // --ticket at launch
 void netVerifyRefreshTicket(void);          // read --ticket's file, else Net.TicketFile, again: before every join
 s32 netVerifyHaveTicket(void);              // this machine has a ticket to offer (not: that it is still good)
@@ -956,6 +958,9 @@ extern char g_NetDenyReason[NET_CHATLOG_LEN]; // client: what SVC_DENIED said, s
 extern u32 g_NetApiPort;
 void netApiTick(void);
 s32 netApiIsOn(void);
+s32 netApiEnsureOpen(void);   // on as configured, else at any free port; 1 when on
+s32 netApiSubscribed(void);   // a subscriber's lease is live
+const char *netApiInfoPath(void); // api.json's full path
 void netApiEvent(const char *event, const char *fields); // fields: JSON members without braces, or NULL
 s32 netApiJsonEscape(char *out, s32 outlen, s32 at, const char *s); // append s as JSON string contents; new length
 s32 netRandomBytes(u8 *out, s32 n); // the OS random source (/dev/urandom, rand_s); 0 if it has none

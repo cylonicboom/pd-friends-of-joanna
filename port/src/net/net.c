@@ -1485,6 +1485,12 @@ s32 netStartServer(u16 port, s32 maxclients)
 
 	g_NetMode = NETMODE_SERVER;
 
+	// a listen host that requires sign-in has fojo-helper check passes, as
+	// the sidecar does on a dedicated box (net/netsignin.h)
+	if (g_NetHostVerify == 1 && !g_NetDedicatedLatch) {
+		netHostVerifyStart();
+	}
+
 	// a listen host's Combat Simulator (the Host tab's mode) plays its own
 	// Combat Sim setup, from its save, as kai's Host Game did
 	// (menuhandlerHostStart); the arena lobby starts from it
@@ -2311,6 +2317,10 @@ s32 netDisconnect(void)
 	g_NetMode = NETMODE_NONE;
 	g_NetHostReach = NETREACH_ANY; // the Host tab sets it again for its next session
 	g_NetHostArena = 0;
+	if (g_NetHostVerify >= 0) {
+		netHostVerifyStop();
+		g_NetHostVerify = -1;
+	}
 
 	// Reset CSP correction state so it doesn't bleed into the next session
 	g_NetCspCorrFrames = 0;

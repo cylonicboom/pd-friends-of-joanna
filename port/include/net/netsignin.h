@@ -58,4 +58,20 @@ s32 netSigninSignOut(char *why, u32 whylen); // `fojo-helper logout`: the pass a
 s32 netDirectoryFetch(void);           // have the helper fetch the published list into Net.ServersFile; 0 when there is nothing to ask or to ask with
 void netConSignin(const char *arg);    // the `signin` verb
 
+/*
+ * A listen host that requires sign-in (the Host tab's switch): pd starts
+ * `fojo-helper verify` for the session, which reads api.json, subscribes on
+ * the intercom and answers each `join` event with a `verdict`, as the
+ * sidecar does on a dedicated box. pd still never reads a pass. Stopped at
+ * netDisconnect and at exit.
+ */
+#define NETHOSTVERIFY_OFF      0 // not asked for this session
+#define NETHOSTVERIFY_STARTING 1 // running, not subscribed yet
+#define NETHOSTVERIFY_ON       2 // running and subscribed: joins get checked
+#define NETHOSTVERIFY_FAILED   3 // no helper, no intercom, or it stopped; note says why
+
+s32 netHostVerifyStart(void);          // 1 started; 0 and the state is FAILED with why
+void netHostVerifyStop(void);
+s32 netHostVerifyState(const char **note);
+
 #endif

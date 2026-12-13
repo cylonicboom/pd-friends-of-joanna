@@ -58,6 +58,7 @@ static char s_joinPassword[NET_MAX_PASSWORD];
 static char s_hostPassword[NET_MAX_PASSWORD];
 static int s_hostPort = 0;
 static int s_hostReach = NETREACH_LAN; // the Host tab's pick: NETREACH_LAN or NETREACH_INTERNET
+static int s_hostSignIn = 0; // the Host tab's pick: 0 anyone, 1 sign-in required
 static int s_hostMode = 0; // the Host tab's pick: 0 Team Missions, 1 Combat Simulator
 static char s_chatInput[NET_CHATLOG_LEN];
 static int s_chatSeen = 0;
@@ -112,6 +113,7 @@ static void imguiNetplayInit(void)
 	strncpy(s_hostPassword, g_NetServerPassword, NET_MAX_PASSWORD - 1);
 	s_hostReach = g_NetHostReachPick == NETREACH_INTERNET ? NETREACH_INTERNET : NETREACH_LAN;
 	s_hostMode = g_NetHostModePick == 1 ? 1 : 0;
+	s_hostSignIn = g_NetHostVerifyPick == 1 ? 1 : 0;
 }
 
 static bool imguiNetplayInHub(void)
@@ -677,6 +679,36 @@ static void imguiNetplayDrawReach(void)
 	}
 }
 
+// Under the reach line: a Host-tab host that requires sign-in, and whether
+// fojo-helper is there to check passes. Without it every join is turned away.
+static void imguiNetplayDrawSignIn(void)
+{
+	const char *note = "";
+
+	if (g_NetHostVerify != 1) {
+		return;
+	}
+	switch (netHostVerifyState(&note)) {
+	case NETHOSTVERIFY_ON:
+		ImGui::TextDisabled("Sign-in required: fojo-helper checks each player's pass.");
+		break;
+	case NETHOSTVERIFY_STARTING:
+		if (note[0]) {
+			ImGui::PushStyleColor(ImGuiCol_Text, kModBad);
+			ImGui::TextWrapped("Sign-in required, but %s", note);
+			ImGui::PopStyleColor();
+		} else {
+			ImGui::TextDisabled("Sign-in required: starting fojo-helper...");
+		}
+		break;
+	default:
+		ImGui::PushStyleColor(ImGuiCol_Text, kModBad);
+		ImGui::TextWrapped("Sign-in required, but %s", note[0] ? note : "nobody is checking passes - joins will be turned away");
+		ImGui::PopStyleColor();
+		break;
+	}
+}
+
 static void imguiNetplayDrawOffline(void)
 {
 	// A session starts in the hub, but the ask can come from anywhere: the
@@ -737,11 +769,22 @@ static void imguiNetplayDrawOffline(void)
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Anyone with your address can join.\nThe game asks your router to open the port (UPnP).");
 			}
+			ImGui::RadioButton("Anyone", &s_hostSignIn, 0);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("Players join without signing in.");
+			}
+			ImGui::SameLine();
+			ImGui::RadioButton("Sign-in required", &s_hostSignIn, 1);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("Players must be signed in to join.\nfojo-helper on this machine checks each one's pass.");
+			}
 			if (ImGui::Button(s_hostMode ? "Host a Combat Simulator" : "Host a Team Mission")) {
 				g_NetHostReachPick = s_hostReach;
 				g_NetHostReach = s_hostReach;
 				g_NetHostModePick = s_hostMode;
 				g_NetHostArena = s_hostMode;
+				g_NetHostVerifyPick = s_hostSignIn;
+				g_NetHostVerify = s_hostSignIn;
 				g_NetServerPort = (u32)s_hostPort;
 				strncpy(g_NetServerPassword, s_hostPassword, NET_MAX_PASSWORD - 1);
 				g_NetServerPassword[NET_MAX_PASSWORD - 1] = '\0';
@@ -1178,6 +1221,7 @@ static void imguiNetplayDrawLobby(void)
 	if (host) {
 		ImGui::Text("Hosting on port %u", g_NetServerPort);
 		imguiNetplayDrawReach();
+		imguiNetplayDrawSignIn();
 	} else {
 		ImGui::Text("Joined %s", g_NetLastJoinAddr);
 		if (g_NetLocalClient && g_NetLocalClient->state < CLSTATE_LOBBY) {

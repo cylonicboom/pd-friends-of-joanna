@@ -42,8 +42,14 @@ char g_NetJoinTicket[NET_TICKET_LEN]; // --ticket: what this client hands the se
 
 static u32 s_nextJoinId = 1;
 
+s32 g_NetHostVerify = -1;
+s32 g_NetHostVerifyPick = 0;
+
 s32 netVerifyRequired(void)
 {
+	if (g_NetHostVerify >= 0) {
+		return g_NetHostVerify;
+	}
 	return strcasecmp(g_NetVerifyCfg, "required") == 0
 			|| strcasecmp(g_NetVerifyCfg, "on") == 0
 			|| strcmp(g_NetVerifyCfg, "1") == 0;
@@ -469,4 +475,5 @@ PD_CONSTRUCTOR static void netVerifyConfigInit(void)
 	configRegisterString("Net.TicketFile", g_NetTicketFile, sizeof(g_NetTicketFile) - 1);
 	configRegisterString("Net.PassFile", g_NetPassFile, sizeof(g_NetPassFile) - 1);
 	configRegisterUInt("Net.Verify.Timeout", &g_NetVerifyTimeoutSecs, 1, 600);
+	configRegisterInt("Net.Host.SignIn", &g_NetHostVerifyPick, 0, 1);
 }
