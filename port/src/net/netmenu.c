@@ -4206,6 +4206,11 @@ struct capseen {
 };
 static struct capseen s_capSeen;
 
+// after a send the host's two lobby messages catch up one at a time (the
+// team lobby at once, the setup on the next heartbeat): until both show it,
+// or three heartbeats pass, a change in them is ours on its way, not news
+static u32 s_capSetupHoldUntil = 0;
+
 static s32 netCapSetupShown(void)
 {
 	return g_NetMode == NETMODE_CLIENT && netCapArena() && netCapHas(NETRIGHT_MATCH);
@@ -4228,6 +4233,35 @@ static void netCapSeenNow(struct capseen *out)
 	out->simdiff = g_NetTeamLobby.simdiff;
 }
 
+// the sims the setup has: the Simulants screen sets and clears their slots,
+// and leaves g_BotCount alone (botmgr counts that when a stage loads)
+static s32 netCapSimCount(void)
+{
+	s32 n = 0;
+
+	for (s32 i = 0; i < NET_MAX_BOTS; i++) {
+		if (g_MpSetup.chrslots & MPCHRSLOT(i + MAX_PLAYERS)) {
+			n++;
+		}
+	}
+	return n;
+}
+
+// CLC_ADMIN_SETUP as a captain sends it: the sim count from the slots. The
+// hub's g_BotCount stays what it is, since its loops walk the hub's sims.
+static u32 netCapSetupWrite(struct netbuf *dst)
+{
+	const u8 had = g_BotCount;
+	u32 err;
+
+	if (g_NetMode == NETMODE_CLIENT) {
+		g_BotCount = (u8)netCapSimCount();
+	}
+	err = netmsgClcAdminSetupWrite(dst);
+	g_BotCount = had;
+	return err;
+}
+
 // the setup's bytes as CLC_ADMIN_SETUP carries them
 static u32 netCapSetupBytes(u8 *buf, u32 size)
 {
@@ -4237,7 +4271,7 @@ static u32 netCapSetupBytes(u8 *buf, u32 size)
 	nb.size = size;
 	nb.rp = 0;
 	netbufStartWrite(&nb);
-	if (netmsgClcAdminSetupWrite(&nb)) {
+	if (netCapSetupWrite(&nb)) {
 		return 0;
 	}
 	return nb.wp;
@@ -4269,7 +4303,7 @@ static void netCapSetupSeed(void)
 	g_MpSetup.timelimit = ls->timelimit;
 	g_MpSetup.teamscorelimit = ls->teamscorelimit;
 
-	if (g_BotCount != numsims) {
+	if (netCapSimCount() != numsims) {
 		const u8 diff = g_NetTeamLobby.simdiff <= BOTDIFF_DARK ? g_NetTeamLobby.simdiff : BOTDIFF_NORMAL;
 
 		for (s32 i = 0; i < NET_MAX_BOTS; i++) {
@@ -4279,7 +4313,6 @@ static void netCapSetupSeed(void)
 		for (s32 i = 0; i < numsims; i++) {
 			mpCreateBotFromProfile(i, diff); // the stock profile, as the host makes them (netArenaCustomSims)
 		}
-		g_BotCount = numsims;
 		for (s32 i = 0; i < numsims && i < ls->num_bots; i++) {
 			struct mpbotconfig *bot = &g_BotConfigsArray[i];
 
@@ -4303,9 +4336,10 @@ static void netCapSetupSend(void)
 		return;
 	}
 	netbufStartWrite(&g_NetMsgRel);
-	netmsgClcAdminSetupWrite(&g_NetMsgRel);
+	netCapSetupWrite(&g_NetMsgRel);
 	netSend(g_NetLocalClient, &g_NetMsgRel, true, NETCHAN_CONTROL);
 	netCapSetupMarkSent();
+	s_capSetupHoldUntil = g_NetTick + NET_HEARTBEAT_INTERVAL * 3u;
 	snprintf(line, sizeof(line), "next match set: %s", netArenaStageName(g_MpSetup.stagenum));
 	netChatLogPush(line);
 }
@@ -4318,6 +4352,7 @@ static void netCapSetupBegin(void)
 	netCapSetupSeed();
 	netCapSeenNow(&s_capSeen);
 	netCapSetupMarkSent();
+	s_capSetupHoldUntil = 0;
 	s_capSetupOn = 1;
 }
 
@@ -4364,6 +4399,15 @@ static void netCapSetupTick(void)
 		return;
 	}
 	netCapSeenNow(&seen);
+	if (s_capSetupHoldUntil && g_NetMode == NETMODE_CLIENT) {
+		const s32 caught = seen.valid && seen.next < 0 && seen.stagenum == g_MpSetup.stagenum
+				&& seen.scenario == g_MpSetup.scenario && seen.numsims == netCapSimCount();
+
+		if (!caught && (s32)(g_NetTick - s_capSetupHoldUntil) < 0) {
+			return;
+		}
+		s_capSetupHoldUntil = 0;
+	}
 	if (memcmp(&seen, &s_capSeen, sizeof(seen)) != 0) {
 		// the host moved on (a playlist row, the end of a match, another
 		// captain): show what it has now
