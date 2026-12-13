@@ -1101,6 +1101,19 @@ void func0f0f1d6c(struct menudialogdef *dialogdef, struct menudialog *dialog, st
 				newcolumn = true;
 			}
 
+#ifndef PLATFORM_N64
+			// The rows and columns are bump-allocated too. Past the end of
+			// either, the dialog's remaining items get no row and don't show,
+			// rather than writing over rowend and the next column.
+			if (rowindex >= (s32)ARRAYCOUNT(menu->rows)
+					|| (newcolumn && colindex + 1 >= (s32)ARRAYCOUNT(menu->cols))) {
+				sysLogPrintf(LOG_ERROR, "menu: dialog %p item %d gets no row: rows %d/%d, cols %d/%d; the rest are left out",
+						(void *)dialogdef, itemindex, rowindex, (s32)ARRAYCOUNT(menu->rows),
+						colindex + 1, (s32)ARRAYCOUNT(menu->cols));
+				break;
+			}
+#endif
+
 			if (newcolumn) {
 				dialog->numcols++;
 				colindex++;

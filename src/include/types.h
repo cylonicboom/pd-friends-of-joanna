@@ -4399,10 +4399,22 @@ struct menu {
 	/*0x464*/ struct menulayer layers[6];
 	/*0x4f4*/ s16 depth; // index into layers. 1-indexed?
 	/*0x4f8*/ struct menudialog *curdialog;
+#ifdef PLATFORM_N64
 	/*0x4fc*/ struct menurow rows[VERSION >= VERSION_NTSC_1_0 ? 88 : 80];
 	/*0x65c*/ s32 rowend;
 	/*0x660*/ struct menucolumn cols[VERSION >= VERSION_NTSC_1_0 ? 12 : 10];
 	/*0x6d8*/ s32 colend;
+#else
+  // a row per item of every dialog on the stack, hidden ones too. 88 is
+  // Rare's budget; the netplay lobby (23) + Captain (26) + Match Setup (10)
+  // + Team Control (32) is 91, and the rows past the end were written over
+  // rowend and the lobby's column, so a focus walk read an item from past
+  // the end of its dialog and called its "handler".
+  struct menurow rows[256];
+  s32 rowend;
+  struct menucolumn cols[32];
+  s32 colend;
+#endif
 #ifdef PLATFORM_N64
 	/*0x6dc*/ u32 blocks[80]; // for menuitemdata
 #else
