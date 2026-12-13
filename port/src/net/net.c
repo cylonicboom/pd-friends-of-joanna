@@ -397,6 +397,8 @@ u16 g_NetServerActualPort = 0; // bound listen port; advertised to the master
 s32 g_NetServerInfoQuery = true;
 s32 g_NetHostReach = NETREACH_ANY;
 s32 g_NetHostReachPick = NETREACH_LAN;
+s32 g_NetHostArena = 0;
+s32 g_NetHostModePick = 0;
 
 s32 netAddrIsNearby(const ENetAddress *addr)
 {
@@ -1483,6 +1485,17 @@ s32 netStartServer(u16 port, s32 maxclients)
 
 	g_NetMode = NETMODE_SERVER;
 
+	// a listen host's Combat Simulator (the Host tab's mode) plays its own
+	// Combat Sim setup, from its save, as kai's Host Game did
+	// (menuhandlerHostStart); the arena lobby starts from it
+	netArenaReset();
+	if (g_NetHostArena && !g_NetDedicatedLatch) {
+		mpsetupCopyAllFromPak();
+		mpsetupLoadCurrentFile();
+		sysLogPrintf(LOG_NOTE, "NET: combat simulator host: the host plays, its own setup on %s",
+				netArenaStageName(g_MpSetup.stagenum));
+	}
+
 	g_NetTick = 0;
 	g_NetNextUpdate = 0;
 	g_NetNextSyncId = 1;
@@ -2297,6 +2310,7 @@ s32 netDisconnect(void)
 	g_NetHost = NULL;
 	g_NetMode = NETMODE_NONE;
 	g_NetHostReach = NETREACH_ANY; // the Host tab sets it again for its next session
+	g_NetHostArena = 0;
 
 	// Reset CSP correction state so it doesn't bleed into the next session
 	g_NetCspCorrFrames = 0;
@@ -3922,7 +3936,7 @@ void netEndFrame(void)
 	{
 		static u8  s_vote_seen_gameover = 0;
 		static u32 s_vote_apply_at = 0;
-		if (g_NetMode == NETMODE_SERVER && g_NetPlaylist.count > 0
+		if (g_NetMode == NETMODE_SERVER && (g_NetPlaylist.count > 0 || netArenaIsServer())
 				&& g_StageNum != STAGE_CITRAINING
 				&& g_NetAdminController == NET_NULL_CLIENT) {
 			if (g_MpSetup.paused == MPPAUSEMODE_GAMEOVER && netArenaIsServer()) {
@@ -8912,6 +8926,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterFloat("Net.Server.PosQuantScale", &g_NetPosQuantScale, 0.01f, 64.0f);
 	configRegisterInt("Net.Server.AllowInfoQuery", &g_NetServerInfoQuery, 0, 1);
 	configRegisterInt("Net.Host.Reach", &g_NetHostReachPick, NETREACH_LAN, NETREACH_INTERNET);
+	configRegisterInt("Net.Host.Mode", &g_NetHostModePick, 0, 1);
 	configRegisterInt("Net.Server.HitValidate", &g_NetHitValidate, 0, 2);
 	configRegisterInt("Net.Server.IdleExit", &g_NetIdleExitMins, 0, 1440);
 

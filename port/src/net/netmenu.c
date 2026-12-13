@@ -4197,6 +4197,12 @@ static u32 s_capSetupHumans = 0;
 static u8 s_capSetupSent[1024]; // the setup as the host last had it from us or we had it from the host
 static u32 s_capSetupSentLen = 0;
 
+// a listen host edits its own g_MpSetup, the one its lobby plays: what it
+// last applied, to put back when netArenaHostSetup refuses a change
+static struct mpsetup s_capHostSetup;
+static struct mpbotconfig s_capHostBots[MAX_BOTS];
+static u8 s_capHostBotCount;
+
 // what the host's lobby says the next match is, to see it change
 struct capseen {
 	u8 valid, stagenum, scenario, scorelimit, timelimit, numsims, simdiff;
@@ -4211,9 +4217,23 @@ static struct capseen s_capSeen;
 // or three heartbeats pass, a change in them is ours on its way, not news
 static u32 s_capSetupHoldUntil = 0;
 
+// a listen host's g_MpSetup is the match being played once one starts, so
+// its rows are the lobby's only
+static s32 netCapSetupHost(void)
+{
+	return g_NetMode == NETMODE_SERVER && !g_NetDedicatedMode && g_StageNum == STAGE_CITRAINING;
+}
+
 static s32 netCapSetupShown(void)
 {
-	return g_NetMode == NETMODE_CLIENT && netCapArena() && netCapHas(NETRIGHT_MATCH);
+	return (g_NetMode == NETMODE_CLIENT || netCapSetupHost()) && netCapArena() && netCapHas(NETRIGHT_MATCH);
+}
+
+static void netCapHostKeep(void)
+{
+	s_capHostSetup = g_MpSetup;
+	memcpy(s_capHostBots, g_BotConfigsArray, sizeof(s_capHostBots));
+	s_capHostBotCount = g_BotCount;
 }
 
 static void netCapSeenNow(struct capseen *out)
@@ -4331,6 +4351,25 @@ static void netCapSetupSend(void)
 {
 	char line[NET_CHATLOG_LEN];
 
+	if (g_NetMode == NETMODE_SERVER) {
+		// the listen host's own: nothing to send, the lobby takes g_MpSetup
+		char why[96] = "";
+
+		g_MpSetup.chrslots |= s_capSetupHumans;
+		const s32 res = netArenaHostSetup(why, sizeof(why));
+		g_MpSetup.chrslots &= ~(u32)MPCHRSLOTS_PLAYERS_MASK;
+		if (res) {
+			netCapHostKeep();
+		} else {
+			g_MpSetup = s_capHostSetup;
+			memcpy(g_BotConfigsArray, s_capHostBots, sizeof(s_capHostBots));
+			g_BotCount = s_capHostBotCount;
+			snprintf(line, sizeof(line), "match setup not used: %s", why);
+			netChatLogPush(line);
+		}
+		netCapSetupMarkSent();
+		return;
+	}
 	if (!g_NetLocalClient || g_NetLocalClient->state < CLSTATE_LOBBY) {
 		netChatLogPush("match setup not sent: not connected to a server");
 		return;
@@ -4349,7 +4388,11 @@ static void netCapSetupBegin(void)
 	g_MpArenaListAll = 1;
 	s_capSetupHumans = (u32)(g_MpSetup.chrslots & MPCHRSLOTS_PLAYERS_MASK);
 	g_MpSetup.chrslots &= ~(u32)MPCHRSLOTS_PLAYERS_MASK;
-	netCapSetupSeed();
+	if (g_NetMode == NETMODE_SERVER) {
+		netCapHostKeep(); // already the lobby's setup: nothing to seed
+	} else {
+		netCapSetupSeed();
+	}
 	netCapSeenNow(&s_capSeen);
 	netCapSetupMarkSent();
 	s_capSetupHoldUntil = 0;
@@ -4412,7 +4455,11 @@ static void netCapSetupTick(void)
 		// the host moved on (a playlist row, the end of a match, another
 		// captain): show what it has now
 		s_capSeen = seen;
-		netCapSetupSeed();
+		if (g_NetMode == NETMODE_SERVER) {
+			netCapHostKeep();
+		} else {
+			netCapSetupSeed();
+		}
 		netCapSetupMarkSent();
 	}
 }
@@ -4700,6 +4747,22 @@ static MenuItemHandlerResult menuhandlerLobbyCaptain(s32 operation, struct menui
 		menuPushDialog(&g_NetCaptainDialog);
 	}
 	return 0;
+}
+
+/**
+ * The fojOS lobby's Match Setup button (a listen host's Combat Simulator):
+ * the Captain menu, whose rows are the setup, opened over whatever is up.
+ */
+void netMenuOpenMatchSetup(void)
+{
+	if (menuIsDialogOpen(&g_NetCaptainDialog)) {
+		return;
+	}
+	if (g_Menus[g_MpPlayerNum].curdialog) {
+		menuPushDialog(&g_NetCaptainDialog);
+	} else {
+		menuPushRootDialog(&g_NetCaptainDialog, MENUROOT_MAINMENU);
+	}
 }
 
 /* the Combat Simulator lobby: the next match, who is here, the ready-up */
@@ -4992,7 +5055,9 @@ void netMenuLobbyTick(void)
 static MenuItemHandlerResult menuhandlerOnlineLobby(s32 operation, struct menuitem *item, union handlerdata *data)
 {
 	if (operation == MENUOP_CHECKHIDDEN) {
-		return !(g_NetMode == NETMODE_CLIENT && g_NetTeamLobby.valid);
+		// a client's, or a listen host's (its Captain menu is in there)
+		const s32 who = g_NetMode == NETMODE_CLIENT || (g_NetMode == NETMODE_SERVER && !g_NetDedicatedMode);
+		return !(who && g_NetTeamLobby.valid);
 	}
 	if (operation == MENUOP_SET) {
 		menuPushDialog(netMenuLobbyDialog());

@@ -99,7 +99,87 @@ static s32 netArenaInHub(void)
 
 s32 netArenaIsServer(void)
 {
-	return g_NetMode == NETMODE_SERVER && g_NetDedicatedMode && g_NetPlaylist.count > 0;
+	return g_NetMode == NETMODE_SERVER
+		&& ((g_NetDedicatedMode && g_NetPlaylist.count > 0) || g_NetHostArena);
+}
+
+/**
+ * A listen host's Combat Simulator (the Host tab's mode) has no playlist:
+ * its match is whatever g_MpSetup holds - the host's own Combat Sim setup,
+ * loaded from its save when the server started, or what the host or a
+ * captain put there since through Match Setup. Noted as custom so `sims`
+ * edits that setup in place instead of applying a playlist row.
+ */
+static void netArenaNoteHostSetup(void)
+{
+	s32 sims = 0;
+
+	for (s32 i = 0; i < NET_MAX_BOTS; i++) {
+		if (g_MpSetup.chrslots & MPCHRSLOT(i + MAX_PLAYERS)) {
+			sims++;
+		}
+	}
+	memset(&s_arenaEntry, 0, sizeof(s_arenaEntry));
+	s_arenaEntry.stagenum = g_MpSetup.stagenum;
+	s_arenaEntry.scenario = (s8)g_MpSetup.scenario;
+	s_arenaEntry.scorelimit = g_MpSetup.scorelimit;
+	s_arenaEntry.timelimit = g_MpSetup.timelimit;
+	s_arenaEntry.teamscorelimit = g_MpSetup.teamscorelimit;
+	s_arenaEntry.mp_options = g_MpSetup.options;
+	s_arenaEntry.weaponpreset = -1;
+	s_arenaEntry.bot_count = (u8)sims;
+	s_arenaEntry.bot_difficulty = sims ? g_BotConfigsArray[0].difficulty : BOTDIFF_NORMAL;
+	snprintf(s_arenaEntry.name, sizeof(s_arenaEntry.name), "%s", netArenaStageName(g_MpSetup.stagenum));
+	s_arenaIndex = -1;
+	s_arenaHave = 1;
+	s_arenaCustom = 1;
+	s_arenaMoved = 0;
+}
+
+// the match to play when nothing is applied: a playlist's first row, or the
+// listen host's own setup
+static void netArenaApplyFirst(void);
+
+/**
+ * Host, at netStartServer: an arena session starts with nothing applied and
+ * nothing pending. A listen host can host more than once in a run, and the
+ * last session's match or picks are not this one's.
+ */
+void netArenaReset(void)
+{
+	s_arenaHave = 0;
+	s_arenaCustom = 0;
+	s_arenaMoved = 0;
+	s_arenaIndex = -1;
+	s_arenaRow = -1;
+	s_pendMatch = ARENA_NOPICK;
+	s_pendSims = -1;
+	s_pendDiff = -1;
+	s_pendHaveSetup = 0;
+	s_arenaStartTick = 0;
+}
+
+/**
+ * Host: the listen host's own Match Setup ("Use for the next match" on the
+ * host). The offline screens already wrote it into g_MpSetup, so there is
+ * nothing to send: it is the next match at once. Only in the lobby - during
+ * a match g_MpSetup is the match being played, and the menu hides the entry.
+ */
+s32 netArenaHostSetup(char *why, u32 whylen)
+{
+	if (!netArenaIsServer()) {
+		if (why) snprintf(why, whylen, "this is not a Combat Simulator server");
+		return 0;
+	}
+	if (!netArenaInHub()) {
+		if (why) snprintf(why, whylen, "a match is running - set up the next one from the lobby");
+		return 0;
+	}
+	netArenaNoteHostSetup();
+	sysLogPrintf(LOG_NOTE, "ARENA: the host set up the next match: stage 0x%02x scenario %u, %u sims",
+			(u32)g_MpSetup.stagenum, (u32)g_MpSetup.scenario, (u32)s_arenaEntry.bot_count);
+	netChatPrintf(NULL, "[server] the host set up the next match: %s", s_arenaEntry.name);
+	return 1;
 }
 
 void netArenaNoteApplied(const struct playlistentry *resolved, s32 index)
@@ -270,10 +350,23 @@ static void netArenaApply(s32 index)
 	netArenaNoteApplied(&resolved, index);
 }
 
+static void netArenaApplyFirst(void)
+{
+	if (g_NetPlaylist.count > 0) {
+		netArenaApply(0);
+	} else {
+		netArenaNoteHostSetup();
+	}
+}
+
 s32 netArenaSetMatch(s32 index, char *why, u32 whylen)
 {
 	if (!netArenaIsServer()) {
 		if (why) snprintf(why, whylen, "this is not a Combat Simulator server");
+		return 0;
+	}
+	if (g_NetPlaylist.count == 0) {
+		if (why) snprintf(why, whylen, "this host plays its own setup - change it with Match Setup");
 		return 0;
 	}
 	if (index >= g_NetPlaylist.count) {
@@ -329,7 +422,11 @@ static void netArenaHumans(s32 *humans, s32 *readies)
 	*readies = 0;
 	for (s32 i = 0; i < g_NetMaxClients; i++) {
 		const struct netclient *cl = &g_NetClients[i];
-		if (cl == g_NetLocalClient || cl->state < CLSTATE_LOBBY || cl->is_spectator) {
+		if (cl->state < CLSTATE_LOBBY || cl->is_spectator) {
+			continue;
+		}
+		// a dedicated server's own client is nobody; a listen host plays
+		if (cl == g_NetLocalClient && g_NetDedicatedMode) {
 			continue;
 		}
 		(*humans)++;
@@ -357,7 +454,7 @@ s32 netArenaStart(char *why, u32 whylen)
 		return 0;
 	}
 	if (!s_arenaHave) {
-		netArenaApply(0);
+		netArenaApplyFirst();
 	}
 	s_arenaStartTick = 0;
 	sysLogPrintf(LOG_NOTE, "ARENA: starting `%s` (row %d) humans=%d sims=%d", s_arenaEntry.name,
@@ -383,7 +480,7 @@ void netArenaServerTick(void)
 	}
 
 	if (!s_arenaHave) {
-		netArenaApply(0);
+		netArenaApplyFirst();
 	}
 	// what a captain asked for while the last match ran
 	if (s_pendMatch != ARENA_NOPICK) {
@@ -495,7 +592,10 @@ void netArenaAdvance(void)
 	if (!netArenaIsServer()) {
 		return;
 	}
-	if (g_NetPlaylist.count == 1 && netArenaMoveRow()) {
+	if (g_NetPlaylist.count == 0) {
+		// a listen host's match: the same setup again, until someone changes it
+		sysLogPrintf(LOG_NOTE, "ARENA: no playlist, next is the same `%s`", s_arenaEntry.name);
+	} else if (g_NetPlaylist.count == 1 && netArenaMoveRow()) {
 		sysLogPrintf(LOG_NOTE, "ARENA: one row, next on %s", s_arenaEntry.name);
 	} else {
 		netArenaApply(s_arenaRow >= 0 ? (s_arenaRow + 1) % g_NetPlaylist.count : 0);

@@ -58,6 +58,7 @@ static char s_joinPassword[NET_MAX_PASSWORD];
 static char s_hostPassword[NET_MAX_PASSWORD];
 static int s_hostPort = 0;
 static int s_hostReach = NETREACH_LAN; // the Host tab's pick: NETREACH_LAN or NETREACH_INTERNET
+static int s_hostMode = 0; // the Host tab's pick: 0 Team Missions, 1 Combat Simulator
 static char s_chatInput[NET_CHATLOG_LEN];
 static int s_chatSeen = 0;
 static bool s_chatScrollToEnd = false;
@@ -110,6 +111,7 @@ static void imguiNetplayInit(void)
 	s_hostPort = (int)g_NetServerPort;
 	strncpy(s_hostPassword, g_NetServerPassword, NET_MAX_PASSWORD - 1);
 	s_hostReach = g_NetHostReachPick == NETREACH_INTERNET ? NETREACH_INTERNET : NETREACH_LAN;
+	s_hostMode = g_NetHostModePick == 1 ? 1 : 0;
 }
 
 static bool imguiNetplayInHub(void)
@@ -705,7 +707,17 @@ static void imguiNetplayDrawOffline(void)
 
 	if (ImGui::BeginTabBar("##netmode")) {
 		if (ImGui::BeginTabItem("Host")) {
-			ImGui::TextDisabled("You are seat 1, the operative. Friends join by address.");
+			ImGui::RadioButton("Team Missions", &s_hostMode, 0);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("A Perfect Dark mission together. You are seat 1, the operative.");
+			}
+			ImGui::SameLine();
+			ImGui::RadioButton("Combat Simulator", &s_hostMode, 1);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("A Combat Sim match. You play too; it starts from your own Combat Sim setup.");
+			}
+			ImGui::TextDisabled(s_hostMode ? "You play in every match. Friends join by address."
+					: "You are seat 1, the operative. Friends join by address.");
 			ImGui::SetNextItemWidth(120.0f);
 			if (ImGui::InputInt("Port", &s_hostPort, 0, 0)) {
 				if (s_hostPort < 1024) s_hostPort = 1024;
@@ -725,9 +737,11 @@ static void imguiNetplayDrawOffline(void)
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Anyone with your address can join.\nThe game asks your router to open the port (UPnP).");
 			}
-			if (ImGui::Button("Host a Team Mission")) {
+			if (ImGui::Button(s_hostMode ? "Host a Combat Simulator" : "Host a Team Mission")) {
 				g_NetHostReachPick = s_hostReach;
 				g_NetHostReach = s_hostReach;
+				g_NetHostModePick = s_hostMode;
+				g_NetHostArena = s_hostMode;
 				g_NetServerPort = (u32)s_hostPort;
 				strncpy(g_NetServerPassword, s_hostPassword, NET_MAX_PASSWORD - 1);
 				g_NetServerPassword[NET_MAX_PASSWORD - 1] = '\0';
@@ -1081,6 +1095,7 @@ static void imguiNetplayDrawArenaLobby(void)
 
 	// no row: a captain's own setup, which the lobby state still names
 	const char *nextname = (lb->next >= 0 && lb->next < lb->nummatches) ? lb->matches[lb->next]
+		: (host && netArenaNextName()[0]) ? netArenaNextName()
 		: (ls->valid && ls->arena_name[0]) ? ls->arena_name : "not picked yet";
 	if ((rights & NETRIGHT_MATCH) && lb->nummatches) {
 		ImGui::SetNextItemWidth(-FLT_MIN);
@@ -1102,6 +1117,15 @@ static void imguiNetplayDrawArenaLobby(void)
 	}
 	if (ls->valid && ls->arena_name[0]) {
 		ImGui::TextDisabled("%s - %s", ls->scenario_name[0] ? ls->scenario_name : "?", ls->arena_name);
+	}
+	// a listen host's match is its own Combat Sim setup: the game's Match
+	// Setup screens change it (the lobby is the only time they may)
+	if (host && g_NetHostArena && !lb->nummatches) {
+		if (ImGui::Button("Match Setup...")) {
+			netMenuOpenMatchSetup();
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("Scenario, arena, weapons, limits, simulants.");
 	}
 
 	const int diff = lb->simdiff < 6 ? lb->simdiff : 2;

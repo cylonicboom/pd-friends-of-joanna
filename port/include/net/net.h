@@ -767,6 +767,9 @@ struct netmatchsetup {
 };
 void netMatchSetupCommit(const struct netmatchsetup *s); // host (netmsg.c): into g_MpSetup and the sims; starts nothing
 s32 netArenaTakeSetup(struct netclient *cl, const struct netmatchsetup *s, char *why, u32 whylen); // host: a captain's setup is the next match; 0 = refused, 1 = applied, 2 = kept for the next lobby
+void netMenuOpenMatchSetup(void); // netmenu.c: the Match Setup dialog, for the fojOS lobby's button
+s32 netArenaHostSetup(char *why, u32 whylen); // listen host: its own g_MpSetup is the next match; 0 = refused, 1 = applied, 2 = kept for the next lobby
+void netArenaReset(void); // host, netStartServer: no match applied, nothing pending
 const char *netArenaNextName(void);            // host: the next match's name ("" if none)
 void netArenaAdvance(void);                    // host: game over - the next playlist row in order, no vote
 s32 netArenaIsCustom(void);                    // host: the next match is a captain's own setup, not a playlist row
@@ -1115,7 +1118,9 @@ extern u32 g_NetServerPort;
 #define NETREACH_LAN      1
 #define NETREACH_INTERNET 2
 extern s32 g_NetHostReach;     // this session's; NETREACH_ANY outside a Host-tab session
-extern s32 g_NetHostReachPick; // Net.Host.Reach: the Host tab's last pick, LAN or internet
+extern s32 g_NetHostReachPick;
+extern s32 g_NetHostArena; // fojo: this session's host plays a Combat Simulator lobby without a playlist (the Host tab's mode); 0 outside one
+extern s32 g_NetHostModePick; // Net.Host.Mode: 0 Team Missions, 1 Combat Simulator // Net.Host.Reach: the Host tab's last pick, LAN or internet
 // a peer address on a network this machine is on: loopback, the private v4
 // ranges, link-local, 100.64/10 (CGNAT, which is what a tailnet hands out),
 // and the v6 equivalents (::1, fe80::/10, fc00::/7). Takes an ENetAddress.
