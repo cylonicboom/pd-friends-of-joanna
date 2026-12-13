@@ -4570,9 +4570,28 @@ void netMenuLobbyTick(void)
 {
 	static u32 s_since = 0;
 	static u8 s_shown = 0;
-	const s32 inlobby = g_NetMode == NETMODE_CLIENT && !g_NetDedicatedMode && g_NetLocalClient
-		&& g_NetLocalClient->state == CLSTATE_LOBBY && g_NetTeamLobby.valid
+	static u32 s_institute = 0;
+	static u8 s_said = 0;
+	const s32 atinstitute = g_NetMode == NETMODE_CLIENT && !g_NetDedicatedMode && g_NetLocalClient
 		&& g_Vars.stagenum == STAGE_CITRAINING && g_StageNum == STAGE_CITRAINING;
+	const s32 inlobby = atinstitute
+		&& g_NetLocalClient->state == CLSTATE_LOBBY && g_NetTeamLobby.valid;
+
+	// fojo: still connected at the Institute with no lobby on screen is a
+	// dead end - a client can't use the Institute's objects (Jo's PC stays
+	// silent), so say once which half of the lobby test failed
+	if (atinstitute && !inlobby) {
+		if (s_institute == 0) {
+			s_institute = g_NetTick ? g_NetTick : 1;
+		} else if (!s_said && g_NetTick - s_institute >= 180u) {
+			s_said = 1;
+			sysLogPrintf(LOG_WARNING, "NET: at the Institute but not in the lobby: state %d, lobby %s",
+					g_NetLocalClient->state, g_NetTeamLobby.valid ? "known" : "not received");
+		}
+	} else {
+		s_institute = 0;
+		s_said = 0;
+	}
 
 	if (!inlobby) {
 		s_since = 0;
@@ -4590,10 +4609,13 @@ void netMenuLobbyTick(void)
 	if (g_NetTick - s_since < 90u) {
 		return;
 	}
-	s_shown = 1;
+	// fojo: a dialog still up from the match (its scores, the vote) used to
+	// use up the one showing, and the lobby never came; wait for it to close
 	if (g_Menus[g_MpPlayerNum].curdialog) {
 		return;
 	}
+	s_shown = 1;
+	sysLogPrintf(LOG_NOTE, "NET: showing the lobby");
 	menuPushRootDialog(netMenuLobbyDialog(), MENUROOT_MAINMENU);
 }
 
