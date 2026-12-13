@@ -144,10 +144,11 @@ u8 *g_MpRoomVisibility;
 /**
  * g_MpRoomVisibility is allocated by bgLoad only when mplayerisrunning is
  * already set, but the visibility update and the bgRoomIs* readers test the
- * flag as it is NOW. The blind team server wrote through a NULL table after a
- * vote-skipped cutscene (b-blind-roomvis-null) and why it was NULL is not
- * known. Guard every use on the table itself, fall back to the room flags, and
- * say once per stage that it happened: mp-at-load=0 means the flag came on
+ * flag as it is NOW. The blind team server wrote through a bad table after a
+ * vote-skipped cutscene (b-blind-roomvis-null): g_BgForceOnscreenRooms, just
+ * before it, overran into the pointer (bgTickPortalsBlind has the cause).
+ * Guard every use on the table itself, fall back to the room flags, and say
+ * once per stage that it happened: mp-at-load=0 means the flag came on
  * after the load, mp-at-load=1 means the table was made and then lost.
  */
 static s32 s_MpRoomVisLoadStage = -1;
@@ -5701,6 +5702,20 @@ struct bgcmd *bgCmdExecuteBranch(struct bgcmd *cmd, bool execute)
 			if (execute) {
 				if (g_BgCmdResult == BGRESULT_TRUE && bgRoomIntersectsScreenBox(cmd[1].param, &g_BgCmdScreenBox)) {
 					bgSetRoomOnscreen(cmd[1].param, 0, &g_BgCmdScreenBox);
+#ifndef PLATFORM_N64
+					// bgTick empties the list once a player; a caller that
+					// skips bgTick ran it past the end, into the pointers
+					// after it (the blind server on Villa, 2026-12-13)
+					if (g_BgNumForceOnscreenRooms >= ARRAYCOUNT(g_BgForceOnscreenRooms)) {
+						static bool warned;
+
+						if (!warned) {
+							warned = true;
+							sysLogPrintf(LOG_ERROR, "bgCmdExecute: forced onscreen room list full (%d) on stage 0x%02x, dropping room %d",
+									g_BgNumForceOnscreenRooms, g_Vars.stagenum, cmd[1].param);
+						}
+					} else
+#endif
 					g_BgForceOnscreenRooms[g_BgNumForceOnscreenRooms++] = cmd[1].param;
 				}
 			}
@@ -6615,6 +6630,23 @@ Gfx *bgRenderSceneAndLoadCandidate(Gfx *gdl)
 
 	return gdl;
 }
+
+#ifndef PLATFORM_N64
+/**
+ * The two things bgTick does around the portal walk that a frame with nothing
+ * drawn still needs: the forced-onscreen list starts empty for this player,
+ * then the walk. The blind server runs this in place of bgTick, which it skips
+ * along with the rest of lvRender. Without the reset, every player and every
+ * frame added to the list: on a level whose bg commands force rooms onscreen
+ * (Villa) it ran past its 350 entries within seconds of the intro ending and
+ * wrote over g_MpRoomVisibility beside it.
+ */
+void bgTickPortalsBlind(void)
+{
+	g_BgNumForceOnscreenRooms = 0;
+	bgTickPortals();
+}
+#endif
 
 s32 bgGetForceOnscreenRooms(RoomNum *rooms, s32 len)
 {

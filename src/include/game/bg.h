@@ -88,6 +88,9 @@ void bgConsumeSnakeItem(struct bgsnakeitem *arg0);
 bool bgTryConsumeSnake(void);
 void bgChooseRoomsToLoad(void);
 void bgTickPortals(void);
+#ifndef PLATFORM_N64
+void bgTickPortalsBlind(void);
+#endif
 Gfx *bgRenderSceneAndLoadCandidate(Gfx *gdl);
 s32 bgGetForceOnscreenRooms(RoomNum *rooms, s32 len);
 s32 bgRoomGetNeighbours(s32 room, RoomNum *rooms, s32 len);

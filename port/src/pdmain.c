@@ -1416,7 +1416,7 @@ static Gfx *mainTickBlind(Gfx *gdl)
 
 		// this seat's camera, for real: playerTick (tick path) keeps
 		// cam_pos / cam_look / cam_up / cam_room per pawn, so the same four
-		// calls lvRender makes build true matrices, and bgTickPortals floods
+		// calls lvRender makes build true matrices, and bgTickPortalsBlind floods
 		// room visibility from them. vi0000b1d0 must come before
 		// playerAllocateMatrices. Its display list lands in the master list,
 		// which is never submitted.
@@ -1427,7 +1427,7 @@ static Gfx *mainTickBlind(Gfx *gdl)
 			gdl = vi0000b1d0(gdl);
 			playerAllocateMatrices(&pl->cam_pos, &pl->cam_look, &pl->cam_up);
 			g_CamRoom = pl->cam_room;
-			bgTickPortals();
+			bgTickPortalsBlind();
 			cam_primed = true;
 		}
 
