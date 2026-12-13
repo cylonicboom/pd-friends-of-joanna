@@ -43,6 +43,7 @@
 #include "system.h"
 #include "config.h"
 #include "net/net.h"
+#include "net/netprop.h"
 
 s32 g_NetProbe = 0;
 
@@ -169,8 +170,8 @@ void netProbeDrop(struct prop *prop, u32 droptype)
 	} else if (parent && parent->type == PROPTYPE_PLAYER) {
 		chrsid = parent->syncid;
 	}
-	netProbef("drop", "droptype=%u chr=%d chrsid=%u hand=%d dead=%d %s", droptype, chrnum, chrsid, hand, dead,
-			netProbeProp(prop, pb, sizeof(pb)));
+	netProbef("drop", "droptype=%u chr=%d chrsid=%u hand=%d dead=%d %s%s", droptype, chrnum, chrsid, hand, dead,
+			netProbeProp(prop, pb, sizeof(pb)), netDropIsTwin(prop, parent) ? " twin=reaped" : "");
 }
 
 void netProbeDeath(struct chrdata *chr)

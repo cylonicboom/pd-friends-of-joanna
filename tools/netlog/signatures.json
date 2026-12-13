@@ -10,7 +10,7 @@
  {"id": "missing-syncid", "on": "any", "re": "prop with syncid \\d+ does not exist", "means": "a message named a prop this side does not have (open: hub returns, Lua grenades)"},
  {"id": "malformed", "on": "any", "re": "malformed or unknown message", "means": "the wire is out of step: usually follows a short read, or a protocol mismatch"},
  {"id": "mods-differ", "on": "any", "re": "mods: .* differs in content", "means": "client and server have different bytes for a mod"},
- {"id": "double-drop", "on": "client", "re": "NETPROBE drop .*\\bsid=0\\b", "means": "a guard's gun dropped locally with no syncid: the twin of the host's drop (chrBeginDeath suppression not ported)"},
+ {"id": "double-drop", "on": "client", "re": "NETPROBE drop (?!.*\\btwin=reaped\\b).*\\bsid=0\\b", "means": "a guard's gun dropped locally with no syncid and was not reaped: the twin of the host's drop (a build without the client half of proto 86, or a drop netDropIsTwin does not recognise)"},
  {"id": "local-mission-on-client", "on": "client", "re": "BRIEFDIAG: accept mission for", "means": "a client's endscreen started a mission locally (accept-next-mission.diff, proto 99+)"},
  {"id": "directory-unreachable", "on": "sidecar", "re": "directory: cannot fetch servers.json", "means": "the sidecar could not reach the stack's directory"}
 ]

@@ -15186,6 +15186,18 @@ bool objDrop(struct prop *prop, bool lazy)
 		if (prop->obj && (prop->type == PROPTYPE_WEAPON || prop->type == PROPTYPE_OBJ)) {
 			netSyncPropSpawn(prop);
 		}
+
+		// The client half of proto 86. A guard the host owns holds a gun
+		// with no syncid here (a setup give or the chr-state sync made it
+		// locally), and the host drops its own copy and spawns it to us
+		// from the line above. Ours is the twin: two guns land where one was
+		// held, and with nothing on the wire to move it the twin hangs in
+		// the air. Reap it the engine's way - objTick frees a DELETING world
+		// obj on its next tick, outside the chr's child walk we are in.
+		if (netDropIsTwin(prop, root)) {
+			obj->hidden |= OBJHFLAG_DELETING;
+			netPropLogEvent(prop, NETPROP_EV_TWIN_SUPPRESS, 0);
+		}
 #endif
 
 		return true;

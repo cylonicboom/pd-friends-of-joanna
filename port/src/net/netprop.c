@@ -151,6 +151,27 @@ void netPropLogDump(u32 syncid, s32 maxlines)
 }
 
 // ---------------------------------------------------------------------------
+// Drop twins
+// ---------------------------------------------------------------------------
+
+bool netDropIsTwin(const struct prop *prop, const struct prop *from)
+{
+	if (g_NetMode != NETMODE_CLIENT || !NET_COOP_GAME() || !prop || !from) {
+		return false;
+	}
+
+	if (prop->type != PROPTYPE_WEAPON || prop->syncid) {
+		return false;
+	}
+
+	while (from->parent) {
+		from = from->parent;
+	}
+
+	return from->type == PROPTYPE_CHR && from->syncid != 0;
+}
+
+// ---------------------------------------------------------------------------
 // Syncid diet
 // ---------------------------------------------------------------------------
 

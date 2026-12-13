@@ -71,6 +71,12 @@ void netPropLogReset(void);
 // so single-player perf is untouched. Cheap enough for the prop list hot paths.
 void netPropLogEvent(struct prop *prop, u8 ev, u16 extra);
 
+// Proto 86, the client half: is this drop the local twin of a gun the host
+// drops and spawns to us itself? True on a co-op or team client for a weapon
+// with no syncid whose holder (from, walked to its root) is a chr the host
+// owns. Such a drop is reaped (objDrop) and the probe line says twin=reaped.
+bool netDropIsTwin(const struct prop *prop, const struct prop *from);
+
 // Dump ring entries to the console/log. syncid 0 = the newest `maxlines` events
 // of any prop; nonzero = all buffered events for that syncid (newest last).
 void netPropLogDump(u32 syncid, s32 maxlines);
