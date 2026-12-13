@@ -1166,7 +1166,7 @@ static void netConMatch(const char *arg)
 		if (netArenaIsCustom()) {
 			netConPrintf("match: a captain's own setup on %s, %u sims", netArenaStageName(g_MpSetup.stagenum), lb->numsims);
 		} else if (lb->next >= 0) {
-			netConPrintf("match %d %s, %u sims", (s32)lb->next, g_NetPlaylist.entries[lb->next].name, lb->numsims);
+			netConPrintf("match %d %s, %u sims", (s32)lb->next, netArenaNextName(), lb->numsims);
 		} else {
 			netConPrintf("match: none picked yet");
 		}

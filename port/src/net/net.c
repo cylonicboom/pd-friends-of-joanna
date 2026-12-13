@@ -3877,7 +3877,21 @@ void netEndFrame(void)
 		if (g_NetMode == NETMODE_SERVER && g_NetPlaylist.count > 0
 				&& g_StageNum != STAGE_CITRAINING
 				&& g_NetAdminController == NET_NULL_CLIENT) {
-			if (g_MpSetup.paused == MPPAUSEMODE_GAMEOVER) {
+			if (g_MpSetup.paused == MPPAUSEMODE_GAMEOVER && netArenaIsServer()) {
+				// fojo: a Combat Simulator server plays its playlist in order,
+				// no vote (her ruling, Dec 12): the scores stay up a while,
+				// then the next row is applied and everyone goes back to the
+				// lobby's ready-up.
+				if (!s_vote_seen_gameover) {
+					s_vote_seen_gameover = 1;
+					s_vote_apply_at = g_NetTick + 8u * 60u;
+				}
+				if (s_vote_apply_at && g_NetTick >= s_vote_apply_at) {
+					netArenaAdvance();
+					netArenaReturnToLobby();
+					s_vote_apply_at = 0;
+				}
+			} else if (g_MpSetup.paused == MPPAUSEMODE_GAMEOVER) {
 				if (!s_vote_seen_gameover) {
 					s_vote_seen_gameover = 1;
 					s_vote_apply_at = 0;

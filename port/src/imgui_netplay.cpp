@@ -1027,7 +1027,9 @@ static void imguiNetplayDrawArenaLobby(void)
 		return;
 	}
 
-	const char *nextname = (lb->next >= 0 && lb->next < lb->nummatches) ? lb->matches[lb->next] : "not picked yet";
+	// no row: a captain's own setup, which the lobby state still names
+	const char *nextname = (lb->next >= 0 && lb->next < lb->nummatches) ? lb->matches[lb->next]
+		: (ls->valid && ls->arena_name[0]) ? ls->arena_name : "not picked yet";
 	if ((rights & NETRIGHT_MATCH) && lb->nummatches) {
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (ImGui::BeginCombo("##match", nextname)) {

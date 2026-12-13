@@ -56,6 +56,14 @@ static u8 s_arenaHave = 0;
 // s_arenaEntry then only names it and counts its sims
 static u8 s_arenaCustom = 0;
 
+// a one-row playlist's row, moved to another arena after a match
+// (netArenaAdvance): s_arenaEntry names the arena it is on now
+static u8 s_arenaMoved = 0;
+
+// the last playlist row applied, which a captain's own setup in between
+// doesn't change: the row after it plays next
+static s16 s_arenaRow = -1;
+
 // picks made during a match, for the lobby that follows it
 #define ARENA_NOPICK (-2)
 static s32 s_pendMatch = ARENA_NOPICK;
@@ -103,6 +111,15 @@ void netArenaNoteApplied(const struct playlistentry *resolved, s32 index)
 	s_arenaIndex = (index >= 0 && index < g_NetPlaylist.count) ? (s16)index : -1;
 	s_arenaHave = 1;
 	s_arenaCustom = 0;
+	s_arenaMoved = 0;
+	if (s_arenaIndex >= 0) {
+		s_arenaRow = s_arenaIndex;
+	}
+}
+
+const char *netArenaNextName(void)
+{
+	return s_arenaHave ? s_arenaEntry.name : "";
 }
 
 s32 netArenaIsCustom(void)
@@ -423,6 +440,70 @@ void netArenaReturnToLobby(void)
 	netTeamReturnToHub();
 }
 
+/**
+ * A one-row playlist's next match: its row on another of the host's
+ * arenas, at random, every other setting the row's own. Every arena the
+ * host has counts (g_MpArenas, mod arenas included, the Random rows left
+ * out), not only the ones its save unlocks. 0 when there is no other.
+ */
+static s32 netArenaMoveRow(void)
+{
+	s16 stages[256];
+	s32 n = 0;
+	const s32 played = g_MpSetup.stagenum;
+	struct playlistentry resolved;
+
+	for (s32 i = 0; i < mpGetNumStages() && n < (s32)ARRAYCOUNT(stages); i++) {
+		const s16 stagenum = g_MpArenas[i].stagenum;
+		s32 seen = 0;
+		if (stagenum <= STAGE_MP_RANDOM_GEX || stagenum == played) {
+			continue;
+		}
+		for (s32 j = 0; j < n; j++) {
+			if (stages[j] == stagenum) {
+				seen = 1;
+				break;
+			}
+		}
+		if (!seen) {
+			stages[n++] = stagenum;
+		}
+	}
+	if (n == 0) {
+		return 0;
+	}
+
+	const u64 rng = ((u64)g_NetTick * 0x9E3779B97F4A7C15ULL) ^ sysGetMicroseconds();
+	playlistResolveRandoms(&g_NetPlaylist.entries[0], &resolved);
+	resolved.stagenum = stages[rng % (u64)n];
+	snprintf(resolved.name, sizeof(resolved.name), "%s", netArenaStageName(resolved.stagenum));
+	playlistApply(&resolved);
+	netArenaNoteApplied(&resolved, 0);
+	s_arenaMoved = 1;
+	return 1;
+}
+
+/**
+ * Host, at game over on a Combat Simulator server: the next match is the
+ * playlist row after the last one played, in order, wrapping; no vote. A
+ * playlist of one row moves that row to another arena instead. A pick a
+ * captain made during the match still wins: netArenaServerTick applies it
+ * in the lobby that follows.
+ */
+void netArenaAdvance(void)
+{
+	if (!netArenaIsServer()) {
+		return;
+	}
+	if (g_NetPlaylist.count == 1 && netArenaMoveRow()) {
+		sysLogPrintf(LOG_NOTE, "ARENA: one row, next on %s", s_arenaEntry.name);
+	} else {
+		netArenaApply(s_arenaRow >= 0 ? (s_arenaRow + 1) % g_NetPlaylist.count : 0);
+		sysLogPrintf(LOG_NOTE, "ARENA: next row %d `%s`", (s32)s_arenaIndex, s_arenaEntry.name);
+	}
+	netChatPrintf(NULL, "[server] next match: %s", s_arenaEntry.name);
+}
+
 void netArenaLobbyFill(struct netteamlobby *lb)
 {
 	lb->mode = NETLOBBY_ARENA;
@@ -433,6 +514,9 @@ void netArenaLobbyFill(struct netteamlobby *lb)
 	for (s32 i = 0; i < g_NetPlaylist.count && i < NETLOBBY_MATCHES; i++) {
 		snprintf(lb->matches[i], sizeof(lb->matches[i]), "%s", g_NetPlaylist.entries[i].name);
 		lb->nummatches++;
+	}
+	if (s_arenaHave && s_arenaMoved && s_arenaIndex >= 0 && s_arenaIndex < lb->nummatches) {
+		snprintf(lb->matches[s_arenaIndex], sizeof(lb->matches[s_arenaIndex]), "%s", s_arenaEntry.name);
 	}
 }
 

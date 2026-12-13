@@ -766,6 +766,8 @@ struct netmatchsetup {
 };
 void netMatchSetupCommit(const struct netmatchsetup *s); // host (netmsg.c): into g_MpSetup and the sims; starts nothing
 s32 netArenaTakeSetup(struct netclient *cl, const struct netmatchsetup *s, char *why, u32 whylen); // host: a captain's setup is the next match; 0 = refused, 1 = applied, 2 = kept for the next lobby
+const char *netArenaNextName(void);            // host: the next match's name ("" if none)
+void netArenaAdvance(void);                    // host: game over - the next playlist row in order, no vote
 s32 netArenaIsCustom(void);                    // host: the next match is a captain's own setup, not a playlist row
 void netArenaLobbyFill(struct netteamlobby *lb); // host: the arena half of the lobby
 u8 netLobbyRightsMask(void);                   // host: Captain.Allow as NETRIGHT_* bits
