@@ -181,6 +181,12 @@ static void handleTermSignal(int sig)
 
 int main(int argc, const char **argv)
 {
+	// stdout is a pipe under podman, so libc buffers it by the 4 KiB block:
+	// a server killed without a signal handler (podman's kill, the OOM
+	// killer) lost every note since the last full block, and its log ended
+	// on whatever stderr line came before. A line at a time instead.
+	setvbuf(stdout, NULL, _IOLBF, 0);
+
 	sysInitArgs(argc, argv);
 
 	// --add-player / --add-reality / --list-saves: stdout is the answer, from the first line
