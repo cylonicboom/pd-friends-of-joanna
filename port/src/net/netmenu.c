@@ -4221,12 +4221,19 @@ static MenuItemHandlerResult menuhandlerCapSetupSend(s32 operation, struct menui
 	if (operation != MENUOP_SET) {
 		return 0;
 	}
-	if (g_NetMode == NETMODE_CLIENT && g_NetLocalClient && g_NetLocalClient->state >= CLSTATE_LOBBY
-			&& netCapArena() && netCapHas(NETRIGHT_MATCH)) {
+	if (g_NetMode != NETMODE_CLIENT || !g_NetLocalClient || g_NetLocalClient->state < CLSTATE_LOBBY) {
+		netChatLogPush("match setup not sent: not connected to a server");
+	} else if (!netCapArena()) {
+		netChatLogPush("match setup not sent: this is not a Combat Simulator lobby");
+	} else if (!netCapHas(NETRIGHT_MATCH)) {
+		netChatLogPush("match setup not sent: the match isn't yours to set up here");
+	} else {
+		char line[NET_CHATLOG_LEN];
 		netbufStartWrite(&g_NetMsgRel);
 		netmsgClcAdminSetupWrite(&g_NetMsgRel);
 		netSend(g_NetLocalClient, &g_NetMsgRel, true, NETCHAN_CONTROL);
-		netChatLogPush("match setup sent to the host");
+		snprintf(line, sizeof(line), "match setup sent to the host: %s", netArenaStageName(g_MpSetup.stagenum));
+		netChatLogPush(line);
 	}
 	menuPopDialog();
 	return 0;

@@ -1427,8 +1427,12 @@ u32 netmsgSvcAdminRead(struct netbuf *src, struct netclient *srccl)
 {
 	const char *line = netbufReadStr(src);
 	if (line && !src->error) {
-		// Admin command output from the server — surface it in the console.
+		// Admin command output from the server — surface it in the console,
+		// and in the lobby's chat lines: a refused setup (a server without
+		// captain setups takes a captain's Match Setup for an admin push) was
+		// otherwise only in pd.log, and the lobby looked as if it took.
 		sysLogPrintf(LOG_CHAT, "%s", line);
+		netChatLogPush(line);
 	}
 	return src->error;
 }
