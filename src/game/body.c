@@ -1129,9 +1129,12 @@ static bool headFitIsPair(s32 headnum, s32 bodynum)
 		&& !g_HeadsAndBodies[bodynum].unk00_01;
 }
 
+void bodyMonsterfyReset(void);
+
 void bodyHeadBakesReset(void)
 {
 	g_NumHeadBakes = 0;
+	bodyMonsterfyReset();
 }
 
 static struct headbake *headBakeFind(struct modeldef *headmodeldef)
@@ -1941,6 +1944,188 @@ s32 bodyHeadFitApplyScale(void)
 	g_HeadFitDebugScale = 1.0f;
 
 	return 1;
+}
+
+/**
+ * Monsterfy: every display list of a body, the head left out, moved along its
+ * own joint's y. Each part's mesh slides away from the joint it hangs off, so
+ * the limbs fold and the body crouches. This is what head fit's Offset did by
+ * accident until its walk was kept inside the head (headBakeDetach); kept on
+ * purpose here, as a mutator of its own.
+ *
+ * Like a head bake it writes the vertices of the model in memory, and a body
+ * model is shared by every chr wearing it, so it is per body entry, not per
+ * chr. Each live copy records what it was moved by and only the difference
+ * is applied, so setting 0 puts it back. Session state: a stage load reloads
+ * the models and forgets the table.
+ */
+#define MAX_MONSTERFY 64
+
+struct monsterfy {
+	struct modeldef *modeldef;
+	s32 bodynum;
+	s32 amount;
+};
+
+static struct monsterfy g_Monsterfy[MAX_MONSTERFY];
+static s32 g_NumMonsterfy = 0;
+
+void bodyMonsterfyReset(void)
+{
+	g_NumMonsterfy = 0;
+}
+
+static struct monsterfy *monsterfyFind(struct modeldef *bodydef, bool add)
+{
+	s32 i;
+
+	for (i = 0; i < g_NumMonsterfy; i++) {
+		if (g_Monsterfy[i].modeldef == bodydef) {
+			return &g_Monsterfy[i];
+		}
+	}
+
+	if (!add || g_NumMonsterfy >= MAX_MONSTERFY) {
+		return NULL;
+	}
+
+	g_Monsterfy[g_NumMonsterfy].modeldef = bodydef;
+	g_Monsterfy[g_NumMonsterfy].bodynum = -1;
+	g_Monsterfy[g_NumMonsterfy].amount = 0;
+
+	return &g_Monsterfy[g_NumMonsterfy++];
+}
+
+static bool monsterfyShift(struct modeldef *bodydef, s32 delta)
+{
+	struct modelnode *headspot = modelGetPart(bodydef, MODELPART_CHR_HEADSPOT);
+	struct modelnode *head = NULL;
+	struct modelnode *node;
+	struct modelnode *prev;
+	Gfx *gdl;
+	bool ok = true;
+	s32 pass;
+	s32 i;
+
+	if (headspot == NULL || headspot->type != MODELNODETYPE_HEADSPOT) {
+		return false;
+	}
+
+	// the attached head is head fit's; the walk leaves it out
+	head = headspot->child;
+	headspot->child = NULL;
+
+	for (pass = 0; pass < 2 && ok; pass++) {
+		node = NULL;
+
+		do {
+			prev = node;
+
+			modelIterateDisplayLists(bodydef, &node, &gdl);
+
+			if (node && node != prev && node->type == MODELNODETYPE_DL) {
+				struct modelrodata_dl *rodata = &node->rodata->dl;
+
+				for (i = 0; i < rodata->numvertices; i++) {
+					s32 y = rodata->vertices[i].y + delta;
+
+					if (pass == 0 && (y < -32768 || y > 32767)) {
+						ok = false;
+						break;
+					}
+
+					if (pass == 1) {
+						rodata->vertices[i].y = y;
+					}
+				}
+			}
+		} while (node && ok);
+	}
+
+	headspot->child = head;
+
+	return ok;
+}
+
+static s32 monsterfyApply(struct modeldef *bodydef, s32 bodynum, s32 amount)
+{
+	struct monsterfy *entry;
+
+	if (bodydef == NULL) {
+		return 0;
+	}
+
+	entry = monsterfyFind(bodydef, amount != 0);
+
+	if (entry == NULL) {
+		return 0;
+	}
+
+	if (entry->amount != amount && monsterfyShift(bodydef, amount - entry->amount)) {
+		entry->amount = amount;
+	}
+
+	entry->bodynum = bodynum;
+
+	return entry->amount == amount;
+}
+
+s32 bodyMonsterfySet(s32 bodynum, s32 amount)
+{
+	s32 count = 0;
+	s32 i;
+
+	if (bodynum < 0 || bodynum >= g_NumHeadsAndBodies || g_HeadsAndBodies[bodynum].unk00_01) {
+		return 0;
+	}
+
+	for (i = 0; i < chrsGetNumSlots(); i++) {
+		struct chrdata *chr = chrslotGet(i);
+
+		if (chr->chrnum < 0 || chr->model == NULL || chr->bodynum != bodynum
+				|| chr->model->definition == NULL || chr->model->definition->skel != &g_SkelChr) {
+			continue;
+		}
+
+		count += monsterfyApply(chr->model->definition, bodynum, amount);
+	}
+
+	for (i = 0; i < ARRAYCOUNT(g_Menus); i++) {
+		s32 menuhead;
+		s32 menubody;
+
+		if (!bodyHeadFitMenuPair(i, &menuhead, &menubody) || menubody != bodynum) {
+			continue;
+		}
+
+		count += monsterfyApply(g_Menus[i].menumodel.bodymodeldef, bodynum, amount);
+	}
+
+	return count;
+}
+
+s32 bodyMonsterfyGet(s32 bodynum)
+{
+	s32 i;
+
+	for (i = 0; i < g_NumMonsterfy; i++) {
+		if (g_Monsterfy[i].bodynum == bodynum && g_Monsterfy[i].amount != 0) {
+			return g_Monsterfy[i].amount;
+		}
+	}
+
+	return 0;
+}
+
+void bodyMonsterfyClearAll(void)
+{
+	s32 i;
+
+	for (i = 0; i < g_NumMonsterfy; i++) {
+		if (g_Monsterfy[i].amount != 0 && g_Monsterfy[i].bodynum >= 0) {
+			bodyMonsterfySet(g_Monsterfy[i].bodynum, 0);
+		}
+	}
 }
 
 #ifndef PLATFORM_N64

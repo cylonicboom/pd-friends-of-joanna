@@ -1,4 +1,4 @@
-// fojOS for the modloader: Assets, Textures, Skin Match, Head Fit, Import.
+// fojOS for the modloader: Assets, Textures, Skin Match, Head Fit, Monsterfy, Import.
 // Registered through fojos.h; the shell is imgui_overlay.cpp.
 
 #include "fojos_internal.h"
@@ -22,6 +22,9 @@ static bool g_ImGuiOverlayShowSkinMatch = false;
 static struct chrdata *g_ImGuiOverlaySkinChr = NULL;
 static bool g_ImGuiOverlayShowImport = false;
 static bool g_ImGuiOverlayShowHeadFit = false;
+static bool g_ImGuiOverlayShowMonsterfy = false;
+static s32 g_ImGuiMonsterfySource = 0;      // 0 Head Fit's chr (or you), 1 typed body
+static s32 g_ImGuiMonsterfyTypedBody = 0;
 // Head Fit's own chr, for the same reason Skin Match has one. Session state.
 static struct chrdata *g_ImGuiHeadFitChr = NULL;
 static s32 g_ImGuiHeadFitChrnum = -1;
@@ -2430,11 +2433,79 @@ static void imguiOverlayDrawHeadFitPanel(void)
 	}
 }
 
+// Monsterfy. Head fit's Offset used to do this by accident (the re-bake walked
+// on from the head into the body); body.c keeps it as a mutator of its own.
+// Separate from Head Fit on purpose: it moves the body, not the head.
+static void imguiOverlayDrawMonsterfyPanel(void)
+{
+	s32 bodynum = -1;
+
+	ImGui::RadioButton("Chr", &g_ImGuiMonsterfySource, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton("Body number", &g_ImGuiMonsterfySource, 1);
+
+	if (g_ImGuiMonsterfySource == 0) {
+		struct chrdata *self = (g_Vars.currentplayer && g_Vars.currentplayer->prop)
+			? g_Vars.currentplayer->prop->chr
+			: NULL;
+		struct chrdata *chr = (g_ImGuiHeadFitChr && imguiOverlayChrIsCurrent(g_ImGuiHeadFitChr)
+				&& (s32)g_ImGuiHeadFitChr->chrnum == g_ImGuiHeadFitChrnum)
+			? g_ImGuiHeadFitChr : self;
+
+		if (chr && imguiOverlayChrIsCurrent(chr)) {
+			bodynum = (s32)chr->bodynum;
+			ImGui::TextDisabled(chr == self ? "you (Head Fit's chr when it has one)" : "Head Fit's chr 0x%04x",
+					(u32)(u16)chr->chrnum);
+		} else {
+			ImGui::TextDisabled("no live player");
+		}
+	} else {
+		ImGui::SetNextItemWidth(110.0f);
+		ImGui::InputInt("body", &g_ImGuiMonsterfyTypedBody);
+		bodynum = g_ImGuiMonsterfyTypedBody;
+	}
+
+	if (!imguiHeadFitIndexOk(bodynum)) {
+		ImGui::TextDisabled("no body");
+		return;
+	}
+
+	imguiHeadFitEntryLine("body", bodynum);
+
+	if (g_HeadsAndBodies[bodynum].unk00_01) {
+		ImGui::TextDisabled("this body carries its own head: nothing to leave out, left alone");
+		return;
+	}
+
+	s32 amount = bodyMonsterfyGet(bodynum);
+
+	ImGui::SetNextItemWidth(-1.0f);
+
+	if (ImGui::SliderInt("##monsterfy", &amount, -400, 400, "Monsterfy %d")) {
+		bodyMonsterfySet(bodynum, amount);
+	}
+
+	if (ImGui::Button("Reset this body")) {
+		bodyMonsterfySet(bodynum, 0);
+	}
+
+	ImGui::SameLine();
+
+	if (ImGui::Button("Reset all")) {
+		bodyMonsterfyClearAll();
+	}
+
+	ImGui::TextWrapped("Every part of the body, its head left out, slides along its own joint's y."
+			" The body model is shared: every chr wearing this body changes with it."
+			" Gone at the next stage load.");
+}
+
 static const struct fojosWindow g_FojosModloaderWindows[] = {
 	{  40, "Assets",      "Fojo Assets",      &g_ImGuiOverlayShowAssets,      imguiOverlayDrawAssetsPanel,      620.0f, 560.0f, 0.5f, 0.20f, NULL, kFojoDev  },
 	{  50, "Textures",    "Fojo Textures",    &g_ImGuiOverlayShowTextures,    imguiOverlayDrawTexturesPanel,    520.0f, 620.0f, 1.0f, 0.25f, NULL, kFojoDev  },
 	{  60, "SkinMatch",   "Fojo Skin Match",  &g_ImGuiOverlayShowSkinMatch,   imguiOverlayDrawSkinMatchPanel,   760.0f, 640.0f, 1.0f, 0.50f, NULL, kFojoDev  },
 	{  65, "HeadFit",     "Fojo Head Fit",    &g_ImGuiOverlayShowHeadFit,     imguiOverlayDrawHeadFitPanel,     470.0f, 520.0f, 1.0f, 0.55f, NULL, kFojoDev  },
+	{  66, "Monsterfy",   "Fojo Monsterfy",   &g_ImGuiOverlayShowMonsterfy,   imguiOverlayDrawMonsterfyPanel,   380.0f, 220.0f, 1.0f, 0.75f, NULL, kFojoDev  },
 	{ 220, "Import",      "Fojo Import",      &g_ImGuiOverlayShowImport,      imguiOverlayDrawImportPanel,      460.0f, 260.0f, 0.5f, 0.65f, NULL, kFojoDev  },
 };
 static void imguiOverlayCmdReloadStage(void) { g_ImGuiReloadStagePending = true; }

@@ -80,6 +80,15 @@ void bodyHeadFitRebakeLive(s32 headnum, s32 bodynum);
 // The pair a player's menu model is showing. 0 when it shows none.
 s32 bodyHeadFitMenuPair(s32 menuindex, s32 *headnum, s32 *bodynum);
 
+// Monsterfy: every display list of a body except its head moved along its
+// own joint's y by amount, model units. The body crouches. Per body entry,
+// since the body model is shared; set 0 to put it back. Returns how many live
+// copies (chrs' shared model, menu models) now sit at amount; 0 for a body
+// that carries its own head. Session only: a stage load forgets it.
+s32 bodyMonsterfySet(s32 bodynum, s32 amount);
+s32 bodyMonsterfyGet(s32 bodynum);
+void bodyMonsterfyClearAll(void);
+
 #ifdef __cplusplus
 }
 #endif
