@@ -60,6 +60,11 @@ ap.add_argument('--no-tools', action='store_true', help='write the layout, skip 
 ap.add_argument('--force', action='store_true')
 args = ap.parse_args()
 
+# rimy / collary seeded from the measured neck loops (tools/headfit/seed.py
+# writes this file); a seeded line carries "# headfit seed"
+_seedpath = os.path.join(HERE, 'overrides', CHARS + '.headfit.json')
+HEADFIT_SEEDS = json.load(open(_seedpath)) if os.path.isfile(_seedpath) else {}
+
 report = []
 def say(*a):
     s = ' '.join(str(x) for x in a)
@@ -330,6 +335,8 @@ for r in gen_rows:
         src_note += '; NOT in AIO g_MpBodies (not selectable there)'
     if idx in extra_rows:
         src_note += '; AIO re-points vanilla row %s at this new model; carried as a new body, the vanilla row is left alone' % cname
+    for k, v in sorted(HEADFIT_SEEDS.get(name, {}).items()):
+        lines.append('    %s %d   # headfit seed' % (k, v))
     lines.append(src_note)
     lines.append('}')
     entries.append('\n'.join(lines))
