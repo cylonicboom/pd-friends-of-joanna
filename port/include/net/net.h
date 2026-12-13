@@ -745,6 +745,8 @@ u8 netLobbyLocalRights(void);                  // either end: what the person at
 s32 netLobbyLocalCaptain(void);                // either end: NETCAPTAIN_* of the local client, as the lobby has it
 s32 netLobbyCmdf(const char *fmt, ...);        // a lobby control's line: run here (host) or sent to the host (client)
 void netMenuLobbyTick(void);                   // netmenu.c: a client arriving in the hub gets the lobby dialog, once
+bool netMenuLobbyTerminal(struct prop *prop);    // netmenu.c: Jo's PC opens the lobby while connected at the Institute
+bool netMenuLobbyLocksDoor(struct prop *playerprop, struct prop *doorprop); // netmenu.c: Jo's office locked from the inside in the lobby
 void netLobbyRolesLine(const u8 *roles, char *out, u32 outlen); // "b,c,a,n" for the `roles` verb
 
 // What the host's cutscene mirror has shown this stage (SVC_CUTSCENE). The

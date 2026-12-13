@@ -19923,6 +19923,12 @@ bool doorIsUnlocked(struct prop *playerprop, struct prop *doorprop)
 	struct doorobj *door = doorprop->door;
 	bool canopen = false;
 
+#ifndef PLATFORM_N64
+	if (netMenuLobbyLocksDoor(playerprop, doorprop)) {
+		return false;
+	}
+#endif
+
 	if (door->keyflags == 0) {
 		canopen = true;
 	} else if (invHasKeyFlags(door->keyflags)) {

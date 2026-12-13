@@ -51,6 +51,7 @@
 #include "net/netmaster.h"
 #include "net/playlist.h"
 #include "spectator.h"
+#include "game/propobj.h" // propobjGetCiTagId (Jo's PC, her door)
 
 extern MenuItemHandlerResult menuhandlerMainMenuCombatSimulator(s32 operation, struct menuitem *item, union handlerdata *data);
 extern MenuItemHandlerResult menuhandlerMpAdvancedSetup(s32 operation, struct menuitem *item, union handlerdata *data);
@@ -4566,6 +4567,81 @@ struct menudialogdef *netMenuLobbyDialog(void)
  * (--connect) - puts the lobby on screen, once per arrival. A join through
  * the menus is handed over by the Joining dialog instead.
  */
+static s32 netMenuInInstituteLobby(void)
+{
+	return g_NetMode == NETMODE_CLIENT && !g_NetDedicatedMode && g_NetLocalClient
+		&& g_NetLocalClient->state == CLSTATE_LOBBY && g_NetTeamLobby.valid
+		&& g_Vars.stagenum == STAGE_CITRAINING && g_StageNum == STAGE_CITRAINING;
+}
+
+#define CITAG_JOSPC 0x47
+
+static bool netMenuRoomListHas(const RoomNum *rooms, RoomNum room)
+{
+	for (s32 i = 0; i < 8 && rooms[i] != -1; i++) {
+		if (rooms[i] == room) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// the room Jo's PC stands in, found once per stage load
+static RoomNum netMenuJosOffice(void)
+{
+	static RoomNum s_room = -1;
+	static s32 s_lastframe = -1;
+
+	if (g_Vars.lvframenum < s_lastframe) {
+		s_room = -1; // the stage loaded again
+	}
+	s_lastframe = g_Vars.lvframenum;
+
+	if (s_room == -1) {
+		for (struct prop *prop = g_Vars.activeprops; prop; prop = prop->next) {
+			if (prop->type == PROPTYPE_OBJ && propobjGetCiTagId(prop) == CITAG_JOSPC) {
+				s_room = prop->rooms[0];
+				break;
+			}
+		}
+	}
+	return s_room;
+}
+
+/**
+ * fojo: while connected in a server's lobby at the Institute, Jo's PC is the
+ * way back to the lobby. A client can't use the Institute's objects otherwise
+ * (currentPlayerInteract hands every non-door to the host), so it was silent.
+ * True if the press was Jo's PC and the lobby is (or already was) up.
+ */
+bool netMenuLobbyTerminal(struct prop *prop)
+{
+	if (!prop || prop->type != PROPTYPE_OBJ || !netMenuInInstituteLobby()
+			|| propobjGetCiTagId(prop) != CITAG_JOSPC) {
+		return false;
+	}
+	if (!g_Menus[g_MpPlayerNum].curdialog) {
+		menuPushRootDialog(netMenuLobbyDialog(), MENUROOT_MAINMENU);
+	}
+	return true;
+}
+
+/**
+ * fojo: while connected in a server's lobby at the Institute, Jo's office is
+ * locked from the inside: a player in the room Jo's PC stands in can't open
+ * its doors. Walking in from outside still works.
+ */
+bool netMenuLobbyLocksDoor(struct prop *playerprop, struct prop *doorprop)
+{
+	if (!playerprop || !doorprop || !netMenuInInstituteLobby()) {
+		return false;
+	}
+	const RoomNum office = netMenuJosOffice();
+	return office != -1
+		&& netMenuRoomListHas(playerprop->rooms, office)
+		&& netMenuRoomListHas(doorprop->rooms, office);
+}
+
 void netMenuLobbyTick(void)
 {
 	static u32 s_since = 0;
@@ -4574,8 +4650,7 @@ void netMenuLobbyTick(void)
 	static u8 s_said = 0;
 	const s32 atinstitute = g_NetMode == NETMODE_CLIENT && !g_NetDedicatedMode && g_NetLocalClient
 		&& g_Vars.stagenum == STAGE_CITRAINING && g_StageNum == STAGE_CITRAINING;
-	const s32 inlobby = atinstitute
-		&& g_NetLocalClient->state == CLSTATE_LOBBY && g_NetTeamLobby.valid;
+	const s32 inlobby = netMenuInInstituteLobby();
 
 	// fojo: still connected at the Institute with no lobby on screen is a
 	// dead end - a client can't use the Institute's objects (Jo's PC stays

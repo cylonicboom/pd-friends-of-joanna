@@ -2292,6 +2292,11 @@ bool currentPlayerInteract(bool eyespy)
 		// unlocked doors actually toggle (propdoorInteract checks doorIsUnlocked).
 		// All OTHER interactables (weapons / obj / switches) stay host-authoritative.
 		if (g_NetMode == NETMODE_CLIENT && prop->type != PROPTYPE_DOOR) {
+			// fojo: in a server's lobby at the Institute, Jo's PC opens the lobby
+			if (netMenuLobbyTerminal(prop)) {
+				sndStart(var80095200, SFX_TYPING_8118, NULL, -1, -1, -1, -1, -1);
+				return true;
+			}
 			return false;
 		}
 #endif
@@ -2313,7 +2318,8 @@ bool currentPlayerInteract(bool eyespy)
 #endif
 			op = propdoorInteract(prop);
 #ifndef PLATFORM_N64
-			if (g_NetMode == NETMODE_CLIENT) {
+			if (g_NetMode == NETMODE_CLIENT
+					&& !netMenuLobbyLocksDoor(g_Vars.currentplayer->prop, prop)) {
 				// Predicted the door locally; tell the host the EXACT door so it opens
 				// the same one reliably, with no position/timing guessing.
 				netmsgClcDoorActivateWrite(&g_NetMsgRel, prop);
