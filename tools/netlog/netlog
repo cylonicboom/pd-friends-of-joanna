@@ -17,6 +17,11 @@
   --noise       keep the families the timeline drops
   --json        the same rows as JSON lines (for a page, or a session)
   --root DIR    the pulled tree (default: ../../_inbox/server-logs)
+  --no-names    crash: print the addr2line line instead of running it
+
+netlog crash names each backtrace frame itself: it runs podman cp and
+addr2line on the box over ssh (host = the box's name, or NETLOG_SSH_<BOX>),
+but only while the container there is still the one that crashed.
 
 It reads what fojo-logs-pull wrote: <box>/<container>/podman.<made>Z.log, each
 line stamped by podman (the only wall clock a server line has), and this
@@ -305,6 +310,60 @@ def checks(srcs, since, args):
         print('            %s' % hits[-1][4][:args.width])
 
 
+def running_made(root, box, role):
+    """when the box's container for this role was made, as the last pull saw it"""
+    f = os.path.join(root, box, 'FACTS.txt')
+    if not os.path.isfile(f):
+        return None
+    for line in open(f):
+        w = line.split()
+        if len(w) > 2 and w[0] == role and w[1] == 'image':
+            m = re.search(r'container made (\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)Z', line)
+            if m:
+                return '%s%s%s-%s%s%s' % m.groups()
+    return None
+
+
+def names(s, offs, args):
+    """the function for each frame, read from the box's running pd when it is the build that crashed"""
+    box, role = s.label.split('/')[0], s.label.split('/')[1]
+    c = 'fojo-' + role + '-pd'
+    line = 'podman cp %s:/usr/local/bin/pd /tmp/pd.crashed && addr2line -f -p -C -e /tmp/pd.crashed %s' % (c, ' '.join(offs))
+    m = re.search(r'podman\.(\d{8}-\d{6})Z', os.path.basename(s.path))
+    made = m.group(1) if m else None
+    now = running_made(args.root, box, role)
+    if args.no_names:
+        print('   names for those, on %s, while that image is still the one running:' % box)
+        print('     ' + line)
+        return
+    if not made or not now:
+        print('   names: cannot tell whether %s on %s is still the build that crashed; on %s:' % (c, box, box))
+        print('     ' + line)
+        return
+    if made != now:
+        print('   names: %s on %s was remade since this crash (%sZ, now %sZ), so its pd is another build.' % (c, box, made, now))
+        print('          reproduce it and run netlog crash --pull again before the next rebuild.')
+        return
+    host = os.environ.get('NETLOG_SSH_' + re.sub(r'\W', '_', box).upper(), box)
+    script = ('t=$(mktemp) && podman cp %s:/usr/local/bin/pd "$t" && addr2line -f -p -C -e "$t" %s; r=$?; rm -f "$t"; exit $r'
+              % (c, ' '.join(offs)))
+    try:
+        r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', host, 'sh -c ' + "'" + script + "'"],
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        r = None
+        err = str(e)
+    out = r.stdout.splitlines() if r is not None and r.returncode == 0 else []
+    if len(out) != len(offs):
+        err = (r.stderr.strip().splitlines() or ['no answer'])[-1] if r is not None else err
+        print('   names: ssh %s did not answer (%s); on %s:' % (host, err[:args.width], box))
+        print('     ' + line)
+        return
+    print('   names, from the pd running in %s on %s (the build that crashed):' % (c, box))
+    for o, n in zip(offs, out):
+        print('     %-10s %s' % (o, n.strip()[:args.width]))
+
+
 def crash(srcs, since, args):
     n = 0
     for s in srcs:
@@ -328,9 +387,7 @@ def crash(srcs, since, args):
                 if m:
                     offs.append(m.group(1))
             if offs:
-                c = 'fojo-' + s.label.split('/')[1] + '-pd'
-                print('   names for those, on %s, while that image is still the one running:' % s.label.split('/')[0])
-                print('     podman cp %s:/usr/local/bin/pd /tmp/pd.crashed && addr2line -f -p -e /tmp/pd.crashed %s' % (c, ' '.join(offs)))
+                names(s, offs, args)
             print()
     if not n:
         print('no server crash' + ('' if since is None else ' in the last %d min (--all for everything)' % args.last))
@@ -381,6 +438,8 @@ def serve(args, repo):
                 cmd += ['--last', last if last.isdigit() else '60']
             if verb != 'crash':
                 cmd.append('--json')
+            else:
+                cmd.append('--no-names')  # the page does not reach into the boxes
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
             except subprocess.TimeoutExpired:
@@ -448,6 +507,7 @@ def main():
     ap.add_argument('--bind', default='127.0.0.1')
     ap.add_argument('--port', type=int, default=8377)
     ap.add_argument('--boxes', default=None)
+    ap.add_argument('--no-names', action='store_true')
     repo = os.path.abspath(os.path.join(HERE, '..', '..'))
     ap.add_argument('--root', default=os.path.join(repo, '_inbox', 'server-logs'))
     args = ap.parse_args()
