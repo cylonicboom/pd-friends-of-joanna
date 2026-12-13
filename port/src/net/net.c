@@ -395,6 +395,28 @@ u32 g_NetServerOutRate = 128 * 1024;
 u32 g_NetServerPort = NET_DEFAULT_PORT;
 u16 g_NetServerActualPort = 0; // bound listen port; advertised to the master
 s32 g_NetServerInfoQuery = true;
+s32 g_NetHostReach = NETREACH_ANY;
+s32 g_NetHostReachPick = NETREACH_LAN;
+
+s32 netAddrIsNearby(const ENetAddress *addr)
+{
+	const u8 *b = (const u8 *)&addr->ipv6;
+	static const u8 v4mapped[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+
+	if (!memcmp(b, v4mapped, sizeof(v4mapped))) {
+		const u8 *v4 = b + 12;
+		return v4[0] == 127 // loopback
+				|| v4[0] == 10 // 10/8
+				|| (v4[0] == 172 && (v4[1] & 0xf0) == 16) // 172.16/12
+				|| (v4[0] == 192 && v4[1] == 168) // 192.168/16
+				|| (v4[0] == 169 && v4[1] == 254) // link-local
+				|| (v4[0] == 100 && (v4[1] & 0xc0) == 64); // 100.64/10: CGNAT, tailnets
+	}
+	static const u8 v6loop[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+	return !memcmp(b, v6loop, sizeof(v6loop))
+			|| (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) // fe80::/10
+			|| (b[0] & 0xfe) == 0xfc; // fc00::/7, unique local (tailnets too)
+}
 
 u32 g_NetClientUpdateRate = 1;
 u32 g_NetClientInRate = 128 * 1024;
@@ -1026,7 +1048,8 @@ static inline const char *netGetDisconnectReason(const u32 reason)
 		"A mission is in progress - try again once it ends",
 		"Your files differ from the server's",
 		"Incorrect password",
-		"The server would not verify your sign-in"
+		"The server would not verify your sign-in",
+		"This server is LAN only - join it from its own network"
 	};
 	if (reason < (u32)ARRAYCOUNT(msgs)) {
 		return msgs[reason];
@@ -1156,10 +1179,18 @@ void netSendConnectionless(const ENetAddress *addr, const void *data, u32 len)
 
 static s32 netServerConnectionlessPacket(ENetEvent *event, ENetAddress *address, u8 *rxdata, s32 rxlen)
 {
+	// a LAN-only host is not there for anyone outside: no answer to a query
+	// and no connect handshake (swallowed here, before ENet sees it)
+	if (g_NetHostReach == NETREACH_LAN && !netAddrIsNearby(address)) {
+		return 1;
+	}
 	if (rxdata && rxlen >= 5) {
 		if (!memcmp(rxdata, NET_QUERY_MAGIC, sizeof(NET_QUERY_MAGIC) - 1)) {
 			// direct server query; optional trailing byte selects summary/details
 			const u8 querytype = (rxlen >= 6) ? rxdata[5] : NET_QUERYTYPE_SUMMARY;
+			if (!g_NetServerInfoQuery) {
+				return 1; // installed only for LAN only's sake: queries stay off
+			}
 			// Drop (silently consume) if this source / the server as a whole is over
 			// the reflection-amplification rate limit. Still return 1 so the packet
 			// isn't passed to ENet as a connection attempt.
@@ -1394,7 +1425,10 @@ s32 netStartServer(u16 port, s32 maxclients)
 
 	g_NetServerActualPort = port;
 
-	if (g_NetServerInfoQuery) {
+	// a LAN-only host needs the intercept to stay quiet to outsiders, so it
+	// is installed then whatever Net.Server.AllowInfoQuery says; the query
+	// itself still answers only with that on (below)
+	if (g_NetServerInfoQuery || g_NetHostReach == NETREACH_LAN) {
 		enet_host_set_intercept_callback(g_NetHost, netServerConnectionlessPacket);
 	}
 
@@ -1463,7 +1497,12 @@ s32 netStartServer(u16 port, s32 maxclients)
 	// Ask the router to forward the game port to us (async; Net.UPnP.Enabled).
 	// A master-hosted VPS instance has no gateway to find — the discovery just
 	// times out quietly there.
-	netUpnpStart(port);
+	// A LAN-only host asks for nothing: the port stays closed at the router.
+	if (g_NetHostReach == NETREACH_LAN) {
+		sysLogPrintf(LOG_NOTE, "NET: LAN only - not asking the router to open port %u", port);
+	} else {
+		netUpnpStart(port);
+	}
 
 	return 0;
 }
@@ -2257,6 +2296,7 @@ s32 netDisconnect(void)
 
 	g_NetHost = NULL;
 	g_NetMode = NETMODE_NONE;
+	g_NetHostReach = NETREACH_ANY; // the Host tab sets it again for its next session
 
 	// Reset CSP correction state so it doesn't bleed into the next session
 	g_NetCspCorrFrames = 0;
@@ -2354,6 +2394,14 @@ static void netServerEvConnect(ENetPeer *peer, const u32 data)
 	// not here — otherwise the reject paths (protocol mismatch / server full)
 	// return having counted a peer that never became a client, and a rejected
 	// peer whose disconnect event is lost drifts the counter up permanently.
+
+	// belt and braces: the intercept above already swallows an outside
+	// connect, but it is only installed with Net.Server.AllowInfoQuery on
+	if (g_NetHostReach == NETREACH_LAN && !netAddrIsNearby(&peer->address)) {
+		sysLogPrintf(LOG_NOTE | LOGFLAG_NOCON, "NET: %s rejected: this host is LAN only", addrstr);
+		enet_peer_disconnect(peer, DISCONNECT_LANONLY);
+		return;
+	}
 
 	if (data != NET_PROTOCOL_VER) {
 		sysLogPrintf(LOG_NOTE | LOGFLAG_NOCON, "NET: %s rejected: protocol mismatch", addrstr);
@@ -8863,6 +8911,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Net.Server.PosQuant", &g_NetPosQuant, 0, 1);
 	configRegisterFloat("Net.Server.PosQuantScale", &g_NetPosQuantScale, 0.01f, 64.0f);
 	configRegisterInt("Net.Server.AllowInfoQuery", &g_NetServerInfoQuery, 0, 1);
+	configRegisterInt("Net.Host.Reach", &g_NetHostReachPick, NETREACH_LAN, NETREACH_INTERNET);
 	configRegisterInt("Net.Server.HitValidate", &g_NetHitValidate, 0, 2);
 	configRegisterInt("Net.Server.IdleExit", &g_NetIdleExitMins, 0, 1440);
 

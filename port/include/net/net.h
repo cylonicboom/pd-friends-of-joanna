@@ -373,6 +373,7 @@ struct netlobbystate {
 #define DISCONNECT_FILES 8
 #define DISCONNECT_PASSWORD 9
 #define DISCONNECT_VERIFY 10 // fojo: the server would not or could not verify the sign-in; SVC_DENIED carried the reason
+#define DISCONNECT_LANONLY 11 // fojo: a LAN-only host refused a peer from outside its network (no layout change: an older client prints Unknown)
 
 #define CLSTATE_DISCONNECTED 0
 #define CLSTATE_CONNECTING 1
@@ -1099,6 +1100,27 @@ extern f32 g_NetRelevancyDist; // cull distance for a sim not sharing the client
 extern s32 g_NetPosQuant; // P2: 1 = quantize SVC_PROP_MOVE positions to s16 (proto 65, ~6B vs 12B, default); 0 = full coord. /posquant
 extern f32 g_NetPosQuantScale; // world units per s16 step (default 1.0 = ~1-unit precision, +/-32767 range). /posquant scale N
 extern u32 g_NetServerPort;
+
+// How far a host started from the game reaches (fojo, the Host tab). The
+// pick is Net.Host.Reach in pd.ini; the live value is set by the Host tab
+// for the session it starts and goes back to NETREACH_ANY when the session
+// ends, so a --host / --dedicated server is never touched by it.
+//   NETREACH_ANY      whatever the config says (Net.UPnP.Enabled), as before
+//   NETREACH_LAN      no router port, and peers from outside this machine's
+//                     networks are refused: connects (DISCONNECT_LANONLY) and
+//                     the browser's query alike
+//   NETREACH_INTERNET the router is asked to open the port (UPnP, unless
+//                     Net.UPnP.Enabled is 0), anyone with the address joins
+#define NETREACH_ANY      0
+#define NETREACH_LAN      1
+#define NETREACH_INTERNET 2
+extern s32 g_NetHostReach;     // this session's; NETREACH_ANY outside a Host-tab session
+extern s32 g_NetHostReachPick; // Net.Host.Reach: the Host tab's last pick, LAN or internet
+// a peer address on a network this machine is on: loopback, the private v4
+// ranges, link-local, 100.64/10 (CGNAT, which is what a tailnet hands out),
+// and the v6 equivalents (::1, fe80::/10, fc00::/7). Takes an ENetAddress.
+struct _ENetAddress;
+s32 netAddrIsNearby(const struct _ENetAddress *addr);
 // Actual bound listen port of the running server (set in netStartServer). The
 // master heartbeat advertises this so the tracker pairs it with the source IP.
 extern u16 g_NetServerActualPort;

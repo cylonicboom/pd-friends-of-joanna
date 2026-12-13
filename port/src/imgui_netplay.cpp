@@ -40,6 +40,7 @@ extern "C" {
 #include "net/netservers.h"
 #include "net/netbrowse.h"
 #include "net/netsignin.h"
+#include "net/netupnp.h"
 }
 // types.h defines bool as s32 for the C side; ImGui wants the real thing
 #undef bool
@@ -56,6 +57,7 @@ static char s_joinAddr[NET_MAX_ADDR + 1];
 static char s_joinPassword[NET_MAX_PASSWORD];
 static char s_hostPassword[NET_MAX_PASSWORD];
 static int s_hostPort = 0;
+static int s_hostReach = NETREACH_LAN; // the Host tab's pick: NETREACH_LAN or NETREACH_INTERNET
 static char s_chatInput[NET_CHATLOG_LEN];
 static int s_chatSeen = 0;
 static bool s_chatScrollToEnd = false;
@@ -107,6 +109,7 @@ static void imguiNetplayInit(void)
 	}
 	s_hostPort = (int)g_NetServerPort;
 	strncpy(s_hostPassword, g_NetServerPassword, NET_MAX_PASSWORD - 1);
+	s_hostReach = g_NetHostReachPick == NETREACH_INTERNET ? NETREACH_INTERNET : NETREACH_LAN;
 }
 
 static bool imguiNetplayInHub(void)
@@ -634,6 +637,44 @@ static void imguiNetplayDrawServers(void)
 	}
 }
 
+// Under "Hosting on port": who can reach this host, and for an internet
+// host what the router said. A --host/--dedicated server (NETREACH_ANY)
+// shows the router's word only when it was asked.
+static void imguiNetplayDrawReach(void)
+{
+	const u32 port = g_NetServerPort;
+
+	if (g_NetHostReach == NETREACH_LAN) {
+		ImGui::TextDisabled("LAN only: players on your network or tailnet join by your address there.");
+		return;
+	}
+	switch (g_NetUpnpState) {
+	case NETUPNP_MAPPED:
+		if (g_NetUpnpExternalIP[0]) {
+			ImGui::TextDisabled("Open to the internet. Friends join at %s:%u", g_NetUpnpExternalIP, port);
+		} else {
+			ImGui::TextDisabled("Open to the internet on port %u.", port);
+		}
+		break;
+	case NETUPNP_DISCOVER:
+	case NETUPNP_DESCRIBE:
+	case NETUPNP_MAPPING:
+	case NETUPNP_GETIP:
+		ImGui::TextDisabled("Asking your router to open UDP port %u...", port);
+		break;
+	case NETUPNP_FAILED:
+		ImGui::PushStyleColor(ImGuiCol_Text, kModBad);
+		ImGui::TextWrapped("Your router didn't open the port. To take players from outside, forward UDP %u to this machine by hand.", port);
+		ImGui::PopStyleColor();
+		break;
+	default:
+		if (g_NetHostReach == NETREACH_INTERNET && !g_NetUpnpEnabled) {
+			ImGui::TextWrapped("Net.UPnP.Enabled is off: forward UDP %u to this machine by hand.", port);
+		}
+		break;
+	}
+}
+
 static void imguiNetplayDrawOffline(void)
 {
 	// A session starts in the hub, but the ask can come from anywhere: the
@@ -675,7 +716,18 @@ static void imguiNetplayDrawOffline(void)
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Empty = anyone with the address can join.");
 			}
+			ImGui::RadioButton("LAN only", &s_hostReach, NETREACH_LAN);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("Only machines on your own networks can join: your LAN, and your tailnet.\nYour router's port stays closed.");
+			}
+			ImGui::SameLine();
+			ImGui::RadioButton("Internet", &s_hostReach, NETREACH_INTERNET);
+			if (ImGui::IsItemHovered()) {
+				ImGui::SetTooltip("Anyone with your address can join.\nThe game asks your router to open the port (UPnP).");
+			}
 			if (ImGui::Button("Host a Team Mission")) {
+				g_NetHostReachPick = s_hostReach;
+				g_NetHostReach = s_hostReach;
 				g_NetServerPort = (u32)s_hostPort;
 				strncpy(g_NetServerPassword, s_hostPassword, NET_MAX_PASSWORD - 1);
 				g_NetServerPassword[NET_MAX_PASSWORD - 1] = '\0';
@@ -1101,6 +1153,7 @@ static void imguiNetplayDrawLobby(void)
 
 	if (host) {
 		ImGui::Text("Hosting on port %u", g_NetServerPort);
+		imguiNetplayDrawReach();
 	} else {
 		ImGui::Text("Joined %s", g_NetLastJoinAddr);
 		if (g_NetLocalClient && g_NetLocalClient->state < CLSTATE_LOBBY) {
