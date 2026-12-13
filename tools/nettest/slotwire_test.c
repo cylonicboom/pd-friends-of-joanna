@@ -1,4 +1,4 @@
-// head/body slots on the wire (port/src/net/netslot.c), against the real
+// head/body/stage slots on the wire (port/src/net/netslot.c), against the real
 // netbuf.c with the mod slot tables stubbed: two machines whose mod rows
 // landed on different numbers must still agree on the face.
 //
@@ -22,6 +22,11 @@ static const struct { const char *name; s32 slotA, slotB; } s_bodies[] = { { "co
 const char *modHeadSlotName(s32 slot) { for (s32 i = 0; i < N(s_heads); i++) if ((s_machine ? s_heads[i].slotB : s_heads[i].slotA) == slot) return s_heads[i].name; return NULL; }
 const char *modBodySlotName(s32 slot) { for (s32 i = 0; i < N(s_bodies); i++) if ((s_machine ? s_bodies[i].slotB : s_bodies[i].slotA) == slot) return s_bodies[i].name; return NULL; }
 s32 modHeadSlotForName(const char *n) { for (s32 i = 0; i < N(s_heads); i++) if (!strcmp(s_heads[i].name, n)) return s_machine ? s_heads[i].slotB : s_heads[i].slotA; return -1; }
+// a named mod level: A placed "darknoon" on 0x50, B on 0x57; "STAGE_24" is a
+// mod's claim of a fixed row, the same on both
+static const struct { const char *name; s32 slotA, slotB; } s_stages[] = { { "darknoon", 0x50, 0x57 }, { "gex_mp6", 0x51, 0x50 }, { "STAGE_24", 0x24, 0x24 } };
+const char *modStageSlotName(s32 slot) { for (s32 i = 0; i < N(s_stages); i++) if ((s_machine ? s_stages[i].slotB : s_stages[i].slotA) == slot) return s_stages[i].name; return NULL; }
+s32 modStageSlotForName(const char *n) { for (s32 i = 0; i < N(s_stages); i++) if (!strcmp(s_stages[i].name, n)) return s_machine ? s_stages[i].slotB : s_stages[i].slotA; return -1; }
 s32 modBodySlotForName(const char *n) { for (s32 i = 0; i < N(s_bodies); i++) if (!strcmp(s_bodies[i].name, n)) return s_machine ? s_bodies[i].slotB : s_bodies[i].slotA; return -1; }
 static s32 s_logs = 0;
 void sysLogPrintf(s32 level, const char *fmt, ...) { (void)level; va_list ap; va_start(ap, fmt); printf("  log: "); vprintf(fmt, ap); printf("\n"); va_end(ap); s_logs++; }
@@ -40,6 +45,19 @@ static u8 roundtrip(u8 headA, u8 bodyA, u8 *bodyB)
 	const u8 h = netbufReadHeadSlot(&buf);
 	*bodyB = netbufReadBodySlot(&buf);
 	return h;
+}
+
+static u8 stagetrip(u8 stageA)
+{
+	u8 data[256];
+	struct netbuf buf = { 0 };
+	buf.data = data; buf.size = sizeof(data);
+	s_machine = 0;
+	netbufStartWrite(&buf);
+	netbufWriteStageSlot(&buf, stageA);
+	s_machine = 1;
+	netbufStartRead(&buf);
+	return netbufReadStageSlot(&buf);
 }
 
 int main(void)
@@ -65,6 +83,20 @@ int main(void)
 		u8 data[2] = { 0xFF, 0x05 }; struct netbuf buf = { 0 }; buf.data = data; buf.size = 2; buf.wp = 2;
 		netbufStartRead(&buf); h = netbufReadHeadSlot(&buf);
 		printf("truncated               -> %u error=%u (want 0, nonzero)\n", h, buf.error); fails += h != 0 || !buf.error;
+	}
+	// stages: vanilla rows travel as numbers, a named mod level by its name
+	u8 st = stagetrip(0x1f); printf("vanilla stage 0x1f      -> 0x%02x (want 0x1f)\n", st); fails += st != 0x1f;
+	st = stagetrip(0x50);    printf("darknoon A0x50          -> 0x%02x (want 0x57)\n", st); fails += st != 0x57;
+	st = stagetrip(0x51);    printf("gex_mp6 A0x51           -> 0x%02x (want 0x50)\n", st); fails += st != 0x50;
+	st = stagetrip(0x24);    printf("claimed STAGE_24        -> 0x%02x (want 0x24)\n", st); fails += st != 0x24;
+	s_logs = 0;
+	{
+		u8 data[256]; struct netbuf buf = { 0 }; buf.data = data; buf.size = sizeof(data);
+		netbufStartWrite(&buf); netbufWriteU8(&buf, 0xFF); netbufWriteStr(&buf, "nosuchlevel");
+		netbufWriteU8(&buf, 0xFF); netbufWriteStr(&buf, "nosuchlevel");
+		netbufStartRead(&buf); st = netbufReadStageSlot(&buf); const u8 st2 = netbufReadStageSlot(&buf);
+		printf("unknown level twice     -> 0x%02x 0x%02x, %d log (want 0xff 0xff, 1)\n", st, st2, s_logs);
+		fails += st != NETSTAGE_UNKNOWN || st2 != NETSTAGE_UNKNOWN || s_logs != 1;
 	}
 	printf("%s\n", fails ? "FAIL" : "PASS");
 	return fails;

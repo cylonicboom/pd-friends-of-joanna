@@ -867,7 +867,7 @@ u32 netmsgClcAdminRead(struct netbuf *src, struct netclient *srccl)
 u32 netmsgClcAdminSetupWrite(struct netbuf *dst)
 {
 	netbufWriteU8(dst, CLC_ADMIN_SETUP);
-	netbufWriteU8(dst, g_MpSetup.stagenum);
+	netbufWriteStageSlot(dst, g_MpSetup.stagenum); // proto 103: by name for a mod row
 	netbufWriteU8(dst, g_MpSetup.scenario);
 	netbufWriteU8(dst, g_MpSetup.scorelimit);
 	netbufWriteU8(dst, g_MpSetup.timelimit);
@@ -956,7 +956,7 @@ u32 netmsgClcAdminSetupRead(struct netbuf *src, struct netclient *srccl)
 	// push never corrupts the server's pending g_MpSetup / bot configs.
 	struct netmatchsetup in;
 	memset(&in, 0, sizeof(in));
-	in.stagenum = netbufReadU8(src);
+	in.stagenum = netbufReadStageSlot(src); // proto 103
 	in.scenario = netbufReadU8(src);
 	in.scorelimit = netbufReadU8(src);
 	in.timelimit = netbufReadU8(src);
@@ -1451,7 +1451,7 @@ u32 netmsgSvcStageStartWrite(struct netbuf *dst)
 	// instead of g_RngSeed so non-music RNG consumers don't desync the music.
 	g_NetMusicRngSeed = g_RngSeed;
 
-	netbufWriteU8(dst, g_StageNum);
+	netbufWriteStageSlot(dst, g_StageNum); // proto 103
 
 	if (g_StageNum == STAGE_TITLE || g_StageNum == STAGE_CITRAINING) {
 		// going back to lobby, don't need anything else
@@ -1683,7 +1683,16 @@ u32 netmsgSvcStageStartRead(struct netbuf *src, struct netclient *srccl)
 	// in sync; this seed is advanced only by track picks, not by other RNG.
 	g_NetMusicRngSeed = g_NetRngSeeds[0];
 
-	const u8 stagenum = netbufReadU8(src);
+	const u8 stagenum = netbufReadStageSlot(src); // proto 103
+
+	if (stagenum == NETSTAGE_UNKNOWN && !src->error) {
+		// a level the mod handshake let through but this machine placed no
+		// row for: loading anything else would be a different level
+		sysLogPrintf(LOG_WARNING, "NET: the server started a level this machine does not have");
+		netChatLogPush("the server started a level you don't have loaded");
+		src->error = 1;
+		return src->error;
+	}
 
 	if (stagenum == STAGE_TITLE || stagenum == STAGE_CITRAINING) {
 		// server went back to lobby, we don't really care
@@ -6452,7 +6461,7 @@ u32 netmsgSvcLobbyStateWrite(struct netbuf *dst)
 	netbufWriteU8(dst, (u8)(g_NetCoopHosting ? 1 : 0));
 
 	netbufWriteU8(dst, g_MpSetup.scenario);
-	netbufWriteU8(dst, g_MpSetup.stagenum);
+	netbufWriteStageSlot(dst, g_MpSetup.stagenum); // proto 103
 	netbufWriteU64(dst, g_MpSetup.options);
 	netbufWriteU8(dst, g_MpSetup.scorelimit);
 	netbufWriteU8(dst, g_MpSetup.timelimit);
@@ -6529,7 +6538,7 @@ u32 netmsgSvcLobbyStateRead(struct netbuf *src, struct netclient *srccl)
 {
 	const u8 iscoop          = netbufReadU8(src); // proto 52
 	const u8 scenario        = netbufReadU8(src);
-	const u8 stagenum        = netbufReadU8(src);
+	const u8 stagenum        = netbufReadStageSlot(src); // proto 103
 	const u64 options        = netbufReadU64(src);
 	const u8 scorelimit      = netbufReadU8(src);
 	const u8 timelimit       = netbufReadU8(src);
@@ -6645,7 +6654,7 @@ u32 netmsgSvcVoteOpenWrite(struct netbuf *dst)
 		const struct netvotecandidate *c = &g_NetVote.candidates[i];
 		// playlist_index: -1 sentinel marshals to 0xFFFF on the wire
 		netbufWriteU16(dst, (u16)(c->playlist_index < 0 ? 0xFFFFu : (u16)c->playlist_index));
-		netbufWriteU8(dst, c->stagenum);
+		netbufWriteStageSlot(dst, c->stagenum); // proto 103
 		netbufWriteU8(dst, c->scenario);
 		netbufWriteU8(dst, c->preset_index);
 		netbufWriteU8(dst, c->bot_count);
@@ -6677,7 +6686,7 @@ u32 netmsgSvcVoteOpenRead(struct netbuf *src, struct netclient *srccl)
 		// end of every match, and no client ever saw a vote open
 		const u16 pl_idx = netbufReadU16(src);
 		c->playlist_index = (pl_idx == 0xFFFF) ? -1 : (s16)pl_idx;
-		c->stagenum = netbufReadU8(src);
+		c->stagenum = netbufReadStageSlot(src); // proto 103
 		c->scenario = netbufReadU8(src);
 		c->preset_index = netbufReadU8(src);
 		c->bot_count = netbufReadU8(src);

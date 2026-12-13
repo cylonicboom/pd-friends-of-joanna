@@ -1,5 +1,5 @@
 /**
- * netslot.c - head and body slots on the wire. Kept apart from netmsg.c so
+ * netslot.c - head, body and stage slots on the wire. Kept apart from netmsg.c so
  * tools/nettest/slotwire_test.c can build it against the real netbuf.c with
  * the mod tables stubbed. See the block comment below for the why.
  */
@@ -61,3 +61,47 @@ static u8 netbufReadSlot(struct netbuf *src, s32 (*forname)(const char *), const
 u8 netbufReadHeadSlot(struct netbuf *src) { return netbufReadSlot(src, modHeadSlotForName, "head"); }
 u8 netbufReadBodySlot(struct netbuf *src) { return netbufReadSlot(src, modBodySlotForName, "body"); }
 
+
+/*
+ * Stages on the wire (proto 103). A mod level that names itself (stage
+ * "darknoon" { ... }) is placed on a free STAGE_EXTRA row the first time a
+ * machine boots with it, and that machine keeps the row in its own pd.ini
+ * under [MpStageSlots]. Two machines that met the level at different times
+ * hold it on different rows, so a bare stagenum picked on one meant no arena,
+ * or another arena, on the other: a captain's mod arena was refused and the
+ * menu fell back to the server's. The same shape as the head and body slots
+ * above: {u8 num, str name}, the number with an empty name for a row no mod
+ * names, 0xFF and the row's name (modStageSlotName) for one a mod does.
+ * A name this machine has no row for reads as NETSTAGE_UNKNOWN, which no arena
+ * row carries, so a setup naming it is refused rather than played elsewhere.
+ */
+void netbufWriteStageSlot(struct netbuf *dst, u8 num)
+{
+	const char *name = modStageSlotName(num);
+	netbufWriteU8(dst, name ? NETSLOT_MOD : num);
+	netbufWriteStr(dst, name ? name : "");
+}
+
+u8 netbufReadStageSlot(struct netbuf *src)
+{
+	static char s_lastunknown[64];
+	const u8 num = netbufReadU8(src);
+	const char *name = netbufReadStr(src);
+	if (src->error) {
+		return NETSTAGE_UNKNOWN;
+	}
+	if (name && name[0]) {
+		const s32 slot = modStageSlotForName(name);
+		if (slot >= 0 && slot < NETSTAGE_UNKNOWN) {
+			return (u8)slot;
+		}
+		// the lobby repeats every second: say it once per name
+		if (strncmp(s_lastunknown, name, sizeof(s_lastunknown) - 1) != 0) {
+			strncpy(s_lastunknown, name, sizeof(s_lastunknown) - 1);
+			s_lastunknown[sizeof(s_lastunknown) - 1] = '\0';
+			sysLogPrintf(LOG_WARNING, "NET: stage '%s' is not loaded here", name);
+		}
+		return NETSTAGE_UNKNOWN;
+	}
+	return num;
+}

@@ -195,6 +195,12 @@ void netbufWriteHeadSlot(struct netbuf *dst, u8 num);
 void netbufWriteBodySlot(struct netbuf *dst, u8 num);
 u8 netbufReadHeadSlot(struct netbuf *src);
 u8 netbufReadBodySlot(struct netbuf *src);
+// netslot.c (proto 103): a stagenum on the wire is {u8 num, str name} the same
+// way - a mod-named row travels by its name, because each machine places those
+// rows itself. A name with no row here reads as NETSTAGE_UNKNOWN.
+#define NETSTAGE_UNKNOWN 0xFF
+void netbufWriteStageSlot(struct netbuf *dst, u8 num);
+u8 netbufReadStageSlot(struct netbuf *src);
 u32 netmsgClcTeamNextWrite(struct netbuf *dst, s8 stageindex);
 u32 netmsgClcTeamNextRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgClcCutsceneSkipWrite(struct netbuf *dst, s16 animnum);
