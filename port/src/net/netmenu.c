@@ -4020,20 +4020,28 @@ static MenuItemHandlerResult menuhandlerCapMatch(s32 operation, struct menuitem 
 	case MENUOP_CHECKHIDDEN:
 		return !netCapArena() || !netCapHas(NETRIGHT_MATCH) || !g_NetTeamLobby.nummatches;
 	case MENUOP_GETOPTIONCOUNT:
-		data->dropdown.value = g_NetTeamLobby.nummatches;
+		// a captain's setup is no playlist row: it gets one of its own, last
+		data->dropdown.value = g_NetTeamLobby.nummatches + (g_NetTeamLobby.next < 0 ? 1 : 0);
 		break;
 	case MENUOP_GETOPTIONTEXT:
+		if (data->dropdown.value >= g_NetTeamLobby.nummatches) {
+			return (intptr_t)"Captain's setup";
+		}
 		netLobbyOneLine(name, sizeof(name), data->dropdown.value < NETLOBBY_MATCHES ? g_NetTeamLobby.matches[data->dropdown.value] : "");
 		return (intptr_t)name;
 	case MENUOP_SET:
-		netLobbyCmdf("match %d", (s32)data->dropdown.value);
+		if (data->dropdown.value < g_NetTeamLobby.nummatches) {
+			netLobbyCmdf("match %d", (s32)data->dropdown.value);
+		}
 		break;
 	case MENUOP_GETSELECTEDINDEX:
-		data->dropdown.value = g_NetTeamLobby.next >= 0 ? g_NetTeamLobby.next : 0;
+		data->dropdown.value = g_NetTeamLobby.next >= 0 ? g_NetTeamLobby.next : g_NetTeamLobby.nummatches;
 		break;
 	}
 	return 0;
 }
+
+static s32 netCapSetupShown(void);
 
 static MenuItemHandlerResult menuhandlerCapSims(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -4041,7 +4049,8 @@ static MenuItemHandlerResult menuhandlerCapSims(s32 operation, struct menuitem *
 
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
-		return !netCapArena() || !netCapHas(NETRIGHT_SIMS);
+		// the Simulants screen does this, and more, for a captain with `match`
+		return !netCapArena() || !netCapHas(NETRIGHT_SIMS) || netCapSetupShown();
 	case MENUOP_GETOPTIONCOUNT:
 		data->dropdown.value = NET_MAX_BOTS + 1;
 		break;
@@ -4064,7 +4073,7 @@ static MenuItemHandlerResult menuhandlerCapSimDiff(s32 operation, struct menuite
 {
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
-		return !netCapArena() || !netCapHas(NETRIGHT_SIMS);
+		return !netCapArena() || !netCapHas(NETRIGHT_SIMS) || netCapSetupShown();
 	case MENUOP_GETOPTIONCOUNT:
 		data->dropdown.value = ARRAYCOUNT(s_capSimDiffs);
 		break;
@@ -4170,22 +4179,83 @@ static struct menudialogdef g_NetCaptainKickDialog = {
 	NULL,
 };
 
-/* a captain's Match Setup: the offline Game Setup screens, opened over the
- * hub's world - a fresh CITRAINING, which is the world they were made for -
- * and sent whole to the host as CLC_ADMIN_SETUP (netArenaTakeSetup). A
- * `match` right. The people's own rows are left off the Teams screen while
- * it is open: their teams are the host's, and the setup doesn't carry them. */
+/* a captain's match setup: the offline Game Setup rows, in the Captain menu
+ * itself, opened over the hub's world - a fresh CITRAINING, which is the
+ * world they were made for. A `match` right in a Combat Simulator lobby.
+ * Every change goes to the host as soon as the Captain menu is on top again
+ * (CLC_ADMIN_SETUP, netArenaTakeSetup), so what the rows show is what the
+ * next match is. While the menu is open the people's own rows are left off
+ * the Teams screen: their teams are the host's, and the setup doesn't carry
+ * them. */
 
 extern s32 g_MpArenaListAll; // setup.c: the arena list shows every arena
 
-static u32 s_capSetupHumans = 0;
+static struct menudialogdef g_NetCaptainDialog;
 
-// what the host has applied, as far as kai's lobby state says it: the
-// arena, scenario, options and limits. Weapons and sims stay this machine's
-// (the last match's, after one), which the lobby state doesn't carry.
+static s32 s_capSetupOn = 0;
+static u32 s_capSetupHumans = 0;
+static u8 s_capSetupSent[1024]; // the setup as the host last had it from us or we had it from the host
+static u32 s_capSetupSentLen = 0;
+
+// what the host's lobby says the next match is, to see it change
+struct capseen {
+	u8 valid, stagenum, scenario, scorelimit, timelimit, numsims, simdiff;
+	u16 teamscorelimit;
+	s16 next;
+	u64 options;
+};
+static struct capseen s_capSeen;
+
+static s32 netCapSetupShown(void)
+{
+	return g_NetMode == NETMODE_CLIENT && netCapArena() && netCapHas(NETRIGHT_MATCH);
+}
+
+static void netCapSeenNow(struct capseen *out)
+{
+	const struct netlobbystate *ls = &g_NetLobbyState;
+
+	memset(out, 0, sizeof(*out));
+	out->valid = ls->valid;
+	out->stagenum = ls->stagenum;
+	out->scenario = ls->scenario;
+	out->scorelimit = ls->scorelimit;
+	out->timelimit = ls->timelimit;
+	out->teamscorelimit = ls->teamscorelimit;
+	out->options = ls->options;
+	out->next = g_NetTeamLobby.next;
+	out->numsims = g_NetTeamLobby.numsims;
+	out->simdiff = g_NetTeamLobby.simdiff;
+}
+
+// the setup's bytes as CLC_ADMIN_SETUP carries them
+static u32 netCapSetupBytes(u8 *buf, u32 size)
+{
+	struct netbuf nb;
+
+	nb.data = buf;
+	nb.size = size;
+	nb.rp = 0;
+	netbufStartWrite(&nb);
+	if (netmsgClcAdminSetupWrite(&nb)) {
+		return 0;
+	}
+	return nb.wp;
+}
+
+static void netCapSetupMarkSent(void)
+{
+	s_capSetupSentLen = netCapSetupBytes(s_capSetupSent, sizeof(s_capSetupSent));
+}
+
+// what the host has applied, as far as its lobby says: the arena, scenario,
+// options, limits and the sims (kept as they are here when the count agrees,
+// so their heads and names survive). Weapons stay this machine's, which the
+// lobby doesn't carry.
 static void netCapSetupSeed(void)
 {
 	const struct netlobbystate *ls = &g_NetLobbyState;
+	const s32 numsims = g_NetTeamLobby.numsims <= NET_MAX_BOTS ? g_NetTeamLobby.numsims : NET_MAX_BOTS;
 
 	if (!ls->valid) {
 		return;
@@ -4198,78 +4268,132 @@ static void netCapSetupSeed(void)
 	g_MpSetup.scorelimit = ls->scorelimit;
 	g_MpSetup.timelimit = ls->timelimit;
 	g_MpSetup.teamscorelimit = ls->teamscorelimit;
+
+	if (g_BotCount != numsims) {
+		const u8 diff = g_NetTeamLobby.simdiff <= BOTDIFF_DARK ? g_NetTeamLobby.simdiff : BOTDIFF_NORMAL;
+
+		for (s32 i = 0; i < NET_MAX_BOTS; i++) {
+			g_MpSetup.chrslots &= ~(u32)MPCHRSLOT(i + MAX_PLAYERS);
+			g_BotConfigsArray[i].base.name[0] = '\0';
+		}
+		for (s32 i = 0; i < numsims; i++) {
+			mpCreateBotFromProfile(i, diff); // the stock profile, as the host makes them (netArenaCustomSims)
+		}
+		g_BotCount = numsims;
+		for (s32 i = 0; i < numsims && i < ls->num_bots; i++) {
+			struct mpbotconfig *bot = &g_BotConfigsArray[i];
+
+			bot->base.team = ls->bots[i].team;
+			if (ls->bots[i].difficulty <= BOTDIFF_DARK) {
+				bot->difficulty = ls->bots[i].difficulty;
+			}
+			if (ls->bots[i].name[0]) {
+				snprintf(bot->base.name, sizeof(bot->base.name), "%s", ls->bots[i].name);
+			}
+		}
+	}
 }
 
-static s32 netCapSetupDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+static void netCapSetupSend(void)
 {
-	switch (operation) {
-	case MENUOP_OPEN:
-		g_MpArenaListAll = 1;
-		s_capSetupHumans = (u32)(g_MpSetup.chrslots & MPCHRSLOTS_PLAYERS_MASK);
-		g_MpSetup.chrslots &= ~(u32)MPCHRSLOTS_PLAYERS_MASK;
-		break;
-	case MENUOP_CLOSE:
-		g_MpArenaListAll = 0;
-		g_MpSetup.chrslots |= s_capSetupHumans;
-		break;
-	}
-	return 0;
-}
+	char line[NET_CHATLOG_LEN];
 
-static MenuItemHandlerResult menuhandlerCapSetupSend(s32 operation, struct menuitem *item, union handlerdata *data)
-{
-	if (operation != MENUOP_SET) {
-		return 0;
-	}
-	if (g_NetMode != NETMODE_CLIENT || !g_NetLocalClient || g_NetLocalClient->state < CLSTATE_LOBBY) {
+	if (!g_NetLocalClient || g_NetLocalClient->state < CLSTATE_LOBBY) {
 		netChatLogPush("match setup not sent: not connected to a server");
-	} else if (!netCapArena()) {
-		netChatLogPush("match setup not sent: this is not a Combat Simulator lobby");
-	} else if (!netCapHas(NETRIGHT_MATCH)) {
-		netChatLogPush("match setup not sent: the match isn't yours to set up here");
-	} else {
-		char line[NET_CHATLOG_LEN];
-		netbufStartWrite(&g_NetMsgRel);
-		netmsgClcAdminSetupWrite(&g_NetMsgRel);
-		netSend(g_NetLocalClient, &g_NetMsgRel, true, NETCHAN_CONTROL);
-		snprintf(line, sizeof(line), "match setup sent to the host: %s", netArenaStageName(g_MpSetup.stagenum));
-		netChatLogPush(line);
+		return;
 	}
-	menuPopDialog();
-	return 0;
+	netbufStartWrite(&g_NetMsgRel);
+	netmsgClcAdminSetupWrite(&g_NetMsgRel);
+	netSend(g_NetLocalClient, &g_NetMsgRel, true, NETCHAN_CONTROL);
+	netCapSetupMarkSent();
+	snprintf(line, sizeof(line), "next match set: %s", netArenaStageName(g_MpSetup.stagenum));
+	netChatLogPush(line);
 }
 
-static struct menuitem g_NetCapSetupMenuItems[] = {
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_019, (uintptr_t)&mpMenuTextScenarioShortName, (void *)&g_MpScenarioMenuDialog }, // "Scenario"
-	{ MENUITEMTYPE_SELECTABLE, 0, 0, L_MPMENU_021, 0, menuhandlerMpOpenOptions }, // "Options"
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_020, (uintptr_t)&mpMenuTextArenaName, (void *)&g_MpArenaMenuDialog }, // "Arena"
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_023, 0, (void *)&g_MpWeaponsMenuDialog }, // "Weapons"
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_024, 0, (void *)&g_MpLimitsMenuDialog }, // "Limits"
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_025, 0, (void *)&g_MpSimulantsMenuDialog }, // "Simulants"
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_OPENSDIALOG, L_MPMENU_022, 0, (void *)&g_MpTeamsMenuDialog }, // "Teams"
-	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Use for the next match\n", 0, menuhandlerCapSetupSend },
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
-	{ MENUITEMTYPE_END },
-};
-
-static struct menudialogdef g_NetCapSetupDialog = {
-	MENUDIALOGTYPE_DEFAULT,
-	(uintptr_t)"Match Setup",
-	g_NetCapSetupMenuItems,
-	netCapSetupDialogHandler,
-	MENUDIALOGFLAG_LITERAL_TEXT,
-	NULL,
-};
-
-static MenuItemHandlerResult menuhandlerCapSetup(s32 operation, struct menuitem *item, union handlerdata *data)
+static void netCapSetupBegin(void)
 {
-	if (operation == MENUOP_CHECKHIDDEN) {
-		return g_NetMode != NETMODE_CLIENT || !netCapArena() || !netCapHas(NETRIGHT_MATCH);
+	g_MpArenaListAll = 1;
+	s_capSetupHumans = (u32)(g_MpSetup.chrslots & MPCHRSLOTS_PLAYERS_MASK);
+	g_MpSetup.chrslots &= ~(u32)MPCHRSLOTS_PLAYERS_MASK;
+	netCapSetupSeed();
+	netCapSeenNow(&s_capSeen);
+	netCapSetupMarkSent();
+	s_capSetupOn = 1;
+}
+
+static void netCapSetupEnd(s32 send)
+{
+	u8 now[sizeof(s_capSetupSent)];
+	u32 len;
+
+	if (!s_capSetupOn) {
+		return;
 	}
-	if (operation == MENUOP_SET) {
+	len = netCapSetupBytes(now, sizeof(now));
+	if (send && len && (len != s_capSetupSentLen || memcmp(now, s_capSetupSent, len) != 0)) {
+		netCapSetupSend();
+	}
+	g_MpArenaListAll = 0;
+	g_MpSetup.chrslots |= s_capSetupHumans;
+	s_capSetupOn = 0;
+}
+
+// once a frame while the Captain menu is open. Only while it is the dialog on
+// top: a screen opened from it is still being changed.
+static void netCapSetupTick(void)
+{
+	struct menudialog *cur = g_Menus[g_MpPlayerNum].curdialog;
+	struct capseen seen;
+	u8 now[sizeof(s_capSetupSent)];
+	u32 len;
+
+	if (!netCapSetupShown()) {
+		netCapSetupEnd(0);
+		return;
+	}
+	if (!cur || cur->definition != &g_NetCaptainDialog) {
+		return;
+	}
+	if (!s_capSetupOn) {
+		netCapSetupBegin();
+		return;
+	}
+	len = netCapSetupBytes(now, sizeof(now));
+	if (len && (len != s_capSetupSentLen || memcmp(now, s_capSetupSent, len) != 0)) {
+		netCapSetupSend();
+		return;
+	}
+	netCapSeenNow(&seen);
+	if (memcmp(&seen, &s_capSeen, sizeof(seen)) != 0) {
+		// the host moved on (a playlist row, the end of a match, another
+		// captain): show what it has now
+		s_capSeen = seen;
 		netCapSetupSeed();
-		menuPushDialog(&g_NetCapSetupDialog);
+		netCapSetupMarkSent();
+	}
+}
+
+static MenuItemHandlerResult menuhandlerCapSetupRow(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static struct menudialogdef *const screens[] = {
+		&g_MpScenarioMenuDialog,
+		NULL, // Options: the scenario's own
+		&g_MpArenaMenuDialog,
+		&g_MpWeaponsMenuDialog,
+		&g_MpLimitsMenuDialog,
+		&g_MpSimulantsMenuDialog,
+		&g_MpTeamsMenuDialog,
+	};
+
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return !netCapSetupShown();
+	}
+	if (operation == MENUOP_SET && item->param < ARRAYCOUNT(screens)) {
+		if (screens[item->param]) {
+			menuPushDialog(screens[item->param]);
+		} else {
+			menuhandlerMpOpenOptions(operation, item, data);
+		}
 	}
 	return 0;
 }
@@ -4302,9 +4426,21 @@ static const char *menutextCapWho(struct menuitem *item)
 // line goes out.
 static s32 netCaptainDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
 {
+	if (operation == MENUOP_OPEN && s_capSetupOn) {
+		// a match started under the last one, which closes no dialog: the
+		// stage start set the slots, so drop what was kept, not put it back
+		g_MpArenaListAll = 0;
+		s_capSetupOn = 0;
+		return 0;
+	}
+	if (operation == MENUOP_CLOSE) {
+		netCapSetupEnd(netCapSetupShown());
+		return 0;
+	}
 	if (operation != MENUOP_TICK) {
 		return 0;
 	}
+	netCapSetupTick();
 	for (s32 i = 0; i < 3; i++) {
 		if (s_capOptPending[i] >= 0 && (s32)(g_NetTick - s_capOptAt[i]) >= 0) {
 			if (s_capOptPending[i] != g_NetTeamLobby.options[i]) {
@@ -4482,7 +4618,13 @@ static struct menuitem g_NetCaptainMenuItems[] = {
 	{ MENUITEMTYPE_SLIDER, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Enemy Accuracy", 255, menuhandlerCapOption },
 	// a Combat Simulator lobby's
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Next Match", 0, menuhandlerCapMatch },
-	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Match Setup...\n", 0, menuhandlerCapSetup },
+	{ MENUITEMTYPE_SELECTABLE, 0, 0, L_MPMENU_019, (uintptr_t)&mpMenuTextScenarioShortName, menuhandlerCapSetupRow }, // "Scenario"
+	{ MENUITEMTYPE_SELECTABLE, 1, 0, L_MPMENU_021, 0, menuhandlerCapSetupRow }, // "Options"
+	{ MENUITEMTYPE_SELECTABLE, 2, 0, L_MPMENU_020, (uintptr_t)&mpMenuTextArenaName, menuhandlerCapSetupRow }, // "Arena"
+	{ MENUITEMTYPE_SELECTABLE, 3, 0, L_MPMENU_023, 0, menuhandlerCapSetupRow }, // "Weapons"
+	{ MENUITEMTYPE_SELECTABLE, 4, 0, L_MPMENU_024, 0, menuhandlerCapSetupRow }, // "Limits"
+	{ MENUITEMTYPE_SELECTABLE, 5, 0, L_MPMENU_025, 0, menuhandlerCapSetupRow }, // "Simulants"
+	{ MENUITEMTYPE_SELECTABLE, 6, 0, L_MPMENU_022, 0, menuhandlerCapSetupRow }, // "Teams"
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Simulants", 0, menuhandlerCapSims },
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sim Difficulty", 0, menuhandlerCapSimDiff },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
