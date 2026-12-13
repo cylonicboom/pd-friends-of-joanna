@@ -17,3 +17,4 @@ pd.*.arm64
 pd.*.x86_64
 *.exe
 pd.log
+/pd

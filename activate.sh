@@ -18,6 +18,14 @@ fi
 
 export PD="$_fojo_pd_root"
 
+# basedir/pd runs the newest build with basedir/data as its basedir
+mkdir -p "$_fojo_pd_root/basedir"
+if [ ! -e "$_fojo_pd_root/basedir/pd" ] || [ -L "$_fojo_pd_root/basedir/pd" ]; then
+    ln -sfn ../tools/pd-latest "$_fojo_pd_root/basedir/pd"
+else
+    echo "fojo: basedir/pd is a real file, left alone (move it to get the link)" >&2
+fi
+
 _fojo_pd_basedir_rom="$_fojo_pd_root/basedir/data/pd.ntsc-final.z64"
 if [ -z "${PD_ROMFILE:-}" ] && [ -f "$_fojo_pd_basedir_rom" ]; then
     export PD_ROMFILE="$(cd "$(dirname "$_fojo_pd_basedir_rom")" && pwd)/$(basename "$_fojo_pd_basedir_rom")"
@@ -38,4 +46,5 @@ echo "  PD          = $PD"
 if [ -n "${PD_ROMFILE:-}" ]; then
     echo "  PD_ROMFILE  = $PD_ROMFILE"
 fi
+echo "  launch      = basedir/pd ..."
 echo "run  deactivate_fojo  to restore"

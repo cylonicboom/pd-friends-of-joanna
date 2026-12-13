@@ -16,7 +16,7 @@ _FOJO_TOOLS_OLD_PDTOOLS="${PDTOOLS:-}"
 _FOJO_TOOLS_OLD_FOJO_TOOLS_ROOT="${FOJO_TOOLS_ROOT:-}"
 _FOJO_TOOLS_OLD_PD="${PD:-}"
 
-for b in "$_fojo_tools_root/bin" "$_fojo_tools_root/pdtools/bin"; do
+for b in "$_fojo_tools_root/bin" "$_fojo_tools_root/pdtools/bin" "$_fojo_tools_root/netlog"; do
     [ -d "$b" ] || continue
     case ":$PATH:" in
         *":$b:"*) ;;
