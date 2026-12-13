@@ -444,6 +444,18 @@ s32 filemgrDefaultRealityLoaded(void)
 {
 	return g_FilemgrDefaultRealityLoaded;
 }
+
+/*
+ * Switching Reality must open the file select. The DefaultReality this run
+ * loaded would otherwise count as chosen again (menuTick checks
+ * filemgrDefaultRealityLoaded) and the Institute would start on the reset
+ * defaults with no file. It is not tried again this run either.
+ */
+void filemgrForgetDefaultReality(void)
+{
+	g_FilemgrDefaultRealityLoaded = false;
+	g_FilemgrDefaultProfileAttempted[FILETYPE_GAME][0] = -1;
+}
 #else
 s32 filemgrTryLoadDefaultProfile(s32 playernum)
 {
@@ -477,6 +489,10 @@ s32 filemgrDefaultProfileLoaded(s32 playernum)
 s32 filemgrDefaultRealityLoaded(void)
 {
 	return false;
+}
+
+void filemgrForgetDefaultReality(void)
+{
 }
 #endif
 

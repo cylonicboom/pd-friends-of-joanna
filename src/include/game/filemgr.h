@@ -59,6 +59,7 @@ s32 filemgrCreateReality(const char *name, struct fileguid *out);
 s32 filemgrListFiles(u8 filetype, void (*each)(const char *name, u32 deviceserial, u32 fileid));
 s32 filemgrDefaultProfileLoaded(s32 playernum);
 s32 filemgrDefaultRealityLoaded(void);
+void filemgrForgetDefaultReality(void);
 void bootmenuReset(void);
 MenuItemHandlerResult filemgrChooseAgentListMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data);
 MenuItemHandlerResult pakGameNoteListMenuHandler(s32 operation, struct menuitem *item, union handlerdata *data);

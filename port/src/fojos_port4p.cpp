@@ -10,6 +10,7 @@ extern "C" s32 mainmenuSeatRoleOptions(s32 seat, const s32 **options);
 extern "C" bool mainmenuSetSeatRole(s32 seat, s32 role);
 extern "C" const uintptr_t g_PlayerRoleNames[];
 extern "C" void joyReset(void);
+extern "C" bool menuChangeRealitySoon(void);
 
 static bool g_ImGuiOverlayShowSeats = false;
 static bool g_ImGuiDropLastPlayerPending = false;
@@ -129,6 +130,7 @@ static void imguiOverlayRunPlayerRequests(void)
 	}
 
 	s32 ret;
+	const struct fileguid prev = g_PlayerConfigsArray[seat].fileguid;
 
 	if (req == SEATREQ_UNSEAT) {
 		ret = mpProfileUnseat(seat);
@@ -139,10 +141,22 @@ static void imguiOverlayRunPlayerRequests(void)
 	char msg[96];
 
 	if (ret == MPPROFILE_SEAT_OK) {
+		const struct fileguid *now = &g_PlayerConfigsArray[seat].fileguid;
+		const bool changed = now->fileid != prev.fileid || now->deviceserial != prev.deviceserial;
+
 		if (req == SEATREQ_SEAT) {
 			imguiSeatsMakeHuman(seat);
 		}
-		snprintf(msg, sizeof(msg), req == SEATREQ_SEAT ? "seated in %d" : "seat %d back to its default", seat + 1);
+
+		// Player 1's profile is who plays the Reality, and the Institute
+		// they stand in was built for the one before (the head among it).
+		// Until a seat can take a new player live, a new player 1 picks
+		// the Reality again, as Switch Reality does.
+		if (seat == 0 && changed && menuChangeRealitySoon()) {
+			snprintf(msg, sizeof(msg), "player 1 changed: pick the Reality again");
+		} else {
+			snprintf(msg, sizeof(msg), req == SEATREQ_SEAT ? "seated in %d" : "seat %d back to its default", seat + 1);
+		}
 	} else {
 		snprintf(msg, sizeof(msg), "seat %d: %s", seat + 1, imguiProfilesSeatError(ret));
 	}

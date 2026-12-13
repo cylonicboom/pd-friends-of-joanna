@@ -9,6 +9,7 @@ extern const struct menucolourpalette g_MenuWave1Colours[];
 extern const struct menucolourpalette g_MenuWave2Colours[];
 
 void menuTick(void);
+bool menuChangeRealitySoon(void);
 
 void menuStop(void);
 

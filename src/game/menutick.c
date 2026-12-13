@@ -41,6 +41,45 @@
 #endif
 
 u8 g_FileState = 0;
+
+extern s32 g_MainChangeToStageNum;
+static bool g_MenuChangeRealityPending = false;
+
+/*
+ * Back to the Institute with no Reality, where the file select opens: what
+ * "Switch Reality..." does once its warning closes. Unsaved progress in the
+ * Reality is not written, as in the original.
+ */
+static void menuChangeReality(void)
+{
+	menuStop();
+	g_FileState = FILESTATE_CHANGINGAGENT;
+	filemgrForgetDefaultReality();
+	gamefileLoadDefaults(&g_GameFile);
+	gamefileApplyOptions(&g_GameFile);
+	mainChangeToStage(IS4MB() ? STAGE_4MBMENU : STAGE_CITRAINING);
+	musicQueueStopAllEvent();
+}
+
+/*
+ * The same from outside the menus, at the start of the next menu tick (the
+ * caller may be iterating players). Only at the Institute with a Reality
+ * chosen, never under netplay. True if it will happen.
+ */
+bool menuChangeRealitySoon(void)
+{
+	if (IS4MB() || g_FileState != FILESTATE_SELECTED || g_Vars.stagenum != STAGE_CITRAINING
+			|| g_MainChangeToStageNum >= 0
+#ifndef PLATFORM_N64
+			|| g_NetMode
+#endif
+			) {
+		return false;
+	}
+
+	g_MenuChangeRealityPending = true;
+	return true;
+}
 u8 var80062944 = 0;
 u8 var80062948 = 0;
 u8 var8006294c = 0;
@@ -172,6 +211,15 @@ void menuTick(void)
 #endif
 
 	menuTickTimers();
+
+	if (g_MenuChangeRealityPending) {
+		g_MenuChangeRealityPending = false;
+
+		if (g_FileState == FILESTATE_SELECTED && g_MainChangeToStageNum < 0) {
+			menuChangeReality();
+			return;
+		}
+	}
 
 	if (g_MenuData.count) {
 		// empty
@@ -689,12 +737,7 @@ void menuTick(void)
 					}
 				}
 			} else if (g_MenuData.prevmenuroot == MENUROOT_CHANGINGAGENT) {
-				menuStop();
-				g_FileState = FILESTATE_CHANGINGAGENT;
-				gamefileLoadDefaults(&g_GameFile);
-				gamefileApplyOptions(&g_GameFile);
-				mainChangeToStage(IS4MB() ? STAGE_4MBMENU : STAGE_CITRAINING);
-				musicQueueStopAllEvent();
+				menuChangeReality();
 			} else {
 				bool startmusic = false;
 				menuPushRootDialog(g_MenuData.prevmenudialog, g_MenuData.prevmenuroot);
