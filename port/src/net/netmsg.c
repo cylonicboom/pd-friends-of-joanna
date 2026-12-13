@@ -729,6 +729,12 @@ void netServerAdmit(struct netclient *srccl)
 	netmsgSvcAuthWrite(&srccl->out, srccl);
 	netSend(srccl, NULL, true, NETCHAN_CONTROL);
 
+	// proto 104: what this server can play, so a captain's list offers no
+	// arena the server would refuse
+	netbufStartWrite(&srccl->out);
+	netmsgSvcArenasWrite(&srccl->out);
+	netSend(srccl, NULL, true, NETCHAN_CONTROL);
+
 	{
 		char shortpk[12];
 		netPkShort(srccl->haspk ? srccl->pk : NULL, shortpk);

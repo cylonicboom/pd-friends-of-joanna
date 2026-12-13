@@ -92,6 +92,65 @@ const char *netArenaStageName(s32 stagenum)
 	return "?";
 }
 
+/*
+ * The arenas this server can play (proto 104). A server loads only the mod
+ * arenas whose files its image ships (a mod that names a file it does not
+ * have is refused at boot), so its g_MpArenas can be shorter than a
+ * client's. A captain picking a row the server lacks was refused and the
+ * menu went back to the server's arena. SVC_ARENAS goes to each client
+ * right after SVC_AUTH: every row of the server's g_MpArenas (vanilla, mod,
+ * the Random rows) as stage slots, so a mod arena travels by its name and
+ * lands on this machine's row for it. The Captain menu's arena list then
+ * shows a row only when the server sent it. A mod arena this machine lacks
+ * reads as NETSTAGE_UNKNOWN and marks nothing.
+ */
+static struct {
+	u8 valid;
+	u8 bits[NETSTAGE_BITS];
+} s_netServerArenas;
+
+u32 netmsgSvcArenasWrite(struct netbuf *dst)
+{
+	u8 nums[255];
+	u32 count = 0;
+
+	for (s32 i = 0; i < mpGetNumStages() && count < ARRAYCOUNT(nums); i++) {
+		nums[count++] = g_MpArenas[i].stagenum;
+	}
+	netbufWriteU8(dst, SVC_ARENAS);
+	netbufWriteStageList(dst, nums, count);
+	return dst->error;
+}
+
+u32 netmsgSvcArenasRead(struct netbuf *src, struct netclient *srccl)
+{
+	u8 bits[NETSTAGE_BITS];
+	const u32 n = netbufReadStageList(src, bits);
+
+	if (src->error) {
+		sysLogPrintf(LOG_WARNING, "NET: malformed SVC_ARENAS");
+		return src->error;
+	}
+	memcpy(s_netServerArenas.bits, bits, sizeof(bits));
+	s_netServerArenas.valid = 1;
+	sysLogPrintf(LOG_NOTE, "NET: server can play %u arena%s that this machine has", n, n == 1 ? "" : "s");
+	return 0;
+}
+
+void netServerArenasReset(void)
+{
+	memset(&s_netServerArenas, 0, sizeof(s_netServerArenas));
+}
+
+s32 netArenaListed(u8 stagenum)
+{
+	if (g_NetMode != NETMODE_CLIENT || !s_netServerArenas.valid) {
+		// the host's own list is the server's; an old server sent none
+		return 1;
+	}
+	return (s_netServerArenas.bits[stagenum >> 3] >> (stagenum & 7)) & 1;
+}
+
 static s32 netArenaInHub(void)
 {
 	return g_StageNum == STAGE_CITRAINING && g_MainChangeToStageNum < 0;
@@ -298,7 +357,13 @@ s32 netArenaTakeSetup(struct netclient *cl, const struct netmatchsetup *in, char
 			break;
 		}
 	}
-	if (!known || in->scenario >= MPSCENARIO_COUNT || in->botcount > NET_MAX_BOTS || in->numbots > NET_MAX_BOTS) {
+	if (!known) {
+		// a mod arena this server's image did not load (its files are not
+		// there): the captain's list hides these once SVC_ARENAS is in
+		if (why) snprintf(why, whylen, "this server doesn't have that arena loaded");
+		return 0;
+	}
+	if (in->scenario >= MPSCENARIO_COUNT || in->botcount > NET_MAX_BOTS || in->numbots > NET_MAX_BOTS) {
 		if (why) snprintf(why, whylen, "this server can't play that setup");
 		return 0;
 	}

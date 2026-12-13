@@ -2236,6 +2236,7 @@ s32 netStartClient(const char *addr)
 
 	// a new connection: forget the previous server's mod list and farewell
 	memset(&g_NetServerMods, 0, sizeof(g_NetServerMods));
+	netServerArenasReset();
 	g_NetLastDisconnect[0] = '\0';
 
 	// for now use last client struct
@@ -2727,6 +2728,7 @@ static void netClientEvReceive(struct netclient *cl)
 			case SVC_TEAM_LOBBY: rc = netmsgSvcTeamLobbyRead(&cl->in, cl); break;
 			case SVC_TEAM_HUB: rc = netmsgSvcTeamHubRead(&cl->in, cl); break;
 			case SVC_MODLIST: rc = netmsgSvcModListRead(&cl->in, cl); break;
+			case SVC_ARENAS: rc = netmsgSvcArenasRead(&cl->in, cl); break;
 			case SVC_DENIED: rc = netmsgSvcDeniedRead(&cl->in, cl); break;
 			case SVC_CHALLENGE: rc = netmsgSvcChallengeRead(&cl->in, cl); break;
 			case SVC_CUTSCENE: rc = netmsgSvcCutsceneRead(&cl->in, cl); break;

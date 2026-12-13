@@ -62,6 +62,7 @@
 #define SVC_MODLIST      0x60 // fojo: {u8 verdict, modlist} the server's mods, to one client before SVC_AUTH or before a DISCONNECT_FILES kick (proto 93)
 #define SVC_TEAM_LOBBY   0x5e // fojo: Team Missions lobby (stage, difficulty, roles, seated clients) — host -> hub clients, 1s + on change (netteam.c)
 #define SVC_ALARM        0x5d // co-op: host-authoritative alarm state (alarmIsActive, 1 byte) — on change + 1s heartbeat heal (the g_StageFlags pattern); clients mirror via alarmActivate/alarmDeactivate so the klaxon plays and monitor-script alarmIsActive() conditionals agree with the host (proto 85)
+#define SVC_ARENAS       0x64 // fojo: {u8 count, count x stage slot} the arenas this server can play, to one client right after SVC_AUTH (proto 104)
 
 #define CLC_BAD      0x00 // trash
 #define CLC_NOP      0x01 // does nothing
@@ -201,6 +202,16 @@ u8 netbufReadBodySlot(struct netbuf *src);
 #define NETSTAGE_UNKNOWN 0xFF
 void netbufWriteStageSlot(struct netbuf *dst, u8 num);
 u8 netbufReadStageSlot(struct netbuf *src);
+// netslot.c (proto 104): {u8 count, count stage slots}, read back as a bit
+// per this machine's stagenum (NETSTAGE_BITS bytes); returns the rows marked
+#define NETSTAGE_BITS 32
+void netbufWriteStageList(struct netbuf *dst, const u8 *nums, u32 count);
+u32 netbufReadStageList(struct netbuf *src, u8 *bits);
+// netlobby.c (proto 104): the arenas the server can play
+u32 netmsgSvcArenasWrite(struct netbuf *dst);
+u32 netmsgSvcArenasRead(struct netbuf *src, struct netclient *srccl);
+void netServerArenasReset(void);
+s32 netArenaListed(u8 stagenum); // 1 on the server, or before an old server sent none
 u32 netmsgClcTeamNextWrite(struct netbuf *dst, s8 stageindex);
 u32 netmsgClcTeamNextRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgClcCutsceneSkipWrite(struct netbuf *dst, s16 animnum);

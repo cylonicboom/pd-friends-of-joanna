@@ -105,3 +105,38 @@ u8 netbufReadStageSlot(struct netbuf *src)
 	}
 	return num;
 }
+
+/*
+ * A list of stages (proto 104, SVC_ARENAS): u8 count, then count stage slots.
+ * Read back as a bit per this machine's stagenum; a name with no row here
+ * marks nothing. Returns how many rows were marked.
+ */
+void netbufWriteStageList(struct netbuf *dst, const u8 *nums, u32 count)
+{
+	if (count > 255) {
+		count = 255;
+	}
+	netbufWriteU8(dst, (u8)count);
+	for (u32 i = 0; i < count; i++) {
+		netbufWriteStageSlot(dst, nums[i]);
+	}
+}
+
+u32 netbufReadStageList(struct netbuf *src, u8 *bits)
+{
+	const u8 count = netbufReadU8(src);
+	u32 marked = 0;
+
+	memset(bits, 0, NETSTAGE_BITS);
+	for (u32 i = 0; i < count && !src->error; i++) {
+		const u8 st = netbufReadStageSlot(src);
+		if (src->error || st == NETSTAGE_UNKNOWN) {
+			continue;
+		}
+		if (!(bits[st >> 3] & (1 << (st & 7)))) {
+			bits[st >> 3] |= 1 << (st & 7);
+			marked++;
+		}
+	}
+	return marked;
+}

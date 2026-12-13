@@ -546,8 +546,27 @@ s32 g_MpArenaListAll = 0;
 static s32 mpArenaUnlocked(s32 feature) {
   return g_MpArenaListAll || challengeIsFeatureUnlocked(feature);
 }
+
+// port/src/net/netlobby.c (proto 104): whether the server can play a stage;
+// always 1 off the net and on the host
+s32 netArenaListed(u8 stagenum);
+
+/*
+ * Whether row i of g_MpArenas is listed. A captain sees what the server can
+ * play: every arena it sent in SVC_ARENAS, whatever this machine's save has
+ * opened, and none it lacks (a mod arena whose files the server's image does
+ * not ship). Every operation below counts rows with this, so the index the
+ * list shows and the index MENUOP_SET reads stay the same row.
+ */
+static s32 mpArenaRowShown(s32 i) {
+  if (g_MpArenaListAll) {
+    return netArenaListed(g_MpArenas[i].stagenum);
+  }
+  return challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature);
+}
 #else
 #define mpArenaUnlocked challengeIsFeatureUnlocked
+#define mpArenaRowShown(i) challengeIsFeatureUnlocked(g_MpArenas[i].requirefeature)
 #endif
 
 MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
@@ -594,7 +613,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 	switch (operation) {
 	case MENUOP_GETOPTIONCOUNT:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaRowShown(i)) {
 				count++;
 			}
 		}
@@ -603,7 +622,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 		break;
 	case MENUOP_GETOPTIONTEXT:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaRowShown(i)) {
 				if (count == data->list.value) {
           if (g_MpArenas[i].customname) {
             return (uintptr_t)g_MpArenas[i].customname;
@@ -617,7 +636,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 		break;
 	case MENUOP_SET:
     for (i = 0; i < mpGetNumStages(); i++) {
-			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaRowShown(i)) {
 				if (count == data->list.value) {
 					break;
 				}
@@ -635,7 +654,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
     g_MpArenaFocusRow = -1;
 
     for (i = 0; i < mpGetNumStages(); i++) {
-      if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+      if (mpArenaRowShown(i)) {
         if (count == data->list.value) {
           g_MpArenaFocusRow = i;
           break;
@@ -652,7 +671,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
 				data->list.value = count;
 			}
 
-			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaRowShown(i)) {
 				count++;
 			}
 		}
@@ -697,7 +716,7 @@ MenuItemHandlerResult mpArenaMenuHandler(s32 operation, struct menuitem *item,
       if (i >= mpGetNumStages()) {
         break;
       }
-			if (mpArenaUnlocked(g_MpArenas[i].requirefeature)) {
+			if (mpArenaRowShown(i)) {
 				count++;
 			}
 		}

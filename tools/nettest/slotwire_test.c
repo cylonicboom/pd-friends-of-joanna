@@ -98,6 +98,36 @@ int main(void)
 		printf("unknown level twice     -> 0x%02x 0x%02x, %d log (want 0xff 0xff, 1)\n", st, st2, s_logs);
 		fails += st != NETSTAGE_UNKNOWN || st2 != NETSTAGE_UNKNOWN || s_logs != 1;
 	}
+	// the server's arena list (proto 104): vanilla, darknoon (A0x50 -> B0x57),
+	// a level B lacks, the Random row; B marks its own rows, not A's numbers
+	s_logs = 0;
+	{
+		u8 data[256]; struct netbuf buf = { 0 }; buf.data = data; buf.size = sizeof(data);
+		const u8 list[] = { 0x1f, 0x50, 0x01 };
+		u8 bits[NETSTAGE_BITS];
+		s_machine = 0;
+		netbufStartWrite(&buf); netbufWriteStageList(&buf, list, 3);
+		netbufWriteU8(&buf, 0xFF); netbufWriteStr(&buf, "nosuchlevel"); // trailing junk after the list
+		data[0] = 4; // and claim a fourth entry: the unknown name
+		s_machine = 1;
+		netbufStartRead(&buf);
+		const u32 n = netbufReadStageList(&buf, bits);
+#define HAS(st) ((bits[(st) >> 3] >> ((st) & 7)) & 1)
+		printf("arena list              -> %u marked, 0x1f %d 0x57 %d 0x50 %d 0x01 %d (want 3, 1 1 0 1)\n", n, HAS(0x1f), HAS(0x57), HAS(0x50), HAS(0x01));
+		fails += n != 3 || !HAS(0x1f) || !HAS(0x57) || HAS(0x50) || !HAS(0x01) || buf.error;
+	}
+	{
+		// a list that claims five rows and carries one: the one is kept, the
+		// buffer is flagged
+		u8 data[256]; struct netbuf buf = { 0 }; buf.data = data; buf.size = sizeof(data);
+		const u8 list[] = { 0x1f };
+		u8 bits[NETSTAGE_BITS];
+		netbufStartWrite(&buf); netbufWriteStageList(&buf, list, 1);
+		data[0] = 5; buf.size = buf.wp; // the packet ends where the writer stopped
+		netbufStartRead(&buf);
+		const u32 n = netbufReadStageList(&buf, bits);
+		printf("arena list truncated    -> %u marked error=%u (want 1, nonzero)\n", n, buf.error); fails += n != 1 || !buf.error;
+	}
 	printf("%s\n", fails ? "FAIL" : "PASS");
 	return fails;
 }
