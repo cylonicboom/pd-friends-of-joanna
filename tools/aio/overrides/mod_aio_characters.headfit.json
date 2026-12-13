@@ -1,0 +1,350 @@
+{
+ "body_armourguard": {
+  "collary": 2
+ },
+ "body_baronsamedi": {
+  "collary": 2
+ },
+ "body_baronsamedi2": {
+  "collary": 2
+ },
+ "body_bluecamguard": {
+  "collary": 2
+ },
+ "body_blueman": {
+  "collary": 2
+ },
+ "body_bluewoman": {
+  "collary": -11
+ },
+ "body_boilerbond": {
+  "collary": 12
+ },
+ "body_boilertrev": {
+  "collary": -5
+ },
+ "body_bondalps": {
+  "collary": 12
+ },
+ "body_bondranch": {
+  "collary": 12
+ },
+ "body_boris": {
+  "collary": 6
+ },
+ "body_camguard": {
+  "collary": 2
+ },
+ "body_cardiman": {
+  "collary": 2
+ },
+ "body_checkman": {
+  "collary": 2
+ },
+ "body_commguard": {
+  "collary": 2
+ },
+ "body_connery2": {
+  "collary": 12
+ },
+ "body_dalton2": {
+  "collary": 12
+ },
+ "body_djbond2": {
+  "collary": 12
+ },
+ "body_elf": {
+  "collary": -10
+ },
+ "body_fattechwoman": {
+  "collary": -11
+ },
+ "body_galoreplane": {
+  "collary": 3
+ },
+ "body_galoreranch": {
+  "collary": 3
+ },
+ "body_greatguard": {
+  "collary": 2
+ },
+ "body_greatguard2": {
+  "collary": 2
+ },
+ "body_greyguard": {
+  "collary": 2
+ },
+ "body_greyman": {
+  "collary": 2
+ },
+ "body_jaws": {
+  "collary": -27
+ },
+ "body_jaws_blue": {
+  "collary": -27
+ },
+ "body_jeanwoman": {
+  "collary": -11
+ },
+ "body_lazenby": {
+  "collary": 12
+ },
+ "body_mayday": {
+  "collary": -6
+ },
+ "body_moonfemale": {
+  "collary": -11
+ },
+ "body_moonguard": {
+  "collary": 2
+ },
+ "body_moore2": {
+  "collary": 12
+ },
+ "body_natalya": {
+  "collary": 3
+ },
+ "body_natalya_elf": {
+  "collary": 3
+ },
+ "body_natalya_xmas": {
+  "collary": 3
+ },
+ "body_navyguard": {
+  "collary": 2
+ },
+ "body_oddjob": {
+  "collary": -10
+ },
+ "body_oliveguard": {
+  "collary": 2
+ },
+ "body_ourumov": {
+  "collary": 7
+ },
+ "body_pilot": {
+  "collary": 2
+ },
+ "body_redman": {
+  "collary": 2
+ },
+ "body_rusguard": {
+  "collary": 2
+ },
+ "body_santa": {
+  "collary": -19
+ },
+ "body_silverwoman": {
+  "collary": -11
+ },
+ "body_snowbond": {
+  "collary": 12
+ },
+ "body_snowguard": {
+  "collary": -10
+ },
+ "body_spicebond": {
+  "collary": 3
+ },
+ "body_suitbond": {
+  "collary": 12
+ },
+ "body_techman": {
+  "collary": 2
+ },
+ "body_techwoman": {
+  "collary": -11
+ },
+ "body_timberbond": {
+  "collary": 12
+ },
+ "body_trevelyan": {
+  "collary": -5
+ },
+ "body_trevguard": {
+  "collary": 2
+ },
+ "body_valentin": {
+  "collary": -19
+ },
+ "body_xenia": {
+  "collary": -4
+ },
+ "body_xenia_xmas": {
+  "collary": -4
+ },
+ "head_alan": {
+  "rimy": 2
+ },
+ "head_balaclava": {
+  "rimy": 2
+ },
+ "head_bandoverflow": {
+  "rimy": 2
+ },
+ "head_baronsamedi": {
+  "rimy": 2
+ },
+ "head_baronsamedi2": {
+  "rimy": 2
+ },
+ "head_boris": {
+  "rimy": 6
+ },
+ "head_chris": {
+  "rimy": 2
+ },
+ "head_chris2": {
+  "rimy": 2
+ },
+ "head_connery": {
+  "rimy": 12
+ },
+ "head_dalton": {
+  "rimy": 12
+ },
+ "head_daved": {
+  "rimy": 2
+ },
+ "head_daved2": {
+  "rimy": 2
+ },
+ "head_des": {
+  "rimy": 2
+ },
+ "head_duncan0": {
+  "rimy": 2
+ },
+ "head_duncan01": {
+  "rimy": 2
+ },
+ "head_dwayne": {
+  "rimy": 2
+ },
+ "head_elf": {
+  "rimy": -10
+ },
+ "head_graeme": {
+  "rimy": 2
+ },
+ "head_graeme2": {
+  "rimy": 2
+ },
+ "head_grant0": {
+  "rimy": 2
+ },
+ "head_jaws": {
+  "rimy": -27
+ },
+ "head_jim": {
+  "rimy": 2
+ },
+ "head_jim2": {
+  "rimy": 2
+ },
+ "head_joe": {
+  "rimy": 2
+ },
+ "head_joe2": {
+  "rimy": 2
+ },
+ "head_joel0": {
+  "rimy": 2
+ },
+ "head_jones0": {
+  "rimy": 2
+ },
+ "head_karl": {
+  "rimy": 2
+ },
+ "head_karl2": {
+  "rimy": 2
+ },
+ "head_ken0": {
+  "rimy": 2
+ },
+ "head_lazenby": {
+  "rimy": 12
+ },
+ "head_lee": {
+  "rimy": 2
+ },
+ "head_mandy": {
+  "rimy": -11
+ },
+ "head_marion": {
+  "rimy": -11
+ },
+ "head_mark0": {
+  "rimy": 2
+ },
+ "head_martin": {
+  "rimy": 2
+ },
+ "head_mayday": {
+  "rimy": -6
+ },
+ "head_mishkin": {
+  "rimy": 2
+ },
+ "head_natalya": {
+  "rimy": 3
+ },
+ "head_neil0": {
+  "rimy": 2
+ },
+ "head_oddjob": {
+  "rimy": -10
+ },
+ "head_ourumov": {
+  "rimy": 7
+ },
+ "head_pete": {
+  "rimy": 2
+ },
+ "head_pilot": {
+  "rimy": 2
+ },
+ "head_robin0": {
+  "rimy": 2
+ },
+ "head_sally": {
+  "rimy": -11
+ },
+ "head_santa": {
+  "rimy": -19
+ },
+ "head_scott_h0": {
+  "rimy": 2
+ },
+ "head_shaun0": {
+  "rimy": 2
+ },
+ "head_snowguard": {
+  "rimy": -10
+ },
+ "head_steve_e": {
+  "rimy": 2
+ },
+ "head_steveh": {
+  "rimy": 2
+ },
+ "head_subdrag": {
+  "rimy": 2
+ },
+ "head_trevelyan": {
+  "rimy": -5
+ },
+ "head_valentin": {
+  "rimy": -19
+ },
+ "head_vivien": {
+  "rimy": -11
+ },
+ "head_wreck": {
+  "rimy": 2
+ },
+ "head_xenia": {
+  "rimy": -4
+ }
+}

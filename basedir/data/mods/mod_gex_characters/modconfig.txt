@@ -15,6 +15,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -26,6 +27,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 # TODO: check: is this right?
@@ -38,6 +40,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -49,6 +52,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -60,6 +64,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 
 HeadsAndBodies {
@@ -71,6 +76,7 @@ HeadsAndBodies {
    hasownhead 1
    height 13
    scale 1.0
+    rimy 6   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -82,6 +88,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -93,6 +100,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -104,6 +112,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -115,6 +124,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -126,6 +136,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -137,6 +148,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -148,6 +160,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 #
@@ -160,6 +173,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -171,6 +185,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -182,6 +197,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -193,6 +209,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -10   # headfit seed
 }
 #
 #
@@ -205,6 +222,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -216,6 +234,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -227,6 +246,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -238,6 +258,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -27   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -249,6 +270,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -260,6 +282,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -271,6 +294,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -282,6 +306,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -293,6 +318,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -304,6 +330,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -315,6 +342,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -326,6 +354,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 
 HeadsAndBodies {
@@ -337,6 +366,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -348,6 +378,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -359,6 +390,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -370,6 +402,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -381,6 +414,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -392,6 +426,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -403,6 +438,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -414,6 +450,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -6   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -425,6 +462,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -436,6 +474,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 3   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -447,6 +486,7 @@ HeadsAndBodies {
    hasownhead 1
    height 13
    scale 1.0
+    rimy 2   # headfit seed
 }
 
 HeadsAndBodies {
@@ -458,6 +498,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -10   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -469,6 +510,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 7   # headfit seed
 }
 #
 #
@@ -481,6 +523,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -492,6 +535,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -503,6 +547,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 
 
@@ -537,6 +582,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 12   # headfit seed
 }
 
 # samedi without the hat
@@ -549,6 +595,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 # this looks like a goldeneye head
 HeadsAndBodies {
@@ -560,6 +607,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 # brosnandisguise
 HeadsAndBodies {
@@ -571,6 +619,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 12   # headfit seed
 }
 
 # These entries are commented out because the slots are vanilla
@@ -720,6 +769,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -731,6 +781,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -19   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -742,6 +793,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -753,6 +805,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -764,6 +817,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -10   # headfit seed
 }
 #
 #
@@ -776,6 +830,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -787,6 +842,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -798,6 +854,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -809,6 +866,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -5   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -820,6 +878,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -19   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -831,6 +890,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -842,6 +902,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -853,6 +914,7 @@ HeadsAndBodies {
     hasownhead 1
     height 13
     scale 1.0
+    rimy -4   # headfit seed
 }
 #
 #
@@ -877,6 +939,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -891,6 +954,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -905,6 +969,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -919,6 +984,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -933,6 +999,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -947,6 +1014,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -961,6 +1029,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -975,6 +1044,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -5   # headfit seed
 }
 #
 #
@@ -991,6 +1061,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 6   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1005,6 +1076,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1019,6 +1091,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 #
@@ -1035,6 +1108,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1049,6 +1123,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1063,6 +1138,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1077,6 +1153,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1091,6 +1168,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1105,6 +1183,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -10   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1133,6 +1212,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1147,6 +1227,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1161,6 +1242,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1175,6 +1257,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1189,6 +1272,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1203,6 +1287,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -27   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1217,6 +1302,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1231,6 +1317,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1245,6 +1332,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -6   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1259,6 +1347,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -11   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1273,6 +1362,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1287,6 +1377,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1301,6 +1392,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 3   # headfit seed
 }
 HeadsAndBodies {
     name "body_navyguard"
@@ -1314,6 +1406,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1328,6 +1421,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -10   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1342,6 +1436,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1356,6 +1451,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 7   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1370,6 +1466,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 # red flannel body. I think Brett's GE64 body
@@ -1385,6 +1482,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1399,6 +1497,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1413,6 +1512,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -19   # headfit seed
 }
 #
 #
@@ -1428,6 +1528,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1442,6 +1543,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -10   # headfit seed
 }
 #
 #
@@ -1457,6 +1559,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 3   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1471,6 +1574,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 # TODO: probably a better choice for handfile
@@ -1486,6 +1590,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 # TODO: probably a better choice for handfile
@@ -1501,6 +1606,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -11   # headfit seed
 }
 #
 # TODO: probably a better choice for handfile
@@ -1516,6 +1622,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 12   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1530,6 +1637,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -5   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1544,6 +1652,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary 2   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1558,6 +1667,7 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -19   # headfit seed
 }
 #
 HeadsAndBodies {
@@ -1572,4 +1682,5 @@ HeadsAndBodies {
     animscale 1.0
     bodyslotnum 1
     bodyheadnum 1000
+    collary -4   # headfit seed
 }
