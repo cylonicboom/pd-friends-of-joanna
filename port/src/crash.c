@@ -396,6 +396,10 @@ void crashInit(void)
 	sigaction(SIGABRT, &sigact, &prevSigAction);
 	sigaction(SIGBUS,  &sigact, &prevSigAction);
 	sigaction(SIGILL,  &sigact, &prevSigAction);
+	// an integer divide by zero: without this the server died with exit
+	// 136 and not a line about where (salmacis, 2026-12-12, at the end of
+	// a team mission and of two Combat Sim matches)
+	sigaction(SIGFPE,  &sigact, &prevSigAction);
 	g_CrashEnabled = 1;
 #endif
 }
@@ -414,6 +418,7 @@ void crashShutdown(void)
 	sigaction(SIGABRT, &prevSigAction, NULL);
 	sigaction(SIGBUS,  &prevSigAction, NULL);
 	sigaction(SIGILL,  &prevSigAction, NULL);
+	sigaction(SIGFPE,  &prevSigAction, NULL);
 #endif
 	g_CrashEnabled = 0;
 }
