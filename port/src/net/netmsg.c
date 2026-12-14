@@ -4315,6 +4315,9 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 		weapon->unk5e = unk5e;
 		weapon->gunfunc = gunfunc;
 		weapon->timer240 = timer240;
+		// half of a dropped dual pair: picking it up gives the pair, as vanilla
+		// does for a gun whose twin was already taken
+		weapon->dualweaponnum = dualweaponnum;
 		prop = func0f08adc8(weapon, modeldef, prop, model);
 
 		{

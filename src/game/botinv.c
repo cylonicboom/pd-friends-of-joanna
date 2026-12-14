@@ -1107,7 +1107,20 @@ bool botinvSwitchToWeapon(struct chrdata *chr, s32 weaponnum, s32 funcnum)
 		// This function assumes playermgrGetModelOfWeapon returns a negative value for
 		// WEAPON_UNARMED which is a dangerous assumption to make, but correct.
 		if (modelnum >= 0 && item && item->type == INVITEMTYPE_DUAL && chr->weapons_held[HAND_LEFT] == NULL) {
+#ifndef PLATFORM_N64
+			struct prop *leftprop = chrGiveWeapon(chr, modelnum, weaponnum, OBJFLAG_WEAPON_LEFTHANDED);
+
+			// Outside multiplayer two loose copies of a gun don't make a pair,
+			// so a buddy's dropped pair picked up as two singles. Link them the
+			// way setup links a dual pickup.
+			if (!g_Vars.normmplayerisrunning && leftprop && leftprop->weapon
+					&& chr->weapons_held[HAND_RIGHT] && chr->weapons_held[HAND_RIGHT]->weapon
+					&& chr->weapons_held[HAND_RIGHT]->weapon->weaponnum == weaponnum) {
+				propweaponSetDual(chr->weapons_held[HAND_RIGHT]->weapon, leftprop->weapon);
+			}
+#else
 			chrGiveWeapon(chr, modelnum, weaponnum, OBJFLAG_WEAPON_LEFTHANDED);
+#endif
 			botactReload(chr, HAND_LEFT, false);
 		}
 	}
