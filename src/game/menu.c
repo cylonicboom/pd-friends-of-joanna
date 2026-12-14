@@ -6394,6 +6394,19 @@ Gfx *menuRender(Gfx *gdl)
 
 const char var7f1b27a4[] = "Tune Selector - mode %d\n";
 
+#ifndef PLATFORM_N64
+static bool g_MenuRealityJinglePending = false;
+
+/**
+ * Switching Reality: the file select that opens next plays the beta melody
+ * in place of the main menu theme, once.
+ */
+void menuPlayRealityJingleNext(void)
+{
+	g_MenuRealityJinglePending = true;
+}
+#endif
+
 u32 menuChooseMusic(void)
 {
 	s32 missionsuccess = MUSIC_MISSION_SUCCESS;
@@ -6432,6 +6445,12 @@ u32 menuChooseMusic(void)
 	}
 
 	if (g_MenuData.root == MENUROOT_FILEMGR) {
+#ifndef PLATFORM_N64
+		if (g_MenuRealityJinglePending) {
+			g_MenuRealityJinglePending = false;
+			return MUSIC_BETA_MELODY;
+		}
+#endif
 		return MUSIC_MAINMENU;
 	}
 

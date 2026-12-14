@@ -98,6 +98,9 @@ Gfx *menuRenderBackgroundLayer1(Gfx *gdl, u8 bg, f32 frac);
 Gfx *menuRenderBackgroundLayer2(Gfx *gdl, u8 bg, f32 frac);
 Gfx *menuRender(Gfx *gdl);
 u32 menuChooseMusic(void);
+#ifndef PLATFORM_N64
+void menuPlayRealityJingleNext(void);
+#endif
 u32 menuGetRoot(void);
 void menuPushPakDialogForPlayer(struct menudialogdef *dialogdef, s32 playernum, s32 arg2);
 char *menuTextSaveDeviceName(struct menuitem *item);
