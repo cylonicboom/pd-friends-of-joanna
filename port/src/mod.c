@@ -2872,7 +2872,8 @@ struct chrbio *modChrBioForMpHead(s32 mpheadnum)
 /*
  * Operative { head "<head name>" name "..." shortname "..." colour 0xrrggbbaa
  *             wardrobe "<body prefix>" designation "..."
- *             weapon "<name>" offhand "<name>" rapidfire "<name>" ammo <rounds> }
+ *             weapon "<name>" offhand "<name>" rapidfire "<name>" ammo <rounds>
+ *             death "<line, %s = shortname>" }
  *
  * A Team Missions operative. Joanna and Velvet are built in (vanilla Team
  * Missions plays them) with no colour; a block naming a head already on the
@@ -2902,7 +2903,7 @@ static s32 g_NumModOperatives = -1;   // -1: rebuild on next ask
 static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 {
 	struct modoperative op;
-	bool has[10] = { false };  // name shortname wardrobe designation colour - weapon offhand rapidfire ammo
+	bool has[11] = { false };  // name shortname wardrobe designation colour - weapon offhand rapidfire ammo death
 	memset(&op, 0, sizeof(op));
 
 	p = strParseToken(p, token, NULL);
@@ -2934,6 +2935,7 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		OP_STR("weapon", weapon, 6)
 		OP_STR("offhand", offhand, 7)
 		OP_STR("rapidfire", rapidfire, 8)
+		OP_STR("death", death, 10)
 #undef OP_STR
 		if (!strcmp(token, "colour") || !strcmp(token, "color")) {
 			p = strParseToken(p, token, NULL);
@@ -2978,6 +2980,7 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		if (has[7]) memcpy(d->op.offhand, op.offhand, sizeof(op.offhand));
 		if (has[8]) memcpy(d->op.rapidfire, op.rapidfire, sizeof(op.rapidfire));
 		if (has[9]) d->op.ammo = op.ammo;
+		if (has[10]) memcpy(d->op.death, op.death, sizeof(op.death));
 		if (d->modnum >= 0) {
 			d->modnum = modNum;   // built-ins stay -1
 		}

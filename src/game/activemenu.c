@@ -31,6 +31,8 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "net/net.h"
+#include "game/hudmsg.h"
+#include "game/player.h"
 #endif
 
 struct activemenu g_AmMenus[MAX_LOCAL_PLAYERS];
@@ -346,6 +348,122 @@ static s32 amBuddyOperative(s32 i)
 
 	return op >= 0 && op < modOperativeCount() ? op : -1;
 }
+
+#ifndef PLATFORM_N64
+/*
+ * A buddy's death line: when a buddy who was seen standing starts to die,
+ * every local player gets her operative's `death` line (modconfig Operative
+ * block, the first %s her shortname) in her colour, bottom left like the
+ * kill feed. No line, no message, so vanilla and the built-in Joanna and
+ * Velvet stay silent. Each machine watches for itself: a client sees a
+ * synced buddy's ACT_DIE from the chr state, so nothing new rides the wire.
+ */
+#define AM_DEATH_WATCH (MAX_AIBUDDIES + 32)
+
+static struct chrdata *g_AmDeathWatch[AM_DEATH_WATCH];
+static u8 g_AmDeathWatchSaid[AM_DEATH_WATCH];
+static s32 g_AmDeathWatchCount = 0;
+static s32 g_AmDeathWatchFrame = -1;
+
+static void amBuddyDeathSay(const struct modoperative *op)
+{
+	char text[96];
+	const char *src = op->death;
+	const char *pct = strstr(src, "%s");
+	s32 len;
+
+	// The line is the mod's text, not a format: only its first %s is filled.
+	if (pct) {
+		len = snprintf(text, sizeof(text) - 1, "%.*s%s%s", (s32)(pct - src), src, op->shortname, pct + 2);
+	} else {
+		len = snprintf(text, sizeof(text) - 1, "%s", src);
+	}
+
+	if (len < 0) {
+		return;
+	}
+
+	if (len > (s32)sizeof(text) - 2) {
+		len = sizeof(text) - 2;
+	}
+
+	// The box height comes from textMeasure, which needs the newline.
+	text[len] = '\n';
+	text[len + 1] = '\0';
+
+	struct hudmsgtype *type = &g_HudmsgTypes[HUDMSGTYPE_DEFAULT];
+	const u32 colour = op->colour ? (op->colour & 0xffffff00) : type->colour;
+	const s32 prevplayernum = g_Vars.currentplayernum;
+	s32 first = 0;
+	s32 last = PLAYERCOUNT();
+
+	if (g_NetMode != NETMODE_NONE) {
+		if (!g_NetLocalClient || !g_Vars.players[g_NetLocalClient->playernum]) {
+			return;
+		}
+
+		first = g_NetLocalClient->playernum;
+		last = first + 1;
+	}
+
+	for (s32 i = first; i < last; i++) {
+		setCurrentPlayerNum(i);
+		hudmsgCreateFromArgs(text, HUDMSGTYPE_DEFAULT,
+				type->unk00, type->unk01, type->unk02, type->unk04, type->unk08,
+				colour, type->unk10, type->alignh, type->unk16, type->alignv, type->unk18,
+				140, HUDMSGFLAG_NOCHANNEL);
+	}
+
+	setCurrentPlayerNum(prevplayernum);
+}
+
+void amBuddyDeathsTick(void)
+{
+	// A new stage restarts lvframe60; the chr pointers from before mean nothing.
+	if (g_Vars.lvframe60 < g_AmDeathWatchFrame) {
+		g_AmDeathWatchCount = 0;
+	}
+
+	g_AmDeathWatchFrame = g_Vars.lvframe60;
+
+	for (s32 i = 0; i < amNumBuddies(); i++) {
+		struct chrdata *chr = amBuddyChr(i);
+		s32 j;
+
+		if (!chr) {
+			continue;
+		}
+
+		for (j = 0; j < g_AmDeathWatchCount && g_AmDeathWatch[j] != chr; j++);
+
+		if (j == g_AmDeathWatchCount) {
+			// Only one seen standing can die here: a corpse at first sight
+			// (a stage that starts with one, a list rebuilt) says nothing.
+			if (!amBuddyIsStanding(i) || g_AmDeathWatchCount >= AM_DEATH_WATCH) {
+				continue;
+			}
+
+			g_AmDeathWatch[j] = chr;
+			g_AmDeathWatchSaid[j] = false;
+			g_AmDeathWatchCount++;
+		}
+
+		if (g_AmDeathWatchSaid[j]
+				|| (chr->actiontype != ACT_DIE && chr->actiontype != ACT_DEAD)) {
+			continue;
+		}
+
+		g_AmDeathWatchSaid[j] = true;
+
+		const s32 opnum = amBuddyOperative(i);
+		const struct modoperative *op = opnum >= 0 ? modOperativeAt(opnum) : NULL;
+
+		if (op && op->death[0]) {
+			amBuddyDeathSay(op);
+		}
+	}
+}
+#endif
 
 /**
  * The operatives with a buddy standing, ascending, into ops (room for

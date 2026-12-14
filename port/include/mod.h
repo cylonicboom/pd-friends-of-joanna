@@ -288,6 +288,8 @@ struct modoperative {
 	                      // (Jonathan and Chris T excepted, for the magnum)
 	s32 ammo;             // rounds of her weapon's ammo everyone on her side
 	                      // carries while she is a Perfect Buddy; 0 = none
+	char death[64];       // hud line when she dies as a buddy, in her colour;
+	                      // the first %s is her shortname. "" = no line
 };
 s32 modStageShowsCombatCounts(s32 stagenum);
 s32 modOperativeCount(void);
