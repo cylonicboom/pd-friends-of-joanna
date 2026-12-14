@@ -34,6 +34,10 @@
 #include "lib/anim.h"
 #include "data.h"
 #include "types.h"
+#ifndef PLATFORM_N64
+#include "net/net.h"
+#include "net/netmsg.h"
+#endif
 
 #define PICKUPCRITERIA_DEFAULT  0
 #define PICKUPCRITERIA_CRITICAL 1
@@ -906,6 +910,16 @@ void botCheckPickups(struct chrdata *chr)
 							|| obj->projectile->bouncecount != 0) {
 						if (botIsObjCollectable(obj)) {
 							if (botTestPropForPickup(prop, chr)) {
+#ifndef PLATFORM_N64
+								// A regenerating item is only hidden, not freed, so
+								// no SVC_PROP_FREE goes out and clients kept showing
+								// it. Tell them the way a player pickup does (0xff:
+								// no human to credit).
+								if (g_NetMode == NETMODE_SERVER && prop->syncid
+										&& prop->obj && (prop->obj->hidden2 & OBJH2FLAG_CANREGEN)) {
+									netmsgSvcPropPickupWrite(&g_NetMsgRel, NULL, prop, TICKOP_FREE, false);
+								}
+#endif
 								propExecuteTickOperation(prop, TICKOP_FREE);
 							} else {
 								dprint();
