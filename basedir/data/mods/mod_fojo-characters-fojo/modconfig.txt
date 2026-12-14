@@ -83,6 +83,8 @@ Operative {
     offhand "FALCON2SCOPE"
     flag "attackship_done"
     flagoffhand "MAULER"
+    death "%s was retired"
+    ammo 100
 }
 
 Operative {
@@ -91,6 +93,7 @@ Operative {
     weapon "DY357MAGNUM"
     offhand "DY357MAGNUM"
     rapidfire "DY357MAGNUM"
+    death "%s was retired"
     ammo 100
     flag "crashsite_lx"
     flagoffhand "DY357LX"
@@ -105,6 +108,8 @@ Operative {
     wardrobe "body_mikado"
     weapon "PP9I"
     offhand "PP9I"
+    death "%s was retired"
+    ammo 100
 }
 
 Operative {
@@ -114,6 +119,8 @@ Operative {
     colour 0xfb9c8db0
     weapon "MAGSEC4"
     offhand "MAGSEC4"
+    death "%s was retired"
+    ammo 100
 }
 
 Operative {
@@ -124,6 +131,7 @@ Operative {
     designation "CI Combat Unit #200x-0A1F"
     weapon "SHOTGUN"
     rapidfire "SHOTGUN"
+    death "%s was retired"
     ammo 100
 }
 
@@ -133,5 +141,6 @@ Operative {
     shortname "Willow"
     colour 0x8e96c8b0
     weapon "LAPTOPGUN"
+    death "%s was retired"
     ammo 400
 }
