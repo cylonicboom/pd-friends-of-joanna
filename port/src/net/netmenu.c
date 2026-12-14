@@ -5101,24 +5101,45 @@ static char s_hostNativeNote[96];
 static s32 s_hostNativePwPtr = 0;
 static u32 s_hostNativeTick = 0; // the dialog's frames: scrolls its long help lines
 
+// The dialog's floor (menu units), and the room a help line has inside it:
+// the label's own padding (8, and 20 more without LESSLEFTPADDING) comes off.
+// The help lines are MENUITEMFLAG_NOWIDEN, so the floor alone sets the width
+// and a scrolling line can't make the box breathe.
+#define HOSTNATIVE_MINWIDTH 240
+#define HOSTNATIVE_LINEPX   (HOSTNATIVE_MINWIDTH - 28)
+#define HOSTNATIVE_LINE     120 // characters a help line may hold
+
+static s32 netHostNativeTextWidth(char *text)
+{
+	s32 h = 0, w = 0;
+
+	textMeasure(&h, &w, text, g_CharsHandelGothicXs, g_FontHandelGothicXs, 0);
+	return w;
+}
+
 // a help line wider than the dialog scrolls through it, as the server
-// browser's focused name does; a short one stands still
-#define HOSTNATIVE_LINE 40
+// browser's focused name does; a short one stands still. The window is as
+// many characters as fit in HOSTNATIVE_LINEPX from where the scroll is.
 static const char *netHostNativeMarquee(char *out, s32 outsz, const char *full)
 {
-	char loop[200];
-	const s32 len = (s32)strlen(full);
+	char loop[HOSTNATIVE_LINE + 8];
 	s32 looplen, off, i;
 
-	if (len <= HOSTNATIVE_LINE) {
+	snprintf(out, outsz, "%s", full);
+	if (netHostNativeTextWidth(out) <= HOSTNATIVE_LINEPX) {
 		snprintf(out, outsz, "%s\n", full);
 		return out;
 	}
 	snprintf(loop, sizeof(loop), "%s     ", full); // a gap before it comes round again
 	looplen = (s32)strlen(loop);
 	off = (s32)((s_hostNativeTick / 8u) % (u32)looplen); // ~8 frames a character
-	for (i = 0; i < HOSTNATIVE_LINE && i < outsz - 2; i++) {
+	out[0] = '\0';
+	for (i = 0; i < looplen && i < outsz - 2; i++) {
 		out[i] = loop[(off + i) % looplen];
+		out[i + 1] = '\0';
+		if (netHostNativeTextWidth(out) > HOSTNATIVE_LINEPX) {
+			break;
+		}
 	}
 	out[i] = '\n';
 	out[i + 1] = '\0';
@@ -5352,11 +5373,11 @@ static struct menuitem g_NetHostNativeMenuItems[] = {
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Who Can Join", 0, menuhandlerHostNativeSignIn },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Password:\n", (uintptr_t)&menutextHostNativePwValue, menuhandlerHostNativePw },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Port:\n", (uintptr_t)&menutextHostNativePort, NULL },
-	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAboutReach, 0, NULL },
-	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAboutJoin, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_NOWIDEN, (uintptr_t)&menutextHostNativeAboutReach, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_NOWIDEN, (uintptr_t)&menutextHostNativeAboutJoin, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Start Hosting\n", 0, menuhandlerHostNativeStart },
-	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeNote, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT | MENUITEMFLAG_NOWIDEN, (uintptr_t)&menutextHostNativeNote, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
 	{ MENUITEMTYPE_END },
 };
@@ -5378,6 +5399,8 @@ static struct menudialogdef g_NetHostNativeDialog = {
 	netHostNativeDialogHandler,
 	MENUDIALOGFLAG_MPLOCKABLE | MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
 	NULL,
+	HOSTNATIVE_MINWIDTH,
+	0,
 };
 
 static struct menuitem g_NetOnlineMenuItems[] = {

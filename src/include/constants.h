@@ -1976,6 +1976,7 @@
 #define MENUITEMFLAG_LITERAL_TEXT            0x08000000
 #define MENUITEMFLAG_SLIDER_WIDE             0x10000000
 #define MENUITEMFLAG_SLIDER_DEFERRED         0x20000000
+#define MENUITEMFLAG_NOWIDEN                 0x40000000 // fojo: a label or selectable that never widens its dialog (one that scrolls, sized to the dialog's minwidth)
 
 #define MENUITEMTYPE_LABEL       0x01
 #define MENUITEMTYPE_LIST        0x02

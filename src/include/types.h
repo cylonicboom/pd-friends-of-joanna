@@ -3819,6 +3819,10 @@ struct menudialogdef {
                  union handlerdata *data);
 	u32 flags;
 	struct menudialogdef *nextsibling;
+	// fojo: the smallest the dialog is drawn, in menu units; 0 is no floor.
+	// Left off a definition, both are 0, so every vanilla dialog sizes as before.
+	s16 minwidth;
+	s16 minheight;
 };
 
 struct surfacetype {

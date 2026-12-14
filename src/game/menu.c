@@ -990,6 +990,11 @@ void menuCalculateItemSize(struct menuitem *item, s16 *width, s16 *height, struc
 		if (item->flags & MENUITEMFLAG_LESSHEIGHT) {
 			*height -= 1;
 		}
+
+		// fojo: its height counts, its width is the dialog's to give
+		if (item->flags & MENUITEMFLAG_NOWIDEN) {
+			*width = 0;
+		}
 		break;
 	case MENUITEMTYPE_SCROLLABLE:
 		*width = item->param2 > 0 ? item->param2 : 240;
@@ -1309,6 +1314,15 @@ void dialogCalculateContentSize(struct menudialogdef *dialogdef, struct menudial
 
 	if (textwidth + titleextra > contentwidth) {
 		contentwidth = textwidth + titleextra;
+	}
+
+	// fojo: a floor, so a dialog whose lines change (a scrolling one, a
+	// dropdown's option) keeps its size instead of following them
+	if (dialogdef->minwidth > contentwidth) {
+		contentwidth = dialogdef->minwidth;
+	}
+	if (dialogdef->minheight > contentheight) {
+		contentheight = dialogdef->minheight;
 	}
 
 	dialog->contentwidth = contentwidth;
