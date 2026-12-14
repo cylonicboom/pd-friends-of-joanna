@@ -294,6 +294,11 @@ struct modoperative {
 s32 modStageShowsCombatCounts(s32 stagenum);
 s32 modOperativeCount(void);
 const struct modoperative *modOperativeAt(s32 index);
+
+// ItemName and TeamItem (modconfig)
+char *modItemNameForText(s32 textid);
+s32 modTeamItemCount(void);
+s32 modTeamItemAt(s32 index);
 s32 modOperativeIndexForMpHead(s32 mpheadnum);
 u32 modOperativeHash(s32 index);
 s32 modOperativeIndexForHash(u32 hash);

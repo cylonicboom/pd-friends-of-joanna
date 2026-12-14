@@ -21,6 +21,8 @@ extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
 #include "game/lang.h"
 #include "game/bodyshape.h"
 #include "game/stagemusic.h"
+#include "game/bondgun.h"
+#include "game/fojorevive.h"
 
 #define DEBUG_MODELS(fmt, ...) \
 	do { if (g_DebugModels) sysLogPrintf(LOG_NOTE, fmt, ##__VA_ARGS__); } while (0)
@@ -2870,6 +2872,361 @@ struct chrbio *modChrBioForMpHead(s32 mpheadnum)
 }
 
 /*
+ * Items a mod names by their weapon number's name, the WEAPON_ constant
+ * without its prefix ("AUTOSURGEON", "CMP150"), or by the number itself.
+ */
+#define MOD_ITEM(n) { #n, WEAPON_##n }
+
+static const struct {
+	const char *name;
+	s32 weaponnum;
+} g_ModItemNames[] = {
+	MOD_ITEM(UNARMED), MOD_ITEM(FALCON2), MOD_ITEM(FALCON2_SILENCER), MOD_ITEM(FALCON2_SCOPE),
+	MOD_ITEM(MAGSEC4), MOD_ITEM(MAULER), MOD_ITEM(PHOENIX), MOD_ITEM(DY357MAGNUM),
+	MOD_ITEM(DY357LX), MOD_ITEM(CMP150), MOD_ITEM(CYCLONE), MOD_ITEM(CALLISTO),
+	MOD_ITEM(RCP120), MOD_ITEM(LAPTOPGUN), MOD_ITEM(DRAGON), MOD_ITEM(K7AVENGER),
+	MOD_ITEM(AR34), MOD_ITEM(SUPERDRAGON), MOD_ITEM(SHOTGUN), MOD_ITEM(REAPER),
+	MOD_ITEM(SNIPERRIFLE), MOD_ITEM(FARSIGHT), MOD_ITEM(DEVASTATOR), MOD_ITEM(ROCKETLAUNCHER),
+	MOD_ITEM(SLAYER), MOD_ITEM(COMBATKNIFE), MOD_ITEM(CROSSBOW), MOD_ITEM(TRANQUILIZER),
+	MOD_ITEM(LASER), MOD_ITEM(GRENADE), MOD_ITEM(NBOMB), MOD_ITEM(TIMEDMINE),
+	MOD_ITEM(PROXIMITYMINE), MOD_ITEM(REMOTEMINE), MOD_ITEM(COMBATBOOST), MOD_ITEM(PP9I),
+	MOD_ITEM(CC13), MOD_ITEM(KL01313), MOD_ITEM(KF7SPECIAL), MOD_ITEM(ZZT),
+	MOD_ITEM(DMC), MOD_ITEM(AR53), MOD_ITEM(RCP45), MOD_ITEM(PSYCHOSISGUN),
+	MOD_ITEM(NIGHTVISION), MOD_ITEM(EYESPY), MOD_ITEM(XRAYSCANNER), MOD_ITEM(IRSCANNER),
+	MOD_ITEM(CLOAKINGDEVICE), MOD_ITEM(HORIZONSCANNER), MOD_ITEM(TESTER), MOD_ITEM(ECMMINE),
+	MOD_ITEM(DATAUPLINK), MOD_ITEM(RTRACKER), MOD_ITEM(PRESIDENTSCANNER), MOD_ITEM(DOORDECODER),
+	MOD_ITEM(AUTOSURGEON), MOD_ITEM(EXPLOSIVES), MOD_ITEM(SKEDARBOMB), MOD_ITEM(COMMSRIDER),
+	MOD_ITEM(TRACERBUG), MOD_ITEM(TARGETAMPLIFIER), MOD_ITEM(DISGUISE40), MOD_ITEM(DISGUISE41),
+	MOD_ITEM(FLIGHTPLANS), MOD_ITEM(RESEARCHTAPE), MOD_ITEM(BACKUPDISK), MOD_ITEM(KEYCARD45),
+	MOD_ITEM(SUITCASE), MOD_ITEM(BRIEFCASE), MOD_ITEM(SHIELDTECHITEM), MOD_ITEM(NECKLACE),
+	MOD_ITEM(HAMMER), MOD_ITEM(SCREWDRIVER), MOD_ITEM(BRIEFCASE2), MOD_ITEM(SUICIDEPILL),
+	{ NULL, WEAPON_NONE },
+};
+
+#undef MOD_ITEM
+
+static s32 modItemByName(const char *name)
+{
+	char *end = NULL;
+	long num;
+
+	for (s32 i = 0; g_ModItemNames[i].name; ++i) {
+		if (!strcasecmp(g_ModItemNames[i].name, name)) {
+			return g_ModItemNames[i].weaponnum;
+		}
+	}
+
+	num = strtol(name, &end, 0);
+
+	if (end && end != name && *end == '\0' && num > WEAPON_NONE && num < WEAPON_MPLOCATION00) {
+		return (s32)num;
+	}
+
+	return WEAPON_NONE;
+}
+
+/*
+ * Revive { item "<item>" uses <n> health <percent> time <seconds>
+ *          start "<line>" done "<line>" }
+ *
+ * Makes <item> a revive item: held and used at a fallen buddy's body in a
+ * team mission, it brings the buddy back up <seconds> later (default 30)
+ * with <percent> of full health (default 100). uses is how many revives one
+ * player gets from it before it is used up (0 or none: no limit). start and
+ * done are the HUD lines at the start and the end; with none given, nothing
+ * is shown. Parsed for every mounted mod by modLoadAIO; the last mod with a
+ * Revive block stands.
+ */
+static s32 g_ModReviveMod = -1;
+
+static char *modConfigParseRevive(char *p, char *token, s32 modNum)
+{
+	struct fojorevive tmp;
+	char where[64];
+
+	snprintf(where, sizeof(where), "Revive (mod %d)", modNum);
+
+	fojoReviveDefaults(&tmp);
+
+	p = strParseToken(p, token, NULL);
+	if (token[0] != '{' || token[1] != '\0') {
+		return NULL;
+	}
+
+	while (true) {
+		p = strParseToken(p, token, NULL);
+		if (!p || !token[0]) {
+			sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+			return NULL;
+		}
+		if (token[0] == '}' && token[1] == '\0') {
+			break;
+		}
+
+		if (!strcmp(token, "item")) {
+			p = strParseToken(p, token, NULL);
+			tmp.weaponnum = modItemByName(strUnquote(token));
+			if (tmp.weaponnum == WEAPON_NONE) {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: no item named '%s'", where, token);
+			}
+		} else if (!strcmp(token, "uses") || !strcmp(token, "health") || !strcmp(token, "time")) {
+			char key = token[0];
+			s32 value;
+
+			p = strParseToken(p, token, NULL);
+			value = strtol(strUnquote(token), NULL, 0);
+
+			if (key == 'u') {
+				tmp.uses = value < 0 ? 0 : value;
+			} else if (key == 'h') {
+				tmp.healthpct = value < 1 ? 1 : value > 100 ? 100 : value;
+			} else {
+				tmp.time60 = (value < 0 ? 0 : value > 600 ? 600 : value) * 60;
+			}
+		} else if (!strcmp(token, "start") || !strcmp(token, "done")) {
+			char *dst = token[0] == 's' ? tmp.start : tmp.done;
+			size_t size = token[0] == 's' ? sizeof(tmp.start) : sizeof(tmp.done);
+
+			p = strParseToken(p, token, NULL);
+			strncpy(dst, strUnquote(token), size - 1);
+			dst[size - 1] = '\0';
+		} else {
+			p = modConfigSkipUnknownKey(p, where, token);
+			if (!p) {
+				return NULL;
+			}
+		}
+	}
+
+	if (tmp.weaponnum == WEAPON_NONE) {
+		sysLogPrintf(LOG_WARNING, "modconfig: %s names no item, skipped", where);
+		return p;
+	}
+
+	if (g_ModReviveMod >= 0 && g_ModReviveMod != modNum) {
+		sysLogPrintf(LOG_WARNING, "modconfig: Revive given by mod %d and mod %d; mod %d's stands",
+				g_ModReviveMod, modNum, modNum);
+	}
+
+	g_FojoRevive = tmp;
+	g_ModReviveMod = modNum;
+
+	return p;
+}
+
+/*
+ * ItemName { item "<item>" name "<name>" short "<short name>" }
+ *
+ * Shows <item> under another name wherever the game names it (the HUD, the
+ * inventory, the pickup line). short is the name where the game uses the
+ * short one; with none given, name is used there too. Parsed for every
+ * mounted mod by modLoadAIO; for one item, the last mod's name stands.
+ */
+#define MOD_ITEMNAME_MAX 16
+
+struct moditemname {
+	s32 weaponnum;
+	s32 nameid;
+	s32 shortid;
+	s32 modnum;
+	char name[64];
+	char shortname[64];
+};
+
+static struct moditemname g_ModItemNamesSet[MOD_ITEMNAME_MAX];
+static s32 g_NumModItemNames;
+
+static char *modConfigParseItemName(char *p, char *token, s32 modNum)
+{
+	struct moditemname tmp;
+	char where[64];
+
+	memset(&tmp, 0, sizeof(tmp));
+	tmp.modnum = modNum;
+	snprintf(where, sizeof(where), "ItemName (mod %d)", modNum);
+
+	p = strParseToken(p, token, NULL);
+	if (token[0] != '{' || token[1] != '\0') {
+		return NULL;
+	}
+
+	while (true) {
+		p = strParseToken(p, token, NULL);
+		if (!p || !token[0]) {
+			sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+			return NULL;
+		}
+		if (token[0] == '}' && token[1] == '\0') {
+			break;
+		}
+
+		if (!strcmp(token, "item")) {
+			p = strParseToken(p, token, NULL);
+			tmp.weaponnum = modItemByName(strUnquote(token));
+			if (tmp.weaponnum == WEAPON_NONE) {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: no item named '%s'", where, token);
+			}
+		} else if (!strcmp(token, "name") || !strcmp(token, "short")) {
+			char *dst = token[0] == 'n' ? tmp.name : tmp.shortname;
+
+			p = strParseToken(p, token, NULL);
+			strncpy(dst, strUnquote(token), sizeof(tmp.name) - 1);
+		} else {
+			p = modConfigSkipUnknownKey(p, where, token);
+			if (!p) {
+				return NULL;
+			}
+		}
+	}
+
+	if (tmp.weaponnum == WEAPON_NONE || !tmp.name[0]) {
+		sysLogPrintf(LOG_WARNING, "modconfig: %s needs an item and a name, skipped", where);
+		return p;
+	}
+
+	if (!tmp.shortname[0]) {
+		strncpy(tmp.shortname, tmp.name, sizeof(tmp.shortname) - 1);
+	}
+
+	tmp.nameid = bgunGetNameId(tmp.weaponnum);
+	tmp.shortid = bgunGetShortNameId(tmp.weaponnum);
+
+	for (s32 i = 0; i < g_NumModItemNames; ++i) {
+		if (g_ModItemNamesSet[i].weaponnum == tmp.weaponnum) {
+			if (g_ModItemNamesSet[i].modnum != modNum) {
+				sysLogPrintf(LOG_WARNING, "modconfig: ItemName for item %d given by mod %d and mod %d; mod %d's stands",
+						tmp.weaponnum, g_ModItemNamesSet[i].modnum, modNum, modNum);
+			}
+			g_ModItemNamesSet[i] = tmp;
+			return p;
+		}
+	}
+
+	if (g_NumModItemNames >= MOD_ITEMNAME_MAX) {
+		sysLogPrintf(LOG_WARNING, "modconfig: more than %d ItemName blocks, item %d dropped",
+				MOD_ITEMNAME_MAX, tmp.weaponnum);
+		return p;
+	}
+
+	g_ModItemNamesSet[g_NumModItemNames++] = tmp;
+
+	return p;
+}
+
+/**
+ * The name a mod gave the item this text id names, or NULL. langGet asks for
+ * every string it hands out, so a game with no ItemName pays one compare.
+ * The name and short name ids are matched as the weapon's table has them;
+ * where both are one id (the autosurgeon outside PAL), the name wins.
+ */
+char *modItemNameForText(s32 textid)
+{
+	for (s32 i = 0; i < g_NumModItemNames; ++i) {
+		if (g_ModItemNamesSet[i].nameid == textid) {
+			return g_ModItemNamesSet[i].name;
+		}
+		if (g_ModItemNamesSet[i].shortid == textid) {
+			return g_ModItemNamesSet[i].shortname;
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * TeamItem { item "<item>" }
+ *
+ * Every player in a team mission starts with <item>, and gets it again with
+ * each new life if they no longer hold it. Not for the anti, and not in the
+ * Carrington Institute. Several blocks give several items. Parsed for every
+ * mounted mod by modLoadAIO.
+ */
+#define MOD_TEAMITEM_MAX 8
+
+static s32 g_ModTeamItems[MOD_TEAMITEM_MAX];
+static s32 g_NumModTeamItems;
+
+static char *modConfigParseTeamItem(char *p, char *token, s32 modNum)
+{
+	s32 weaponnum = WEAPON_NONE;
+	char where[64];
+
+	snprintf(where, sizeof(where), "TeamItem (mod %d)", modNum);
+
+	p = strParseToken(p, token, NULL);
+	if (token[0] != '{' || token[1] != '\0') {
+		return NULL;
+	}
+
+	while (true) {
+		p = strParseToken(p, token, NULL);
+		if (!p || !token[0]) {
+			sysLogPrintf(LOG_ERROR, "modconfig: unterminated %s block", where);
+			return NULL;
+		}
+		if (token[0] == '}' && token[1] == '\0') {
+			break;
+		}
+
+		if (!strcmp(token, "item")) {
+			p = strParseToken(p, token, NULL);
+			weaponnum = modItemByName(strUnquote(token));
+			if (weaponnum == WEAPON_NONE) {
+				sysLogPrintf(LOG_WARNING, "modconfig: %s: no item named '%s'", where, token);
+			}
+		} else {
+			p = modConfigSkipUnknownKey(p, where, token);
+			if (!p) {
+				return NULL;
+			}
+		}
+	}
+
+	if (weaponnum == WEAPON_NONE) {
+		sysLogPrintf(LOG_WARNING, "modconfig: %s names no item, skipped", where);
+		return p;
+	}
+
+	for (s32 i = 0; i < g_NumModTeamItems; ++i) {
+		if (g_ModTeamItems[i] == weaponnum) {
+			return p;
+		}
+	}
+
+	if (g_NumModTeamItems >= MOD_TEAMITEM_MAX) {
+		sysLogPrintf(LOG_WARNING, "modconfig: more than %d TeamItem blocks, item %d dropped",
+				MOD_TEAMITEM_MAX, weaponnum);
+		return p;
+	}
+
+	g_ModTeamItems[g_NumModTeamItems++] = weaponnum;
+
+	return p;
+}
+
+s32 modTeamItemCount(void)
+{
+	return g_NumModTeamItems;
+}
+
+s32 modTeamItemAt(s32 index)
+{
+	return index >= 0 && index < g_NumModTeamItems ? g_ModTeamItems[index] : WEAPON_NONE;
+}
+
+/**
+ * modLoadAIO reads every mounted mod again on each switch, so what these
+ * three keys set is cleared first.
+ */
+static void modItemKeysClear(void)
+{
+	fojoReviveDefaults(&g_FojoRevive);
+	g_ModReviveMod = -1;
+	g_NumModItemNames = 0;
+	g_NumModTeamItems = 0;
+}
+
+/*
  * Operative { head "<head name>" name "..." shortname "..." colour 0xrrggbbaa
  *             wardrobe "<body prefix>" designation "..."
  *             weapon "<name>" offhand "<name>" rapidfire "<name>" ammo <rounds>
@@ -4211,6 +4568,7 @@ s32 modLoadAIO(void)
 	s32 loaded = 0;
 	modScanAllMods();
 	bodyShapeRulesClearMods();
+	modItemKeysClear();
 
 	for (s32 i = 0; i < g_NumModDirs; ++i) {
 		char path[FS_MAXPATH];
@@ -4271,6 +4629,30 @@ s32 modLoadAIO(void)
 				p = modConfigParseChrBio(p, token, i);
 				if (!p) {
 					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed ChrBio block in %s", modDirs[i]);
+					p = modConfigSkipBlock(prev, token);
+				}
+				continue;
+			} else if (!strcmp(token, "Revive")) {
+				char *prev = p;
+				p = modConfigParseRevive(p, token, i);
+				if (!p) {
+					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed Revive block in %s", modDirs[i]);
+					p = modConfigSkipBlock(prev, token);
+				}
+				continue;
+			} else if (!strcmp(token, "ItemName")) {
+				char *prev = p;
+				p = modConfigParseItemName(p, token, i);
+				if (!p) {
+					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed ItemName block in %s", modDirs[i]);
+					p = modConfigSkipBlock(prev, token);
+				}
+				continue;
+			} else if (!strcmp(token, "TeamItem")) {
+				char *prev = p;
+				p = modConfigParseTeamItem(p, token, i);
+				if (!p) {
+					sysLogPrintf(LOG_ERROR, "modLoadAIO: malformed TeamItem block in %s", modDirs[i]);
 					p = modConfigSkipBlock(prev, token);
 				}
 				continue;
@@ -4627,6 +5009,14 @@ s32 modConfigLoad(const char *fname)
 			p = modConfigSkipBlock(p, token);
 			if (!p) {
 				sysLogPrintf(LOG_ERROR, "modconfig: malformed BodyShape block");
+				success = false;
+				break;
+			}
+		} else if (!strcmp(token, "Revive") || !strcmp(token, "ItemName") || !strcmp(token, "TeamItem")) {
+			// Parsed for every mounted mod by modLoadAIO, not per active mod.
+			p = modConfigSkipBlock(p, token);
+			if (!p) {
+				sysLogPrintf(LOG_ERROR, "modconfig: malformed Revive, ItemName or TeamItem block");
 				success = false;
 				break;
 			}

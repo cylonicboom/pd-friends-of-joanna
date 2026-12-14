@@ -16,6 +16,7 @@
 #include "net/net.h"
 #include "net/netmsg.h"
 #include "system.h"
+#include "mod.h"
 
 /**
  * Bringing a fallen buddy back up with a held item.
@@ -50,11 +51,11 @@ static struct revivejob s_ReviveJobs[REVIVE_MAX_JOBS];
 static s32 s_ReviveUsed[MAX_PLAYERS];
 static s32 s_ReviveFrame = -1;
 
-void fojoReviveDefaults(void)
+void fojoReviveDefaults(struct fojorevive *revive)
 {
-	memset(&g_FojoRevive, 0, sizeof(g_FojoRevive));
-	g_FojoRevive.healthpct = 100;
-	g_FojoRevive.time60 = 30 * 60;
+	memset(revive, 0, sizeof(*revive));
+	revive->healthpct = 100;
+	revive->time60 = 30 * 60;
 }
 
 /**
@@ -209,6 +210,31 @@ void fojoReviveResetUses(s32 playernum)
 {
 	if (playernum >= 0 && playernum < MAX_PLAYERS) {
 		s_ReviveUsed[playernum] = 0;
+	}
+}
+
+/**
+ * A mod's TeamItem blocks: every player in a team mission is handed each
+ * item with the loadout, at the stage start and with each new life, unless
+ * they still hold one. A revive item handed out again counts its uses from
+ * zero. Nothing for the anti, whose loadout is not the team's, or in the
+ * Carrington Institute.
+ */
+void fojoTeamItemsToLoadout(void)
+{
+	if (!g_MissionConfig.isteam
+			|| g_Vars.stagenum == STAGE_CITRAINING
+			|| g_Vars.antiplayers[g_Vars.currentplayernum]) {
+		return;
+	}
+
+	for (s32 i = 0; i < modTeamItemCount(); i++) {
+		s32 weaponnum = modTeamItemAt(i);
+
+		if (weaponnum != WEAPON_NONE && invGiveSingleWeapon(weaponnum)
+				&& weaponnum == g_FojoRevive.weaponnum) {
+			fojoReviveResetUses(g_Vars.currentplayernum);
+		}
 	}
 }
 

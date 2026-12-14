@@ -10,6 +10,9 @@
 #include "game/utils.h"
 #include "game/stagetable.h"
 #include "system.h"
+#ifndef PLATFORM_N64
+#include "mod.h"
+#endif
 #include "bss.h"
 #include "lib/dma.h"
 #include "lib/main.h"
@@ -1173,6 +1176,16 @@ char *langGet(s32 textid)
 			if (g_ChaosLangCensorIds[ci] == textid) {
 				return "?????";
 			}
+		}
+	}
+
+	// A mod's ItemName (modconfig): the item's name and short name ids show
+	// the mod's names. After the two chaos hooks, which win while they run.
+	{
+		char *modname = modItemNameForText(textid);
+
+		if (modname) {
+			return modname;
 		}
 	}
 #endif

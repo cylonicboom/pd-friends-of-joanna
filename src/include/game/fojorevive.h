@@ -27,7 +27,8 @@ extern struct fojorevive g_FojoRevive;
 #define REVIVESTAGE_DONE  2
 #define REVIVESTAGE_STOP  3 // the body went before it was done
 
-void fojoReviveDefaults(void);
+void fojoReviveDefaults(struct fojorevive *revive);
+void fojoTeamItemsToLoadout(void);
 bool fojoReviveActive(void);
 void fojoReviveTick(void);
 bool fojoReviveTryUse(void);

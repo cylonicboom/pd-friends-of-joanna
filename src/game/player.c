@@ -33,6 +33,7 @@
 #include "game/player.h"
 #include "game/stancetuning.h"
 #include "game/fojofriends.h"
+#include "game/fojorevive.h"
 #include "game/tmbuddy.h"
 #include "game/modeldef.h"
 #include "game/healthbar.h"
@@ -801,6 +802,8 @@ void playerStartNewLife(void)
 #ifndef PLATFORM_N64
 	// fojo: and the rounds the Perfect Buddies brought
 	fojoBuddyAmmoToLoadout();
+	// and the items a mod hands every team player
+	fojoTeamItemsToLoadout();
 #endif
 
 	// Handle health restoration based on lives mode

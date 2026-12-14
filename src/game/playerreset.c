@@ -4,6 +4,7 @@
 #include "game/bondmove.h"
 #include "game/cheats.h"
 #include "game/fojofriends.h"
+#include "game/fojorevive.h"
 #include "game/inv.h"
 #include "game/lv.h"
 #include "game/loadout.h"
@@ -349,6 +350,8 @@ void playerReset(void)
 #ifndef PLATFORM_N64
 	// fojo: and the rounds the Perfect Buddies brought
 	fojoBuddyAmmoToLoadout();
+	// and the items a mod hands every team player
+	fojoTeamItemsToLoadout();
 #endif
 
 	if (cheatIsActive(CHEAT_TRENTSMAGNUM)) {
