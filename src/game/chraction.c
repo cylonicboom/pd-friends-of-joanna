@@ -8391,6 +8391,11 @@ bool chrTrySurrender(struct chrdata *chr)
 
 bool chrFadeOut(struct chrdata *chr)
 {
+#ifndef PLATFORM_N64
+	// A script asking for the chr gone outranks a kept body
+	chr->keepbody = 0;
+#endif
+
 	chrBeginDead(chr);
 	chrFadeCorpse(chr);
 
@@ -9754,6 +9759,12 @@ void chrTickSurrender(struct chrdata *chr)
 
 void chrFadeCorpse(struct chrdata *chr)
 {
+#ifndef PLATFORM_N64
+	if (chr->keepbody) {
+		return;
+	}
+#endif
+
 	if (chr->actiontype == ACT_DEAD || chr->actiontype == ACT_DRUGGEDKO) {
 		chr->act_dead.fadenow = true;
 	}
@@ -9761,6 +9772,12 @@ void chrFadeCorpse(struct chrdata *chr)
 
 void chrFadeCorpseWhenOffScreen(struct chrdata *chr)
 {
+#ifndef PLATFORM_N64
+	if (chr->keepbody) {
+		return;
+	}
+#endif
+
 	if (chr->actiontype == ACT_DEAD) {
 		chr->act_dead.fadewheninvis = true;
 	}
@@ -15365,13 +15382,13 @@ void chraTickBg(void)
 						if ((chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0) {
 							numdeadonscreen++;
 						}
-					} else {
+					} else if (!CHR_KEEPS_BODY(chr)) {
 						numdeadonscreen++;
 					}
 				}
 
 #if VERSION >= VERSION_NTSC_1_0
-				if (chr->actiontype == ACT_DEAD
+				if ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr))
 						|| (chr->actiontype == ACT_DRUGGEDKO && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
 					if (chr->hidden2 & CHRH2FLAG_SPAWNED) {
 						spawns[spawnslen] = chr;
@@ -15418,7 +15435,7 @@ void chraTickBg(void)
 			struct chrdata *chr = chrslotGet(i);
 
 			if (chr->model
-					&& (chr->actiontype == ACT_DEAD || (chr->actiontype == ACT_DRUGGEDKO
+					&& ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr)) || (chr->actiontype == ACT_DRUGGEDKO
 							&& chr->prop && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0))
 					&& chr->act_dead.fadetimer60 < 0
 					&& !chr->act_dead.fadenow) {
@@ -15451,7 +15468,7 @@ void chraTickBg(void)
 				}
 #endif
 
-				if (chr->actiontype == ACT_DEAD
+				if ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr))
 						|| (chr->actiontype == ACT_DRUGGEDKO && chr->prop && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
 					if (chr->prop->flags & PROPFLAG_ONANYSCREENPREVTICK) {
 						// On-screen

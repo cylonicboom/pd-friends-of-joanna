@@ -1482,6 +1482,10 @@ struct chrdata {
   // roster plus one, or 0 for everyone else. The orders screen reaches these
   // the way it reaches the Perfect Buddies.
   /*ext*/ u8 buddyoperative;
+  // Hold this body in the level once it is dead: no fade, no corpse cap, no
+  // off-screen reap, so something can bring it back up. Set every frame by
+  // whatever wants the body kept, and cleared by chrInit.
+  /*ext*/ u8 keepbody;
   // The animation number of the one shot the third person body is part way
   // through - a punch, a roll, a flinch, a throw - or 0 for none.
   // playerChooseThirdPersonAnimation() leaves the body alone while this is

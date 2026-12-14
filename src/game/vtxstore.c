@@ -186,6 +186,7 @@ void *vtxstoreAllocate(s32 count, s32 index, struct modelnode *node, s32 level)
 				&& chr->prop
 				&& (chr->prop->flags & PROPFLAG_ONANYSCREENPREVTICK) == 0
 				&& chr->actiontype == ACT_DEAD
+				&& !CHR_KEEPS_BODY(chr)
 				&& chr->act_dead.fadewheninvis == false) {
 			if (tally < 6) {
 				chrs[tally] = chr;

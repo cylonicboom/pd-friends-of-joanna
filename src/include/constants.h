@@ -96,6 +96,13 @@
 #define ARRAYCOUNT(a)       (s32)(sizeof(a) / sizeof(a[0]))
 #define CHRNAVSEED(chr)     ((g_Vars.lvframe60 >> 9) * 128 + chr->chrnum * 8)
 #define CHRRACE(chr)        (chr ? chr->race : RACE_HUMAN)
+
+// Whether a dead chr's body is held in the level (see chrdata.keepbody)
+#ifdef PLATFORM_N64
+#define CHR_KEEPS_BODY(chr) 0
+#else
+#define CHR_KEEPS_BODY(chr) ((chr)->keepbody)
+#endif
 #define CRASH()             *(u8 *)0 = 69
 #define CYCLES_PER_FRAME    ((s32) OS_CPU_COUNTER / (PAL ? 50 : 60))
 #define IS4MB()             (g_Is4Mb == true)
