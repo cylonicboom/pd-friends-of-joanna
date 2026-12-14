@@ -170,8 +170,8 @@ void sysInit(void)
 	// A dedicated server (--dedicated / --dedicated-windowed that hosts, not
 	// a --connect / --headless-client that joins) always logs, and rotates:
 	// every old log kept (--log-keep all), a running log rotated past 16 MB.
-	// --no-log, and --log-keep N|all / --log-max-mb N (0 = off), override;
-	// outside a server those two flags turn rotation on for an ordinary --log.
+	// Anything else keeps pd.log.1 .. pd.log.5 from earlier launches.
+	// --no-log, and --log-keep N|all / --log-max-mb N (0 = off), override.
 	const s32 isServer = (sysArgCheck("--dedicated") || sysArgCheck("--dedicated-windowed"))
 		&& !sysArgGetString("--connect") && !sysArgGetString("--headless-client");
 #if defined(FOJO_LOG_DEFAULT) && FOJO_LOG_DEFAULT
@@ -183,7 +183,9 @@ void sysInit(void)
 	if (argkeep && !strcasecmp(argkeep, "all")) {
 		logKeep = LOG_KEEP_ALL;
 	} else {
-		logKeep = sysArgGetInt("--log-keep", isServer ? LOG_KEEP_ALL : 0);
+		// a player keeps the last few: the run a report is about is usually
+		// one launch back, and the next launch used to wipe it
+		logKeep = sysArgGetInt("--log-keep", isServer ? LOG_KEEP_ALL : 5);
 	}
 	const s32 maxmb = sysArgGetInt("--log-max-mb", isServer ? 16 : 0);
 	logMaxBytes = maxmb > 0 ? (u64)maxmb * 1024 * 1024 : 0;

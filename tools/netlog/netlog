@@ -25,7 +25,8 @@ but only while the container there is still the one that crashed.
 
 It reads what fojo-logs-pull wrote: <box>/<container>/podman.<made>Z.log, each
 line stamped by podman (the only wall clock a server line has), and this
-machine's own pd.log. The client's lines have no clock: they borrow one from
+machine's own pd.log: the newest one that was online, the live pd.log, its
+pd.log.N launches or a pulled copy. The client's lines have no clock: they borrow one from
 the server lines they share with it (chat, joined, is ready), so a client row
 is marked ~ and is only as exact as the last shared line. Times are this
 machine's local time. Every container a lobby has been is read, as far as it was pulled
@@ -95,6 +96,20 @@ def newest(paths):
     return max(z, key=os.path.getmtime)
 
 
+def client_log(cands):
+    """the newest client log that joined a server; the newest of all when none did.
+    A launch that only sat in training says nothing about the run being asked after."""
+    cands = sorted(set(cands), key=os.path.getmtime, reverse=True)
+    for p in cands:
+        try:
+            with open(p, 'rb') as f:
+                if b'NET: connecting to' in f.read():
+                    return p
+        except OSError:
+            continue
+    return cands[0]
+
+
 def discover(root, repo):
     out = []
     for box in sorted(os.listdir(root)):
@@ -129,8 +144,11 @@ def discover(root, repo):
             copies += [os.path.join(b, f) for f in os.listdir(b) if re.match(r'pd\.log\.\d{8}-\d{6}Z$', f)]
     live = os.path.join(repo, 'pd.log')
     cands = copies + ([live] if os.path.isfile(live) else [])
+    # the game keeps its last launches as pd.log.1 .. pd.log.N: a run that
+    # was played and then quit is one launch back, not in pd.log
+    cands += [os.path.join(repo, f) for f in os.listdir(repo) if re.match(r'pd\.log\.\d+$', f)]
     if cands:
-        out.append(Src('client', 'client', max(cands, key=os.path.getmtime)))
+        out.append(Src('client', 'client', client_log(cands)))
     for s in out:
         s.load()
     return out
