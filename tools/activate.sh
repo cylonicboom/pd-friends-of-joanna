@@ -5,16 +5,18 @@ _fojo_tools_src="${BASH_SOURCE[0]:-${(%):-%N}}"
 _fojo_tools_root="$(cd "$(dirname "$_fojo_tools_src")" && pwd)"
 unset _fojo_tools_src
 
+# Re-sourcing runs everything again, so a shell activated before a tool
+# was added still gets it. Only the first activation saves what
+# deactivate_fojo_tools restores.
 if [ "$FOJO_TOOLS_ROOT" = "$_fojo_tools_root" ]; then
-    echo "fojo tools already active at $_fojo_tools_root"
-    unset _fojo_tools_root
-    return 0 2>/dev/null || exit 0
+    _fojo_tools_again=1
+else
+    _fojo_tools_again=
+    _FOJO_TOOLS_OLD_PATH="$PATH"
+    _FOJO_TOOLS_OLD_PDTOOLS="${PDTOOLS:-}"
+    _FOJO_TOOLS_OLD_FOJO_TOOLS_ROOT="${FOJO_TOOLS_ROOT:-}"
+    _FOJO_TOOLS_OLD_PD="${PD:-}"
 fi
-
-_FOJO_TOOLS_OLD_PATH="$PATH"
-_FOJO_TOOLS_OLD_PDTOOLS="${PDTOOLS:-}"
-_FOJO_TOOLS_OLD_FOJO_TOOLS_ROOT="${FOJO_TOOLS_ROOT:-}"
-_FOJO_TOOLS_OLD_PD="${PD:-}"
 
 for b in "$_fojo_tools_root/bin" "$_fojo_tools_root/pdtools/bin" "$_fojo_tools_root/netlog"; do
     [ -d "$b" ] || continue
@@ -45,7 +47,12 @@ deactivate_fojo_tools() {
 }
 
 unset _fojo_tools_root
-echo "fojo tools active"
+if [ -n "$_fojo_tools_again" ]; then
+    echo "fojo tools active (again)"
+else
+    echo "fojo tools active"
+fi
+unset _fojo_tools_again
 echo "  FOJO_TOOLS_ROOT = $FOJO_TOOLS_ROOT"
 echo "  PDTOOLS         = $PDTOOLS"
 if [ -n "${PD:-}" ]; then
