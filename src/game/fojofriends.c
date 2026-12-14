@@ -15,6 +15,7 @@
 #include "lib/rng.h"
 #include "game/mplayer/mplayer.h"
 #include "game/propobj.h"
+#include "game/gamefile.h"
 #include "net/playlist.h"
 #include "system.h"
 
@@ -109,6 +110,19 @@ static s32 fojoFriendWeaponByName(const char *name, const char *who)
 }
 
 /**
+ * Whether an operative's `flag` is set in this machine's save. The guns are
+ * the host's to deal (it spawns the chrs), so it is the host's save that
+ * decides what she carries; a dedicated host's save has the flags its record
+ * kept (netTeamApplySaveFlags).
+ */
+static bool fojoFriendFlagged(const struct modoperative *op)
+{
+	const s32 flag = gamefileFlagByName(op->flag);
+
+	return flag >= 0 && gamefileHasFlag(flag);
+}
+
+/**
  * Hand a buddy seat's chr her operative's guns. See fojoFriendArm. AI buddies
  * carry their operative's guns; people take theirs from the setup file.
  */
@@ -119,8 +133,9 @@ bool fojoBuddyArm(s32 seat, struct chrdata *chr)
 
 /**
  * Hand a chr an operative's guns: the Operative block's weapon in the right
- * hand and offhand in the left. Answers false, and gives nothing, when there
- * is no such operative or she names no weapon, so the caller gives vanilla's.
+ * hand and offhand in the left, or flagweapon / flagoffhand while her `flag`
+ * is set. Answers false, and gives nothing, when there is no such operative
+ * or she names no weapon, so the caller gives vanilla's.
  */
 bool fojoFriendArm(s32 friendnum, struct chrdata *chr)
 {
@@ -132,8 +147,13 @@ bool fojoFriendArm(s32 friendnum, struct chrdata *chr)
 		return false;
 	}
 
-	right = fojoFriendWeaponByName(op->weapon, op->shortname);
-	left = fojoFriendWeaponByName(op->offhand, op->shortname);
+	if (fojoFriendFlagged(op)) {
+		right = fojoFriendWeaponByName(op->flagweapon[0] ? op->flagweapon : op->weapon, op->shortname);
+		left = fojoFriendWeaponByName(op->flagoffhand[0] ? op->flagoffhand : op->offhand, op->shortname);
+	} else {
+		right = fojoFriendWeaponByName(op->weapon, op->shortname);
+		left = fojoFriendWeaponByName(op->offhand, op->shortname);
+	}
 
 	if (right == WEAPON_NONE) {
 		return false;
@@ -325,7 +345,8 @@ void fojoFriendsInit(void)
 
 /**
  * Whether an AI chr wearing this head keeps the trigger down on this gun: an
- * operative whose block names it as her rapidfire. Vanilla fires the magnum
+ * operative whose block names it as her rapidfire (or her flagrapidfire, while
+ * her flag is set). Vanilla fires the magnum
  * and the shotgun one shot at a time, and lets only Jonathan and Chris T off
  * for the magnum; this is the same exception, by head, from the roster.
  * Asked when an attack starts, not per shot.
@@ -338,15 +359,27 @@ bool fojoHeadRapidFires(s32 headnum, s32 weaponnum)
 		const struct modoperative *op = modOperativeAt(i);
 		s32 mpweapon;
 
-		if (!op || !op->rapidfire[0] || mpGetHeadId(op->mpheadnum) != headnum) {
+		if (!op || mpGetHeadId(op->mpheadnum) != headnum) {
 			continue;
 		}
 
-		mpweapon = playlistLookupMpWeapon(op->rapidfire);
+		if (op->rapidfire[0]) {
+			mpweapon = playlistLookupMpWeapon(op->rapidfire);
 
-		if (mpweapon > MPWEAPON_NONE && mpweapon < NUM_MPWEAPONS
-				&& g_MpWeapons[mpweapon].weaponnum == weaponnum) {
-			return true;
+			if (mpweapon > MPWEAPON_NONE && mpweapon < NUM_MPWEAPONS
+					&& g_MpWeapons[mpweapon].weaponnum == weaponnum) {
+				return true;
+			}
+		}
+
+		// while her flag is set, flagrapidfire is one more
+		if (op->flagrapidfire[0] && fojoFriendFlagged(op)) {
+			mpweapon = playlistLookupMpWeapon(op->flagrapidfire);
+
+			if (mpweapon > MPWEAPON_NONE && mpweapon < NUM_MPWEAPONS
+					&& g_MpWeapons[mpweapon].weaponnum == weaponnum) {
+				return true;
+			}
 		}
 	}
 

@@ -17,6 +17,7 @@ extern s32 g_NetDedicatedMode; // 1 = the blind dedicated server
 #include "game/body.h"
 #include "game/training.h"
 #include "game/stagetable.h"
+#include "game/gamefile.h"
 #include "game/env.h"
 #include "game/lang.h"
 #include "game/bodyshape.h"
@@ -3230,7 +3231,9 @@ static void modItemKeysClear(void)
  * Operative { head "<head name>" name "..." shortname "..." colour 0xrrggbbaa
  *             wardrobe "<body prefix>" designation "..."
  *             weapon "<name>" offhand "<name>" rapidfire "<name>" ammo <rounds>
- *             death "<line, %s = shortname>" }
+ *             death "<line, %s = shortname>"
+ *             flag "<save flag>" flagweapon "<name>" flagoffhand "<name>"
+ *             flagrapidfire "<name>" }
  *
  * A Team Missions operative. Joanna and Velvet are built in (vanilla Team
  * Missions plays them) with no colour; a block naming a head already on the
@@ -3241,6 +3244,13 @@ static void modItemKeysClear(void)
  * by themselves. Parsed at boot from every mounted mod beside HeadsAndBodies;
  * modLoadAIO runs again on each modSwitch, so a block seen again replaces its
  * own fields and never appends twice.
+ *
+ * `flag` names a save flag (gamefileFlagByName; "crashsite_lx" is XBLA's
+ * Crash Site LX). While the host's save has it set, `flagweapon` and
+ * `flagoffhand` arm her in place of `weapon` and `offhand` (each left out
+ * keeps the unflagged one), and `flagrapidfire` is a rapidfire gun on top of
+ * `rapidfire`. `ammo` still follows `weapon`: the rounds are dealt on every
+ * machine from its own save, and the flag is the host's.
  */
 
 struct modoperativedecl {
@@ -3260,7 +3270,7 @@ static s32 g_NumModOperatives = -1;   // -1: rebuild on next ask
 static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 {
 	struct modoperative op;
-	bool has[11] = { false };  // name shortname wardrobe designation colour - weapon offhand rapidfire ammo death
+	bool has[15] = { false };  // name shortname wardrobe designation colour - weapon offhand rapidfire ammo death flag flagweapon flagoffhand flagrapidfire
 	memset(&op, 0, sizeof(op));
 
 	p = strParseToken(p, token, NULL);
@@ -3293,6 +3303,10 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		OP_STR("offhand", offhand, 7)
 		OP_STR("rapidfire", rapidfire, 8)
 		OP_STR("death", death, 10)
+		OP_STR("flag", flag, 11)
+		OP_STR("flagweapon", flagweapon, 12)
+		OP_STR("flagoffhand", flagoffhand, 13)
+		OP_STR("flagrapidfire", flagrapidfire, 14)
 #undef OP_STR
 		if (!strcmp(token, "colour") || !strcmp(token, "color")) {
 			p = strParseToken(p, token, NULL);
@@ -3319,6 +3333,11 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		return p;
 	}
 
+	if (op.flag[0] && gamefileFlagByName(op.flag) < 0) {
+		sysLogPrintf(LOG_WARNING, "modconfig: Operative '%s' names no save flag called '%s' (mod %d); her flag* keys never apply",
+				op.head, op.flag, modNum);
+	}
+
 	for (s32 i = 0; i < g_NumModOperativeDecls; ++i) {
 		struct modoperativedecl *d = &g_ModOperativeDecls[i];
 		if (strcmp(d->op.head, op.head)) {
@@ -3338,6 +3357,10 @@ static char *modConfigParseOperative(char *p, char *token, s32 modNum)
 		if (has[8]) memcpy(d->op.rapidfire, op.rapidfire, sizeof(op.rapidfire));
 		if (has[9]) d->op.ammo = op.ammo;
 		if (has[10]) memcpy(d->op.death, op.death, sizeof(op.death));
+		if (has[11]) memcpy(d->op.flag, op.flag, sizeof(op.flag));
+		if (has[12]) memcpy(d->op.flagweapon, op.flagweapon, sizeof(op.flagweapon));
+		if (has[13]) memcpy(d->op.flagoffhand, op.flagoffhand, sizeof(op.flagoffhand));
+		if (has[14]) memcpy(d->op.flagrapidfire, op.flagrapidfire, sizeof(op.flagrapidfire));
 		if (d->modnum >= 0) {
 			d->modnum = modNum;   // built-ins stay -1
 		}

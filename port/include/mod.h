@@ -290,6 +290,12 @@ struct modoperative {
 	                      // carries while she is a Perfect Buddy; 0 = none
 	char death[64];       // hud line when she dies as a buddy, in her colour;
 	                      // the first %s is her shortname. "" = no line
+	char flag[24];        // a save flag by name (gamefileFlagByName), or "".
+	                      // while it is set, the flag* fields below stand in
+	                      // for weapon / offhand and add a rapidfire gun
+	char flagweapon[24];  // her right hand while the flag is set, or "" = weapon
+	char flagoffhand[24]; // her left hand while the flag is set, or "" = offhand
+	char flagrapidfire[24]; // a second rapidfire gun while the flag is set, or ""
 };
 s32 modStageShowsCombatCounts(s32 stagenum);
 s32 modOperativeCount(void);
