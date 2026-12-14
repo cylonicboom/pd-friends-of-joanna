@@ -8675,6 +8675,13 @@ bool aiIfChrHasGun(void)
 bool aiDoGunCommand(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+#ifndef PLATFORM_N64
+	// The gun can be gone by now (picked up, freed): nothing to go to
+	if (g_Vars.chrdata->gunprop == NULL || g_Vars.chrdata->gunprop->weapon == NULL) {
+		g_Vars.aioffset += 4;
+		return false;
+	}
+#endif
 	struct weaponobj *weapon = g_Vars.chrdata->gunprop->weapon;
 
 	if (cmd[2] == 0 || ((weapon->base.hidden & OBJHFLAG_PROJECTILE) == 0 && cmd[2] == 1)) {
@@ -10730,6 +10737,107 @@ bool aiSetChrHead(void)
 	}
 
 	g_Vars.aioffset += 3 + AICMD_HEADNAME_LEN;
+
+	return false;
+}
+
+static bool aiIsLooseGunWeapon(s32 weaponnum)
+{
+	return (weaponnum >= WEAPON_FALCON2 && weaponnum <= WEAPON_LASER && weaponnum != WEAPON_COMBATKNIFE)
+		|| (weaponnum >= WEAPON_PP9I && weaponnum <= WEAPON_RCP45);
+}
+
+/**
+ * @cmd 01e7
+ */
+bool aiClaimLooseGun(void)
+{
+	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+	struct chrdata *chr = g_Vars.chrdata;
+	f32 distance = (cmd[3] | (cmd[2] << 8)) * 10.0f;
+	f32 bestdist = distance * distance;
+	struct prop *best = NULL;
+	s32 heldweaponnum = WEAPON_NONE;
+
+	if (chr->prop == NULL || chr->model == NULL || chr->aibot) {
+		g_Vars.aioffset += 5;
+		return false;
+	}
+
+	if (chr->weapons_held[HAND_RIGHT] && chr->weapons_held[HAND_LEFT]) {
+		g_Vars.aioffset += 5;
+		return false;
+	}
+
+	if (chr->weapons_held[HAND_RIGHT]) {
+		heldweaponnum = chr->weapons_held[HAND_RIGHT]->weapon->weaponnum;
+	} else if (chr->weapons_held[HAND_LEFT]) {
+		heldweaponnum = chr->weapons_held[HAND_LEFT]->weapon->weaponnum;
+	}
+
+	for (struct prop *prop = g_Vars.activeprops; prop; prop = prop->next) {
+		struct weaponobj *weapon;
+		s32 handnum;
+		f32 dx;
+		f32 dy;
+		f32 dz;
+		f32 dist;
+
+		// The one this chr set out for last time and never reached: it
+		// can't get there, so it looks for another
+		if (prop->type != PROPTYPE_WEAPON || prop->parent || !prop->weapon || prop == chr->gunprop) {
+			continue;
+		}
+
+		weapon = prop->weapon;
+
+		if (!aiIsLooseGunWeapon(weapon->weaponnum)
+				|| (weapon->base.flags & OBJFLAG_WEAPON_AICANNOTUSE)
+				|| (weapon->base.flags3 & OBJFLAG3_ISFETCHTARGET)
+				|| (weapon->base.hidden & OBJHFLAG_DELETING)
+				|| weapon->base.model == NULL) {
+			continue;
+		}
+
+		handnum = (weapon->base.flags & OBJFLAG_WEAPON_LEFTHANDED) ? HAND_LEFT : HAND_RIGHT;
+
+		if (chr->weapons_held[handnum]
+				|| (heldweaponnum != WEAPON_NONE && weapon->weaponnum != heldweaponnum)) {
+			continue;
+		}
+
+		dx = prop->pos.x - chr->prop->pos.x;
+		dy = prop->pos.y - chr->prop->pos.y;
+		dz = prop->pos.z - chr->prop->pos.z;
+		dist = dx * dx + dz * dz;
+
+		if (dy >= 200 || dy <= -200 || dist >= bestdist) {
+			continue;
+		}
+
+		best = prop;
+		bestdist = dist;
+	}
+
+	// Leave a gun another chr has already set out for
+	if (best) {
+		for (s32 i = 0; i < chrsGetNumSlots(); i++) {
+			struct chrdata *other = chrslotGet(i);
+
+			if (other != chr && other->gunprop == best
+					&& other->actiontype != ACT_DIE && other->actiontype != ACT_DEAD) {
+				best = NULL;
+				break;
+			}
+		}
+	}
+
+	if (best) {
+		chr->gunprop = best;
+		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[4]);
+	} else {
+		g_Vars.aioffset += 5;
+	}
 
 	return false;
 }

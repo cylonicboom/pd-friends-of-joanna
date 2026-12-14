@@ -2720,4 +2720,10 @@ function ai.set_chr_head(ctx, chr, name)
   -- are packed as 0; pass via ctx:run directly if you need them.
 end
 
+-- 0x01E7  Pick out a gun lying loose within distance for this chr to fetch, and go to label.
+ai.OPCODE["claim_loose_gun"] = 0x01E7
+function ai.claim_loose_gun(ctx, distance, label)
+  return ctx:run(0x01E7, u16((distance // 10)), (label) & 0xff)
+end
+
 return ai

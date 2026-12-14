@@ -1537,6 +1537,13 @@ void chrClearReferences(s32 propnum)
 	struct prop *prop = &g_Vars.props[propnum];
 
 	for (i = 0; i < chrsGetNumSlots(); i++) {
+#ifndef PLATFORM_N64
+		// A chr fetching this gun has nothing to fetch now
+		if (chrslotGet(i)->gunprop == prop) {
+			chrslotGet(i)->gunprop = NULL;
+		}
+#endif
+
 		if (chrslotGet(i)->target == propnum) {
 			if (propGetIndexByChrId(chrslotGet(i), chrslotGet(i)->chrpreset1) == propnum) {
 				chrslotGet(i)->chrpreset1 = -1;

@@ -4442,6 +4442,23 @@
 	aistr_ch(name, 20), aistr_ch(name, 21), aistr_ch(name, 22), 0,
 
 /**
+ * Pick out a gun lying loose within distance for this chr to fetch, and go
+ * to label. It becomes
+ * the chr's gun, so the vanilla disarm commands take it from there:
+ * if_gun_unclaimed(-1, TRUE, ...), do_gun_command, if_distance_to_gun_lt,
+ * chr_recover_gun. Only a chr with a free hand for it looks: one holding
+ * nothing takes the nearest gun, one holding a gun takes only the twin of
+ * it for the other hand, so a dropped pair comes back as a pair. A gun
+ * another chr is already after is left alone, and so is anything that isn't
+ * a gun (mines, grenades, gadgets, the knife), and so is the last gun this
+ * chr set out for and never reached. Missions only (fojo, PC port only).
+ */
+#define claim_loose_gun(distance, label) \
+	mkshort(0x01e7), \
+	mkshort(distance / 10), \
+	label,
+
+/**
  * No-op on the PC port: AIO detection moved to mainInit. Kept so setup files
  * that carry it still parse (fojo).
  *

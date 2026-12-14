@@ -453,6 +453,7 @@ struct player** getPlayerPool(u32 chrId);
 /*0x01e4*/ bool aiSetCoopPlayerNum(void);
 /*0x01e5*/ bool aiTrySpawnOperativeAtChr(void);
 /*0x01e6*/ bool aiSetChrHead(void);
+/*0x01e7*/ bool aiClaimLooseGun(void);
 
 void propDecrementSoundCount(struct prop *prop);
 

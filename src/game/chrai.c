@@ -507,6 +507,7 @@ bool (*g_CommandPointers[])(void) = {
 	/*0x01e4*/ aiSetCoopPlayerNum,
 	/*0x01e5*/ aiTrySpawnOperativeAtChr,
 	/*0x01e6*/ aiSetChrHead,
+	/*0x01e7*/ aiClaimLooseGun,
 #endif
 };
 
@@ -649,6 +650,7 @@ u16 g_CommandLengths[] = {
 	/*0x01e4*/ 3,
 	/*0x01e5*/ 11,
 	/*0x01e6*/ 27, // 3 + AICMD_HEADNAME_LEN
+	/*0x01e7*/ 5,
 #endif
 };
 
