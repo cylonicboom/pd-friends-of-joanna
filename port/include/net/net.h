@@ -1123,9 +1123,9 @@ extern u32 g_NetServerPort;
 #define NETREACH_LAN      1
 #define NETREACH_INTERNET 2
 extern s32 g_NetHostReach;     // this session's; NETREACH_ANY outside a Host-tab session
-extern s32 g_NetHostReachPick;
+extern s32 g_NetHostReachPick; // Net.Host.Reach: the Host tab's last pick, LAN or internet
 extern s32 g_NetHostArena; // fojo: this session's host plays a Combat Simulator lobby without a playlist (the Host tab's mode); 0 outside one
-extern s32 g_NetHostModePick; // Net.Host.Mode: 0 Team Missions, 1 Combat Simulator // Net.Host.Reach: the Host tab's last pick, LAN or internet
+extern s32 g_NetHostModePick; // Net.Host.Mode: 0 Team Missions, 1 Combat Simulator
 // a peer address on a network this machine is on: loopback, the private v4
 // ranges, link-local, 100.64/10 (CGNAT, which is what a tailnet hands out),
 // and the v6 equivalents (::1, fe80::/10, fc00::/7). Takes an ENetAddress.

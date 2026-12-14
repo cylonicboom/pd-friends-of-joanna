@@ -5079,6 +5079,12 @@ static const char *menutextLastDisconnect(struct menuitem *item)
 		snprintf(tmp, sizeof(tmp), "Connected to %s\n", g_NetJoinHidden ? "a server" : g_NetJoinAddr);
 		return tmp;
 	}
+	// a listen host: where it is hosting, and to whom
+	if (g_NetMode == NETMODE_SERVER && !g_NetDedicatedMode && !g_NetLastDisconnect[0]) {
+		snprintf(tmp, sizeof(tmp), "Hosting on port %u, %s\n", (unsigned)g_NetServerPort,
+				g_NetHostReach == NETREACH_LAN ? "LAN only" : "open to the internet");
+		return tmp;
+	}
 	// a host sees only what netMenuStartClient just told it
 	if (!g_NetLastDisconnect[0]) {
 		return "";
@@ -5087,9 +5093,257 @@ static const char *menutextLastDisconnect(struct menuitem *item)
 	return tmp;
 }
 
+/* the Online menu's Host Game: the fojOS Host tab's choices, natively */
+
+static struct menudialogdef g_NetHostNativeDialog;
+static struct menudialogdef g_NetHostNativePwDialog;
+static char s_hostNativeNote[96];
+static s32 s_hostNativePwPtr = 0;
+
+static MenuItemHandlerResult menuhandlerHostNativeMode(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "Team Missions", "Combat Simulator" };
+
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value ? 1 : 0];
+	case MENUOP_SET:
+		g_NetHostModePick = data->dropdown.value ? 1 : 0;
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetHostModePick == 1 ? 1 : 0;
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerHostNativeReach(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "LAN Only", "Internet" };
+
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value ? 1 : 0];
+	case MENUOP_SET:
+		g_NetHostReachPick = data->dropdown.value ? NETREACH_INTERNET : NETREACH_LAN;
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetHostReachPick == NETREACH_INTERNET ? 1 : 0;
+		break;
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerHostNativeSignIn(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	static const char *const opts[] = { "Anyone", "Sign-in Required" };
+
+	switch (operation) {
+	case MENUOP_GETOPTIONCOUNT:
+		data->dropdown.value = ARRAYCOUNT(opts);
+		break;
+	case MENUOP_GETOPTIONTEXT:
+		return (intptr_t)opts[data->dropdown.value ? 1 : 0];
+	case MENUOP_SET:
+		g_NetHostVerifyPick = data->dropdown.value ? 1 : 0;
+		break;
+	case MENUOP_GETSELECTEDINDEX:
+		data->dropdown.value = g_NetHostVerifyPick == 1 ? 1 : 0;
+		break;
+	}
+	return 0;
+}
+
+// what the picks mean, under them
+static const char *menutextHostNativeAbout(struct menuitem *item)
+{
+	static char tmp[160];
+
+	snprintf(tmp, sizeof(tmp), "%s\n%s\n",
+			g_NetHostReachPick == NETREACH_INTERNET
+				? "Anyone with your address can join; the game asks your router to open the port."
+				: "Only your own networks can join: your LAN and your tailnet.",
+			g_NetHostVerifyPick == 1
+				? "fojo-helper on this machine checks each player's pass."
+				: "Players join without signing in.");
+	return tmp;
+}
+
+static const char *menutextHostNativePort(struct menuitem *item)
+{
+	static char tmp[16];
+
+	snprintf(tmp, sizeof(tmp), "%u\n", (unsigned)g_NetServerPort);
+	return tmp;
+}
+
+static const char *menutextHostNativePwValue(struct menuitem *item)
+{
+	static char tmp[NET_MAX_PASSWORD + 2];
+	s32 n = (s32)strlen(g_NetServerPassword);
+	s32 i;
+
+	if (n == 0) {
+		return "(none)\n";
+	}
+	if (n > NET_MAX_PASSWORD) {
+		n = NET_MAX_PASSWORD;
+	}
+	for (i = 0; i < n; i++) {
+		tmp[i] = '*';
+	}
+	tmp[i] = '\n';
+	tmp[i + 1] = '\0';
+	return tmp;
+}
+
+static const char *menutextHostNativePwEntry(struct menuitem *item)
+{
+	static char tmp[NET_MAX_PASSWORD + 3];
+	s32 n = (s32)strlen(g_NetServerPassword);
+	s32 i;
+
+	if (n > NET_MAX_PASSWORD) {
+		n = NET_MAX_PASSWORD;
+	}
+	for (i = 0; i < n; i++) {
+		tmp[i] = '*';
+	}
+	tmp[i] = '_';
+	tmp[i + 1] = '\n';
+	tmp[i + 2] = '\0';
+	return tmp;
+}
+
+static MenuItemHandlerResult menuhandlerEnterHostNativePw(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (!menuIsDialogOpen(&g_NetHostNativePwDialog)) {
+		return 0;
+	}
+	if (inputTextHandler(g_NetServerPassword, NET_MAX_PASSWORD, &s_hostNativePwPtr, false) < 0) {
+		// ESC / Enter: keep what was typed
+		inputStopTextInput();
+		menuPopDialog();
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerHostNativePw(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_SET) {
+		inputClearLastKey();
+		inputClearLastTextChar();
+		inputStartTextInput();
+		s_hostNativePwPtr = (s32)strlen(g_NetServerPassword);
+		menuPushDialog(&g_NetHostNativePwDialog);
+	}
+	return 0;
+}
+
+// why hosting can't start yet, or why it didn't
+static const char *menutextHostNativeNote(struct menuitem *item)
+{
+	static char tmp[128];
+	char why[64] = "";
+
+	if (s_hostNativeNote[0]) {
+		snprintf(tmp, sizeof(tmp), "%s\n", s_hostNativeNote);
+		return tmp;
+	}
+	if (!netHubReady(why, sizeof(why))) {
+		snprintf(tmp, sizeof(tmp), "Host %s.\n", why);
+		return tmp;
+	}
+	return "";
+}
+
+// the Host tab's button: the same globals, the same way in
+static MenuItemHandlerResult menuhandlerHostNativeStart(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKDISABLED) {
+		return !netHubReady(NULL, 0);
+	}
+	if (operation == MENUOP_SET) {
+		s32 r;
+
+		g_NetHostReach = g_NetHostReachPick == NETREACH_INTERNET ? NETREACH_INTERNET : NETREACH_LAN;
+		g_NetHostArena = g_NetHostModePick == 1 ? 1 : 0;
+		g_NetHostVerify = g_NetHostVerifyPick == 1 ? 1 : 0;
+		s_hostNativeNote[0] = '\0';
+		netChatLogClear();
+		g_NetLastDisconnect[0] = '\0';
+		r = netHubThenHost((u16)g_NetServerPort, g_NetMaxClients);
+		if (r > 0) {
+			snprintf(s_hostNativeNote, sizeof(s_hostNativeNote), "Couldn't host: is port %u in use?", (unsigned)g_NetServerPort);
+		} else if (r == 0 && menuIsDialogOpen(&g_NetHostNativeDialog)) {
+			// hosting from the hub already; a trip there closed every menu itself
+			menuPopDialog();
+		}
+	}
+	return 0;
+}
+
+static MenuItemHandlerResult menuhandlerOnlineHost(s32 operation, struct menuitem *item, union handlerdata *data)
+{
+	if (operation == MENUOP_CHECKHIDDEN) {
+		return g_NetMode != NETMODE_NONE;
+	}
+	if (operation == MENUOP_SET) {
+		s_hostNativeNote[0] = '\0';
+		menuPushDialog(&g_NetHostNativeDialog);
+	}
+	return 0;
+}
+
+static struct menuitem g_NetHostNativePwMenuItems[] = {
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SELECTABLE_CENTRE, (uintptr_t)&menutextHostNativePwEntry, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CENTRE | MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"ESC to save\n", 0, menuhandlerEnterHostNativePw },
+	{ MENUITEMTYPE_END },
+};
+
+static struct menudialogdef g_NetHostNativePwDialog = {
+	MENUDIALOGTYPE_SUCCESS,
+	(uintptr_t)"Host Password (blank = none)",
+	g_NetHostNativePwMenuItems,
+	NULL,
+	MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_IGNOREBACK | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
+static struct menuitem g_NetHostNativeMenuItems[] = {
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Mode", 0, menuhandlerHostNativeMode },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Who Can Reach It", 0, menuhandlerHostNativeReach },
+	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Who Can Join", 0, menuhandlerHostNativeSignIn },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Password:\n", (uintptr_t)&menutextHostNativePwValue, menuhandlerHostNativePw },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Port:\n", (uintptr_t)&menutextHostNativePort, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAbout, 0, NULL },
+	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Start Hosting\n", 0, menuhandlerHostNativeStart },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeNote, 0, NULL },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_SELECTABLE_CLOSESDIALOG, L_OPTIONS_213, 0, NULL }, // "Back"
+	{ MENUITEMTYPE_END },
+};
+
+static struct menudialogdef g_NetHostNativeDialog = {
+	MENUDIALOGTYPE_DEFAULT,
+	(uintptr_t)"Host Game",
+	g_NetHostNativeMenuItems,
+	NULL,
+	MENUDIALOGFLAG_MPLOCKABLE | MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
+	NULL,
+};
+
 static struct menuitem g_NetOnlineMenuItems[] = {
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Server Browser\n", 0, menuhandlerServerBrowser },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Join by Address\n", 0, menuhandlerJoinGame },
+	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Host Game\n", 0, menuhandlerOnlineHost },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign In\n", 0, menuhandlerSignin },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Sign Out\n", 0, menuhandlerSignOut },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Lobby\n", 0, menuhandlerOnlineLobby },

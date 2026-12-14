@@ -739,6 +739,11 @@ static void imguiNetplayDrawOffline(void)
 
 	if (ImGui::BeginTabBar("##netmode")) {
 		if (ImGui::BeginTabItem("Host")) {
+			// the picks are shared with the Online menu's Host Game: read
+			// them fresh, and write a change straight back
+			s_hostReach = g_NetHostReachPick == NETREACH_INTERNET ? NETREACH_INTERNET : NETREACH_LAN;
+			s_hostMode = g_NetHostModePick == 1 ? 1 : 0;
+			s_hostSignIn = g_NetHostVerifyPick == 1 ? 1 : 0;
 			ImGui::RadioButton("Team Missions", &s_hostMode, 0);
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("A Perfect Dark mission together. You are seat 1, the operative.");
@@ -778,6 +783,9 @@ static void imguiNetplayDrawOffline(void)
 			if (ImGui::IsItemHovered()) {
 				ImGui::SetTooltip("Players must be signed in to join.\nfojo-helper on this machine checks each one's pass.");
 			}
+			g_NetHostReachPick = s_hostReach;
+			g_NetHostModePick = s_hostMode;
+			g_NetHostVerifyPick = s_hostSignIn;
 			if (ImGui::Button(s_hostMode ? "Host a Combat Simulator" : "Host a Team Mission")) {
 				g_NetHostReachPick = s_hostReach;
 				g_NetHostReach = s_hostReach;
