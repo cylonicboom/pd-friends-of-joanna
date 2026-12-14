@@ -144,3 +144,25 @@ Operative {
     death "%s was retired"
     ammo 400
 }
+
+Revive {
+    item "AUTOSURGEON"
+    health 100
+    time 30
+    charges 2
+    max 2
+    knockout_cost 1
+    dead_cost 2
+    kills_per_charge 10
+    objective_charges 1
+    death_charges 1
+    start "Initiaiting replicant recovery"
+    done "Replicant reactivation sequence complete"
+    empty "Not enough replicant medkit charges"
+}
+
+ItemName {
+    item "AUTOSURGEON"
+    name "Replicant Reactivator"
+    short "RepMedkit"
+}
