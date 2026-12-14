@@ -50,7 +50,7 @@ static bool g_MenuChangeRealityPending = false;
  * "Switch Reality..." does once its warning closes. Unsaved progress in the
  * Reality is not written, as in the original.
  */
-static void menuChangeReality(void)
+static void menuChangeRealityNow(void)
 {
 	menuStop();
 	g_FileState = FILESTATE_CHANGINGAGENT;
@@ -59,6 +59,30 @@ static void menuChangeReality(void)
 	gamefileApplyOptions(&g_GameFile);
 	mainChangeToStage(IS4MB() ? STAGE_4MBMENU : STAGE_CITRAINING);
 	musicQueueStopAllEvent();
+}
+
+#ifndef PLATFORM_N64
+/*
+ * fojo: a switch plays the beta melody where the stock game played an
+ * explosion, then reloads. Music does not survive the reload (the stage
+ * change stops everything and the Institute's intro starts its own track),
+ * so the reload waits for the melody: frames waited, -1 when not waiting.
+ */
+static s32 g_MenuRealityMelodyWait60 = -1;
+static bool g_MenuRealityMelodyStarted = false;
+#endif
+
+static void menuChangeReality(void)
+{
+#ifndef PLATFORM_N64
+	if (g_MenuRealityMelodyWait60 < 0) {
+		menuStop();
+		g_MenuRealityMelodyWait60 = 0;
+		g_MenuRealityMelodyStarted = false;
+	}
+#else
+	menuChangeRealityNow();
+#endif
 }
 
 /*
@@ -211,6 +235,34 @@ void menuTick(void)
 #endif
 
 	menuTickTimers();
+
+#ifndef PLATFORM_N64
+	if (g_MenuRealityMelodyWait60 >= 0) {
+		g_PlayersWithControl[0] = false;
+		g_MenuRealityMelodyWait60 += g_Vars.diffframe60;
+
+		if (!g_MenuRealityMelodyStarted) {
+			// once the switch's menus are closed and the pause is over, or
+			// a closing menu's music end would stop the melody
+			if ((g_MenuData.count == 0 && g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED)
+					|| g_MenuRealityMelodyWait60 > 60 * 2) {
+				g_MenuRealityMelodyStarted = true;
+				g_MenuRealityMelodyWait60 = 0;
+
+				if (!g_SndDisabled) {
+					musicStartRealityMelody();
+				}
+			}
+		} else if ((g_MenuRealityMelodyWait60 > 30 && !musicRealityMelodyIsPlaying())
+				|| g_MenuRealityMelodyWait60 > 60 * 10) {
+			// over once its channel has stopped, and never longer than 10 s
+			g_MenuRealityMelodyWait60 = -1;
+			menuChangeRealityNow();
+		}
+
+		return;
+	}
+#endif
 
 	if (g_MenuChangeRealityPending) {
 		g_MenuChangeRealityPending = false;
@@ -431,9 +483,6 @@ void menuTick(void)
 #endif
 
 			if (defaultrealityresult == 1 || filemgrDefaultRealityLoaded()) {
-#ifndef PLATFORM_N64
-				menuStartRealityJingle(false);
-#endif
 				g_FileState = FILESTATE_SELECTED;
 				g_PlayersWithControl[0] = true;
 				return;
@@ -449,12 +498,6 @@ void menuTick(void)
 			g_Menus[3].openinhibit = 0;
 			g_Vars.currentplayer->pausemode = PAUSEMODE_UNPAUSED;
 			playerPause(MENUROOT_FILEMGR);
-#ifndef PLATFORM_N64
-			// fojo: a Reality switch's melody, here where the file select
-			// opens. Left to menu music it waited for the next musicStartMenu,
-			// which on the way in can be the PC's
-			menuStartRealityJingle(true);
-#endif
 			g_FileState = FILESTATE_SELECTED;
 		}
 	}

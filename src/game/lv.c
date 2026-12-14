@@ -3022,11 +3022,9 @@ void lvStop(void)
 	func00033dd8();
 
 	if (g_FileState == FILESTATE_CHANGINGAGENT) {
-#ifndef PLATFORM_N64
-		// fojo: the beta melody, not the explosion. A track queued now dies
-		// in the next stage's musicReset, so the file select opens on it
-		menuPlayRealityJingleNext();
-#else
+#ifdef PLATFORM_N64
+		// fojo: off N64 the beta melody plays in its place, before the
+		// reload (menuChangeReality)
 		menuPlaySound(MENUSOUND_EXPLOSION);
 #endif
 		g_FileState = FILESTATE_UNSELECTED;

@@ -667,13 +667,14 @@ void musicStartMenu(void)
 
 #ifndef PLATFORM_N64
 /**
- * fojo: the melody a Reality switch plays, in place of the stock explosion.
+ * fojo: the melody a Reality switch plays, in place of the stock explosion,
+ * before the reload (menuChangeReality waits for it to end, and starts it
+ * only once the switch's menus have closed: closing a menu ends the menu
+ * track, so the menu slot would lose it).
  *
- * It rides the menu slot because the file select is what is up, but at the
- * level's music volume (the menu divisor made it a whisper), and it plays to
- * its end: while it runs every menu asks for it (menuChooseMusic), so the
- * file select handing over to the next menu carries it across instead of
- * cutting to the main menu theme. musicReconcileMenu ends it.
+ * It plays alone, as an isolated primary track at the music volume, the way
+ * the Institute's own scripts play theirs. musicTickRealityMelody notes when
+ * it has run out; the reload's stop-all puts the level's music back.
  */
 static bool g_RealityMelodyActive = false;
 static s32 g_RealityMelodyAge60 = 0;
@@ -682,19 +683,8 @@ void musicStartRealityMelody(void)
 {
 	MUSICDIAG("musicStartRealityMelody");
 
-	g_MenuEndQueueLenAfter = -1;
+	musicPlayTrackIsolated(MUSIC_BETA_MELODY);
 
-	if (g_MenuTrack != MUSIC_BETA_MELODY) {
-		musicQueueStopEvent(TRACKTYPE_MENU);
-		musicQueueStopEvent(TRACKTYPE_DEATH);
-		musicQueueFadeEvent(TRACKTYPE_PRIMARY, 0.5f, FADETYPE_PAUSE);
-		musicQueueFadeEvent(TRACKTYPE_NRG, 0.5f, FADETYPE_PAUSE);
-		musicQueueFadeEvent(TRACKTYPE_AMBIENT, 0.5f, FADETYPE_PAUSE);
-		musicQueueStartEvent(TRACKTYPE_MENU, MUSIC_BETA_MELODY, 0, musicGetVolume());
-	}
-
-	g_MenuTrack = MUSIC_BETA_MELODY;
-	g_MenuTrackOwnedByMenu = true;
 	g_RealityMelodyActive = true;
 	g_RealityMelodyAge60 = 0;
 }
@@ -704,36 +694,20 @@ bool musicRealityMelodyIsPlaying(void)
 	return g_RealityMelodyActive;
 }
 
-/**
- * Once the melody has run out (or was stopped some other way), hand the slot
- * to whatever the menu that is up wants. With no menu up, the reconcile
- * below ends the owned track and the level's music comes back.
- */
-static void musicTickRealityMelody(bool menuup)
+static void musicTickRealityMelody(void)
 {
-	bool over;
-
 	if (!g_RealityMelodyActive) {
 		return;
 	}
 
 	g_RealityMelodyAge60 += g_Vars.diffframe60;
 
-	over = g_MenuTrack != MUSIC_BETA_MELODY
-		|| g_RealityMelodyAge60 > 60 * 15
-		|| (g_RealityMelodyAge60 > 30
-			&& g_MusicEventQueueLength == 0
-			&& !musicIsTrackState(TRACKTYPE_MENU, AL_PLAYING));
-
-	if (!over) {
-		return;
-	}
-
-	MUSICDIAG("reality melody over after %d", g_RealityMelodyAge60);
-	g_RealityMelodyActive = false;
-
-	if (menuup && g_MenuTrack == MUSIC_BETA_MELODY) {
-		musicStartMenu();
+	if (g_RealityMelodyAge60 > 60 * 10
+			|| (g_RealityMelodyAge60 > 30
+				&& g_MusicEventQueueLength == 0
+				&& !musicIsTrackState(TRACKTYPE_PRIMARY, AL_PLAYING))) {
+		MUSICDIAG("reality melody over after %d", g_RealityMelodyAge60);
+		g_RealityMelodyActive = false;
 	}
 }
 #endif
@@ -800,7 +774,7 @@ void musicReconcileMenu(void)
 		}
 	}
 
-	musicTickRealityMelody(menuup);
+	musicTickRealityMelody();
 
 	if (menuup || g_MusicEventQueueLength > 0 || g_Vars.in_cutscene) {
 		quiet60 = 0;

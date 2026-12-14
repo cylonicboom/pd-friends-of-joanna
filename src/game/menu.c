@@ -6394,41 +6394,11 @@ Gfx *menuRender(Gfx *gdl)
 
 const char var7f1b27a4[] = "Tune Selector - mode %d\n";
 
-#ifndef PLATFORM_N64
-static bool g_MenuRealityJinglePending = false;
-
-/**
- * Switching Reality: the file select that opens next plays the beta melody,
- * once. Set in lvStop, played or dropped where the Institute opens the file
- * select (menutick), never left for a later menu.
- */
-void menuPlayRealityJingleNext(void)
-{
-	g_MenuRealityJinglePending = true;
-}
-
-void menuStartRealityJingle(bool play)
-{
-	if (g_MenuRealityJinglePending) {
-		g_MenuRealityJinglePending = false;
-
-		if (play) {
-			musicStartRealityMelody();
-		}
-	}
-}
-#endif
 
 u32 menuChooseMusic(void)
 {
 	s32 missionsuccess = MUSIC_MISSION_SUCCESS;
 
-#ifndef PLATFORM_N64
-	// a Reality switch's melody plays out across the menus that follow
-	if (musicRealityMelodyIsPlaying()) {
-		return MUSIC_BETA_MELODY;
-	}
-#endif
 
 	if (g_StageIndex == STAGEINDEX_DEFENSE) {
 		missionsuccess = MUSIC_MISSION_UNKNOWN;
