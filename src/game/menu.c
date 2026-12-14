@@ -6398,12 +6398,24 @@ const char var7f1b27a4[] = "Tune Selector - mode %d\n";
 static bool g_MenuRealityJinglePending = false;
 
 /**
- * Switching Reality: the file select that opens next plays the beta melody
- * in place of the main menu theme, once.
+ * Switching Reality: the file select that opens next plays the beta melody,
+ * once. Set in lvStop, played or dropped where the Institute opens the file
+ * select (menutick), never left for a later menu.
  */
 void menuPlayRealityJingleNext(void)
 {
 	g_MenuRealityJinglePending = true;
+}
+
+void menuStartRealityJingle(bool play)
+{
+	if (g_MenuRealityJinglePending) {
+		g_MenuRealityJinglePending = false;
+
+		if (play) {
+			musicStartMenuTrack(MUSIC_BETA_MELODY);
+		}
+	}
 }
 #endif
 
@@ -6446,8 +6458,9 @@ u32 menuChooseMusic(void)
 
 	if (g_MenuData.root == MENUROOT_FILEMGR) {
 #ifndef PLATFORM_N64
-		if (g_MenuRealityJinglePending) {
-			g_MenuRealityJinglePending = false;
+		// the switch's melody is up: a menu music start under the same file
+		// select keeps it rather than cutting to the main menu theme
+		if (g_MenuTrack == MUSIC_BETA_MELODY) {
 			return MUSIC_BETA_MELODY;
 		}
 #endif

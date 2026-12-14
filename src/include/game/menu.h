@@ -100,6 +100,7 @@ Gfx *menuRender(Gfx *gdl);
 u32 menuChooseMusic(void);
 #ifndef PLATFORM_N64
 void menuPlayRealityJingleNext(void);
+void menuStartRealityJingle(bool play);
 #endif
 u32 menuGetRoot(void);
 void menuPushPakDialogForPlayer(struct menudialogdef *dialogdef, s32 playernum, s32 arg2);

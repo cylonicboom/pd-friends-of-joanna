@@ -431,6 +431,9 @@ void menuTick(void)
 #endif
 
 			if (defaultrealityresult == 1 || filemgrDefaultRealityLoaded()) {
+#ifndef PLATFORM_N64
+				menuStartRealityJingle(false);
+#endif
 				g_FileState = FILESTATE_SELECTED;
 				g_PlayersWithControl[0] = true;
 				return;
@@ -446,6 +449,12 @@ void menuTick(void)
 			g_Menus[3].openinhibit = 0;
 			g_Vars.currentplayer->pausemode = PAUSEMODE_UNPAUSED;
 			playerPause(MENUROOT_FILEMGR);
+#ifndef PLATFORM_N64
+			// fojo: a Reality switch's melody, here where the file select
+			// opens. Left to menu music it waited for the next musicStartMenu,
+			// which on the way in can be the PC's
+			menuStartRealityJingle(true);
+#endif
 			g_FileState = FILESTATE_SELECTED;
 		}
 	}

@@ -665,6 +665,18 @@ void musicStartMenu(void)
 #endif
 }
 
+#ifndef PLATFORM_N64
+/**
+ * A given track in the menu slot, owned by the menu that is up: it ends, and
+ * the level's track comes back, once no menu has been up for a second.
+ */
+void musicStartMenuTrack(s32 tracknum)
+{
+	musicStartTrackAsMenu(tracknum);
+	g_MenuTrackOwnedByMenu = true;
+}
+#endif
+
 void musicEndMenu(void)
 {
 #ifndef PLATFORM_N64
