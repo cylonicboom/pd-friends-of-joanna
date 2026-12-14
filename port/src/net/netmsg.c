@@ -1229,6 +1229,20 @@ u32 netmsgClcHitRead(struct netbuf *src, struct netclient *srccl)
 		return src->error;
 	}
 
+	// diag: the disarm-in-netplay hunt. Did the client's disarm punch arrive,
+	// and is it let through? (a "queued" line follows when it is)
+	const bool isdisarm = gsetHasFunctionFlags(&gset, FUNCFLAG_DISARM);
+	static s32 disarmlogged = 0;
+
+	if (isdisarm && disarmlogged < 20) {
+		struct prop *t = netSyncIdToProp(target_syncid);
+		disarmlogged++;
+		sysLogPrintf(LOG_NOTE, "NET: disarm hit from seat %d on syncid %u (%s) dmg %.2f dead %d",
+				(s32)srccl->playernum, (u32)target_syncid,
+				!t ? "no such prop" : (t->type == PROPTYPE_CHR ? "chr" : "not a chr"),
+				damage, (srccl->player && srccl->player->isdead) ? 1 : 0);
+	}
+
 	// Authorization: only an alive combatant may report a hit. A spectator (or a
 	// client with no allocated player) reporting a hit is the spectator-instakill
 	// cheat — reject it outright. (netbufReadF32 already rejected non-finite
@@ -1297,6 +1311,10 @@ u32 netmsgClcHitRead(struct netbuf *src, struct netclient *srccl)
 	// so SVC_CHR_DAMAGE is actually broadcast to clients. Calling chrDamage
 	// here during event processing would have it write to g_NetMsgRel just
 	// before netStartFrame resets the buffer, discarding the broadcast.
+	if (isdisarm && disarmlogged <= 20) {
+		sysLogPrintf(LOG_NOTE, "NET: disarm hit queued on chr %d", (s32)target->chr->chrnum);
+	}
+
 	netServerEnqueueHit(target, clampeddamage, &vector, &gset, hitpart, side, arg10,
 			(srccl->playernum < MAX_PLAYERS) ? (s32)srccl->playernum : -1,
 			srccl->player ? srccl->player->prop : NULL);

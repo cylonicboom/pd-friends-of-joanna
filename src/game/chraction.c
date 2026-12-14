@@ -4945,6 +4945,21 @@ void func0f0341dc(struct chrdata *chr, f32 damage, struct coord *vector, struct 
 		// the killing blow the kill was credited to this client (the "AFK player
 		// racking up eliminations" bug — an idle client's machine echoing the
 		// host's shots). Same guard netClientReportPropHit has always had.
+		if (gset && gsetHasFunctionFlags(gset, FUNCFLAG_DISARM)) {
+			// diag: the disarm-in-netplay hunt. Is the client's disarm punch
+			// even reported?
+			static s32 disarmlogged = 0;
+
+			if (disarmlogged < 20) {
+				disarmlogged++;
+				sysLogPrintf(LOG_NOTE, "NET: disarm punch on chr %d syncid %u dmg %.2f: %s",
+						(s32)chr->chrnum, chr->prop ? (u32)chr->prop->syncid : 0u, damage,
+						!(chr->prop && chr->prop->syncid) ? "not sent, no syncid"
+						: (!g_Vars.currentplayer || g_Vars.currentplayer->isremote) ? "not sent, remote pawn"
+						: "sent");
+			}
+		}
+
 		if (chr->prop && chr->prop->syncid
 				&& g_Vars.currentplayer && !g_Vars.currentplayer->isremote) {
 			netbufStartWrite(&g_NetMsgRel);
@@ -5902,6 +5917,24 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 
 		// At this point we know we're dealing with a NPC being shot, and the
 		// NPC was alive prior to being shot.
+
+#ifndef PLATFORM_N64
+		// diag: the disarm-in-netplay hunt. What the disarm meets, on either end
+		if (g_NetMode != NETMODE_NONE && gsetHasFunctionFlags(gset, FUNCFLAG_DISARM)) {
+			static s32 disarmlogged = 0;
+
+			if (disarmlogged < 20) {
+				disarmlogged++;
+				sysLogPrintf(LOG_NOTE, "NET: disarm reaches chr %d syncid %u (%s): canlosegun %d aibot %d held %d/%d action %d",
+						(s32)chr->chrnum, chr->prop ? (u32)chr->prop->syncid : 0u,
+						g_NetMode == NETMODE_SERVER ? "host" : "client",
+						(chr->flags & CHRFLAG0_CANLOSEGUN) ? 1 : 0, chr->aibot ? 1 : 0,
+						chr->weapons_held[HAND_RIGHT] ? (s32)chr->weapons_held[HAND_RIGHT]->syncid : -1,
+						chr->weapons_held[HAND_LEFT] ? (s32)chr->weapons_held[HAND_LEFT]->syncid : -1,
+						(s32)chr->actiontype);
+			}
+		}
+#endif
 
 		// Handle aibot/chr losing gun
 		if (gsetHasFunctionFlags(gset, FUNCFLAG_DISARM)
