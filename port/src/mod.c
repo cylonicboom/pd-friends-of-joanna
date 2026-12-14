@@ -2927,16 +2927,27 @@ static s32 modItemByName(const char *name)
 }
 
 /*
- * Revive { item "<item>" uses <n> health <percent> time <seconds>
- *          start "<line>" done "<line>" }
+ * Revive { item "<item>" health <percent> time <seconds>
+ *          charges <n> max <n> knockout_cost <n> dead_cost <n>
+ *          kills_per_charge <n> objective_charges <n> death_charges <n>
+ *          start "<line>" done "<line>" empty "<line>" }
  *
  * Makes <item> a revive item: held and used at a fallen buddy's body in a
  * team mission, it brings the buddy back up <seconds> later (default 30)
- * with <percent> of full health (default 100). uses is how many revives one
- * player gets from it before it is used up (0 or none: no limit). start and
- * done are the HUD lines at the start and the end; with none given, nothing
- * is shown. Parsed for every mounted mod by modLoadAIO; the last mod with a
- * Revive block stands.
+ * with <percent> of full health (default 100).
+ *
+ * charges is what each player has at the start of a stage (0 or none: no
+ * limit, and the other charge keys do nothing). A new life keeps them. max
+ * caps them (0 or none: charges). Bringing up a knocked out buddy costs
+ * knockout_cost, a dead one dead_cost (default 1 each). Every player gains
+ * a charge each time the team kills kills_per_charge enemies, and gains
+ * objective_charges when an objective is completed and death_charges when
+ * a buddy or a player goes down (0 or none: never).
+ *
+ * start and done are the HUD lines at the start and the end, empty the line
+ * for a player with too few charges; with none given, nothing is shown.
+ * Parsed for every mounted mod by modLoadAIO; the last mod with a Revive
+ * block stands.
  */
 static s32 g_ModReviveMod = -1;
 
@@ -2970,23 +2981,38 @@ static char *modConfigParseRevive(char *p, char *token, s32 modNum)
 			if (tmp.weaponnum == WEAPON_NONE) {
 				sysLogPrintf(LOG_WARNING, "modconfig: %s: no item named '%s'", where, token);
 			}
-		} else if (!strcmp(token, "uses") || !strcmp(token, "health") || !strcmp(token, "time")) {
+		} else if (!strcmp(token, "health") || !strcmp(token, "time")) {
 			char key = token[0];
 			s32 value;
 
 			p = strParseToken(p, token, NULL);
 			value = strtol(strUnquote(token), NULL, 0);
 
-			if (key == 'u') {
-				tmp.uses = value < 0 ? 0 : value;
-			} else if (key == 'h') {
+			if (key == 'h') {
 				tmp.healthpct = value < 1 ? 1 : value > 100 ? 100 : value;
 			} else {
 				tmp.time60 = (value < 0 ? 0 : value > 600 ? 600 : value) * 60;
 			}
-		} else if (!strcmp(token, "start") || !strcmp(token, "done")) {
-			char *dst = token[0] == 's' ? tmp.start : tmp.done;
-			size_t size = token[0] == 's' ? sizeof(tmp.start) : sizeof(tmp.done);
+		} else if (!strcmp(token, "charges") || !strcmp(token, "max")
+				|| !strcmp(token, "knockout_cost") || !strcmp(token, "dead_cost")
+				|| !strcmp(token, "kills_per_charge") || !strcmp(token, "objective_charges")
+				|| !strcmp(token, "death_charges")) {
+			s32 *dst = !strcmp(token, "charges") ? &tmp.charges
+				: !strcmp(token, "max") ? &tmp.maxcharges
+				: !strcmp(token, "knockout_cost") ? &tmp.costko
+				: !strcmp(token, "dead_cost") ? &tmp.costdead
+				: !strcmp(token, "kills_per_charge") ? &tmp.killspercharge
+				: !strcmp(token, "objective_charges") ? &tmp.objcharges
+				: &tmp.deathcharges;
+			s32 value;
+
+			p = strParseToken(p, token, NULL);
+			value = strtol(strUnquote(token), NULL, 0);
+			*dst = value < 0 ? 0 : value > 99 ? 99 : value;
+		} else if (!strcmp(token, "start") || !strcmp(token, "done") || !strcmp(token, "empty")) {
+			char *dst = token[0] == 's' ? tmp.start : token[0] == 'd' ? tmp.done : tmp.empty;
+			size_t size = token[0] == 's' ? sizeof(tmp.start)
+				: token[0] == 'd' ? sizeof(tmp.done) : sizeof(tmp.empty);
 
 			p = strParseToken(p, token, NULL);
 			strncpy(dst, strUnquote(token), size - 1);

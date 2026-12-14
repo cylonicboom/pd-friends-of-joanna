@@ -2177,8 +2177,8 @@ void netServerBroadcastChrLine(struct prop *prop, s32 audioid, s32 textid, u8 co
 }
 
 // A revive item at work on a buddy's body (proto 105): each stage's sound and
-// line, and the item a use took, for the clients. Team missions, synced chrs.
-void netServerBroadcastChrRevive(struct prop *prop, s32 stage, s32 playernum, s32 takeweaponnum)
+// line, and who used the item, for the clients. Team missions, synced chrs.
+void netServerBroadcastChrRevive(struct prop *prop, s32 stage, s32 playernum)
 {
 	if (g_NetMode != NETMODE_SERVER || !NET_COOP_GAME() || !prop || !prop->syncid) {
 		return;
@@ -2186,8 +2186,7 @@ void netServerBroadcastChrRevive(struct prop *prop, s32 stage, s32 playernum, s3
 
 	netbufStartWrite(&g_NetMsgRel);
 	netmsgSvcChrReviveWrite(&g_NetMsgRel, prop, (u8)stage,
-			playernum >= 0 ? (u8)playernum : 0xff,
-			takeweaponnum > 0 ? (u8)takeweaponnum : 0xff);
+			playernum >= 0 ? (u8)playernum : 0xff);
 	netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
 }
 

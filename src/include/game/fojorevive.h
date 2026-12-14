@@ -12,11 +12,18 @@
  */
 struct fojorevive {
 	s32 weaponnum;
-	s32 uses;      // per player before the item is used up; 0 = no limit
-	s32 healthpct; // of the buddy's full health when she stands
-	s32 time60;    // from the use to standing
+	s32 charges;      // each player's at the stage start; 0 = no charges, no limit
+	s32 maxcharges;   // a player holds no more than this (0: charges)
+	s32 costko;       // charges a knocked out body takes
+	s32 costdead;     // charges a dead body takes
+	s32 killspercharge; // enemy deaths, the team's, that give everyone a charge (0: none)
+	s32 objcharges;   // charges everyone gets for each objective done
+	s32 deathcharges; // charges everyone gets when a buddy or a team player dies
+	s32 healthpct;    // of the buddy's full health on standing
+	s32 time60;       // from the use to standing
 	char start[96];
 	char done[96];
+	char empty[96];   // to the player alone, when they have too few charges
 };
 
 extern struct fojorevive g_FojoRevive;
@@ -26,14 +33,13 @@ extern struct fojorevive g_FojoRevive;
 #define REVIVESTAGE_WORK  1
 #define REVIVESTAGE_DONE  2
 #define REVIVESTAGE_STOP  3 // the body went before it was done
+#define REVIVESTAGE_EMPTY 4 // too few charges: the empty line, to that player alone
 
 void fojoReviveDefaults(struct fojorevive *revive);
 void fojoTeamItemsToLoadout(void);
 bool fojoReviveActive(void);
 void fojoReviveTick(void);
 bool fojoReviveTryUse(void);
-void fojoReviveStage(struct chrdata *chr, s32 stage);
-void fojoReviveTakeItem(s32 weaponnum);
-void fojoReviveResetUses(s32 playernum);
+void fojoReviveStage(struct chrdata *chr, s32 stage, s32 playernum);
 
 #endif
