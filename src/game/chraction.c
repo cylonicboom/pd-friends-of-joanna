@@ -10286,7 +10286,7 @@ void chrTickDruggedKo(struct chrdata *chr)
 		} else {
 			chr->fadealpha = (TICKS(90) - chr->act_dead.fadetimer60) * 255 / TICKS(90);
 		}
-	} else if ((chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0) {
+	} else if (!CHR_KEEPS_KO(chr)) {
 		if (chr->act_dead.fadenow) {
 			chr->act_dead.fadetimer60 = 0;
 		}
@@ -15427,7 +15427,7 @@ void chraTickBg(void)
 					if (chr->actiontype != ACT_DEAD && chr->actiontype != ACT_DRUGGEDKO) {
 						numaliveonscreen++;
 					} else if (chr->actiontype == ACT_DRUGGEDKO) {
-						if ((chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0) {
+						if (!CHR_KEEPS_KO(chr)) {
 							numdeadonscreen++;
 						}
 					} else if (!CHR_KEEPS_BODY(chr)) {
@@ -15437,7 +15437,7 @@ void chraTickBg(void)
 
 #if VERSION >= VERSION_NTSC_1_0
 				if ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr))
-						|| (chr->actiontype == ACT_DRUGGEDKO && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
+						|| (chr->actiontype == ACT_DRUGGEDKO && !CHR_KEEPS_KO(chr))) {
 					if (chr->hidden2 & CHRH2FLAG_SPAWNED) {
 						spawns[spawnslen] = chr;
 						spawnslen++;
@@ -15484,7 +15484,7 @@ void chraTickBg(void)
 
 			if (chr->model
 					&& ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr)) || (chr->actiontype == ACT_DRUGGEDKO
-							&& chr->prop && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0))
+							&& chr->prop && !CHR_KEEPS_KO(chr)))
 					&& chr->act_dead.fadetimer60 < 0
 					&& !chr->act_dead.fadenow) {
 				chrFadeCorpse(chr);
@@ -15517,7 +15517,7 @@ void chraTickBg(void)
 #endif
 
 				if ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr))
-						|| (chr->actiontype == ACT_DRUGGEDKO && chr->prop && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
+						|| (chr->actiontype == ACT_DRUGGEDKO && chr->prop && !CHR_KEEPS_KO(chr))) {
 					if (chr->prop->flags & PROPFLAG_ONANYSCREENPREVTICK) {
 						// On-screen
 						if (chr->act_dead.fadetimer60 < 0 && !chr->act_dead.fadenow) {
@@ -17218,9 +17218,9 @@ struct prop *chrSpawnAtCoord(s32 bodynum, s32 headnum, struct coord *pos, RoomNu
 
 		do {
 			if (chrslotGet(index)->chrnum >= 0 && chrslotGet(index)->model && chrslotGet(index)->prop) {
-				if (chrslotGet(index)->actiontype == ACT_DEAD
+				if ((chrslotGet(index)->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chrslotGet(index)))
 #if VERSION >= VERSION_NTSC_1_0
-						|| (chrslotGet(index)->actiontype == ACT_DRUGGEDKO && (chrslotGet(index)->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)
+						|| (chrslotGet(index)->actiontype == ACT_DRUGGEDKO && !CHR_KEEPS_KO(chrslotGet(index)))
 #endif
 						) {
 					// If we've found a chr that's ready to be reaped, great.

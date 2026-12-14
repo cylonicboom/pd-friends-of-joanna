@@ -103,6 +103,8 @@
 #else
 #define CHR_KEEPS_BODY(chr) ((chr)->keepbody)
 #endif
+// A knocked out chr's body stays for the vanilla flag or for a held body
+#define CHR_KEEPS_KO(chr) (((chr)->chrflags & CHRCFLAG_KEEPCORPSEKO) || CHR_KEEPS_BODY(chr))
 #define CRASH()             *(u8 *)0 = 69
 #define CYCLES_PER_FRAME    ((s32) OS_CPU_COUNTER / (PAL ? 50 : 60))
 #define IS4MB()             (g_Is4Mb == true)

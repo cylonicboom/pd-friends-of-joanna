@@ -3124,8 +3124,8 @@ s32 chrTick(struct prop *prop)
 #else
 	if (!g_Vars.normmplayerisrunning && needsupdate) {
 #endif
-		if (chr->actiontype == ACT_DEAD
-				|| (chr->actiontype == ACT_DRUGGEDKO && (chr->chrflags & CHRCFLAG_KEEPCORPSEKO) == 0)) {
+		if ((chr->actiontype == ACT_DEAD && !CHR_KEEPS_BODY(chr))
+				|| (chr->actiontype == ACT_DRUGGEDKO && !CHR_KEEPS_KO(chr))) {
 			var8009cdac++;
 
 			if (var8009cdac > 10) {
