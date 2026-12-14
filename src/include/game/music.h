@@ -33,8 +33,8 @@ void musicStartMenu(void);
 void musicEndMenu(void);
 #ifndef PLATFORM_N64
 void musicReconcileMenu(void);
-void musicStartMenuTrack(s32 tracknum);
-extern s32 g_MenuTrack;
+void musicStartRealityMelody(void);
+bool musicRealityMelodyIsPlaying(void);
 #endif
 void musicStartSoloDeath(void);
 void _musicStartMpDeath(f32 arg0);

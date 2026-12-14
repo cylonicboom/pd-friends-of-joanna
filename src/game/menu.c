@@ -6413,7 +6413,7 @@ void menuStartRealityJingle(bool play)
 		g_MenuRealityJinglePending = false;
 
 		if (play) {
-			musicStartMenuTrack(MUSIC_BETA_MELODY);
+			musicStartRealityMelody();
 		}
 	}
 }
@@ -6422,6 +6422,13 @@ void menuStartRealityJingle(bool play)
 u32 menuChooseMusic(void)
 {
 	s32 missionsuccess = MUSIC_MISSION_SUCCESS;
+
+#ifndef PLATFORM_N64
+	// a Reality switch's melody plays out across the menus that follow
+	if (musicRealityMelodyIsPlaying()) {
+		return MUSIC_BETA_MELODY;
+	}
+#endif
 
 	if (g_StageIndex == STAGEINDEX_DEFENSE) {
 		missionsuccess = MUSIC_MISSION_UNKNOWN;
@@ -6457,13 +6464,6 @@ u32 menuChooseMusic(void)
 	}
 
 	if (g_MenuData.root == MENUROOT_FILEMGR) {
-#ifndef PLATFORM_N64
-		// the switch's melody is up: a menu music start under the same file
-		// select keeps it rather than cutting to the main menu theme
-		if (g_MenuTrack == MUSIC_BETA_MELODY) {
-			return MUSIC_BETA_MELODY;
-		}
-#endif
 		return MUSIC_MAINMENU;
 	}
 
