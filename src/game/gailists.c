@@ -5336,6 +5336,61 @@ u8 func0014_buddy_main[] = {
 	set_self_flag_bankx(CHRFLAG1_HANDCOMBATONLY, BANK_1)
 
 	label(0x16)
+#ifndef PLATFORM_N64
+	// fojo: a buddy with a free hand fetches a loose gun close by - after a
+	// revive she stands up with nothing, her guns where she fell. Same steps
+	// as a guard who lost his gun, with up to five seconds to reach it.
+	claim_loose_gun(1500, /*goto*/ 0x40)
+	goto_next(0x44)
+
+	label(0x40)
+	dprint 'B','U','D','D','Y',' ','G','U','N','\n',0,
+	restart_timer
+
+	// Wait for it to land, as long as nobody takes it
+	beginloop(0x47)
+		if_gun_unclaimed(-1, TRUE, /*goto*/ 0x13)
+		goto_next(0x44)
+
+		label(0x13)
+		if_gun_landed(/*goto*/ 0x41)
+		if_timer_gt(300, /*goto*/ 0x44)
+	endloop(0x47)
+
+	label(0x41)
+	restart_timer
+	go_to_gun(/*goto*/ 0x42)
+
+	beginloop(0x42)
+		if_timer_gt(300, /*goto*/ 0x44)
+		if_gun_unclaimed(-1, TRUE, /*goto*/ 0x13)
+		goto_next(0x44)
+
+		label(0x13)
+		if_distance_to_gun_lt(100, /*goto*/ 0x43)
+		if_chr_stopped(/*goto*/ 0x43)
+	endloop(0x42)
+
+	label(0x43)
+	restart_timer
+	chr_do_animation(ANIM_PICK_UP_GUN, 0, -1, CHRANIMFLAG_SLOWUPDATE, 16, CHR_SELF, 2)
+
+	beginloop(0x45)
+		if_timer_gt(60, /*goto*/ 0x13)
+	endloop(0x45)
+
+	label(0x13)
+	if_gun_unclaimed(-1, TRUE, /*goto*/ 0x13)
+	goto_next(0x44)
+
+	label(0x13)
+	chr_recover_gun(CHR_SELF, /*goto*/ 0x13)
+
+	label(0x13)
+	set_ailist(CHR_SELF, GAILIST_BUDDY_MAIN)
+
+	label(0x44)
+#endif
 	if_chr_has_hiddenflag(CHR_SELF, CHRHFLAG_PASSIVE, /*goto*/ 0xdc)
 	if_enemy_distance_lt_and_los(2540, /*goto*/ 0x03)
 
@@ -5428,7 +5483,16 @@ u8 func0014_buddy_main[] = {
 		if_enemy_distance_lt_and_los(2540, /*goto*/ 0x03)
 		set_target_chr(CHR_BOND)
 		if_distance_to_target_gt(300, /*goto*/ 0x16)
+#ifndef PLATFORM_N64
+		claim_loose_gun(1500, /*goto*/ 0x46)
+#endif
 	endloop(0x04)
+
+#ifndef PLATFORM_N64
+	// A gun turned up while she waits: fetch it
+	label(0x46)
+	goto_first(0x40)
+#endif
 
 	label(0x16)
 	goto_first(0x00)
