@@ -2932,9 +2932,11 @@ static s32 modItemByName(const char *name)
  *          kills_per_charge <n> objective_charges <n> death_charges <n>
  *          start "<line>" done "<line>" empty "<line>" }
  *
- * Makes <item> a revive item: held and used at a fallen buddy's body in a
- * team mission, it brings the buddy back up <seconds> later (default 30)
- * with <percent> of full health (default 100).
+ * Makes <item> a revive item: every team mission player is handed it with
+ * the loadout (stage start and each new life; not the anti, not the CI),
+ * and held and used at a fallen buddy's body it brings the buddy back up
+ * <seconds> later (default 30) with <percent> of full health (default 100).
+ * No TeamItem block is needed for it.
  *
  * charges is what each player has at the start of a stage (0 or none: no
  * limit, and the other charge keys do nothing). A new life keeps them. max

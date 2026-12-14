@@ -339,11 +339,13 @@ static void fojoReviveWatchRegain(void)
 }
 
 /**
- * A mod's TeamItem blocks: every player in a team mission is handed each
- * item with the loadout, at the stage start and with each new life, unless
- * they still hold one. A revive item's charges are the player's, not the
- * item's: a new life keeps them. Nothing for the anti, whose loadout is not
- * the team's, or in the Carrington Institute.
+ * The revive item and a mod's TeamItem blocks: every player in a team
+ * mission is handed each item with the loadout, at the stage start and with
+ * each new life, unless they still hold one. playerReset and
+ * playerStartNewLife run for every seat on every machine, so the host and
+ * each client hand the same items. A revive item's charges are the
+ * player's, not the item's: a new life keeps them. Nothing for the anti,
+ * whose loadout is not the team's, or in the Carrington Institute.
  */
 void fojoTeamItemsToLoadout(void)
 {
@@ -351,6 +353,10 @@ void fojoTeamItemsToLoadout(void)
 			|| g_Vars.stagenum == STAGE_CITRAINING
 			|| g_Vars.antiplayers[g_Vars.currentplayernum]) {
 		return;
+	}
+
+	if (fojoReviveActive() && invGiveSingleWeapon(g_FojoRevive.weaponnum)) {
+		sysLogPrintf(LOG_NOTE, "REVIVE: player %d is handed the revive item", g_Vars.currentplayernum);
 	}
 
 	for (s32 i = 0; i < modTeamItemCount(); i++) {
