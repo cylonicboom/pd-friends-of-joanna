@@ -238,6 +238,7 @@ s32 netDedicatedBootTick(void)
 	// saves mission progress, so the defaults are the whole requirement.
 	gamefileLoadDefaults(&g_GameFile);
 	strcpy(g_GameFile.name, "PD");
+	netTeamApplySaveFlags();
 
 	// What the file-select dialog's OPEN handler provided.
 	mpInit(true);

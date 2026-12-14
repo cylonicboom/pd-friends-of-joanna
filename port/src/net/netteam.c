@@ -545,6 +545,7 @@ s32 netDedicatedBootTick(void)
 
 		gamefileLoadDefaults(&g_GameFile);
 		strcpy(g_GameFile.name, "PD");
+		netTeamApplySaveFlags();
 
 		mpInit(true);
 		initdone = 1;
@@ -788,6 +789,44 @@ static void netTeamEarn(s32 stageindex)
 		const s32 ok = configSave(CONFIG_PATH);
 		sysLogPrintf(ok ? LOG_NOTE : LOG_WARNING, "TEAM: mission %d earned on this server, Net.Team.Earned=0x%x %s",
 				stageindex, s_teamEarned, ok ? "written to " CONFIG_FNAME : "- " CONFIG_FNAME " could NOT be written");
+	}
+}
+
+// Save flags a crew set on this server, for the same reason as the missions
+// earned above: a dedicated host's game file is defaults every boot and its
+// end screen saves nothing, so a flag a stage sets for a later one (XBLA's
+// Crash Site LX) would be gone at the next restart. Bit n is gamefile flag
+// NET_TEAM_SAVEFLAG_BASE + n. Kept in pd.ini as Net.Team.SaveFlags, written
+// the moment one is set, and put back into the save whenever the server
+// loads its defaults (netTeamApplySaveFlags). A listen host's own save is what
+// its end screen writes, so it keeps nothing here.
+u32 g_NetTeamSaveFlags = 0;
+
+void netTeamKeepSaveFlag(s32 flag)
+{
+	const s32 bit = flag - NET_TEAM_SAVEFLAG_BASE;
+
+	if (g_NetMode != NETMODE_SERVER || !g_NetDedicatedMode || bit < 0 || bit >= 32
+			|| (g_NetTeamSaveFlags & (1u << bit))) {
+		return;
+	}
+
+	g_NetTeamSaveFlags |= 1u << bit;
+	const s32 ok = configSave(CONFIG_PATH);
+	sysLogPrintf(ok ? LOG_NOTE : LOG_WARNING, "TEAM: save flag 0x%02x kept on this server, Net.Team.SaveFlags=0x%x %s",
+			flag, g_NetTeamSaveFlags, ok ? "written to " CONFIG_FNAME : "- " CONFIG_FNAME " could NOT be written");
+}
+
+void netTeamApplySaveFlags(void)
+{
+	for (s32 bit = 0; bit < 32; bit++) {
+		if (g_NetTeamSaveFlags & (1u << bit)) {
+			gamefileSetFlag(NET_TEAM_SAVEFLAG_BASE + bit);
+		}
+	}
+
+	if (g_NetTeamSaveFlags) {
+		sysLogPrintf(LOG_NOTE, "TEAM: this server's save flags put back into its save: Net.Team.SaveFlags=0x%x", g_NetTeamSaveFlags);
 	}
 }
 

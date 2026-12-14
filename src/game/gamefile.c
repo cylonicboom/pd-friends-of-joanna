@@ -22,6 +22,7 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "system.h"
+#include "net/net.h"
 #endif
 
 u8 *gamefileGetFlags(void)
@@ -56,6 +57,104 @@ u32 gamefileHasFlag(u32 value)
 {
 	return pakHasBitflag(value, g_GameFile.flags);
 }
+
+#ifndef PLATFORM_N64
+/**
+ * Whether this player has the weapon in her inventory, on its own or as
+ * either half of a pair. The all-guns cheat does not count: it is not
+ * carrying anything.
+ */
+static bool gamefilePlayerCarries(struct player *player, s32 weaponnum)
+{
+	struct invitem *first = player->weapons;
+	struct invitem *item = first;
+
+	while (item) {
+		if (item->type == INVITEMTYPE_WEAP && item->type_weap.weapon1 == weaponnum) {
+			return true;
+		}
+
+		if (item->type == INVITEMTYPE_DUAL
+				&& (item->type_dual.weapon1 == weaponnum || item->type_dual.weapon2 == weaponnum)) {
+			return true;
+		}
+
+		item = item->next;
+
+		if (item == first) {
+			break;
+		}
+	}
+
+	return false;
+}
+
+/**
+ * XBLA's Crash Site flag: Trent's DY357-LX taken out of Crash Site is kept in
+ * the save (GAMEFILEFLAG_CRASHSITE_LX). XBLA reads it for Jonathan in Defense;
+ * here a mod reads it through an Operative block's `flag` (fojofriends.c).
+ *
+ * Called by both end screens where they decide the mission was completed, so
+ * an abort or a failure sets nothing. Anyone on Jo's side carrying it counts,
+ * not only the player whose end screen this is: in a team mission each player
+ * gets her own, and the host's copy of a remote player's inventory is the one
+ * its pickups gave. Never unset.
+ *
+ * A dedicated server's save is defaults every boot and never written, so it
+ * also goes into the server's record (netTeamKeepSaveFlag, Net.Team.SaveFlags);
+ * a listen host's own save is what its end screen writes.
+ */
+void gamefileNoteCarriedOut(void)
+{
+	if (g_StageNum != STAGE_CRASHSITE) {
+		return;
+	}
+
+	for (s32 i = 0; i < MAX_PLAYERS; i++) {
+		struct player *player = g_Vars.players[i];
+
+		if (!player || g_Vars.antiplayers[i]) {
+			continue;
+		}
+
+		if (gamefilePlayerCarries(player, WEAPON_DY357LX)) {
+			if (!gamefileHasFlag(GAMEFILEFLAG_CRASHSITE_LX)) {
+				sysLogPrintf(LOG_NOTE, "GAMEFILE: player %d left Crash Site with the DY357-LX: GAMEFILEFLAG_CRASHSITE_LX set", i);
+				gamefileSetFlag(GAMEFILEFLAG_CRASHSITE_LX);
+			}
+
+			netTeamKeepSaveFlag(GAMEFILEFLAG_CRASHSITE_LX);
+			return;
+		}
+	}
+}
+
+/**
+ * A save flag by the name a modconfig uses for it, or -1. Only the flags a mod
+ * has a use for are named here.
+ */
+s32 gamefileFlagByName(const char *name)
+{
+	static const struct {
+		const char *name;
+		s32 flag;
+	} names[] = {
+		{ "crashsite_lx", GAMEFILEFLAG_CRASHSITE_LX },
+	};
+
+	if (!name || !name[0]) {
+		return -1;
+	}
+
+	for (s32 i = 0; i < ARRAYCOUNT(names); i++) {
+		if (!strcmp(names[i].name, name)) {
+			return names[i].flag;
+		}
+	}
+
+	return -1;
+}
+#endif
 
 void gamefilePrintFlags(void)
 {

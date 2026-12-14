@@ -839,6 +839,10 @@ void netTeamEndscreenAsk(struct netclient *cl, s32 want);    // host: this playe
 
 // the crew skips a cutscene (proto 98, netteam.c)
 extern u32 g_NetTeamEarned;                              // Net.Team.Earned: missions crews earned here, a bit per g_SoloStages row; a dedicated server keeps it in pd.ini
+extern u32 g_NetTeamSaveFlags;                           // Net.Team.SaveFlags: save flags crews set here, bit n = gamefile flag NET_TEAM_SAVEFLAG_BASE + n; a dedicated server keeps it in pd.ini
+#define NET_TEAM_SAVEFLAG_BASE 0x30                         // covers gamefile flags 0x30-0x4f, the stage-to-stage ones among them
+void netTeamKeepSaveFlag(s32 flag);                          // a dedicated server: keep this save flag in pd.ini (no-op elsewhere)
+void netTeamApplySaveFlags(void);                            // put the kept save flags back into g_GameFile after its defaults load
 extern s32 g_NetServerUnlockAll;                         // Net.Server.UnlockAll (default 1): a dedicated server unlocks everything, as the cheats menu's Unlock Everything; --no-unlock-all turns it off
 extern s32 g_NetTeamCutsceneSkip;                        // Net.Team.CutsceneSkip: 0 off, 1 majority
 void netTeamCutsceneVote(struct netclient *cl, s16 animnum); // host: this player asked to skip

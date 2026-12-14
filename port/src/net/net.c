@@ -8936,6 +8936,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Net.Team.CutsceneSkip", &g_NetTeamCutsceneSkip, 0, 1);
 	configRegisterInt("Net.Server.UnlockAll", &g_NetServerUnlockAll, 0, 1);
 	configRegisterUInt("Net.Team.Earned", &g_NetTeamEarned, 0, 0xffffffffu);
+	configRegisterUInt("Net.Team.SaveFlags", &g_NetTeamSaveFlags, 0, 0xffffffffu);
 	configRegisterUInt("Net.Client.InRate", &g_NetClientInRate, 0, 10 * 1024 * 1024);
 	configRegisterUInt("Net.Client.OutRate", &g_NetClientOutRate, 0, 10 * 1024 * 1024);
 	configRegisterUInt("Net.Client.UpdateFrames", &g_NetClientUpdateRate, 0, 60);

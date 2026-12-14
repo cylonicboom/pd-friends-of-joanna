@@ -1841,6 +1841,11 @@ void endscreenPrepare(void)
 			if (g_MissionConfig.isteam){
 				endscreenSetCoopCompleted();
 			}
+
+#ifndef PLATFORM_N64
+			// XBLA: leaving Crash Site with Trent's DY357-LX is saved
+			gamefileNoteCarriedOut();
+#endif
 		}
 
 		if (g_MissionConfig.iscoop == false && g_MissionConfig.isanti == false) {
@@ -2196,6 +2201,9 @@ void endscreenPushTeam(void)
 		DEBUG_ENDSCREEN("g_MpPlayerNum: %d\n", g_MpPlayerNum);
 		DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
 		chooseEndScreenCompletedDialog(usevertical);
+#ifndef PLATFORM_N64
+		gamefileNoteCarriedOut();
+#endif
 	}
 	else if (g_Vars.antiplayers[g_Vars.currentplayernum]){
 		// currentplayer: is currently anti
@@ -2261,6 +2269,10 @@ void endscreenPushTeam(void)
 			DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
 			chooseEndScreenCompletedDialog(usevertical);
 			endscreenSetCoopCompleted();
+#ifndef PLATFORM_N64
+			// XBLA: leaving Crash Site with Trent's DY357-LX is saved
+			gamefileNoteCarriedOut();
+#endif
 		}
 	}
 
