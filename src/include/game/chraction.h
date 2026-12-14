@@ -241,6 +241,9 @@ void chrSidestep(struct chrdata *chr, bool side);
 void chrJumpOut(struct chrdata *chr, bool side);
 void chrRunToPos(struct chrdata *chr, struct coord *pos);
 void chrBeginDead(struct chrdata *chr);
+#ifndef PLATFORM_N64
+bool chrRevive(struct chrdata *chr, s32 healthpct);
+#endif
 f32 chrGetShield(struct chrdata *chr);
 void chrDie(struct chrdata *chr, s32 aplayernum);
 void chrGoPosGetCurWaypointInfo(struct chrdata *chr, struct coord *pos, RoomNum *rooms);

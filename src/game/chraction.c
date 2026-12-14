@@ -2891,6 +2891,54 @@ void chrBeginDead(struct chrdata *chr)
 	}
 }
 
+#ifndef PLATFORM_N64
+/**
+ * Bring a dead chr back up where it lies, with healthpct percent of its
+ * health. Only a body that is still in the level can come back: one already
+ * fading or being deleted is gone. The chr stands from its corpse pose and
+ * goes back to the list it would have returned to, or the buddy list when it
+ * had none.
+ *
+ * Whatever the chr dropped when it died stays where it fell.
+ */
+bool chrRevive(struct chrdata *chr, s32 healthpct)
+{
+	s32 ailistid;
+
+	if (chr == NULL || chr->prop == NULL || chr->model == NULL
+			|| chr->actiontype != ACT_DEAD
+			|| (chr->hidden & CHRHFLAG_DELETING)
+			|| chr->act_dead.fadetimer60 >= 0
+			|| chr->aibot) {
+		return false;
+	}
+
+	if (healthpct <= 0 || healthpct > 100) {
+		healthpct = 100;
+	}
+
+	chr->damage = chr->maxdamage * (100 - healthpct) / 100.0f;
+	chr->fadealpha = 255;
+	chr->deathanim = 0;
+	chr->oneshotanim = 0;
+	chr->flinchcnt = -1;
+	chr->hidden &= ~CHRHFLAG_DROPPINGITEM;
+
+	func0f02e9a0(chr, 30);
+
+	ailistid = chr->aireturnlist;
+
+	if (ailistid < 0 || ailistid == GAILIST_IDLE) {
+		ailistid = GAILIST_BUDDY_MAIN;
+	}
+
+	chr->ailist = ailistFindById(ailistid);
+	chr->aioffset = 0;
+
+	return true;
+}
+#endif
+
 void func0f031254(struct chrdata *chr)
 {
 	struct model *model = chr->model;

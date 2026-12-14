@@ -357,6 +357,7 @@ static s32 amBuddyOperative(s32 i)
  * kill feed. No line, no message, so vanilla and the built-in Joanna and
  * Velvet stay silent. Each machine watches for itself: a client sees a
  * synced buddy's ACT_DIE from the chr state, so nothing new rides the wire.
+ * A buddy brought back up is watched again, so a second death says it too.
  */
 #define AM_DEATH_WATCH (MAX_AIBUDDIES + 32)
 
@@ -448,8 +449,16 @@ void amBuddyDeathsTick(void)
 			g_AmDeathWatchCount++;
 		}
 
-		if (g_AmDeathWatchSaid[j]
-				|| (chr->actiontype != ACT_DIE && chr->actiontype != ACT_DEAD)) {
+		if (chr->actiontype != ACT_DIE && chr->actiontype != ACT_DEAD) {
+			// Up again (chrRevive): the next death gets its line too
+			if (g_AmDeathWatchSaid[j] && amBuddyIsStanding(i)) {
+				g_AmDeathWatchSaid[j] = false;
+			}
+
+			continue;
+		}
+
+		if (g_AmDeathWatchSaid[j]) {
 			continue;
 		}
 
