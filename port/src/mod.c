@@ -3271,8 +3271,8 @@ static void modItemKeysClear(void)
  * modLoadAIO runs again on each modSwitch, so a block seen again replaces its
  * own fields and never appends twice.
  *
- * `flag` names a save flag (gamefileFlagByName; "crashsite_lx" is XBLA's
- * Crash Site LX). While the host's save has it set, `flagweapon` and
+ * `flag` names a save flag (gamefileFlagByName: "crashsite_lx" is XBLA's
+ * Crash Site LX, "attackship_done" a completed Attack Ship). While the host's save has it set, `flagweapon` and
  * `flagoffhand` arm her in place of `weapon` and `offhand` (each left out
  * keeps the unflagged one), and `flagrapidfire` is a rapidfire gun on top of
  * `rapidfire`. `ammo` still follows `weapon`: the rounds are dealt on every

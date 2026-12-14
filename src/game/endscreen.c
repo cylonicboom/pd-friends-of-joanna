@@ -1843,8 +1843,8 @@ void endscreenPrepare(void)
 			}
 
 #ifndef PLATFORM_N64
-			// XBLA: leaving Crash Site with Trent's DY357-LX is saved
-			gamefileNoteCarriedOut();
+			// a completed mission's save flags (XBLA's Crash Site LX among them)
+			gamefileNoteCompleted();
 #endif
 		}
 
@@ -2202,7 +2202,7 @@ void endscreenPushTeam(void)
 		DEBUG_ENDSCREEN("playernum: %d\n", g_Vars.currentplayernum);
 		chooseEndScreenCompletedDialog(usevertical);
 #ifndef PLATFORM_N64
-		gamefileNoteCarriedOut();
+		gamefileNoteCompleted();
 #endif
 	}
 	else if (g_Vars.antiplayers[g_Vars.currentplayernum]){
@@ -2270,8 +2270,8 @@ void endscreenPushTeam(void)
 			chooseEndScreenCompletedDialog(usevertical);
 			endscreenSetCoopCompleted();
 #ifndef PLATFORM_N64
-			// XBLA: leaving Crash Site with Trent's DY357-LX is saved
-			gamefileNoteCarriedOut();
+			// a completed mission's save flags (XBLA's Crash Site LX among them)
+			gamefileNoteCompleted();
 #endif
 		}
 	}

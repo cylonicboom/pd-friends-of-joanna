@@ -23,8 +23,9 @@ s32 gamefileSave(s32 device, s32 filenum, u16 deviceserial);
 void gamefileGetOverview(char *arg0, char *name, u8 *stage, u8 *difficulty, u32 *time);
 void gamefileUnlockEverything(void);
 #ifndef PLATFORM_N64
-void gamefileNoteCarriedOut(void);
+void gamefileNoteCompleted(void);
 s32 gamefileFlagByName(const char *name);
+const char *gamefileFlagName(s32 flag);
 #endif
 
 #endif

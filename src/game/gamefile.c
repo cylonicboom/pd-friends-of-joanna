@@ -90,69 +90,125 @@ static bool gamefilePlayerCarries(struct player *player, s32 weaponnum)
 }
 
 /**
- * XBLA's Crash Site flag: Trent's DY357-LX taken out of Crash Site is kept in
- * the save (GAMEFILEFLAG_CRASHSITE_LX). XBLA reads it for Jonathan in Defense;
- * here a mod reads it through an Operative block's `flag` (fojofriends.c).
+ * Save flags a completed mission sets, for a later stage or a mod to read
+ * (an Operative block's `flag`, fojofriends.c). A row with a weapon sets its
+ * flag only when someone on Jo's side leaves with it; WEAPON_NONE sets it on
+ * the completion alone.
  *
- * Called by both end screens where they decide the mission was completed, so
- * an abort or a failure sets nothing. Anyone on Jo's side carrying it counts,
- * not only the player whose end screen this is: in a team mission each player
- * gets her own, and the host's copy of a remote player's inventory is the one
- * its pickups gave. Never unset.
- *
- * A dedicated server's save is defaults every boot and never written, so it
- * also goes into the server's record (netTeamKeepSaveFlag, Net.Team.SaveFlags);
- * a listen host's own save is what its end screen writes.
+ * XBLA's Crash Site flag is the first row: Trent's DY357-LX taken out of Crash
+ * Site (GAMEFILEFLAG_CRASHSITE_LX), which XBLA reads for Jonathan in Defense.
+ * Attack Ship's is a spare bit: the save's own best times can't say it was
+ * beaten, since Unlock Everything (a dedicated server's default) fills them.
  */
-void gamefileNoteCarriedOut(void)
+static const struct {
+	s32 stagenum;
+	s32 weaponnum;
+	s32 flag;
+	const char *what;
+} g_GamefileMissionFlags[] = {
+	{ STAGE_CRASHSITE,  WEAPON_DY357LX, GAMEFILEFLAG_CRASHSITE_LX,    "left Crash Site with the DY357-LX" },
+	{ STAGE_ATTACKSHIP, WEAPON_NONE,    GAMEFILEFLAG_ATTACKSHIP_DONE, "completed Attack Ship" },
+};
+
+static void gamefileSetMissionFlag(s32 flag, s32 playernum, const char *what, const char *flagname)
 {
-	if (g_StageNum != STAGE_CRASHSITE) {
-		return;
+	if (!gamefileHasFlag(flag)) {
+		if (playernum >= 0) {
+			sysLogPrintf(LOG_NOTE, "GAMEFILE: player %d %s: save flag 0x%02x (%s) set", playernum, what, flag, flagname);
+		} else {
+			sysLogPrintf(LOG_NOTE, "GAMEFILE: %s: save flag 0x%02x (%s) set", what, flag, flagname);
+		}
+
+		gamefileSetFlag(flag);
 	}
 
-	for (s32 i = 0; i < MAX_PLAYERS; i++) {
-		struct player *player = g_Vars.players[i];
+	netTeamKeepSaveFlag(flag);
+}
 
-		if (!player || g_Vars.antiplayers[i]) {
+/**
+ * Called by both end screens where they decide the mission was completed, so
+ * an abort or a failure sets nothing. For a weapon row anyone on Jo's side
+ * carrying it counts, not only the player whose end screen this is: in a team
+ * mission each player gets her own, and the host's copy of a remote player's
+ * inventory is the one its pickups gave. Never unset.
+ *
+ * A dedicated server's save is defaults every boot and never written, so a
+ * flag also goes into the server's record (netTeamKeepSaveFlag,
+ * Net.Team.SaveFlags); a listen host's own save is what its end screen writes.
+ */
+void gamefileNoteCompleted(void)
+{
+	for (s32 r = 0; r < ARRAYCOUNT(g_GamefileMissionFlags); r++) {
+		const s32 weaponnum = g_GamefileMissionFlags[r].weaponnum;
+		const s32 flag = g_GamefileMissionFlags[r].flag;
+		const char *what = g_GamefileMissionFlags[r].what;
+
+		if (g_StageNum != g_GamefileMissionFlags[r].stagenum) {
 			continue;
 		}
 
-		if (gamefilePlayerCarries(player, WEAPON_DY357LX)) {
-			if (!gamefileHasFlag(GAMEFILEFLAG_CRASHSITE_LX)) {
-				sysLogPrintf(LOG_NOTE, "GAMEFILE: player %d left Crash Site with the DY357-LX: GAMEFILEFLAG_CRASHSITE_LX set", i);
-				gamefileSetFlag(GAMEFILEFLAG_CRASHSITE_LX);
+		if (weaponnum == WEAPON_NONE) {
+			gamefileSetMissionFlag(flag, -1, what, gamefileFlagName(flag));
+			continue;
+		}
+
+		for (s32 i = 0; i < MAX_PLAYERS; i++) {
+			struct player *player = g_Vars.players[i];
+
+			if (!player || g_Vars.antiplayers[i]) {
+				continue;
 			}
 
-			netTeamKeepSaveFlag(GAMEFILEFLAG_CRASHSITE_LX);
-			return;
+			if (gamefilePlayerCarries(player, weaponnum)) {
+				gamefileSetMissionFlag(flag, i, what, gamefileFlagName(flag));
+				break;
+			}
 		}
 	}
 }
 
 /**
- * A save flag by the name a modconfig uses for it, or -1. Only the flags a mod
- * has a use for are named here.
+ * The names a modconfig uses for save flags. Only the flags a mod has a use
+ * for are named here.
+ */
+static const struct {
+	const char *name;
+	s32 flag;
+} g_GamefileFlagNames[] = {
+	{ "crashsite_lx",    GAMEFILEFLAG_CRASHSITE_LX },
+	{ "attackship_done", GAMEFILEFLAG_ATTACKSHIP_DONE },
+};
+
+/**
+ * A save flag by the name a modconfig uses for it, or -1.
  */
 s32 gamefileFlagByName(const char *name)
 {
-	static const struct {
-		const char *name;
-		s32 flag;
-	} names[] = {
-		{ "crashsite_lx", GAMEFILEFLAG_CRASHSITE_LX },
-	};
-
 	if (!name || !name[0]) {
 		return -1;
 	}
 
-	for (s32 i = 0; i < ARRAYCOUNT(names); i++) {
-		if (!strcmp(names[i].name, name)) {
-			return names[i].flag;
+	for (s32 i = 0; i < ARRAYCOUNT(g_GamefileFlagNames); i++) {
+		if (!strcmp(g_GamefileFlagNames[i].name, name)) {
+			return g_GamefileFlagNames[i].flag;
 		}
 	}
 
 	return -1;
+}
+
+/**
+ * The modconfig name of a save flag, or "?" for one with none.
+ */
+const char *gamefileFlagName(s32 flag)
+{
+	for (s32 i = 0; i < ARRAYCOUNT(g_GamefileFlagNames); i++) {
+		if (g_GamefileFlagNames[i].flag == flag) {
+			return g_GamefileFlagNames[i].name;
+		}
+	}
+
+	return "?";
 }
 #endif
 

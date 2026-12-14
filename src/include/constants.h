@@ -1472,7 +1472,7 @@
 #define GAMEFILEFLAG_HOWTO_ELEVATORS      0x4a
 #define GAMEFILEFLAG_HOWTO_TERMINALS      0x4b
 #define GAMEFILEFLAG_CRASHSITE_LX         0x4c // XBLA: Trent's DY357-LX carried out of a completed Crash Site
-#define GAMEFILEFLAG_4D                   0x4d
+#define GAMEFILEFLAG_ATTACKSHIP_DONE      0x4d // a completed Attack Ship
 #define GAMEFILEFLAG_4E                   0x4e
 
 #define GBGAME_OTHER 0
