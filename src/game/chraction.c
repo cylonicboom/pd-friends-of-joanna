@@ -6198,7 +6198,11 @@ void chrDamage(struct chrdata *chr, f32 damage, struct coord *vector, struct gse
 					}
 				}
 
-				if (sp80 > 0) {
+				// A punch's knockback points from the attacker to the hit prop.
+				// On a client either can arrive unresolved (the wire's syncid
+				// isn't live here yet, see netbufReadPropPtr's warning), and
+				// the push is cosmetic, so skip it rather than read NULL.
+				if (sp80 > 0 && aprop && prop2) {
 					chr->timeextra = sp80 * 15;
 					chr->elapseextra = 0;
 
