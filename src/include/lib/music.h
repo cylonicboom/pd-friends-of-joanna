@@ -11,6 +11,11 @@ s32 musicHandleStopAllEvent(s32 result);
 s32 musicHandleSetIntervalEvent(struct musicevent *event, s32 result);
 void musicTickEvents(void);
 void musicTick(void);
+#ifndef PLATFORM_N64
+void musicPlayHeld(s32 tracknum, u16 volume);
+bool musicHeldIsPlaying(void);
+void musicStopHeld(void);
+#endif
 
 #ifndef PLATFORM_N64
 s32 sndGetMusicBeat(f32 *bpm, f32 *phase); // pd.music_bpm / pd.music_beat: tempo + beat phase

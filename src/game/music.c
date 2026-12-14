@@ -667,14 +667,12 @@ void musicStartMenu(void)
 
 #ifndef PLATFORM_N64
 /**
- * fojo: the melody a Reality switch plays, in place of the stock explosion,
- * before the reload (menuChangeReality waits for it to end, and starts it
- * only once the switch's menus have closed: closing a menu ends the menu
- * track, so the menu slot would lose it).
+ * fojo: the melody a Reality switch plays, in place of the stock explosion.
  *
- * It plays alone, as an isolated primary track at the music volume, the way
- * the Institute's own scripts play theirs. musicTickRealityMelody notes when
- * it has run out; the reload's stop-all puts the level's music back.
+ * Started by menuChangeReality as the switch begins. It goes on the held
+ * music channel (lib/music.c), which the reload's stop-all and the next
+ * stage's music leave alone, so it plays on over the Institute's start-up at
+ * the music volume. Stopped after 20 s if the sequence hasn't ended itself.
  */
 static bool g_RealityMelodyActive = false;
 static s32 g_RealityMelodyAge60 = 0;
@@ -683,7 +681,7 @@ void musicStartRealityMelody(void)
 {
 	MUSICDIAG("musicStartRealityMelody");
 
-	musicPlayTrackIsolated(MUSIC_BETA_MELODY);
+	musicPlayHeld(MUSIC_BETA_MELODY, musicGetVolume());
 
 	g_RealityMelodyActive = true;
 	g_RealityMelodyAge60 = 0;
@@ -702,10 +700,11 @@ static void musicTickRealityMelody(void)
 
 	g_RealityMelodyAge60 += g_Vars.diffframe60;
 
-	if (g_RealityMelodyAge60 > 60 * 10
-			|| (g_RealityMelodyAge60 > 30
-				&& g_MusicEventQueueLength == 0
-				&& !musicIsTrackState(TRACKTYPE_PRIMARY, AL_PLAYING))) {
+	if (g_RealityMelodyAge60 > 60 * 20) {
+		musicStopHeld();
+	}
+
+	if (!musicHeldIsPlaying()) {
 		MUSICDIAG("reality melody over after %d", g_RealityMelodyAge60);
 		g_RealityMelodyActive = false;
 	}

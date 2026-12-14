@@ -61,28 +61,17 @@ static void menuChangeRealityNow(void)
 	musicQueueStopAllEvent();
 }
 
-#ifndef PLATFORM_N64
-/*
- * fojo: a switch plays the beta melody where the stock game played an
- * explosion, then reloads. Music does not survive the reload (the stage
- * change stops everything and the Institute's intro starts its own track),
- * so the reload waits for the melody: frames waited, -1 when not waiting.
- */
-static s32 g_MenuRealityMelodyWait60 = -1;
-static bool g_MenuRealityMelodyStarted = false;
-#endif
-
 static void menuChangeReality(void)
 {
 #ifndef PLATFORM_N64
-	if (g_MenuRealityMelodyWait60 < 0) {
-		menuStop();
-		g_MenuRealityMelodyWait60 = 0;
-		g_MenuRealityMelodyStarted = false;
+	// fojo: the beta melody where the stock game played an explosion. It
+	// rides a music channel the reload's stop-all leaves alone, so it starts
+	// here and plays on into the Institute's start-up
+	if (!g_SndDisabled) {
+		musicStartRealityMelody();
 	}
-#else
-	menuChangeRealityNow();
 #endif
+	menuChangeRealityNow();
 }
 
 /*
@@ -235,34 +224,6 @@ void menuTick(void)
 #endif
 
 	menuTickTimers();
-
-#ifndef PLATFORM_N64
-	if (g_MenuRealityMelodyWait60 >= 0) {
-		g_PlayersWithControl[0] = false;
-		g_MenuRealityMelodyWait60 += g_Vars.diffframe60;
-
-		if (!g_MenuRealityMelodyStarted) {
-			// once the switch's menus are closed and the pause is over, or
-			// a closing menu's music end would stop the melody
-			if ((g_MenuData.count == 0 && g_Vars.currentplayer->pausemode == PAUSEMODE_UNPAUSED)
-					|| g_MenuRealityMelodyWait60 > 60 * 2) {
-				g_MenuRealityMelodyStarted = true;
-				g_MenuRealityMelodyWait60 = 0;
-
-				if (!g_SndDisabled) {
-					musicStartRealityMelody();
-				}
-			}
-		} else if ((g_MenuRealityMelodyWait60 > 30 && !musicRealityMelodyIsPlaying())
-				|| g_MenuRealityMelodyWait60 > 60 * 10) {
-			// over once its channel has stopped, and never longer than 10 s
-			g_MenuRealityMelodyWait60 = -1;
-			menuChangeRealityNow();
-		}
-
-		return;
-	}
-#endif
 
 	if (g_MenuChangeRealityPending) {
 		g_MenuChangeRealityPending = false;

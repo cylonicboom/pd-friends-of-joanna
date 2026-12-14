@@ -26,6 +26,11 @@
 
 const u8 var70053ca0[] = {0, 0, 0, 0, 0, 5};
 
+#ifndef PLATFORM_N64
+static bool musicChannelIsHeld(s32 i);
+static void musicTickHeld(void);
+#endif
+
 s32 g_MusicNextAmbientTick240 = -1;
 
 #ifndef PLATFORM_N64
@@ -246,7 +251,7 @@ s32 musicHandlePlayEvent(struct musicevent *event, s32 result)
 	// Check if this tracktype is currently in use. If it is then that's
 	// an error - the caller should have stopped the existing track first.
 	for (i = 0; i < 3; i++) {
-		if (event->tracktype == g_SeqChannels[i].tracktype && n_alCSPGetState(g_SeqInstances[i].seqp) == AL_PLAYING) {
+		if (event->tracktype == g_SeqChannels[i].tracktype && n_alCSPGetState(g_SeqInstances[i].seqp) == AL_PLAYING && !musicChannelIsHeld(i)) {
 			value = event->tracktype == TRACKTYPE_AMBIENT ? 24 : 32;
 
 			for (j = 0; j < 16; j++) {
@@ -281,7 +286,7 @@ s32 musicHandlePlayEvent(struct musicevent *event, s32 result)
 			 * For GCC, it's more likely to occur, so we introduce a new state:
 			 * AL_STARTING. This is assigned to the sequence player in seqPlay.
 			 */
-			if (n_alCSPGetState(g_SeqInstances[i].seqp) == AL_STOPPED) {
+			if (n_alCSPGetState(g_SeqInstances[i].seqp) == AL_STOPPED && !musicChannelIsHeld(i)) {
 				osSyncPrintf("MUSIC(Play) : Starting, Guid=%u, Midi=%d, Tune=%d\n", event->id, 0, event->tracktype);
 
 				if (seqPlay(&g_SeqInstances[i], event->tracknum)) {
@@ -305,7 +310,8 @@ s32 musicHandlePlayEvent(struct musicevent *event, s32 result)
 
 			for (i = 0; i < 3; i++) {
 				if ((g_SeqChannels[i].tracktype == TRACKTYPE_NONE || event->tracktype == g_SeqChannels[i].tracktype)
-						&& n_alCSPGetState(g_SeqInstances[i].seqp) != AL_STOPPED) {
+						&& n_alCSPGetState(g_SeqInstances[i].seqp) != AL_STOPPED
+						&& !musicChannelIsHeld(i)) {
 					index = i;
 					osSyncPrintf("MUSIC(Play) : About to dump the fading channel %d as a same state play request is waiting\n", index);
 					break;
@@ -378,12 +384,107 @@ static s32 musicSeqpFreeEvents(N_ALCSPlayer *seqp)
 }
 #endif
 
+#ifndef PLATFORM_N64
+/**
+ * fojo: one track that outlives a stage reload (a Reality switch's melody).
+ *
+ * It is started on a free sequence player that is then held: the queue's
+ * stop, stop-all and fade events pass it over and a play never takes it, so
+ * the reload's stop-all and the next stage's music leave it alone. Its
+ * channel stays tracktype NONE, so the level's volume changes don't touch it.
+ * It is let go when its sequence ends or musicStopHeld is called.
+ */
+static s32 g_MusicHeldChannel = -1;
+static s32 g_MusicHeldPendingTrack = -1;
+static u16 g_MusicHeldPendingVolume = 0;
+
+static bool musicChannelIsHeld(s32 i)
+{
+	return i == g_MusicHeldChannel;
+}
+
+void musicPlayHeld(s32 tracknum, u16 volume)
+{
+	musicStopHeld();
+	g_MusicHeldPendingTrack = tracknum;
+	g_MusicHeldPendingVolume = volume;
+}
+
+bool musicHeldIsPlaying(void)
+{
+	return g_MusicHeldPendingTrack >= 0 || g_MusicHeldChannel >= 0;
+}
+
+static void musicReleaseHeld(void)
+{
+	s32 i = g_MusicHeldChannel;
+
+	if (i >= 0) {
+		g_SeqChannels[i].tracktype = TRACKTYPE_NONE;
+		g_SeqChannels[i].inuse = false;
+		g_SeqChannels[i].keepafterfade = false;
+		g_SeqChannels[i].unk0c = 0;
+		g_MusicHeldChannel = -1;
+	}
+}
+
+void musicStopHeld(void)
+{
+	g_MusicHeldPendingTrack = -1;
+
+	if (g_MusicHeldChannel >= 0) {
+		n_alSeqpStop((N_ALSeqPlayer *)g_SeqInstances[g_MusicHeldChannel].seqp);
+		sysLogPrintf(LOG_NOTE, "MUSICDIAG: f=%d   held ch%d stopped", g_Vars.lvframenum, g_MusicHeldChannel);
+		musicReleaseHeld();
+	}
+}
+
+static void musicTickHeld(void)
+{
+	s32 i;
+
+	if (g_MusicHeldChannel >= 0) {
+		if (n_alCSPGetState(g_SeqInstances[g_MusicHeldChannel].seqp) == AL_STOPPED) {
+			sysLogPrintf(LOG_NOTE, "MUSICDIAG: f=%d   held ch%d ended", g_Vars.lvframenum, g_MusicHeldChannel);
+			musicReleaseHeld();
+		}
+		return;
+	}
+
+	if (g_MusicHeldPendingTrack < 0) {
+		return;
+	}
+
+	// a free player; if all three are busy, the stop-all that follows a
+	// switch frees them on this tick or the next
+	for (i = 0; i < 3; i++) {
+		if (n_alCSPGetState(g_SeqInstances[i].seqp) == AL_STOPPED && g_SeqChannels[i].tracktype == TRACKTYPE_NONE) {
+			if (seqPlay(&g_SeqInstances[i], g_MusicHeldPendingTrack)) {
+				seqSetVolume(&g_SeqInstances[i], g_MusicHeldPendingVolume);
+				g_SeqChannels[i].tracktype = TRACKTYPE_NONE;
+				g_SeqChannels[i].inuse = true;
+				g_SeqChannels[i].keepafterfade = false;
+				g_SeqChannels[i].unk0c = 0;
+				g_MusicHeldChannel = i;
+				sysLogPrintf(LOG_NOTE, "MUSICDIAG: f=%d   held ch%d plays track=%d vol=%d",
+						g_Vars.lvframenum, i, g_MusicHeldPendingTrack, (s32)g_MusicHeldPendingVolume);
+			}
+
+			g_MusicHeldPendingTrack = -1;
+			return;
+		}
+	}
+}
+#else
+#define musicChannelIsHeld(i) false
+#endif
+
 s32 musicHandleStopEvent(struct musicevent *event, s32 result)
 {
 	s32 i;
 
 	for (i = 0; i < 3; i++) {
-		if (event->tracktype == g_SeqChannels[i].tracktype) {
+		if (event->tracktype == g_SeqChannels[i].tracktype && !musicChannelIsHeld(i)) {
 #ifndef PLATFORM_N64
 			{
 				// MUSICDIAG (#396) - the count is the probe; the flush is not
@@ -422,7 +523,7 @@ s32 musicHandleFadeEvent(struct musicevent *event, s32 result)
 	s32 j;
 
 	for (i = 0; i < 3; i++) {
-		if (event->tracktype == g_SeqChannels[i].tracktype && g_SeqChannels[i].inuse) {
+		if (event->tracktype == g_SeqChannels[i].tracktype && g_SeqChannels[i].inuse && !musicChannelIsHeld(i)) {
 			for (j = 0; j < 16; j++) {
 				func00039e5c(g_SeqInstances[i].seqp, j, var70053ca0[event->tracktype], 32);
 			}
@@ -441,6 +542,10 @@ s32 musicHandleStopAllEvent(s32 result)
 	s32 i;
 
 	for (i = 0; i < 3; i++) {
+		if (musicChannelIsHeld(i)) {
+			continue;
+		}
+
 		n_alSeqpStop((N_ALSeqPlayer *)g_SeqInstances[i].seqp);
 
 		g_SeqChannels[i].tracktype = 0;
@@ -1128,6 +1233,10 @@ void musicTickEvents(void)
 
 	if (!g_SndDisabled) {
 		if (g_MusicEventQueueLength);
+
+#ifndef PLATFORM_N64
+		musicTickHeld();
+#endif
 
 #ifndef PLATFORM_N64
 		// MUSICDIAG (#396) - temporary probe: every sequence player, twice a
