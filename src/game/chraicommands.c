@@ -5215,6 +5215,12 @@ bool aiSetCameraAnimation(void)
 		// so the choreography after this command - hides, the jumpship, the
 		// chr anims - runs in step with the scene instead of racing it.
 		if (!netCutsceneStarted(anim_id)) {
+			// the host skipped the scene this list was in: the shot after
+			// it never starts, so walk on to the skip checks that follow
+			if (netCutsceneListWasCut()) {
+				g_Vars.aioffset += 4;
+				return false;
+			}
 			return true;
 		}
 		netCutsceneScriptStarted(anim_id);
@@ -5276,6 +5282,15 @@ bool aiIfInCutscene(void)
 bool aiIfCutsceneButtonPressed(void)
 {
 	u8 *cmd = g_Vars.ailist + g_Vars.aioffset;
+
+#ifndef PLATFORM_N64
+	// netplay: a client's buttons never skip (netTeamCutscenePress), so its
+	// copy of the list learns of the host's skip from the wire instead
+	if (g_NetMode == NETMODE_CLIENT && NET_COOP_GAME() && netCutsceneListWasCut()) {
+		g_Vars.aioffset = chraiGoToLabel(g_Vars.ailist, g_Vars.aioffset, cmd[2]);
+		return false;
+	}
+#endif
 
 	if ((g_Vars.in_cutscene && g_CutsceneSkipRequested) ||
 			(g_Vars.stagenum == STAGE_CITRAINING && g_MenuTransitionFlags > 0)) {

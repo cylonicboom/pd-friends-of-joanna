@@ -1955,11 +1955,22 @@ static s32 s_csCount = 0;
 // out the next one too and every shot's choreography (the defection
 // jumpship) plays one camera cut late.
 static s16 s_csScriptAnim = -1;
+static const u8 *s_csScriptList = NULL; // the ailist whose 0111 set s_csScriptAnim
+
+// a scene the host cut short: its end arrived while the shot still had frames
+// left, so the host's list took its skip branch. the client's copy of that
+// list never saw a press (a client's buttons don't skip), so it walked on to
+// the next shot's 0111 and waited there for a start that never comes - never
+// reaching the end-of-intro block (mute the channels, hide the jumpship, place
+// the seats). the list that started the cut scene takes the skip branch too.
+static const u8 *s_csCutList = NULL;
 
 void netCutsceneHistoryReset(void)
 {
 	s_csCount = 0;
 	s_csScriptAnim = -1;
+	s_csScriptList = NULL;
+	s_csCutList = NULL;
 	// a new stage: the same scene may play again, and gets a fresh vote
 	s_skipVotes = 0;
 	s_skipPassed = 0;
@@ -1969,6 +1980,24 @@ void netCutsceneHistoryReset(void)
 void netCutsceneScriptStarted(s16 animnum)
 {
 	s_csScriptAnim = animnum;
+	s_csScriptList = g_Vars.ailist;
+}
+
+void netCutsceneEndedEarly(s16 animnum, s32 framesleft)
+{
+	// half a second of slack: a client a few frames behind the host sees a
+	// shot that ran out as having a little left
+	if (framesleft <= 30 || !s_csScriptList) {
+		return;
+	}
+	s_csCutList = s_csScriptList;
+	sysLogPrintf(LOG_NOTE, "NET: the host cut cutscene 0x%04x short (%d frames left), its list takes the skip branch",
+			(u32)(u16)animnum, framesleft);
+}
+
+s32 netCutsceneListWasCut(void)
+{
+	return s_csCutList && s_csCutList == g_Vars.ailist;
 }
 
 s16 netCutsceneScriptAnim(void)
@@ -1983,6 +2012,8 @@ void netCutsceneHistoryNote(s32 active, s16 animnum)
 		if (s_csCount > 0 && s_csAnim[s_csCount - 1] == animnum && !s_csEnded[s_csCount - 1]) {
 			return;
 		}
+		// a new scene: a cut list has long since taken its skip branch
+		s_csCutList = NULL;
 		// a new start ends whatever was running
 		if (s_csCount > 0) {
 			s_csEnded[s_csCount - 1] = 1;

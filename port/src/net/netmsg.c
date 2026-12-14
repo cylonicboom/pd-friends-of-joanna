@@ -2251,6 +2251,9 @@ u32 netmsgSvcCutsceneRead(struct netbuf *src, struct netclient *srccl)
 		// playerEndCutscene) never runs on the client, so without this the client is
 		// stranded mid-cutscene until poked. This is the core fix.
 		if (g_Vars.tickmode == TICKMODE_CUTSCENE) {
+			// ended with frames left is the host's skip: the client's list
+			// for this scene has to take its skip branch as well
+			netCutsceneEndedEarly(g_CutsceneAnimNum, animGetNumFrames(g_CutsceneAnimNum) - 1 - g_CutsceneCurAnimFrame60);
 			playerEndCutscene();
 		}
 	}
