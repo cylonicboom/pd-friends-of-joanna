@@ -5082,7 +5082,7 @@ static const char *menutextLastDisconnect(struct menuitem *item)
 	// a listen host: where it is hosting, and to whom
 	if (g_NetMode == NETMODE_SERVER && !g_NetDedicatedMode && !g_NetLastDisconnect[0]) {
 		snprintf(tmp, sizeof(tmp), "Hosting on port %u, %s\n", (unsigned)g_NetServerPort,
-				g_NetHostReach == NETREACH_LAN ? "LAN only" : "open to the internet");
+				g_NetHostReach == NETREACH_LAN ? "LAN only" : "internet");
 		return tmp;
 	}
 	// a host sees only what netMenuStartClient just told it
@@ -5099,6 +5099,31 @@ static struct menudialogdef g_NetHostNativeDialog;
 static struct menudialogdef g_NetHostNativePwDialog;
 static char s_hostNativeNote[96];
 static s32 s_hostNativePwPtr = 0;
+static u32 s_hostNativeTick = 0; // the dialog's frames: scrolls its long help lines
+
+// a help line wider than the dialog scrolls through it, as the server
+// browser's focused name does; a short one stands still
+#define HOSTNATIVE_LINE 40
+static const char *netHostNativeMarquee(char *out, s32 outsz, const char *full)
+{
+	char loop[200];
+	const s32 len = (s32)strlen(full);
+	s32 looplen, off, i;
+
+	if (len <= HOSTNATIVE_LINE) {
+		snprintf(out, outsz, "%s\n", full);
+		return out;
+	}
+	snprintf(loop, sizeof(loop), "%s     ", full); // a gap before it comes round again
+	looplen = (s32)strlen(loop);
+	off = (s32)((s_hostNativeTick / 8u) % (u32)looplen); // ~8 frames a character
+	for (i = 0; i < HOSTNATIVE_LINE && i < outsz - 2; i++) {
+		out[i] = loop[(off + i) % looplen];
+	}
+	out[i] = '\n';
+	out[i + 1] = '\0';
+	return out;
+}
 
 static MenuItemHandlerResult menuhandlerHostNativeMode(s32 operation, struct menuitem *item, union handlerdata *data)
 {
@@ -5160,19 +5185,23 @@ static MenuItemHandlerResult menuhandlerHostNativeSignIn(s32 operation, struct m
 	return 0;
 }
 
-// what the picks mean, under them
-static const char *menutextHostNativeAbout(struct menuitem *item)
+// what the picks mean, under them, a line each
+static const char *menutextHostNativeAboutReach(struct menuitem *item)
 {
-	static char tmp[160];
+	static char tmp[HOSTNATIVE_LINE + 2];
 
-	snprintf(tmp, sizeof(tmp), "%s\n%s\n",
-			g_NetHostReachPick == NETREACH_INTERNET
-				? "Anyone with your address can join; the game asks your router to open the port."
-				: "Only your own networks can join: your LAN and your tailnet.",
-			g_NetHostVerifyPick == 1
-				? "fojo-helper on this machine checks each player's pass."
-				: "Players join without signing in.");
-	return tmp;
+	return netHostNativeMarquee(tmp, sizeof(tmp), g_NetHostReachPick == NETREACH_INTERNET
+			? "Anyone with your address can join. The game asks your router to open the port."
+			: "Only your own networks can join: your LAN and your tailnet.");
+}
+
+static const char *menutextHostNativeAboutJoin(struct menuitem *item)
+{
+	static char tmp[HOSTNATIVE_LINE + 2];
+
+	return netHostNativeMarquee(tmp, sizeof(tmp), g_NetHostVerifyPick == 1
+			? "fojo-helper on this machine checks each player's pass."
+			: "Players join without signing in.");
 }
 
 static const char *menutextHostNativePort(struct menuitem *item)
@@ -5249,16 +5278,16 @@ static MenuItemHandlerResult menuhandlerHostNativePw(s32 operation, struct menui
 // why hosting can't start yet, or why it didn't
 static const char *menutextHostNativeNote(struct menuitem *item)
 {
-	static char tmp[128];
+	static char tmp[HOSTNATIVE_LINE + 2];
+	char full[128];
 	char why[64] = "";
 
 	if (s_hostNativeNote[0]) {
-		snprintf(tmp, sizeof(tmp), "%s\n", s_hostNativeNote);
-		return tmp;
+		return netHostNativeMarquee(tmp, sizeof(tmp), s_hostNativeNote);
 	}
 	if (!netHubReady(why, sizeof(why))) {
-		snprintf(tmp, sizeof(tmp), "Host %s.\n", why);
-		return tmp;
+		snprintf(full, sizeof(full), "Host %s.", why);
+		return netHostNativeMarquee(tmp, sizeof(tmp), full);
 	}
 	return "";
 }
@@ -5323,7 +5352,8 @@ static struct menuitem g_NetHostNativeMenuItems[] = {
 	{ MENUITEMTYPE_DROPDOWN, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Who Can Join", 0, menuhandlerHostNativeSignIn },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Password:\n", (uintptr_t)&menutextHostNativePwValue, menuhandlerHostNativePw },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Port:\n", (uintptr_t)&menutextHostNativePort, NULL },
-	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAbout, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAboutReach, 0, NULL },
+	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeAboutJoin, 0, NULL },
 	{ MENUITEMTYPE_SEPARATOR, 0, 0, 0, 0, NULL },
 	{ MENUITEMTYPE_SELECTABLE, 0, MENUITEMFLAG_LITERAL_TEXT, (uintptr_t)"Start Hosting\n", 0, menuhandlerHostNativeStart },
 	{ MENUITEMTYPE_LABEL, 0, MENUITEMFLAG_SMALLFONT, (uintptr_t)&menutextHostNativeNote, 0, NULL },
@@ -5331,11 +5361,21 @@ static struct menuitem g_NetHostNativeMenuItems[] = {
 	{ MENUITEMTYPE_END },
 };
 
+static s32 netHostNativeDialogHandler(s32 operation, struct menudialogdef *dialogdef, union handlerdata *data)
+{
+	if (operation == MENUOP_OPEN) {
+		s_hostNativeTick = 0;
+	} else if (operation == MENUOP_TICK) {
+		s_hostNativeTick++;
+	}
+	return 0;
+}
+
 static struct menudialogdef g_NetHostNativeDialog = {
 	MENUDIALOGTYPE_DEFAULT,
 	(uintptr_t)"Host Game",
 	g_NetHostNativeMenuItems,
-	NULL,
+	netHostNativeDialogHandler,
 	MENUDIALOGFLAG_MPLOCKABLE | MENUDIALOGFLAG_LITERAL_TEXT | MENUDIALOGFLAG_STARTSELECTS,
 	NULL,
 };
