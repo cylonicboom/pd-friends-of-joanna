@@ -15109,7 +15109,15 @@ bool objDrop(struct prop *prop, bool lazy)
 				func0f0964b4(&projectile->speed, (Mtxf *)&projectile->mtx);
 			}
 
+#ifndef PLATFORM_N64
+			// In netplay the holder's model matrices were built for whichever
+			// camera last drew it, and currentplayer may be a remote seat whose
+			// projection never drew anything. Combining the two put disarmed
+			// guns tens of metres away. Drop at the holder instead.
+			if (!lazy && (prop->flags & PROPFLAG_ONTHISSCREENTHISTICK) && g_NetMode == NETMODE_NONE) {
+#else
 			if (!lazy && (prop->flags & PROPFLAG_ONTHISSCREENTHISTICK)) {
+#endif
 				// Do collision checks
 				Mtxf *sp48 = modelGetRootMtx(model);
 				mtx00015be4(camGetProjectionMtxF(), sp48, &spf0);
