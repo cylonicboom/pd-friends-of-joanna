@@ -90,6 +90,9 @@ Operative {
     offhand "DY357MAGNUM"
     rapidfire "DY357MAGNUM"
     ammo 100
+    flag "crashsite_lx"
+    flagoffhand "DY357LX"
+    flagrapidfire "DY357LX"
 }
 
 Operative {
