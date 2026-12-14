@@ -2176,6 +2176,21 @@ void netServerBroadcastChrLine(struct prop *prop, s32 audioid, s32 textid, u8 co
 	netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
 }
 
+// A revive item at work on a buddy's body (proto 105): each stage's sound and
+// line, and the item a use took, for the clients. Team missions, synced chrs.
+void netServerBroadcastChrRevive(struct prop *prop, s32 stage, s32 playernum, s32 takeweaponnum)
+{
+	if (g_NetMode != NETMODE_SERVER || !NET_COOP_GAME() || !prop || !prop->syncid) {
+		return;
+	}
+
+	netbufStartWrite(&g_NetMsgRel);
+	netmsgSvcChrReviveWrite(&g_NetMsgRel, prop, (u8)stage,
+			playernum >= 0 ? (u8)playernum : 0xff,
+			takeweaponnum > 0 ? (u8)takeweaponnum : 0xff);
+	netSend(NULL, &g_NetMsgRel, true, NETCHAN_CONTROL);
+}
+
 void netServerKick(struct netclient *cl, const u32 reason)
 {
 	if (g_NetMode != NETMODE_SERVER) {
@@ -2723,6 +2738,7 @@ static void netClientEvReceive(struct netclient *cl)
 			case SVC_CHR_SPAWN: rc = netmsgSvcChrSpawnRead(&cl->in, cl); break;
 			case SVC_CHR_TALK: rc = netmsgSvcChrTalkRead(&cl->in, cl); break;
 			case SVC_CHR_LINE: rc = netmsgSvcChrLineRead(&cl->in, cl); break;
+			case SVC_CHR_REVIVE: rc = netmsgSvcChrReviveRead(&cl->in, cl); break;
 			case SVC_STAGE_FLAGS: rc = netmsgSvcStageFlagsRead(&cl->in, cl); break;
 			case SVC_ALARM: rc = netmsgSvcAlarmRead(&cl->in, cl); break;
 			case SVC_TEAM_LOBBY: rc = netmsgSvcTeamLobbyRead(&cl->in, cl); break;

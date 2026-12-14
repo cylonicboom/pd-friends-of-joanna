@@ -53,6 +53,7 @@ extern u64 g_Rng2Seed; // src/game/rng2_c.c
 extern u32 g_NetCoopLocalStageFlags; // net.c
 extern const char *g_RomName; // romdata.c
 #include "net/netprop.h"
+#include "game/fojorevive.h"
 
 /* utils */
 
@@ -2384,6 +2385,49 @@ u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl)
 			hudmsgCreateWithColour(text, HUDMSGTYPE_INGAMESUBTITLE, colour);
 		}
 
+		setCurrentPlayerNum(prevplayernum);
+	}
+
+	return src->error;
+}
+
+u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum, u8 weaponnum)
+{
+	netbufWriteU8(dst, SVC_CHR_REVIVE);
+	netbufWritePropPtr(dst, prop);
+	netbufWriteU8(dst, stage);
+	netbufWriteU8(dst, playernum);
+	netbufWriteU8(dst, weaponnum);
+	return dst->error;
+}
+
+/**
+ * A revive item at work on a buddy's body (proto 105). The host runs the
+ * revive; this plays the stage's sound on the body and shows its line here,
+ * and when the use took the last of a player's item and that player is this
+ * machine's seat, takes the item out of its inventory. The buddy getting up
+ * comes through the chr state like any other move.
+ */
+u32 netmsgSvcChrReviveRead(struct netbuf *src, struct netclient *srccl)
+{
+	struct prop *chrprop = netbufReadPropPtr(src);
+	const u8 stage = netbufReadU8(src);
+	const u8 playernum = netbufReadU8(src);
+	const u8 weaponnum = netbufReadU8(src);
+
+	if (src->error || srccl->state < CLSTATE_GAME) {
+		return src->error;
+	}
+
+	if (chrprop && chrprop->chr) {
+		fojoReviveStage(chrprop->chr, stage);
+	}
+
+	if (weaponnum != 0xff && g_NetLocalClient && playernum == g_NetLocalClient->playernum
+			&& playernum < MAX_PLAYERS && g_Vars.players[playernum]) {
+		const s32 prevplayernum = g_Vars.currentplayernum;
+		setCurrentPlayerNum(playernum);
+		fojoReviveTakeItem(weaponnum);
 		setCurrentPlayerNum(prevplayernum);
 	}
 

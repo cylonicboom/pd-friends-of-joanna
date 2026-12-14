@@ -14,6 +14,7 @@
 #include "types.h"
 #ifndef PLATFORM_N64
 #include "game/player.h"
+#include "game/fojorevive.h"
 #include "input.h"
 #endif
 
@@ -24,6 +25,7 @@ void amTick(void)
 
 #ifndef PLATFORM_N64
 	amBuddyDeathsTick();
+	fojoReviveTick();
 #endif
 
 	for (i = 0; i < PLAYERCOUNT(); i++) {

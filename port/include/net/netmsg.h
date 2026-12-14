@@ -63,6 +63,7 @@
 #define SVC_TEAM_LOBBY   0x5e // fojo: Team Missions lobby (stage, difficulty, roles, seated clients) — host -> hub clients, 1s + on change (netteam.c)
 #define SVC_ALARM        0x5d // co-op: host-authoritative alarm state (alarmIsActive, 1 byte) — on change + 1s heartbeat heal (the g_StageFlags pattern); clients mirror via alarmActivate/alarmDeactivate so the klaxon plays and monitor-script alarmIsActive() conditionals agree with the host (proto 85)
 #define SVC_ARENAS       0x64 // fojo: {u8 count, count x stage slot} the arenas this server can play, to one client right after SVC_AUTH (proto 104)
+#define SVC_CHR_REVIVE   0x65 // fojo: {prop, u8 stage REVIVESTAGE_*, u8 playernum, u8 weaponnum} - a revive item at work on a buddy's body, host -> all (proto 105)
 
 #define CLC_BAD      0x00 // trash
 #define CLC_NOP      0x01 // does nothing
@@ -170,6 +171,8 @@ u32 netmsgSvcChrTalkRead(struct netbuf *src, struct netclient *srccl);
 
 u32 netmsgSvcChrLineWrite(struct netbuf *dst, struct prop *prop, s32 audioid, s32 textid, u8 colour, u8 flags);
 u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl);
+u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum, u8 weaponnum);
+u32 netmsgSvcChrReviveRead(struct netbuf *src, struct netclient *srccl);
 
 // SVC_STAGE_FLAGS (co-op): mirror the host-authoritative g_StageFlags bitfield
 // (u32) so the client's flag-gated logic — OBJECTIVETYPE_COMPFLAGS objectives,

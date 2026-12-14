@@ -46,6 +46,7 @@
 #include "net/demo.h"
 #include "net/netmsg.h"
 #include "net/netprop.h"
+#include "game/fojorevive.h"
 #include "system.h"
 #include "prof.h"
 #include <string.h>
@@ -2264,6 +2265,16 @@ bool currentPlayerInteract(bool eyespy)
 
 #ifndef PLATFORM_N64
 	g_CiUseDiag = g_Vars.stagenum == STAGE_CITRAINING;
+
+	// A revive item held at a fallen buddy's body beats whatever else is in
+	// reach. Decided where every press is: a client's goes to the host.
+	if (!eyespy && g_NetMode != NETMODE_CLIENT && fojoReviveTryUse()) {
+		if (interactposswapped) {
+			g_Vars.currentplayer->prop->pos = interactsavedpos;
+		}
+
+		return false;
+	}
 #endif
 	prop = propFindForInteract(eyespy);
 #ifndef PLATFORM_N64
