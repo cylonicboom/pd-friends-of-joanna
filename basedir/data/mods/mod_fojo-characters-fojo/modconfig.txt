@@ -81,6 +81,8 @@ Operative {
     colour 0x7ee0e6b0
     weapon "FALCON2SCOPE"
     offhand "FALCON2SCOPE"
+    flag "attackship_done"
+    flagoffhand "MAULER"
 }
 
 Operative {
