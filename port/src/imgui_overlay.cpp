@@ -2279,6 +2279,10 @@ static s32 g_ImGuiOverlayMinimisedCount = 0;
 // session without touching what the ini says.
 static bool g_ImGuiOverlayDevMode = false;
 static bool g_ImGuiOverlayDevModeCli = false;
+// Set once developer mode has been on at any point this session (ini, --dev
+// or the menu). Unticking it then puts you in the panel, but F11 still brings
+// you back -- it is only a player who never had it that F11 ignores.
+static bool g_ImGuiOverlayDevModeSession = false;
 
 // Set once the first-open defaults (every app open, parked in the pile) have
 // been applied to this ini. Persisted, so they happen exactly once.
@@ -2287,6 +2291,11 @@ static bool g_ImGuiOverlayWindowDefaultsDone = false;
 static bool imguiOverlayDevModeOn(void)
 {
 	return g_ImGuiOverlayDevMode || g_ImGuiOverlayDevModeCli;
+}
+
+static bool imguiOverlayF11Live(void)
+{
+	return imguiOverlayDevModeOn() || g_ImGuiOverlayDevModeSession;
 }
 
 // ---------------------------------------------------------------------------
@@ -2308,6 +2317,8 @@ enum { kFojoKbdBuiltin, kFojoKbdSteam };
 static s32 g_ImGuiOverlayKeyboardMode = kFojoKbdBuiltin;
 
 static s32 g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
+// F11 seen at the SDL event, applied by the next frame; see imguiOverlayProcessEvent
+static bool g_ImGuiOverlayFaceFlipPending = false;
 static char g_ImGuiOverlayPanelKey[32] = "";
 static float g_ImGuiOverlayPanelFade = 0.0f;
 // pad plumbing for the panel: put focus on the list next frame; whether focus
@@ -3094,7 +3105,10 @@ static void imguiOverlaySettingsReadLine(ImGuiContext *, ImGuiSettingsHandler *,
 	{
 		int flag;
 
-		if (sscanf(line, "DevMode=%d", &flag) == 1) g_ImGuiOverlayDevMode = flag != 0;
+		if (sscanf(line, "DevMode=%d", &flag) == 1) {
+			g_ImGuiOverlayDevMode = flag != 0;
+			g_ImGuiOverlayDevModeSession = g_ImGuiOverlayDevModeSession || g_ImGuiOverlayDevMode;
+		}
 		{
 			float zoom;
 			if (sscanf(line, "PanelZoom=%f", &zoom) == 1 && zoom >= kFojoPanelZoomMin && zoom <= kFojoPanelZoomMax) {
@@ -4444,7 +4458,7 @@ static void imguiOverlayDrawWindowMenu(void)
 
 	ImGui::Separator();
 
-	if (imguiOverlayDevModeOn() && ImGui::MenuItem("Player panel", "F11")) {
+	if (imguiOverlayDevModeOn() && ImGui::MenuItem("Player panel", "Ctrl+F12")) {
 		g_ImGuiOverlayFaceWanted = kFojoFacePanel;
 		imguiOverlaySaveWindowState();
 	}
@@ -4723,6 +4737,19 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 		return;
 	}
 
+	// DIAG f11: every F-key press, and the state that decides whether F11 flips
+	if ((event->type == SDL_KEYDOWN || event->type == SDL_KEYUP)
+			&& event->key.keysym.scancode >= SDL_SCANCODE_F1
+			&& event->key.keysym.scancode <= SDL_SCANCODE_F12) {
+		sysLogPrintf(LOG_NOTE, "DIAG f11: %s sym=0x%x scancode=%d mod=0x%x repeat=%d visible=%d dev=%d devcli=%d capturing=%d face=%d",
+				event->type == SDL_KEYDOWN ? "down" : "up",
+				(unsigned)event->key.keysym.sym, (int)event->key.keysym.scancode,
+				(unsigned)event->key.keysym.mod, (int)event->key.repeat,
+				(int)g_ImGuiOverlayVisible, (int)g_ImGuiOverlayDevMode,
+				(int)g_ImGuiOverlayDevModeCli, (int)imguiExtOptionsIsCapturing(),
+				(int)g_ImGuiOverlayFaceWanted);
+	}
+
 	// a pending bind in Extended Options owns the next press (input.c records
 	// it); ImGui must not also treat it as a click or a keystroke
 	if (imguiExtOptionsIsCapturing()
@@ -4737,9 +4764,21 @@ void imguiOverlayProcessEvent(const SDL_Event *event)
 	}
 
 	ImGui_ImplSDL2_ProcessEvent(event);
+	// plain F12 only: Ctrl+F12 is the face flip below
 	if (event->type == SDL_KEYDOWN && event->key.keysym.sym == SDLK_F12
-			&& event->key.repeat == 0) {
+			&& event->key.repeat == 0 && !(event->key.keysym.mod & KMOD_CTRL)) {
 		imguiOverlaySetVisible(!g_ImGuiOverlayVisible);
+	}
+
+	// F11 or Ctrl+F12 flips the face, for whoever has had developer mode this
+	// session. Ctrl+F12 because macOS takes F11 (Show Desktop) before SDL
+	// sees it. Caught here at the event, like F12 and Ctrl+P.
+	if (event->type == SDL_KEYDOWN && event->key.repeat == 0
+			&& (event->key.keysym.sym == SDLK_F11
+				|| (event->key.keysym.sym == SDLK_F12 && (event->key.keysym.mod & KMOD_CTRL)))
+			&& g_ImGuiOverlayVisible
+			&& imguiOverlayF11Live()) {
+		g_ImGuiOverlayFaceFlipPending = true;
 	}
 
 	// a file dropped on the game window goes to whoever takes it
@@ -5921,7 +5960,7 @@ static void imguiOverlayDrawPanelFace(void)
 		ImGuiWindow *listWindow = NULL;
 		ImRect listRect;
 		const bool hints = g_ImGuiOverlayPadActive;
-		const float footh = (hints || imguiOverlayDevModeOn()) ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
+		const float footh = (hints || imguiOverlayF11Live()) ? ImGui::GetTextLineHeightWithSpacing() : 0.0f;
 		float navw = 0.0f;
 
 		// the window titles carry the shell's name; a list under that name
@@ -6012,7 +6051,7 @@ static void imguiOverlayDrawPanelFace(void)
 					ImGui::TextDisabled("A select    B back    LB / RB tab    L3 cursor    Select + Start close");
 				}
 			} else {
-				ImGui::TextDisabled("F11: windows");
+				ImGui::TextDisabled("Ctrl+F12: windows");
 			}
 		}
 	}
@@ -6061,10 +6100,24 @@ void imguiOverlayRender(void)
 		imguiOverlayApplyWindowGates();
 
 		// F11 flips the face, for whoever has developer mode. A player never
-		// lands in the windows by leaning on a key.
-		if (imguiOverlayDevModeOn() && ImGui::Shortcut(ImGuiKey_F11, ImGuiInputFlags_RouteGlobal)) {
-			g_ImGuiOverlayFaceWanted = g_ImGuiOverlayFaceWanted == kFojoFacePanel
-					? kFojoFaceWindows : kFojoFacePanel;
+		// lands in the windows by leaning on a key. The key itself is caught in
+		// imguiOverlayProcessEvent.
+		g_ImGuiOverlayDevModeSession = g_ImGuiOverlayDevModeSession || imguiOverlayDevModeOn();
+		const bool faceFlip = g_ImGuiOverlayFaceFlipPending;
+		g_ImGuiOverlayFaceFlipPending = false;
+		if (faceFlip) {
+			sysLogPrintf(LOG_NOTE, "DIAG f11: frame consumed flip, dev=%d session=%d face=%d",
+					(int)imguiOverlayDevModeOn(), (int)g_ImGuiOverlayDevModeSession, (int)g_ImGuiOverlayFaceWanted);
+		}
+		if (faceFlip && imguiOverlayF11Live()) {
+			if (!imguiOverlayDevModeOn()) {
+				// back from user mode: developer mode on again, windows up
+				g_ImGuiOverlayDevMode = true;
+				g_ImGuiOverlayFaceWanted = kFojoFaceWindows;
+			} else {
+				g_ImGuiOverlayFaceWanted = g_ImGuiOverlayFaceWanted == kFojoFacePanel
+						? kFojoFaceWindows : kFojoFacePanel;
+			}
 			imguiOverlaySaveWindowState();
 		}
 

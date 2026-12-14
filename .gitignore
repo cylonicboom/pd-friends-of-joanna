@@ -55,6 +55,7 @@ tools/assemble/runs/
 # settings, saves, logs and traces. per machine, never the repo's.
 /pd.ini
 /pd.log
+/pd.log.*
 /eeprom.bin
 /mpsetups.bin
 /paks/
