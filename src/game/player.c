@@ -6232,6 +6232,15 @@ void playerTick(bool arg0)
 				}
 
 				g_Vars.aibuddies[i] = prop;
+
+#ifndef PLATFORM_N64
+				if (g_NetMode == NETMODE_SERVER) {
+					sysLogPrintf(LOG_NOTE, "NET: buddy %d spawned: syncid %u op %d at (%.0f,%.0f,%.0f) frame %d",
+							i, prop ? prop->syncid : 0, g_Vars.aibuddyoperative[i],
+							prop ? prop->pos.x : 0.0f, prop ? prop->pos.y : 0.0f, prop ? prop->pos.z : 0.0f,
+							g_Vars.lvframenum);
+				}
+#endif
 			}
 
 			g_NetBuddySpawnIndex = -1;

@@ -2391,8 +2391,17 @@ u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl)
 
 	// Idempotent: ignore a chr we already hold (reliable channel makes a resend
 	// unlikely, but a duplicate would create a second ghost).
-	if (netSyncIdToProp(syncid)) {
-		return src->error;
+	{
+		struct prop *held = netSyncIdToProp(syncid);
+		if (held) {
+			// a buddy whose syncid names something already here is one this
+			// machine never shows: the two ends' syncid counters have parted
+			if (buddy >= 0) {
+				sysLogPrintf(LOG_WARNING, "NET: buddy %d not spawned here: syncid %u is already a prop of type %d (chr %d)",
+						buddy & NETBUDDY_SLOT, syncid, held->type, held->chr ? held->chr->chrnum : -1);
+			}
+			return src->error;
+		}
 	}
 
 	// a Perfect Buddy who is an operative (proto 102) is dressed from this
@@ -2442,7 +2451,15 @@ u32 netmsgSvcChrSpawnRead(struct netbuf *src, struct netclient *srccl)
 			g_Vars.aibuddyoperative[slot] = tmBuddySeatOperative(playermgrBuddySeatAt(slot));
 			prop->chr->team = TEAM_ALLY;
 			prop->chr->squadron = SQUADRON_01;
+			sysLogPrintf(LOG_NOTE, "NET: buddy %d arrived: syncid %u chr %d op %d body %d head %d at (%.0f,%.0f,%.0f) room %d, %d buddies",
+					slot, syncid, prop->chr->chrnum, g_Vars.aibuddyoperative[slot], buddybody, buddyhead,
+					pos.x, pos.y, pos.z, rooms[0], g_Vars.numaibuddies);
 		}
+	} else if (slot >= 0) {
+		// nothing else says so: the host's buddy is then a ghost here,
+		// fighting off radar and out of the buddy menu
+		sysLogPrintf(LOG_WARNING, "NET: buddy %d did not spawn here: syncid %u body %d head %d at (%.0f,%.0f,%.0f) room %d",
+				slot, syncid, buddybody, buddyhead, pos.x, pos.y, pos.z, rooms[0]);
 	}
 
 	return src->error;
