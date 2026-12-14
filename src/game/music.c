@@ -765,6 +765,21 @@ void musicReconcileMenu(void)
 }
 #endif
 
+/**
+ * fojo: dying in a team mission plays the beta melody, not the combat sim's
+ * death tune
+ */
+static s32 musicDeathTrack(s32 vanilla)
+{
+#ifndef PLATFORM_N64
+	if (g_MissionConfig.isteam) {
+		return MUSIC_BETA_MELODY;
+	}
+#endif
+
+	return vanilla;
+}
+
 void musicStartSoloDeath(void)
 {
 	g_MusicSoloDeathIsPlaying = true;
@@ -779,7 +794,7 @@ void musicStartSoloDeath(void)
 	musicQueueStopEvent(TRACKTYPE_NRG);
 	musicQueueStopEvent(TRACKTYPE_PRIMARY);
 	musicQueueStopEvent(TRACKTYPE_AMBIENT);
-	musicQueueStartEvent(TRACKTYPE_PRIMARY, MUSIC_DEATH_SOLO, 0, VOLUME(g_SfxVolume) > musicGetVolume() ? VOLUME(g_SfxVolume) : musicGetVolume());
+	musicQueueStartEvent(TRACKTYPE_PRIMARY, musicDeathTrack(MUSIC_DEATH_SOLO), 0, VOLUME(g_SfxVolume) > musicGetVolume() ? VOLUME(g_SfxVolume) : musicGetVolume());
 
 #if VERSION >= VERSION_NTSC_1_0
 	musicRestoreInterval();
@@ -790,7 +805,7 @@ void _musicStartMpDeath(f32 arg0)
 {
 #if VERSION >= VERSION_NTSC_1_0
 	musicSaveInterval();
-	musicQueueStartEvent(TRACKTYPE_DEATH, MUSIC_DEATH_MP, arg0, VOLUME(g_SfxVolume) > musicGetVolume() ? VOLUME(g_SfxVolume) : musicGetVolume());
+	musicQueueStartEvent(TRACKTYPE_DEATH, musicDeathTrack(MUSIC_DEATH_MP), arg0, VOLUME(g_SfxVolume) > musicGetVolume() ? VOLUME(g_SfxVolume) : musicGetVolume());
 	musicRestoreInterval();
 #else
 	musicQueueStartEvent(TRACKTYPE_DEATH, MUSIC_DEATH_MP, arg0, VOLUME(g_SfxVolume) > musicGetVolume() ? VOLUME(g_SfxVolume) : musicGetVolume());
