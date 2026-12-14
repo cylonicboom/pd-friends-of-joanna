@@ -4249,6 +4249,7 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 				propFree(prop); // don't leak the bare allocation
 			}
 			netProbef("spawn_rx", "dropped badmodel sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
+			sysLogPrintf(LOG_WARNING, "NET: disarm spawn_rx weapon dropped badmodel sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
 			return 1;
 		}
 		setupLoadModeldef(modelnum);
@@ -4272,6 +4273,7 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 				propFree(prop);
 			}
 			netProbef("spawn_rx", "dropped slotsfull sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
+			sysLogPrintf(LOG_WARNING, "NET: disarm spawn_rx weapon dropped slotsfull sid=%u model=0x%x wpn=%d", syncid, (s32)modelnum, (s32)weaponnum);
 			return 1;
 		}
 		struct weaponobj tmp = {
@@ -4314,6 +4316,17 @@ u32 netmsgSvcPropSpawnRead(struct netbuf *src, struct netclient *srccl)
 		weapon->gunfunc = gunfunc;
 		weapon->timer240 = timer240;
 		prop = func0f08adc8(weapon, modeldef, prop, model);
+
+		{
+			// diag: the disarm-in-netplay hunt
+			static s32 spawnlogged = 0;
+
+			if (spawnlogged < 30) {
+				spawnlogged++;
+				sysLogPrintf(LOG_NOTE, "NET: disarm spawn_rx weapon %d syncid %u made: %s",
+						(s32)weaponnum, syncid, prop ? "ok" : "no prop");
+			}
+		}
 	} else if (type == PROPTYPE_OBJ) {
 		const s16 modelnum = netbufReadS16(src);
 		if (modelnum < 0 || modelnum >= NUM_MODELS) {

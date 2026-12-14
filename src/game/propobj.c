@@ -15198,6 +15198,23 @@ bool objDrop(struct prop *prop, bool lazy)
 			obj->hidden |= OBJHFLAG_DELETING;
 			netPropLogEvent(prop, NETPROP_EV_TWIN_SUPPRESS, 0);
 		}
+
+		// diag: the disarm-in-netplay hunt. A gun leaving a synced chr's hand
+		if (g_NetMode != NETMODE_NONE && obj->type == OBJTYPE_WEAPON
+				&& root && root->type == PROPTYPE_CHR) {
+			static s32 droplogged = 0;
+
+			if (droplogged < 30) {
+				droplogged++;
+				sysLogPrintf(LOG_NOTE, "NET: disarm drop weapon %d syncid %u from chr syncid %u (%s): %s",
+						(s32)((struct weaponobj *)obj)->weaponnum, (u32)prop->syncid, (u32)root->syncid,
+						g_NetMode == NETMODE_SERVER ? "host" : "client",
+						g_NetMode == NETMODE_SERVER
+							? (prop->syncid == 0 ? "no syncid, not spawned"
+								: netPropWasSpawnBroadcast(prop->syncid) ? "spawn sent" : "spawn not sent")
+							: (obj->hidden & OBJHFLAG_DELETING) ? "local twin reaped" : "kept");
+			}
+		}
 #endif
 
 		return true;
