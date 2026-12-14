@@ -2131,17 +2131,11 @@ void bodyMonsterfyClearAll(void)
 #ifndef PLATFORM_N64
 // netplay (Kai be46717): bound a wire body/head index before anything
 // dereferences g_HeadsAndBodies (a bad SVC_CHR_SPAWN index was an OOB read).
+// The table's real length: counting up to the first row with no file stopped
+// at 0x97, the hands row, so every mod head (appended after it) read as out
+// of range and a buddy wearing one never spawned on a client.
 s32 bodyGetHeadsAndBodiesCount(void)
 {
-	static s32 count = -1;
-
-	if (count < 0) {
-		s32 i = 0;
-		while (g_HeadsAndBodies[i].filenum) {
-			i++;
-		}
-		count = i;
-	}
-	return count;
+	return g_NumHeadsAndBodies;
 }
 #endif
