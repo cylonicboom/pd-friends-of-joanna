@@ -171,7 +171,7 @@ u32 netmsgSvcChrTalkRead(struct netbuf *src, struct netclient *srccl);
 
 u32 netmsgSvcChrLineWrite(struct netbuf *dst, struct prop *prop, s32 audioid, s32 textid, u8 colour, u8 flags);
 u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl);
-u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum);
+u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum, u8 charges);
 u32 netmsgSvcChrReviveRead(struct netbuf *src, struct netclient *srccl);
 
 // SVC_STAGE_FLAGS (co-op): mirror the host-authoritative g_StageFlags bitfield

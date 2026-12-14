@@ -84,6 +84,9 @@ static inline bool bgunAudioHandleReal(struct sndstate *handle)
 #include "net/netmsg.h"
 #include "net/netprop.h"
 #include "mpsetups.h"
+#ifndef PLATFORM_N64
+#include "game/fojorevive.h"
+#endif
 #endif
 
 #define GUNLOADSTATE_FLUX     0
@@ -14076,6 +14079,32 @@ Gfx *bgunDrawHud(Gfx *gdl)
 			}
 		}
 	}
+
+#ifndef PLATFORM_N64
+	// fojo: a revive item's charges show as its ammo, in the reserve gauge
+	// a mine or a grenade uses. The item has no ammo of its own.
+	if (hand->inuse) {
+		s32 chargesmax = 0;
+		const s32 charges = fojoReviveHudCharges(hand->gset.weaponnum, &chargesmax);
+
+		if (charges >= 0 && chargesmax > 0) {
+			if (ctrl->lastmag != -2) {
+				bgunResetAbmag(&ctrl->abmag);
+				ctrl->lastmag = -2;
+			}
+
+			gdl = bgunDrawHudGauge(gdl, xpos, bottom - reserveheight, xpos + barwidth,
+					bottom, &ctrl->abmag, charges, chargesmax,
+					0x00403080, 0x00ffc040, true);
+			gdl = bgunDrawHudInteger(gdl, charges, xpos - 2, false, bottom - reserveheight + 1, 0, 0x00ffc0a0);
+
+			gSPClearExtraGeometryModeEXT(gdl++, G_ASPECT_MODE_EXT);
+			gdl = text0f153780(gdl);
+			g_ScaleX = 1;
+			return gdl;
+		}
+	}
+#endif
 
 	if (weapon && weapon->functions[hand->gset.weaponfunc] != NULL) {
 		ammoindex = ((struct weaponfunc *)(weapon->functions[hand->gset.weaponfunc]))->ammoindex;

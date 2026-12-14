@@ -34,6 +34,7 @@ extern struct fojorevive g_FojoRevive;
 #define REVIVESTAGE_DONE  2
 #define REVIVESTAGE_STOP  3 // the body went before it was done
 #define REVIVESTAGE_EMPTY 4 // too few charges: the empty line, to that player alone
+#define REVIVESTAGE_CHARGES 5 // no stage: only a player's charges changed
 
 void fojoReviveDefaults(struct fojorevive *revive);
 void fojoTeamItemsToLoadout(void);
@@ -41,5 +42,7 @@ bool fojoReviveActive(void);
 void fojoReviveTick(void);
 bool fojoReviveTryUse(void);
 void fojoReviveStage(struct chrdata *chr, s32 stage, s32 playernum);
+void fojoReviveSetCharges(s32 playernum, s32 charges);
+s32 fojoReviveHudCharges(s32 weaponnum, s32 *max);
 
 #endif

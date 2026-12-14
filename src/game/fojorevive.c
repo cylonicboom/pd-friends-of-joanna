@@ -214,15 +214,6 @@ void fojoReviveStage(struct chrdata *chr, s32 stage, s32 playernum)
 	}
 }
 
-static void fojoReviveSendStage(struct chrdata *chr, s32 stage, s32 playernum)
-{
-	fojoReviveStage(chr, stage, playernum);
-
-	if (g_NetMode == NETMODE_SERVER && chr->prop && chr->prop->syncid) {
-		netServerBroadcastChrRevive(chr->prop, stage, playernum);
-	}
-}
-
 static bool fojoReviveCharged(void)
 {
 	return g_FojoRevive.charges > 0;
@@ -231,6 +222,62 @@ static bool fojoReviveCharged(void)
 static s32 fojoReviveMaxCharges(void)
 {
 	return g_FojoRevive.maxcharges > 0 ? g_FojoRevive.maxcharges : g_FojoRevive.charges;
+}
+
+/**
+ * What the host says to the clients goes with the user's charges, so each
+ * client's ammo count for its seat follows the host's (-1: none to send).
+ */
+static s32 fojoReviveChargesToSend(s32 playernum)
+{
+	return fojoReviveCharged() && playernum >= 0 && playernum < MAX_PLAYERS ? s_ReviveCharges[playernum] : -1;
+}
+
+static void fojoReviveSendStage(struct chrdata *chr, s32 stage, s32 playernum)
+{
+	fojoReviveStage(chr, stage, playernum);
+
+	if (g_NetMode == NETMODE_SERVER && chr->prop && chr->prop->syncid) {
+		netServerBroadcastChrRevive(chr->prop, stage, playernum, fojoReviveChargesToSend(playernum));
+	}
+}
+
+static void fojoReviveSendCharges(s32 playernum)
+{
+	if (g_NetMode == NETMODE_SERVER) {
+		netServerBroadcastChrRevive(NULL, REVIVESTAGE_CHARGES, playernum, fojoReviveChargesToSend(playernum));
+	}
+}
+
+/**
+ * A client's copy of a player's charges, from the host.
+ */
+void fojoReviveSetCharges(s32 playernum, s32 charges)
+{
+	if (playernum >= 0 && playernum < MAX_PLAYERS && charges >= 0) {
+		s_ReviveCharges[playernum] = charges;
+	}
+}
+
+/**
+ * The ammo count the HUD shows for a held revive item: the current player's
+ * charges and, in max, the most they can hold. -1 when the item is not
+ * held, revives are not running, or there are no charges to count.
+ */
+s32 fojoReviveHudCharges(s32 weaponnum, s32 *max)
+{
+	const s32 playernum = g_Vars.currentplayernum;
+
+	if (!fojoReviveActive() || !fojoReviveCharged()
+			|| weaponnum != g_FojoRevive.weaponnum
+			|| playernum < 0 || playernum >= MAX_PLAYERS
+			|| g_Vars.antiplayers[playernum]) {
+		return -1;
+	}
+
+	*max = fojoReviveMaxCharges();
+
+	return s_ReviveCharges[playernum];
 }
 
 /**
@@ -249,10 +296,16 @@ static void fojoReviveGiveAll(s32 num, const char *why)
 			continue;
 		}
 
+		const s32 before = s_ReviveCharges[i];
+
 		s_ReviveCharges[i] += num;
 
 		if (s_ReviveCharges[i] > max) {
 			s_ReviveCharges[i] = max;
+		}
+
+		if (s_ReviveCharges[i] != before) {
+			fojoReviveSendCharges(i);
 		}
 	}
 

@@ -2391,12 +2391,13 @@ u32 netmsgSvcChrLineRead(struct netbuf *src, struct netclient *srccl)
 	return src->error;
 }
 
-u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum)
+u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 playernum, u8 charges)
 {
 	netbufWriteU8(dst, SVC_CHR_REVIVE);
 	netbufWritePropPtr(dst, prop);
 	netbufWriteU8(dst, stage);
 	netbufWriteU8(dst, playernum);
+	netbufWriteU8(dst, charges);
 	return dst->error;
 }
 
@@ -2404,17 +2405,24 @@ u32 netmsgSvcChrReviveWrite(struct netbuf *dst, struct prop *prop, u8 stage, u8 
  * A revive item at work on a buddy's body (proto 105). The host runs the
  * revive and keeps the charges; this plays the stage's sound on the body and
  * shows its line here. playernum is who used the item (0xff: nobody); the
- * line for too few charges is shown only on that player's machine. The buddy
- * getting up comes through the chr state like any other move.
+ * line for too few charges is shown only on that player's machine. charges
+ * is that player's count (0xff: none), kept here for the HUD's ammo count;
+ * a regain comes as a charges stage with no body. The buddy getting up comes
+ * through the chr state like any other move.
  */
 u32 netmsgSvcChrReviveRead(struct netbuf *src, struct netclient *srccl)
 {
 	struct prop *chrprop = netbufReadPropPtr(src);
 	const u8 stage = netbufReadU8(src);
 	const u8 playernum = netbufReadU8(src);
+	const u8 charges = netbufReadU8(src);
 
 	if (src->error || srccl->state < CLSTATE_GAME) {
 		return src->error;
+	}
+
+	if (playernum != 0xff && charges != 0xff) {
+		fojoReviveSetCharges(playernum, charges);
 	}
 
 	if (chrprop && chrprop->chr) {
