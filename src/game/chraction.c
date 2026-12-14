@@ -2893,9 +2893,9 @@ void chrBeginDead(struct chrdata *chr)
 
 #ifndef PLATFORM_N64
 /**
- * Bring a dead chr back up where it lies, with healthpct percent of its
- * health. Only a body that is still in the level can come back: one already
- * fading or being deleted is gone. The chr stands from its corpse pose and
+ * Bring a dead or knocked out chr back up where it lies, with healthpct
+ * percent of its health. Only a body that is still in the level can come
+ * back: one already fading or being deleted is gone. The chr stands from its corpse pose and
  * goes back to the list it would have returned to, or the buddy list when it
  * had none.
  *
@@ -2906,7 +2906,7 @@ bool chrRevive(struct chrdata *chr, s32 healthpct)
 	s32 ailistid;
 
 	if (chr == NULL || chr->prop == NULL || chr->model == NULL
-			|| chr->actiontype != ACT_DEAD
+			|| (chr->actiontype != ACT_DEAD && chr->actiontype != ACT_DRUGGEDKO)
 			|| (chr->hidden & CHRHFLAG_DELETING)
 			|| chr->act_dead.fadetimer60 >= 0
 			|| chr->aibot) {
