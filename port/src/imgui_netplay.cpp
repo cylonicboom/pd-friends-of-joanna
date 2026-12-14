@@ -1275,9 +1275,14 @@ static void imguiNetplayDrawLobby(void)
 		ImGui::TextUnformatted(imguiNetplayStageName(lb->stageindex, stagename, sizeof(stagename)));
 	}
 	if (host || ((rights & NETRIGHT_DIFF) && lb->valid)) {
+		// three, as the Captain menu: pd mode is always on in a team mission,
+		// so its sliders already are what Perfect Dark adds
 		int diff = host ? g_NetTeamDifficulty : (int)(lb->difficulty & 3);
+		if (diff > DIFF_PA) {
+			diff = DIFF_PA;
+		}
 		ImGui::SetNextItemWidth(180.0f);
-		if (ImGui::Combo("Difficulty", &diff, kDiffNames, 4)) {
+		if (ImGui::Combo("Difficulty", &diff, kDiffNames, DIFF_PA + 1)) {
 			if (host) {
 				netTeamSetDifficulty(diff);
 			} else {

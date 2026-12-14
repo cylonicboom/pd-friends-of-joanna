@@ -3856,9 +3856,13 @@ static MenuItemHandlerResult menuhandlerCapStage(s32 operation, struct menuitem 
 	return 0;
 }
 
+// three, not four: a team mission always plays in pd mode (netTeamEnterStage),
+// so the Enemy Health/Damage/Accuracy sliders below are already what Perfect
+// Dark adds over Perfect Agent. A lobby left on Perfect Dark (pd.ini, `diff 3`)
+// shows as Perfect Agent here.
 static MenuItemHandlerResult menuhandlerCapDifficulty(s32 operation, struct menuitem *item, union handlerdata *data)
 {
-	static const char *const opts[] = { "Agent", "Special Agent", "Perfect Agent", "Perfect Dark" };
+	static const char *const opts[] = { "Agent", "Special Agent", "Perfect Agent" };
 
 	switch (operation) {
 	case MENUOP_CHECKHIDDEN:
@@ -3867,12 +3871,12 @@ static MenuItemHandlerResult menuhandlerCapDifficulty(s32 operation, struct menu
 		data->dropdown.value = ARRAYCOUNT(opts);
 		break;
 	case MENUOP_GETOPTIONTEXT:
-		return (intptr_t)opts[data->dropdown.value & 3];
+		return (intptr_t)opts[data->dropdown.value < ARRAYCOUNT(opts) ? data->dropdown.value : DIFF_PA];
 	case MENUOP_SET:
 		netLobbyCmdf("diff %d", (s32)data->dropdown.value);
 		break;
 	case MENUOP_GETSELECTEDINDEX:
-		data->dropdown.value = g_NetTeamLobby.difficulty & 3;
+		data->dropdown.value = g_NetTeamLobby.difficulty < DIFF_PA ? g_NetTeamLobby.difficulty : DIFF_PA;
 		break;
 	}
 	return 0;
