@@ -30,7 +30,7 @@ list has no ENDDL where one is due. `info` never refuses: it reports.
 stdlib only.
 """
 
-import argparse, os, shutil, struct, sys, zlib
+import argparse, os, re, shutil, struct, sys, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pdhead_fbx as fbxlib
@@ -376,13 +376,124 @@ def cmd_textures(a):
 
 # ── install ──────────────────────────────────────────────────────────
 
+KINDS = ("head", "body", "hand", "gun", "prop")
+TEXID_FLOOR = 0x0db7
+
+def vanilla_names():
+    """{name: file id} for the NTSC ROM, from the snapshot mkfiletable uses."""
+    import json
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "share", "pd-ntsc-final", "files.json")
+    try:
+        with open(path) as f:
+            return json.load(f)["files"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+def add_filetable_entry(moddir, entry):
+    """Append `entry` to <mod>_filetable.json unless that name is already listed.
+
+    Returns (path, added); added is None when the entry is left for a person:
+    no manifest yet, or one whose layout a rewrite would change. Otherwise
+    it's written back in its own indent and slash style, so a diff shows
+    one entry.
+    """
+    import json
+    mod = os.path.basename(os.path.abspath(moddir))
+    path = os.path.join(moddir, "%s_filetable.json" % mod)
+    if not os.path.isfile(path):
+        return path, None
+    with open(path) as f:
+        text = f.read()
+    doc = json.loads(text)
+
+    # write it back the way it was written: same indent, same slash style.
+    # If the file doesn't survive that unchanged, leave it for a person.
+    lead = re.search(r"\n( +)\S", text)
+    indent = len(lead.group(1)) if lead else 2
+    def dump(d):
+        out = json.dumps(d, indent=indent, ensure_ascii="\\u" in text)
+        out += "\n" if text.endswith("\n") else ""
+        return out.replace("/", "\\/") if "\\/" in text else out
+    files = doc.setdefault("files", [])
+    for e in files:
+        if e.get("name") == entry["name"]:
+            if e.get("replaces") != entry.get("replaces"):
+                die("%s already lists %s, replacing %s, not %s. Fix that entry by hand "
+                    "or pick another --name" % (path, entry["name"],
+                    e.get("replaces") or "nothing", entry.get("replaces") or "nothing"))
+            return path, False
+    if dump(doc) != text:
+        return path, None
+    files.append(entry)
+    with open(path, "w") as f:
+        f.write(dump(doc))
+    return path, True
+
+def modconfig_hint(kind, name, replaces):
+    """What still goes in modconfig.txt, as text to paste. Never written for
+    you: a malformed block stops the parse of everything after it."""
+    stem = name[1:] if name[:1] in "CG" else name
+    stem = stem[:-1] if stem.endswith("Z") else stem
+    if kind == "head":
+        return ["HeadsAndBodies {",
+                '    name "head_%s"' % stem.lower().replace("head", "", 1),
+                '    filenum "%s"' % name,
+                "    scale 1        # starting values: tune in game",
+                "    ismale 0",
+                "    type 1",
+                "    yoffset 0",
+                "}"]
+    if kind == "body":
+        return ["HeadsAndBodies {",
+                '    name "body_%s"' % stem.lower(),
+                '    filenum "%s"' % name,
+                '    handfilenum "..."   # the hands this body uses',
+                "    type 0",
+                "    ismale 0",
+                "    height 0       # copy height, scale and animscale from",
+                "    scale 1        # the body you reskinned",
+                "    animscale 1",
+                "}"]
+    if replaces:
+        return None
+    if kind == "hand":
+        return ['in the body block that should use these hands:',
+                '    handfilenum "%s"' % name]
+    if kind == "prop":
+        return ["ModelStates {",
+                '  0x0000 { File "%s" }   # 0x0000: the prop slot to point at it' % name,
+                "}",
+                "keep a ModelStates block LAST in modconfig.txt"]
+    return None
+
 def cmd_install(a):
     if a.keep_texids and a.base is not None:
         die("--base and --keep-texids ask for opposite things: one picks new ids, "
             "the other leaves them alone")
+    if a.name[:1] not in ("C", "G", "P"):
+        die("%s: the game only reads ext_tex/ folders for model names that start "
+            "with C (characters), G (guns and hands) or P (props), so its textures "
+            "would never load. Pick a name like C%s" % (a.name, a.name))
+    replaces = a.replaces
+    if replaces:
+        names = vanilla_names()
+        if names is None:
+            print("  (couldn't read tools/share/pd-ntsc-final/files.json, so %s is "
+                  "unchecked)" % replaces)
+        elif replaces not in names:
+            close = [n for n in names if n.lower() == replaces.lower()]
+            die("%s is not a file in the game. %s" % (replaces,
+                "Did you mean %s?" % close[0] if close else
+                "Names are case sensitive and end in Z, e.g. Gk7avengerZ"))
+    elif a.kind == "gun":
+        die("a gun goes in by taking over the game's own file for it. Pass "
+            "--replaces with that file's name, e.g. --replaces Gk7avengerZ")
+
     kind, hdr, m = load(a.file)
     md = modeldef(m)
-    old = [t["texid"] for t in texconfigs(m, md["numtex"])]
+    confs = texconfigs(m, md["numtex"])
+    old = [t["texid"] for t in confs]
     files = os.path.join(a.mod, "files")
     exttex = os.path.join(a.mod, "ext_tex", a.name)
     os.makedirs(files, exist_ok=True)
@@ -391,14 +502,45 @@ def cmd_install(a):
     # out before any reindex renames the texconfig table underneath them
     tex = extract_textures(m)
 
+    # with no payload, PNGs can come from folders instead, named <old id>.png
+    # (what `pdhead export` and `pdt tex-scan` write)
+    pngsrc = {}
+    if not tex and a.png_from:
+        for c in confs:
+            if c["pointer"]:
+                continue
+            t = c["texid"]
+            for d in a.png_from:
+                f = os.path.join(d, "%04x.png" % t)
+                if os.path.isfile(f):
+                    pngsrc[t] = f
+                    break
+
     remap = {}
     if not a.keep_texids:
         base = next_free_texid(a.mod) if a.base is None else int(a.base, 0)
-        remap = default_remap(old, base)
-        m, ntab, ndl = rewrite_texids(m, remap)
-        for t in old:
-            print("  0x%04x -> 0x%04x" % (t, remap[t]))
-        print("  %d texconfig entries, %d display-list binds" % (ntab, ndl))
+        if a.png_from and not tex:
+            # renumber only what this mod will ship a picture for; the rest
+            # keep pointing where they already point
+            movers = [t for t in old if t in pngsrc]
+            for c in confs:
+                t = c["texid"]
+                if c["pointer"] or t in pngsrc:
+                    continue
+                if t < TEXID_FLOOR:
+                    print("  0x%04x kept: no PNG for it, so it stays the game's own texture" % t)
+                else:
+                    print("  0x%04x kept: no PNG for it in %s. The game has no texture "
+                          "that high, so it shows only if another mod ships 0x%04x"
+                          % (t, ", ".join(a.png_from), t))
+        else:
+            movers = old
+        if movers:
+            remap = default_remap(movers, base)
+            m, ntab, ndl = rewrite_texids(m, remap)
+            for t in movers:
+                print("  0x%04x -> 0x%04x" % (t, remap[t]))
+            print("  %d texconfig entries, %d display-list binds" % (ntab, ndl))
 
     dest = os.path.join(files, a.name)
     M.write_out(dest, M.rarezip(m))
@@ -410,16 +552,51 @@ def cmd_install(a):
             path = os.path.join(exttex, "%04x.png" % remap.get(t["texid"], t["texid"]))
             write_png(path, t["width"], t["height"], t["rgba"])
         print("  %d textures -> %s" % (len(tex), exttex))
+    elif pngsrc:
+        os.makedirs(exttex, exist_ok=True)
+        for t, f in pngsrc.items():
+            shutil.copyfile(f, os.path.join(exttex, "%04x.png" % remap.get(t, t)))
+        print("  %d PNGs -> %s" % (len(pngsrc), exttex))
+    elif not a.png_from:
+        print("  no embedded textures; %s will need PNGs of its own "
+              "(--png-from brings them along)" % exttex)
+
+    entry = {"name": a.name, "path": "files/%s" % a.name,
+             "description": "%s model" % a.kind, "prefix": "always"}
+    if replaces:
+        entry = {"name": a.name, "path": "files/%s" % a.name,
+                 "description": "%s model" % a.kind, "replaces": replaces,
+                 "source": {"self": True, "alias": replaces}}
+    ftpath, added = add_filetable_entry(a.mod, entry)
+
+    mod = os.path.abspath(a.mod.rstrip("/"))
+    todo = []
+    if added is None:
+        import json
+        why = ("it doesn't exist yet" if not os.path.isfile(ftpath) else
+               "its layout would change if I rewrote it")
+        todo.append("add this to the \"files\" list in %s (%s):\n       %s"
+                    % (os.path.basename(ftpath), why,
+                       json.dumps(entry, indent=2).replace("\n", "\n       ")))
+    elif added:
+        print("  listed in %s" % ftpath)
     else:
-        print("  no embedded textures; %s will need PNGs of its own" % exttex)
+        print("  %s already lists %s" % (os.path.basename(ftpath), a.name))
+    cmd = "mkfiletable %s" % mod
+    if replaces:
+        cmd += " --vanilla tools/share/pd-ntsc-final/files.json"
+    todo.append("regenerate filetable.dat:\n       %s" % cmd)
+    hint = modconfig_hint(a.kind, a.name, replaces)
+    if hint:
+        todo.append("add to %s/modconfig.txt:\n       %s"
+                    % (mod, "\n       ".join(hint)))
+    elif replaces:
+        print("  replaces %s, so no modconfig.txt change is needed" % replaces)
 
     print()
     print("still to do by hand:")
-    print('  1. add to %s_filetable.json:' % os.path.basename(a.mod.rstrip("/")))
-    print('       { "name": "%s", "path": "files/%s", "description": "...", "prefix": "always" }'
-          % (a.name, a.name))
-    print("  2. regenerate filetable.dat  (pdt build-mod-filetable, NOT mkfiletable)")
-    print("  3. add a HeadsAndBodies block to modconfig.txt")
+    for i, t in enumerate(todo, 1):
+        print("  %d. %s" % (i, t))
     return 0
 
 # ── reindexing ───────────────────────────────────────────────────────
@@ -994,19 +1171,29 @@ wrong, and an upside-down face means the flip did.
     p = sub.add_parser(
         "install", formatter_class=RAW,
         help="reindex, install, and drop the PNGs into a mod",
-        description="The whole path in one command: pull the embedded textures, move "
-                    "the texture ids clear of everything the mod already uses, and "
-                    "write files/<name> and ext_tex/<name>/.",
+        description="The whole path in one command: pull the textures (embedded, or "
+                    "from --png-from), move the texture ids clear of everything the mod "
+                    "already uses, write files/<name> and ext_tex/<name>/, and list the "
+                    "file in the mod's _filetable.json.",
         epilog="""\
 Textures come out before the reindex, because the payload headers carry the
 original ids; anything that renumbers first finds nothing.
 
-Three steps are left for you, and are printed at the end: the mod's
-_filetable.json entry, regenerating filetable.dat, and the modconfig.txt
-HeadsAndBodies block. Nothing outside files/ and ext_tex/ is touched.
+A model with no embedded textures (anything pdhead build made) takes its
+PNGs from --png-from, named by the ids the model uses now: the folder
+pdhead export wrote, or pdt tex-scan's. Only ids with a PNG are renumbered.
+An id below 0x0db7 with no PNG stays the game's own texture.
+
+What is left for you is printed at the end: regenerating filetable.dat with
+mkfiletable, and, for a head, a body, a hand or a prop that isn't replacing
+a game file, the modconfig.txt block to paste. modconfig.txt is never
+edited for you, since one bad block stops everything after it from loading.
 
   pdhead install CheadJohnZTemplate.bin \\
       --mod ../pd-fojo-basedir/data/mods/mod_fojo --name CheadAceZ
+
+  pdhead install k7_reskin.bin --kind gun --replaces Gk7avengerZ \\
+      --mod .../mod_fojo --name Gk7avenger_fojoZ --png-from textures/
 """)
     p.add_argument("file", help="a template, a raw model, or a *Z")
     p.add_argument("--mod", required=True, metavar="DIR",
@@ -1021,6 +1208,17 @@ HeadsAndBodies block. Nothing outside files/ and ext_tex/ is touched.
     p.add_argument("--keep-texids", action="store_true",
                    help="install the ids as they are. Only safe when you already know "
                         "they clash with nothing in the mod")
+    p.add_argument("--kind", choices=KINDS, default="head",
+                   help="what the model is, so the end of the run says what goes "
+                        "in modconfig.txt. Default: head")
+    p.add_argument("--replaces", metavar="NAME",
+                   help="the game file this one takes over, e.g. Gk7avengerZ or "
+                        "PbarrelZ. Needed for a gun; for a hand or a prop it means "
+                        "no modconfig.txt change")
+    p.add_argument("--png-from", action="append", metavar="DIR",
+                   help="folder of <id>.png textures for a model that has none "
+                        "inside it, e.g. the one pdhead export wrote. Repeatable; "
+                        "the first folder with a picture wins")
     p.set_defaults(fn=cmd_install)
 
     # ── untemplate ───────────────────────────────────────────────────
