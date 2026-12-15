@@ -785,6 +785,107 @@ def cmd_build(a):
              " ".join(hex(t) for t in info["texids"])))
     return 0
 
+# ── export ───────────────────────────────────────────────────────────
+
+POSITION_NODE, GUNDL_NODE = 0x02, 0x04
+
+def decode_geometry(m, md):
+    """Triangles per DL node, grouped by bound texture id: (x, y, z, s, t)."""
+    parts = []
+    for n in gdl_nodes(m, md):
+        opa, xlu, _col, vtx = [x & 0xffffff for x in struct.unpack_from(">IIII", m, n["rodata"])]
+        if not vtx or not opa:
+            continue
+        cache, cur, groups = [None] * 16, None, {}
+        for base in (opa, xlu):
+            if not base:
+                continue
+            for o in scan_gdl(m, base):
+                w0, w1 = struct.unpack_from(">II", m, o)
+                c = w0 >> 24
+                if c == 0x04:                                   # G_VTX
+                    if (w1 >> 24) != 4:
+                        die("node 0x%x loads vertices from segment %d; only the "
+                            "model's own vertices (segment 4) can be exported"
+                            % (n["off"], w1 >> 24))
+                    cnt, v0 = ((w0 >> 20) & 0xf) + 1, (w0 >> 16) & 0xf
+                    a = vtx + (w1 & 0xffffff)
+                    for i in range(cnt):
+                        x, y, z, _f, _c, s, t = struct.unpack_from(">hhhBBhh", m, a + i*12)
+                        cache[v0 + i] = (x, y, z, s, t)
+                elif c == 0xc0:                                 # texture bind
+                    cur = bind_get(w0, w1, 0)
+                elif c == 0xb1:                                 # TRI4
+                    for k in range(4):
+                        i0, i1 = (w1 >> (k*8)) & 0xf, (w1 >> (k*8 + 4)) & 0xf
+                        i2 = (w0 >> (k*4)) & 0xf
+                        if i0 == i1 == i2 == 0:
+                            continue
+                        groups.setdefault(cur, []).append((cache[i0], cache[i1], cache[i2]))
+                elif c == 0xbf:                                 # TRI1
+                    i0, i1, i2 = [((w1 >> sh) & 0xff) // 10 for sh in (16, 8, 0)]
+                    groups.setdefault(cur, []).append((cache[i0], cache[i1], cache[i2]))
+        parts.append({"node": n["off"], "name": "part_%04x" % n["off"], "groups": groups})
+    return parts
+
+def placeholder_png(path, w, h):
+    rgba = bytearray()
+    for y in range(h):
+        for x in range(w):
+            on = ((x // 4) + (y // 4)) % 2
+            rgba += bytes((255, 0, 255, 255) if on else (40, 40, 40, 255))
+    write_png(path, w, h, bytes(rgba))
+
+def cmd_export(a):
+    kind, hdr, m = load(a.file)
+    md = modeldef(m)
+    nodes = walk(m, md["root"])
+    jointed = [n for n in nodes if n["type"] in (POSITION_NODE, GUNDL_NODE)]
+    if jointed:
+        die("%s has %s nodes, so its parts sit on a skeleton (a body, hand, gun or "
+            "jointed prop). Open it with the Blender plugin, which places each part "
+            "on its joint; export here takes unjointed models such as heads."
+            % (a.file, " and ".join(sorted({NODETYPES.get(n["type"], hex(n["type"]))
+                                             for n in jointed}))))
+    sizes = {t["texid"]: (t["width"], t["height"]) for t in texconfigs(m, md["numtex"])}
+    parts = decode_geometry(m, md)
+    if not any(p["groups"] for p in parts):
+        die("%s has no triangles in its display lists" % a.file)
+
+    outdir = os.path.dirname(os.path.abspath(a.out))
+    imgdir = a.images
+    imgpath = os.path.join(outdir, imgdir)
+    os.makedirs(imgpath, exist_ok=True)
+
+    embedded = {t["texid"]: t for t in extract_textures(m)}
+    sources = [d for d in (a.png_from or [])]
+    used = sorted({tid for p in parts for tid in p["groups"] if tid is not None})
+    report = []
+    for tid in used:
+        dest = os.path.join(imgpath, "%04x.png" % tid)
+        found = next((os.path.join(d, "%04x.png" % tid) for d in sources
+                      if os.path.isfile(os.path.join(d, "%04x.png" % tid))), None)
+        if found:
+            shutil.copyfile(found, dest)
+            report.append("  0x%04x  copied from %s" % (tid, found))
+        elif tid in embedded:
+            t = embedded[tid]
+            write_png(dest, t["width"], t["height"], t["rgba"])
+            report.append("  0x%04x  decoded from the file's own texture payload" % tid)
+        else:
+            w, h = sizes.get(tid, (32, 32))
+            placeholder_png(dest, w, h)
+            report.append("  0x%04x  NOT FOUND: wrote a %dx%d checker in its place. "
+                          "Pass --png-from with the folder that holds it (a mod's "
+                          "ext_tex/<Model>/, or `pdt tex-scan` output for ROM textures)"
+                          % (tid, w, h))
+    ntris, ids = gltflib.write(a.out, parts, sizes, imgdir, os.path.basename(a.file),
+                               md["skel"], flip_v=a.flip_v)
+    print("pdhead: wrote %s — %d triangles in %d parts, textures in %s/"
+          % (a.out, ntris, sum(1 for p in parts if p["groups"]), imgpath))
+    print("\n".join(report))
+    return 0
+
 RAW = argparse.RawDescriptionHelpFormatter
 
 TOP_EPILOG = """\
@@ -985,6 +1086,42 @@ any image it names, so a new material in Blender gets its id from there.
     p.add_argument("--texheight", type=int, default=64, metavar="N",
                    help="texture height the UVs are scaled against (default: %(default)s)")
     p.set_defaults(fn=cmd_build)
+
+    # ── export ───────────────────────────────────────────────────────
+    p = sub.add_parser(
+        "export", formatter_class=RAW,
+        help="write a model out as glTF and PNGs, for Blender",
+        description="Write an unjointed model (a head, a simple prop) as glTF 2.0 with "
+                    "its textures as PNGs beside it, ready for File > Import > glTF in Blender.",
+        epilog="""\
+Each part of the model becomes one object, and each texture one material that
+remembers its texture id, so `pdhead build` can turn the edited file straight
+back into a model without a --textures file.
+
+Textures are looked for in each --png-from folder, then in the file's own
+template payload. A texture found nowhere is written as a magenta checker of
+the right size, and the report says so. For textures that live in the ROM,
+make the folder once with `pdt tex-scan pd.ntsc-final.z64 -o rom_textures`
+and pass it every time.
+
+Bodies, hands, guns and jointed props sit on a skeleton; open those with the
+Blender plugin instead.
+
+  pdhead export CheadWillowZ -o willow/willow.gltf \\
+      --png-from ../pd-fojo-basedir/data/mods/mod_fojo-characters-port4p/ext_tex/CheadWillowZ
+""")
+    p.add_argument("file", help="a template, a raw model, or a *Z")
+    p.add_argument("-o", "--out", required=True, metavar="OUT.gltf",
+                   help="the glTF to write; PNGs go in a folder beside it")
+    p.add_argument("--images", default="textures", metavar="DIR",
+                   help="folder name for the PNGs, beside OUT (default: %(default)s)")
+    p.add_argument("--png-from", dest="png_from", action="append", metavar="DIR",
+                   help="a folder of <texid>.png files to take textures from; give it "
+                        "more than once to search several, first match wins")
+    p.add_argument("--flip-v", dest="flip_v", action="store_true",
+                   help="flip every texture top to bottom on the model. Try this if "
+                        "textures look upside down in Blender; build with --flip-v too")
+    p.set_defaults(fn=cmd_export)
 
     a = ap.parse_args()
     return a.fn(a)

@@ -176,3 +176,69 @@ def read_mesh(path):
     if not tris:
         raise ValueError("%s: no triangles in any mesh" % path)
     return pos, tris, uv, list(range(len(uv))), mat, images, info
+
+# ── writing ──────────────────────────────────────────────────────────
+
+def write(out, parts, texsizes, imgdir, source, skel, flip_v=False):
+    """Write parts as a glTF 2.0 file with an embedded buffer.
+
+    parts: [{"node": off, "name": str, "groups": {texid: [tri, ...]}}] where
+    each tri is three (x, y, z, s, t) vertices in model units and S/T as the
+    display list has them (1/32 texel). One glTF node per model node, carrying
+    extras.pd_node; one material per texture id, carrying extras.pd_texid,
+    whose image is <imgdir>/<texid>.png. UVs are v = t / (32 * height), the
+    same top-left origin glTF uses, unless flip_v asks for 1 - v.
+    """
+    buf, views, accs, meshes, nodes, mats, images, textures = bytearray(), [], [], [], [], {}, [], []
+    def view(data, target):
+        while len(buf) % 4:
+            buf.append(0)
+        views.append({"buffer": 0, "byteOffset": len(buf), "byteLength": len(data), "target": target})
+        buf.extend(data)
+        return len(views) - 1
+    ntris = 0
+    for p in parts:
+        prims = []
+        for texid, tris in p["groups"].items():
+            if texid not in mats:
+                images.append({"uri": "%s/%04x.png" % (imgdir, texid) if imgdir else "%04x.png" % texid})
+                textures.append({"source": len(images) - 1, "sampler": 0})
+                mats[texid] = len(mats)
+            w, h = texsizes.get(texid, (32, 32))
+            pos, uv = [], []
+            for tri in tris:
+                for (x, y, z, s, t) in tri:
+                    v = t / (32.0 * h)
+                    pos += [x, y, z]
+                    uv += [s / (32.0 * w), 1.0 - v if flip_v else v]
+            n = len(pos) // 3
+            ntris += n // 3
+            pv = view(struct.pack("<%df" % len(pos), *pos), 34962)
+            uvv = view(struct.pack("<%df" % len(uv), *uv), 34962)
+            iv = view(struct.pack("<%dI" % n, *range(n)), 34963)
+            xs, ys, zs = pos[0::3], pos[1::3], pos[2::3]
+            accs += [{"bufferView": pv, "componentType": 5126, "count": n, "type": "VEC3",
+                      "min": [min(xs), min(ys), min(zs)], "max": [max(xs), max(ys), max(zs)]},
+                     {"bufferView": uvv, "componentType": 5126, "count": n, "type": "VEC2"},
+                     {"bufferView": iv, "componentType": 5125, "count": n, "type": "SCALAR"}]
+            a = len(accs)
+            prims.append({"attributes": {"POSITION": a - 3, "TEXCOORD_0": a - 2},
+                          "indices": a - 1, "material": mats[texid]})
+        if prims:
+            meshes.append({"name": p["name"], "primitives": prims})
+            nodes.append({"name": p["name"], "mesh": len(meshes) - 1, "extras": {"pd_node": p["node"]}})
+    matlist = [None] * len(mats)
+    for texid, i in mats.items():
+        matlist[i] = {"name": "tex_%04x" % texid, "extras": {"pd_texid": texid},
+                      "pbrMetallicRoughness": {"baseColorTexture": {"index": i}, "metallicFactor": 0.0}}
+    g = {"asset": {"version": "2.0", "generator": "pdhead export"},
+         "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
+         "materials": matlist, "images": images, "textures": textures,
+         "samplers": [{"magFilter": 9728, "minFilter": 9728}],
+         "buffers": [{"byteLength": len(buf),
+                      "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(buf)).decode()}],
+         "bufferViews": views, "accessors": accs,
+         "extras": {"pd_source": source, "pd_skel": skel}}
+    with open(out, "w") as f:
+        json.dump(g, f, indent=1)
+    return ntris, list(mats)
