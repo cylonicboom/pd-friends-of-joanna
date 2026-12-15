@@ -1204,7 +1204,10 @@ static s32 netServerConnectionlessPacket(ENetEvent *event, ENetAddress *address,
 			netServerQueryResponse(address, querytype);
 			return 1;
 		}
-#ifndef PLATFORM_N64
+#if !defined(PLATFORM_N64) && NET_MASTER_ENABLED
+		// only with a master to answer: the datagram's source isn't checked,
+		// so with the master off this let anyone write REGISTER_ACK lines
+		// into the log, unthrottled
 		if (rxlen >= (s32)(sizeof(NET_MASTER_MAGIC) - 1) &&
 				!memcmp(rxdata, NET_MASTER_MAGIC, sizeof(NET_MASTER_MAGIC) - 1)) {
 			// reply from the master server (e.g. REGISTER_ACK)

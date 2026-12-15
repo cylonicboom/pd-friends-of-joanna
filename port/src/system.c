@@ -325,6 +325,15 @@ void sysLogPrintf(s32 level, const char *fmt, ...)
 	vsnprintf(logmsg, sizeof(logmsg), fmt, ap);
 	va_end(ap);
 
+	// lines carry strings other machines wrote (names, chat, query replies):
+	// an escape sequence would reach the terminal and a CR could overwrite
+	// the line on screen. newline and tab stay.
+	for (char *c = logmsg; *c; c++) {
+		if (((u8)*c < 0x20 && *c != '\n' && *c != '\t') || (u8)*c == 0x7f) {
+			*c = '?';
+		}
+	}
+
 	if (logPath[0]) {
 		FILE *f = fopen(logPath, "ab");
 		if (f) {
