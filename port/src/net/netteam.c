@@ -1934,6 +1934,20 @@ static char s_chatLog[NET_CHATLOG_LINES][NET_CHATLOG_LEN];
 static s32 s_chatHead = 0;   // next write
 static s32 s_chatCount = 0;
 
+// a control byte in a string another machine wrote (chat, a server name)
+// indexed the PD font table below zero, and an escape sequence reached the
+// terminal; draw it as '?'. bytes >= 0x80 stay: imgui draws them as UTF-8
+// and the PD text renderers skip them without a JPN glyph cache.
+static void netChatPrintable(char *s)
+{
+	for (; *s; s++) {
+		const u8 c = (u8)*s;
+		if (c < 0x20 || c == 0x7f) {
+			*s = '?';
+		}
+	}
+}
+
 void netChatLogPush(const char *line)
 {
 	if (!line) {
@@ -1941,6 +1955,7 @@ void netChatLogPush(const char *line)
 	}
 	strncpy(s_chatLog[s_chatHead], line, NET_CHATLOG_LEN - 1);
 	s_chatLog[s_chatHead][NET_CHATLOG_LEN - 1] = '\0';
+	netChatPrintable(s_chatLog[s_chatHead]);
 	s_chatHead = (s_chatHead + 1) % NET_CHATLOG_LINES;
 	if (s_chatCount < NET_CHATLOG_LINES) {
 		s_chatCount++;

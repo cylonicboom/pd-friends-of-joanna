@@ -2237,6 +2237,22 @@ Gfx *textRenderProjected(Gfx *gdl, s32 *x, s32 *y, char *text, struct fontchar *
 				gdl = text0f15568c(gdl, x, y, &chars[*text - 0x21], &chars[prevchar - 0x21], font, savedx, savedy, width, height, arg9);
 				prevchar = *text;
 				text++;
+#ifndef PLATFORM_N64
+			} else if (g_JpnCacheCacheItems == NULL) {
+				// the same guard textRender has: a byte >= 0x80 (an accented
+				// letter typed into netplay chat, a server name) on a build
+				// with no JPN glyph cache walked langGetJpnCharPixels into a
+				// NULL table. draw a '?' and skip the pair.
+				static u32 s_warned = 0;
+				if (s_warned++ < 4) {
+					sysLogPrintf(LOG_WARNING, "textRenderProjected: byte 0x%02x in \"%.16s\" with no JPN cache - skipped", (u8)*text, text);
+				}
+				u8 fontID = extTexFontID(font);
+				gDPSetTextureInfoEXT(gdl++, G_TEXTYPE_FONT, fontID, '?' - 0x21, 0);
+				gdl = text0f15568c(gdl, x, y, &chars['?' - 0x21], &chars[prevchar - 0x21], font, savedx, savedy, width, height, arg9);
+				prevchar = '?';
+				text += (text[1] != '\0') ? 2 : 1;
+#endif
 			} else {
 				u16 codepoint = ((*text & 0x7f) << 7) | (text[1] & 0x7f);
 				struct fontchar tmpchar = {0, 0, 12, 11};

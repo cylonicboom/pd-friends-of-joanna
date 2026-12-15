@@ -531,6 +531,20 @@ void netBrowserOpen(void)
 
 // rebuild the rows from servers.json. A row whose address is still listed
 // keeps what its server last said, so a reload does not blank the screen.
+// a control byte in a string another machine wrote (chat, a server name)
+// indexed the PD font table below zero, and an escape sequence reached the
+// terminal; draw it as '?'. bytes >= 0x80 stay: imgui draws them as UTF-8
+// and the PD text renderers skip them without a JPN glyph cache.
+static void netBrowsePrintable(char *s)
+{
+	for (; *s; s++) {
+		const u8 c = (u8)*s;
+		if (c < 0x20 || c == 0x7f) {
+			*s = '?';
+		}
+	}
+}
+
 static void netBrowseSeed(void)
 {
 	static struct netserverentry old[NET_BROWSER_MAX];
@@ -582,6 +596,11 @@ static void netBrowseSeed(void)
 		snprintf(e->updated, sizeof(e->updated), "%s", row->updated);
 		snprintf(e->game, sizeof(e->game), "%s", row->game);
 		snprintf(e->client, sizeof(e->client), "%s", row->client);
+		netBrowsePrintable(e->name);
+		netBrowsePrintable(e->listcaptain);
+		netBrowsePrintable(e->updated);
+		netBrowsePrintable(e->game);
+		netBrowsePrintable(e->client);
 	}
 	g_NetBrowserState = NETBROWSER_LISTED;
 }
