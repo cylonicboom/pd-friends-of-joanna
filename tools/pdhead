@@ -34,6 +34,7 @@ import argparse, os, shutil, struct, sys, zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pdhead_fbx as fbxlib
+import pdhead_gltf as gltflib
 import pdhead_model as M
 
 NODETYPES = {0x01: "CHRINFO", 0x02: "POSITION", 0x04: "GUNDL", 0x05: "05",
@@ -688,34 +689,81 @@ def cmd_untemplate(a):
     print("pdhead: wrote %s (%d bytes, from %d bytes of model)" % (a.out, os.path.getsize(a.out), len(m)))
     return 0
 
-def cmd_build(a):
+def read_presets(path):
     # head_texturePresets.txt: one "HEXID some name.bmp" per line. The editor
     # writes XXXX for a slot that was never assigned a texture, and a mesh that
     # uses that slot cannot be built — say so instead of raising.
     presets = {}
-    for ln, line in enumerate(open(a.textures), 1):
+    for ln, line in enumerate(open(path), 1):
         if not line.strip():
             continue
         parts = line.split(None, 1)
         if len(parts) != 2:
             die("%s line %d: expected `HEXID name`, got %r"
-                % (a.textures, ln, line.strip()))
+                % (path, ln, line.strip()))
         tid, name = parts
         try:
             presets[name.strip().rsplit(".", 1)[0]] = int(tid, 16)
         except ValueError:
             die("%s line %d: %r is not a hex texture id%s"
-                % (a.textures, ln, tid,
+                % (path, ln, tid,
                    " — the editor writes XXXX for a slot it never filled in, so "
                    "that texture has to be given an id by hand" if set(tid.upper()) == {"X"} else ""))
+    return presets
 
-    pos, tris, uv, uvi, mat, mat_png = fbxlib.read_mesh(a.mesh)
-    missing = sorted({p for p in mat_png if p.rsplit(".", 1)[0] not in presets})
-    if missing:
-        die("the mesh uses %s, which %s does not give an id for"
-            % (", ".join(missing), a.textures))
-    matmap = [presets[p.rsplit(".", 1)[0]] for p in mat_png]
-    texsize = {t: (a.texwidth, a.texheight) for t in presets.values()}
+def is_gltf(path):
+    return path.lower().endswith((".gltf", ".glb"))
+
+def gltf_texture_map(a, info, presets):
+    """Texture id and size for each glTF material. The id comes from the
+    presets file when it names the material's image, else from the material's
+    pd_texid (written by pdasset export and kept through Blender). The size
+    comes from the PNG beside the file, else --texwidth/--texheight."""
+    matmap, texsize, problems = [], {}, []
+    for m in info:
+        stem = os.path.basename(m["image_path"]).rsplit(".", 1)[0] if m["image_path"] else None
+        tid = presets.get(stem) if stem else None
+        if tid is None:
+            tid = m["texid"]
+        if tid is None:
+            problems.append("material %r (image %s) has no texture id: add a line "
+                            "`HEXID %s` to a --textures file, or start from a model "
+                            "exported with pdasset so its materials carry their ids"
+                            % (m["name"], stem or "none", stem or "name"))
+            matmap.append(None)
+            continue
+        size = gltflib.png_size(m["image_path"]) if m["image_path"] else None
+        size = size or (a.texwidth, a.texheight)
+        if tid in texsize and texsize[tid] != size:
+            problems.append("texture id %#06x is used at %dx%d and at %dx%d; "
+                            "one id has one size" % (tid, *texsize[tid], *size))
+        texsize[tid] = size
+        if max(size) > 255:
+            problems.append("%s is %dx%d; Perfect Dark textures are at most 255 pixels "
+                            "a side" % (stem, *size))
+        matmap.append(tid)
+    if problems:
+        die("\n  ".join(["the glTF can't be built yet:"] + problems))
+    return matmap, texsize
+
+def cmd_build(a):
+    presets = read_presets(a.textures) if a.textures else {}
+    if is_gltf(a.mesh):
+        try:
+            pos, tris, uv, uvi, mat, _images, info = gltflib.read_mesh(a.mesh)
+        except (ValueError, KeyError, OSError) as e:
+            die("%s: %s" % (a.mesh, e))
+        matmap, texsize = gltf_texture_map(a, info, presets)
+    else:
+        if not a.textures:
+            die("an FBX needs --textures: its materials don't carry texture ids")
+        pos, tris, uv, uvi, mat, mat_png = fbxlib.read_mesh(a.mesh)
+        missing = sorted({p for p in mat_png if p.rsplit(".", 1)[0] not in presets})
+        if missing:
+            die("the mesh uses %s, which %s does not give an id for"
+                % (", ".join(missing), a.textures))
+        matmap = [presets[p.rsplit(".", 1)[0]] for p in mat_png]
+        texsize = {t: (a.texwidth, a.texheight) for t in presets.values()}
 
     box, scale, toggle = M.DEFAULT_BOX, M.DEFAULT_SCALE, True
     if a.from_template:
@@ -728,7 +776,7 @@ def cmd_build(a):
 
     try:
         raw, info = M.build(pos, tris, uv, uvi, mat, matmap, texsize, box, scale,
-                            with_toggle=toggle)
+                            with_toggle=toggle, flip_v=a.flip_v)
     except ValueError as e:
         die(str(e))
     M.write_out(a.out, M.rarezip(raw))
@@ -896,7 +944,7 @@ this tool wants an ordinary *Z.
     p = sub.add_parser(
         "build", formatter_class=RAW,
         help="author a head from a mesh",
-        description="Turn a triangulated FBX into a Perfect Dark head model.",
+        description="Turn a triangulated FBX or a glTF into a Perfect Dark head model.",
         epilog="""\
 This is the one head-shaped command: it emits SKEL_HEAD, a BBOX root with a DL
 child, and fits the mesh to a head-sized box. Every other command here is
@@ -906,24 +954,34 @@ written against the generic model format.
 line, matching each material in the mesh to the texture id it will be bound to.
 A slot the editor left as XXXX has to be given an id by hand first.
 
+A glTF (.gltf or .glb, as Blender exports it) needs no --textures when its
+materials came from `pdasset export`: each carries its texture id, and each
+texture's size is read from the PNG beside the file. --textures still wins for
+any image it names, so a new material in Blender gets its id from there.
+
+  pdhead build head.gltf -o CheadWillowZ --from-template CheadWillowZ
   pdhead build "head new.fbx" -o CheadWillowZ --textures head_texturePresets.txt
   pdhead build head.fbx -o CheadWillowZ --textures presets.txt \\
       --from-template CheadJohnZTemplate.bin
 """)
-    p.add_argument("mesh", help="a triangulated mesh, FBX (binary) or OBJ")
+    p.add_argument("mesh", help="a triangulated mesh: FBX (binary), or glTF (.gltf / .glb)")
     p.add_argument("-o", "--out", required=True, metavar="OUT.Z",
                    help="where to write the head, Rare-compressed")
-    p.add_argument("--textures", required=True, metavar="PRESETS",
+    p.add_argument("--textures", metavar="PRESETS",
                    help="the editor's head_texturePresets.txt: one `HEXID name.bmp` "
-                        "per line, naming the id each material binds to")
+                        "per line, naming the id each material binds to. Required "
+                        "for FBX; for glTF, only for materials without an id")
+    p.add_argument("--flip-v", dest="flip_v", action="store_true",
+                   help="flip every texture top to bottom on the model. Try this if "
+                        "textures show upside down in game")
     p.add_argument("--from-template", dest="from_template", metavar="FILE",
                    help="borrow the hit box, model scale and node-tree shape from "
                         "this template / model / *Z instead of using the defaults "
                         "taken from a shipped head")
     p.add_argument("--texwidth", type=int, default=32, metavar="N",
                    help="texture width the UVs are scaled against "
-                        "(default: %(default)s). One size for every texture, so a "
-                        "mesh mixing sizes needs them equal for now")
+                        "(default: %(default)s). FBX: one size for every texture. "
+                        "glTF: used only where no PNG is found beside the file")
     p.add_argument("--texheight", type=int, default=64, metavar="N",
                    help="texture height the UVs are scaled against (default: %(default)s)")
     p.set_defaults(fn=cmd_build)

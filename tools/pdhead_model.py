@@ -126,9 +126,10 @@ def build_geometry(pos, tris, uv, uvi, mat, matmap, texsize, k, yoff, flip_v=Fal
     return bytes(verts), bytes(dl), order
 
 def build(pos, tris, uv, uvi, mat, matmap, texsize, box, scale, hitpart=8,
-          with_toggle=True):
+          with_toggle=True, flip_v=False):
     k, yoff = fit(pos, box)
-    vtx, opadl, order = build_geometry(pos, tris, uv, uvi, mat, matmap, texsize, k, yoff)
+    vtx, opadl, order = build_geometry(pos, tris, uv, uvi, mat, matmap, texsize, k, yoff,
+                                       flip_v=flip_v)
     numvertices = len(vtx) // 12
     if numvertices > 0x7fff:
         raise ValueError("%d vertices, but the model header stores the count in a "
