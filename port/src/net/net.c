@@ -1431,6 +1431,13 @@ s32 netStartServer(u16 port, s32 maxclients)
 
 	g_NetServerActualPort = port;
 
+	// ENet's defaults let one address hold every seat (duplicatePeers 4095)
+	// and queue 32 MB a packet. A client sends at most NET_BUFSIZE a packet;
+	// four peers an address still seats a household behind one router.
+	g_NetHost->duplicatePeers = 4;
+	g_NetHost->maximumPacketSize = 64 * 1024;
+	g_NetHost->maximumWaitingData = 1024 * 1024;
+
 	// a LAN-only host needs the intercept to stay quiet to outsiders, so it
 	// is installed then whatever Net.Server.AllowInfoQuery says; the query
 	// itself still answers only with that on (below)
@@ -2495,6 +2502,7 @@ static void netServerEvConnect(ENetPeer *peer, const u32 data)
 	netClientReset(cl);
 	cl->state = CLSTATE_AUTH; // skip CLSTATE_CONNECTING, since we already know it connected
 	cl->peer = peer;
+	cl->holdsince = enet_time_get(); // netVerifyTick times out a peer that never authenticates
 	if (jip) {
 		cl->is_spectator = 1;
 		cl->jip_pending_unspectate = 1;
@@ -2638,8 +2646,25 @@ static void netServerEvReceive(struct netclient *cl)
 	// returning 0 (= *_NOP, rc stays 0) without advancing rp, so without this
 	// guard the loop would spin forever on a malformed packet (remote hang).
 	while (!rc && !cl->in.error && netbufReadLeft(&cl->in) > 0) {
+		// a reader kicked this client (wrong password, files, verify): the
+		// rest of its packet is not read
+		if (cl->peer && cl->peer->state != ENET_PEER_STATE_CONNECTED) {
+			break;
+		}
 		const u32 rp0 = cl->in.rp;
 		msgid = netbufReadU8(&cl->in);
+		// before CLC_AUTH is accepted a client may only say who it is: its
+		// auth and the settings that ride with it (a verify-held join stays
+		// in CLSTATE_AUTH with them). Console, admin, chat, votes, hits and
+		// the rest wait for the lobby.
+		if (cl->state < CLSTATE_LOBBY && msgid != CLC_NOP && msgid != CLC_AUTH && msgid != CLC_SETTINGS) {
+			static s32 earlylogged = 0;
+			if (earlylogged < 10) {
+				earlylogged++;
+				sysLogPrintf(LOG_WARNING, "NET: message 0x%02x from client %u before auth, rest of packet dropped", msgid, cl->id);
+			}
+			break;
+		}
 		switch (msgid) {
 			case CLC_NOP: rc = 0; break;
 			case CLC_AUTH: rc = netmsgClcAuthRead(&cl->in, cl); break;

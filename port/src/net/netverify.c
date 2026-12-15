@@ -454,6 +454,8 @@ s32 netVerifyVerdict(const char *line, char *out, s32 outlen)
 /**
  * Once a frame on a server: deny every held join past the timeout.
  */
+#define NET_AUTH_TIMEOUT_MS 15000u
+
 void netVerifyTick(void)
 {
 	if (g_NetMode != NETMODE_SERVER) {
@@ -465,6 +467,13 @@ void netVerifyTick(void)
 		if (cl->state == CLSTATE_AUTH && cl->verifyheld
 				&& now - cl->holdsince > g_NetVerifyTimeoutSecs * 1000u) {
 			netVerifyDeny(cl, "no verdict - the server could not verify you in time");
+		} else if (cl->state == CLSTATE_AUTH && !cl->verifyheld && cl->peer
+				&& cl->peer->state == ENET_PEER_STATE_CONNECTED
+				&& now - cl->holdsince > NET_AUTH_TIMEOUT_MS) {
+			// connected and never sent a CLC_AUTH the server accepted: it held
+			// a seat for nothing (a client answers the challenge at once)
+			sysLogPrintf(LOG_WARNING, "NET: client %u sent no auth in %u s, disconnecting", cl->id, NET_AUTH_TIMEOUT_MS / 1000u);
+			netServerKick(cl, DISCONNECT_TIMEOUT);
 		}
 	}
 }
