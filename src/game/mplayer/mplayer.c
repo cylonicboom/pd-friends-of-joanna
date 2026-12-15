@@ -3382,7 +3382,7 @@ s32 mpGetBodyId(u8 bodynum) {
 	 * @bug: bodynum 61 (0x3d) would cause an array overflow.
 	 * ARRAYCOUNT(g_MpBodies) is 61.
 	 */
-  if (bodynum > g_NumMpBodies) {
+  if (bodynum >= g_NumMpBodies) {
     if (bodynum == g_NumMpBodies + 1) {
 			return BODY_DRCAROLL;
 		}

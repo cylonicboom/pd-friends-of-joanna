@@ -16,9 +16,12 @@
 
 // --- stubs: machine A allocated mod_head "hat" at 160, machine B at 171 ---
 static s32 s_machine = 0; // 0 = A (writer), 1 = B (reader)
-static const struct { const char *name; s32 slotA, slotB; } s_heads[] = { { "hat", 160, 171 }, { "visor", 161, 170 } };
+static const struct { const char *name; s32 slotA, slotB; } s_heads[] = { { "hat", 160, 171 }, { "visor", 161, 170 }, { "ghost", 162, 200 } };
 static const struct { const char *name; s32 slotA, slotB; } s_bodies[] = { { "coat", 90, 95 } };
 #define N(a) ((s32)(sizeof(a)/sizeof((a)[0])))
+// machine B's MP head and body lists end here; "ghost" names a row past them
+s32 g_NumMpHeads = 180;
+s32 g_NumMpBodies = 100;
 const char *modHeadSlotName(s32 slot) { for (s32 i = 0; i < N(s_heads); i++) if ((s_machine ? s_heads[i].slotB : s_heads[i].slotA) == slot) return s_heads[i].name; return NULL; }
 const char *modBodySlotName(s32 slot) { for (s32 i = 0; i < N(s_bodies); i++) if ((s_machine ? s_bodies[i].slotB : s_bodies[i].slotA) == slot) return s_bodies[i].name; return NULL; }
 s32 modHeadSlotForName(const char *n) { for (s32 i = 0; i < N(s_heads); i++) if (!strcmp(s_heads[i].name, n)) return s_machine ? s_heads[i].slotB : s_heads[i].slotA; return -1; }
@@ -78,6 +81,12 @@ int main(void)
 		netbufStartRead(&buf); h = netbufReadHeadSlot(&buf);
 		printf("unknown mod name        -> %u, %d log (want 0, 1)\n", h, s_logs); fails += h != 0 || s_logs != 1;
 	}
+	// a number past B's lists (a hostile or broken sender): slot 0 + a log
+	// line, never an index off the end of the head or body table
+	s_logs = 0;
+	h = roundtrip(250, 254, &b); printf("vanilla head 250 body 254 -> %u %u, %d log (want 0 0, 2)\n", h, b, s_logs); fails += h != 0 || b != 0 || s_logs != 2;
+	h = roundtrip(162, 3, &b);   printf("mod ghost past B's list -> %u %u (want 0 3)\n", h, b); fails += h != 0 || b != 3;
+	h = roundtrip(179, 99, &b);  printf("last rows 179/99        -> %u %u (want 179 99)\n", h, b); fails += h != 179 || b != 99;
 	// a truncated packet reads as 0 with the buffer flagged, not garbage
 	{
 		u8 data[2] = { 0xFF, 0x05 }; struct netbuf buf = { 0 }; buf.data = data; buf.size = 2; buf.wp = 2;

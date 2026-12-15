@@ -58,8 +58,29 @@ static u8 netbufReadSlot(struct netbuf *src, s32 (*forname)(const char *), const
 	return num == NETSLOT_MOD ? 0 : num;
 }
 
-u8 netbufReadHeadSlot(struct netbuf *src) { return netbufReadSlot(src, modHeadSlotForName, "head"); }
-u8 netbufReadBodySlot(struct netbuf *src) { return netbufReadSlot(src, modBodySlotForName, "body"); }
+// The number is the sender's, so it is checked against this machine's MP head
+// and body lists: past the end, playerChooseBodyAndHead and mpGetBodyId read
+// off the table on the server and on every peer the settings are relayed to.
+// A head past mpGetNumHeads2() is a camera-photo head, which only exists on
+// the machine that took the photo.
+extern s32 g_NumMpHeads;
+extern s32 g_NumMpBodies;
+
+static u8 netbufBoundSlot(u8 slot, s32 count, const char *what)
+{
+	if ((s32)slot < count) {
+		return slot;
+	}
+	static s32 logged = 0;
+	if (logged < 5) {
+		logged++;
+		sysLogPrintf(LOG_WARNING, "NET: %s slot %u is past this machine's %d; wearing slot 0", what, (u32)slot, count);
+	}
+	return 0;
+}
+
+u8 netbufReadHeadSlot(struct netbuf *src) { return netbufBoundSlot(netbufReadSlot(src, modHeadSlotForName, "head"), g_NumMpHeads, "head"); }
+u8 netbufReadBodySlot(struct netbuf *src) { return netbufBoundSlot(netbufReadSlot(src, modBodySlotForName, "body"), g_NumMpBodies, "body"); }
 
 
 /*
