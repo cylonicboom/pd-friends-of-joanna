@@ -96,6 +96,11 @@ struct weaponfunc *gsetGetWeaponFunction2(struct gset *gset)
 	struct weapon *weapon = weaponFindById(gset->weaponnum);
 
 	if (weapon) {
+#ifdef AVOID_UB
+		if (gset->weaponfunc > FUNC_SECONDARY) {
+			return NULL;
+		}
+#endif
 		return weapon->functions[gset->weaponfunc];
 	}
 
@@ -104,7 +109,12 @@ struct weaponfunc *gsetGetWeaponFunction2(struct gset *gset)
 
 struct weaponfunc *gsetGetWeaponFunction(struct gset *gset)
 {
+#ifdef AVOID_UB
+	// a gset can come off the wire (CLC_HIT) with any weaponnum
+	struct weapon *weapon = weaponFindById(gset->weaponnum);
+#else
 	struct weapon *weapon = g_Weapons[gset->weaponnum];
+#endif
 
 	if (weapon) {
 #ifdef AVOID_UB
@@ -121,7 +131,15 @@ struct weaponfunc *gsetGetWeaponFunction(struct gset *gset)
 
 struct weaponfunc *weaponGetFunction(struct gset *gset, s32 which)
 {
+#ifdef AVOID_UB
+	struct weapon *weapon = weaponFindById(gset->weaponnum);
+
+	if (which < 0 || which > FUNC_SECONDARY) {
+		return NULL;
+	}
+#else
 	struct weapon *weapon = g_Weapons[gset->weaponnum];
+#endif
 
 	if (weapon) {
 		return weapon->functions[which];

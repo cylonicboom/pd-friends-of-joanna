@@ -234,6 +234,14 @@ static inline u32 netbufReadPlayerMove(struct netbuf *buf, struct netplayermove 
 	in->crosspos[1] = (f32)netbufReadS16(buf) / NET_MV_CROSS_SCALE;
 	in->weaponnum = netbufReadS8(buf);
 	in->curweaponnum = netbufReadS8(buf); // proto 87: currently-held weapon heartbeat
+	// past the weapon table is nothing anyone holds; -1 is "no weapon given",
+	// which bmoveProcessRemoteInput already skips
+	if (in->weaponnum > WEAPON_SUICIDEPILL) {
+		in->weaponnum = -1;
+	}
+	if (in->curweaponnum > WEAPON_SUICIDEPILL) {
+		in->curweaponnum = -1;
+	}
 	netbufReadCoord(buf, &in->pos);
 	in->animnum = netbufReadS16(buf);
 	in->animframe = netbufReadS16(buf);
@@ -1228,6 +1236,18 @@ u32 netmsgClcHitRead(struct netbuf *src, struct netclient *srccl)
 
 	if (src->error || srccl->state < CLSTATE_GAME || g_NetMode != NETMODE_SERVER) {
 		return src->error;
+	}
+
+	// the gset is the client's bytes: a weaponnum past the table indexed
+	// g_Weapons out of bounds in every gset helper below
+	if (gset.weaponnum > WEAPON_SUICIDEPILL) {
+		static s32 badweaponlogged = 0;
+		if (badweaponlogged < 5) {
+			badweaponlogged++;
+			sysLogPrintf(LOG_WARNING, "NET: CLC_HIT from client %u names weapon %u, dropped",
+					srccl->id, (u32)gset.weaponnum);
+		}
+		return 0;
 	}
 
 	// diag: the disarm-in-netplay hunt. Did the client's disarm punch arrive,
