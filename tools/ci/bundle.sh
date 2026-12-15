@@ -26,6 +26,11 @@ for dir in "$src"/foj-*; do
 	rel="foj-$tag-${name#foj-}"             # foj-v0.3.9.0-x86_64-linux
 	rm -rf "$src/$rel"
 	cp -R "$dir" "$src/$rel"
+	# GitHub artifacts don't keep file modes: put the exec bit back on the
+	# game binary (pd.x86_64, pd.arm64) so a tester's tarball runs as is
+	for bin in "$src/$rel"/pd.*; do
+		[ -f "$bin" ] && chmod +x "$bin"
+	done
 	case "$name" in
 		*-windows|*-nswitch) (cd "$src" && zip -qr "$out/$rel.zip" "$rel") ;;
 		*-osx)               tar cJf "$out/$rel.tar.xz" -C "$src" "$rel" ;;
