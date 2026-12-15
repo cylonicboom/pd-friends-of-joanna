@@ -2558,7 +2558,8 @@ u32 netmsgClcStageCompleteRead(struct netbuf *src, struct netclient *srccl)
 	// client-witnessed latches from CLC_OBJECTIVE_DONE): a client whose local
 	// abort/death-fade slipped a completion notify through must not end the
 	// mission for everyone.
-	if (g_NetMode == NETMODE_SERVER && NET_COOP_GAME() && !g_MainIsEndscreen) {
+	if (g_NetMode == NETMODE_SERVER && NET_COOP_GAME() && !g_MainIsEndscreen
+			&& srccl->state == CLSTATE_GAME && !srccl->is_spectator && srccl->player) {
 		if (!objectiveIsAllComplete()) {
 			sysLogPrintf(LOG_WARNING, "NET: client %u reported mission complete but objectives aren't - ignored", srccl->id);
 			return src->error;
@@ -2577,7 +2578,10 @@ u32 netmsgClcObjectiveDoneRead(struct netbuf *src, struct netclient *srccl)
 	// objectiveCheck includes it; the host's objectivesCheckAll then sees COMPLETE
 	// and rebroadcasts the authoritative status to everyone via SVC_OBJECTIVE.
 	const u8 objindex = netbufReadU8(src);
+	// only a seated player in the mission witnesses one: a spectator or a
+	// client still in the lobby latching every index finished the mission
 	if (!src->error && g_NetMode == NETMODE_SERVER && NET_COOP_GAME()
+			&& srccl->state == CLSTATE_GAME && !srccl->is_spectator && srccl->player
 			&& objindex < MAX_OBJECTIVES) {
 		g_NetCoopClientObjDone[objindex] = 1;
 	}
