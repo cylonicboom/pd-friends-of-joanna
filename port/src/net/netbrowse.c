@@ -432,6 +432,14 @@ void netConServers(const char *arg)
 	struct netbrowserow row;
 	char line[300];
 
+	// a client's game answers `servers` itself; a remote line asking the
+	// host would run a browse here and print this machine's paths
+	const struct netconorigin *from = netConOrigin();
+	if (from && from->kind == NETCON_CLIENT) {
+		netConPrintf("servers: only on your own machine");
+		return;
+	}
+
 	if (strcmp(arg, "menu") == 0) {
 		const char *why = netMenuOpenOnline();
 		netConPrintf(why ? "servers: no menu - %s" : "servers: the Online menu is up%s", why ? why : "");

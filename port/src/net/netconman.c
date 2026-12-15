@@ -58,7 +58,8 @@ static const struct netconpage s_conPages[] = {
 	{ "mark", "drop a marker in the profiler trace and pd.log",
 		"mark <text>",
 		"An instant event on the frame track of a --prof / --profdump trace.\n"
-		"With the profiler off the text is logged only." },
+		"With the profiler off the text is logged only.\n"
+		"A remote player's line gets `mark: only on your own machine`." },
 	{ "status", "what this game is doing",
 		"status",
 		"Three lines: hosting / client / offline with the port and client count;\n"
@@ -74,9 +75,11 @@ static const struct netconpage s_conPages[] = {
 		"servers refresh\n"
 		"servers menu",
 		"The browser's rows, a line each, read on the machine it is typed on: a\n"
-		"client's own game answers, the host is not asked. The list is the file\n"
-		"Net.ServersFile names (servers.json in the save folder unless set); each\n"
-		"listed server is then asked directly and its answer fills the line in.\n"
+		"client's own game answers, the host is not asked, and a remote player's\n"
+		"line that reaches it gets `servers: only on your own machine`. The list\n"
+		"is the file Net.ServersFile names (servers.json in the save folder\n"
+		"unless set); each listed server is then asked directly and its answer\n"
+		"fills the line in.\n"
 		"`#<n> <name> <host:port> - up <ms>ms, Team Missions, <mission>,\n"
 		"<difficulty>, seats <taken>/<all> (open: <roles>)`, or `Combat Simulator,\n"
 		"<arena>, players <n>/<max>`; then `captain <name> (standing)` or `(the\n"
@@ -321,7 +324,9 @@ static const struct netconpage s_conPages[] = {
 		"Alone: `captain key pk:<base64>`, the public half, or `captain key: none`.\n"
 		"new mints another and replies `captain key rotated - rejoin for it to\n"
 		"count`, then shows it; `captain key: could not mint one (no random\n"
-		"source)` if it cannot." },
+		"source)` if it cannot.\n"
+		"The key is this machine's: a remote player's line gets `captain key:\n"
+		"only on your own machine`." },
 	{ "captain standing", "the standing verb under captain's name",
 		"captain standing <...>",
 		"Hands the rest of the line to `standing` after checking the issuer\n"

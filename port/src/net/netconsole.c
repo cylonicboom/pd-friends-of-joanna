@@ -586,6 +586,13 @@ static void netConCaptain(const char *arg)
 		netCaptainOperator(sub, rest);
 		return;
 	}
+	// the key is this machine's: a client's game never forwards `captain key`,
+	// so a remote line asking for it is a hand-built one aimed at the host's
+	if (s_conFrom && s_conFrom->kind == NETCON_CLIENT) {
+		s_conFrom->ok = 0;
+		netConPrintf("captain key: only on your own machine");
+		return;
+	}
 	if (strcmp(rest, "new") == 0) {
 		if (!netCaptainKeyNew()) {
 			netConPrintf("captain key: could not mint one (no random source)");
@@ -1532,6 +1539,10 @@ static s32 netConExecLine(const char *line, struct netconorigin *from)
 		netConHelp();
 	} else if (strcmp(cmd, "man") == 0) {
 		netConMan(arg);
+	} else if (strcmp(cmd, "mark") == 0 && from->kind == NETCON_CLIENT) {
+		// a remote player's text doesn't go into the host's log or trace
+		from->ok = 0;
+		netConPrintf("mark: only on your own machine");
 	} else if (strcmp(cmd, "mark") == 0) {
 		profMark(arg);
 		netConPrintf(g_ProfOn ? "marked: %s" : "mark: profiler is off (--prof / --profdump); logged only: %s", arg);
