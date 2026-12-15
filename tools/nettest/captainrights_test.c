@@ -29,6 +29,7 @@
 #include "config.h"
 #include "net/net.h"
 #include "net/playlist.h"
+#include "mod.h"
 
 // ------------------------------------------------------------ the host
 
@@ -133,7 +134,25 @@ s32 netArenaSetSims(s32 count, s32 diff, char *why, u32 whylen)
 	if (diff >= 0) { s_arenaDiff = diff; }
 	return 1;
 }
+struct mpsetup g_MpSetup;
+s32 netArenaIsCustom(void) { return 0; }
+const char *netArenaStageName(s32 stagenum) { (void)stagenum; return "Arena"; }
+const char *netArenaNextName(void) { return s_arenaNext >= 0 ? g_NetPlaylist.entries[s_arenaNext].name : ""; }
 s32 netArenaStart(char *why, u32 whylen) { (void)why; (void)whylen; s_starts++; return 1; }
+// the buddies and the loadout (netteam.c): a lobby with no mod operatives and
+// a mission that deals no items
+s32 g_NetTeamBuddies = 0;
+u32 g_NetTeamBuddyOps[MAX_SEATS - 1];
+s32 netTeamBuddySeats(s32 seated) { (void)seated; return g_NetTeamBuddies; }
+s32 netTeamSetBuddies(s32 count) { g_NetTeamBuddies = count; return count; }
+void netTeamSetBuddyOp(s32 index, u32 ophash) { g_NetTeamBuddyOps[index] = ophash; }
+s32 modOperativeCount(void) { return 0; }
+const struct modoperative *modOperativeAt(s32 index) { (void)index; return NULL; }
+u32 modOperativeHash(s32 index) { (void)index; return 0; }
+s32 modOperativeIndexForHash(u32 hash) { (void)hash; return -1; }
+s32 netTeamSetLoadout(s32 weaponnum, s32 seat, char *why, u32 whylen) { (void)weaponnum; (void)seat; snprintf(why, whylen, "this mission deals no items"); return 0; }
+s32 netTeamLoadoutHolder(const struct netteamlobby *lb, s32 index) { (void)lb; (void)index; return 0; }
+void netTeamLoadoutName(s32 weaponnum, char *out, u32 outlen) { (void)weaponnum; snprintf(out, outlen, "item"); }
 void netTeamLobbyBuild(void)
 {
 	g_NetTeamLobby.next = (s16)s_arenaNext;
