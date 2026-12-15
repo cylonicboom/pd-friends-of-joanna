@@ -129,7 +129,10 @@ jobs:
       - name: Install dependencies
         run: |
           brew install zlib
-          wget http://libsdl.org/release/SDL2-2.30.9.dmg -O SDL2.dmg
+          # github's copy, same bytes as libsdl.org's: that host being down cost
+          # both mac jobs 15 minutes of wget retries and the run
+          curl -fL --connect-timeout 20 --retry 5 --retry-all-errors -o SDL2.dmg \
+            https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.dmg
           hdiutil mount SDL2.dmg
           sudo cp -vr /Volumes/SDL2/SDL2.framework /Library/Frameworks
       - name: Checkout repository
@@ -160,7 +163,10 @@ jobs:
       - name: Install dependencies
         run: |
           brew install zlib
-          wget http://libsdl.org/release/SDL2-2.30.9.dmg -O SDL2.dmg
+          # github's copy, same bytes as libsdl.org's: that host being down cost
+          # both mac jobs 15 minutes of wget retries and the run
+          curl -fL --connect-timeout 20 --retry 5 --retry-all-errors -o SDL2.dmg \
+            https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.dmg
           hdiutil mount SDL2.dmg
           sudo cp -vr /Volumes/SDL2/SDL2.framework /Library/Frameworks
       - name: Checkout repository
