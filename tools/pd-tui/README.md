@@ -16,7 +16,8 @@ overrides. only the tab on screen polls pd.
 ## how it talks to pd
 
 the intercom, and nothing else. `port/src/net/netapi.c` on the pd side,
-`crates/sockcore/src/intercom.rs` here: console grammar in, JSON out,
+`sockcore`'s `src/intercom.rs` in [pd-sock](https://github.com/cylonicboom/pd-sock)
+on this one: console grammar in, JSON out,
 `subscribe` for events, token in `$S/api.json`, loopback only.
 
 - `--api path/to/api.json` → every line the TUI issues goes through
@@ -37,8 +38,8 @@ Allow=verdict,standing,state,list,squad,teleport,order
 ```
 
 **ruled:** the admin deck runs *local* on the server box. mosh+tmux is
-the remote layer; the intercom stays loopback and nothing in fojo-sock
-grows a second listener.
+the remote layer; the intercom stays loopback and nothing in pd-sock
+or here grows a second listener.
 
 **bus shape (not built):** the intercom keeps one subscriber. on a box
 where sidecar or helper already runs, fan-out to TUIs belongs inside
@@ -153,7 +154,8 @@ until pd writes a dump, `tools/stage-from-assets.py` builds one from the
 decomp's extracted assets:
 
 ```
-tools/stage-from-assets.py ~/src/pd/friends-of-joanna/fojo-net ntsc-final lue lue a51 > stages/a51.json
+cd tools/pd-tui
+tools/stage-from-assets.py ../.. ntsc-final lue lue a51 > stages/a51.json
 ```
 
 bg and pads differ on stages that share geometry (stagetable.c):
@@ -185,8 +187,8 @@ the frame up; clicks run before the right click, the hover last.
 
 ## the pd side
 
-built on fojo-net, `port/src/net/netconworld.c` + `port/src/chrorder.c`
-(`b3e1711a1` chrs take orders, `36067f574` the map gets hands, `56df477e3` the squad reports in). replies are
+`port/src/net/netconworld.c` + `port/src/chrorder.c` in this repo
+(chrs take orders, the map gets hands, the squad reports in). replies are
 lines, paged under the 4K datagram: a short page ends `more <N>` and the
 same verb `from <N>` carries on.
 

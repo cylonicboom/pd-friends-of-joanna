@@ -4,10 +4,10 @@
 Dev-side only: stands in for pd's own stage dump until the pd side writes
 one. Reads the tiles and pads json the asset pipeline extracts
 (src/assets/<rom>/tiles/<bg>.json, src/assets/<rom>/pads/<pads>.json) and
-writes the shape crates/tui/src/stage.rs loads with --stage.
+writes the shape tools/pd-tui/src/stage.rs loads with --stage.
 
     stage-from-assets.py <pd tree> <rom> <bg> <pads> <name> > a51.json
-    stage-from-assets.py ~/src/pd/friends-of-joanna/fojo-net ntsc-final lue lue a51
+    stage-from-assets.py ../.. ntsc-final lue lue a51     (from tools/pd-tui)
 
 bg and pads differ on stages that share geometry: Infiltration is lue/lue,
 Rescue lue/lip, Escape lue/tra (src/game/stagetable.c).
