@@ -1,4 +1,4 @@
-# Build pd-sock's fojo-helper and put it beside the game in the artifact.
+# Put pd-sock's fojo-helper beside the game in the artifact.
 #
 # The game runs the helper from beside its own executable when pd.ini
 # leaves Net.Helper empty (port/src/net/netsignin.c signinHelperPath):
@@ -6,14 +6,16 @@
 # the server list and checks joins for a listen host. It is the updater's
 # installer too, so every bundle carries one.
 #
-# A public pd-sock needs nothing: the job's own token clones it. A private
-# one needs the PD_SOCK_TOKEN secret, a fine-grained token with read access
-# to its contents and nothing else. If the clone fails either way, the step
-# says so and the artifact goes out without a helper. PD_SOCK_REPO and
-# PD_SOCK_REF (repository variables) pick the repository and the commit;
-# the defaults are cylonicboom/pd-sock and its default branch.
+# pd-sock builds it in its own CI and attaches one binary per platform, with
+# a SHA256SUMS, to a helper-v* release. This downloads the one for this
+# target, checks it against SHA256SUMS and copies it in. A public pd-sock
+# needs nothing; a private one needs the PD_SOCK_TOKEN secret (fine-grained,
+# contents: read, on pd-sock alone). PD_SOCK_RELEASE (a repository
+# variable) pins a release by tag; empty takes pd-sock's latest. A missing
+# or mismatched helper fails the job, except where optional (windows), which
+# warns and ships without it.
 name: fojo-helper
-description: build fojo-helper from pd-sock and copy it into the artifact folder
+description: download fojo-helper from a pd-sock release into the artifact folder
 
 inputs:
   token:
@@ -24,44 +26,26 @@ inputs:
     description: pd-sock's owner/name
     required: false
     default: cylonicboom/pd-sock
-  ref:
-    description: pd-sock commit, branch or tag; empty is its default branch
+  release:
+    description: the pd-sock release tag to take it from; empty is the latest release
     required: false
     default: ""
   target:
-    description: the rust target triple to build for
+    description: the rust target triple of the binary to take
     required: true
   out:
     description: the artifact folder, beside the game's binary
     required: true
   optional:
-    description: "true: a failed build warns and the artifact goes out without it"
+    description: "true: a failed download warns and the artifact goes out without it"
     required: false
     default: "false"
 
 runs:
   using: composite
   steps:
-    - name: Checkout pd-sock
-      id: clone
-      continue-on-error: true
-      uses: actions/checkout@v6
-      with:
-        repository: ${{ inputs.repository }}
-        ref: ${{ inputs.ref }}
-        token: ${{ inputs.token || github.token }}
-        path: pd-sock
-        persist-credentials: false
-
-    - name: Say there is no fojo-helper
-      if: steps.clone.outcome != 'success'
+    - name: Download fojo-helper
       shell: bash
-      run: |
-        echo "::warning::couldn't clone ${{ inputs.repository }}, so ${{ inputs.target }} goes out without fojo-helper: sign-in, the server list and a host's sign-in check won't work from this build. If it's private, set the PD_SOCK_TOKEN secret"
-        echo "- ${{ inputs.target }}: **no fojo-helper** (couldn't clone ${{ inputs.repository }})" >> "$GITHUB_STEP_SUMMARY"
-
-    - name: Build fojo-helper
-      if: steps.clone.outcome == 'success'
-      continue-on-error: ${{ inputs.optional == 'true' }}
-      shell: bash
-      run: sh "$GITHUB_ACTION_PATH/build.sh" pd-sock "${{ inputs.target }}" "${{ inputs.out }}" "${{ inputs.optional }}"
+      env:
+        GH_TOKEN: ${{ inputs.token || github.token }}
+      run: sh "$GITHUB_ACTION_PATH/fetch.sh" "${{ inputs.repository }}" "${{ inputs.release }}" "${{ inputs.target }}" "${{ inputs.out }}" "${{ inputs.optional }}"

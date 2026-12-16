@@ -67,14 +67,14 @@ jobs:
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
       # the game doesn't start the helper on Windows yet (netsignin.c says to
-      # run it by hand), and the helper has only been built for linux and mac,
-      # so a failed windows build warns instead of failing the run
+      # run it by hand), and pd-sock's windows build may be missing, so no
+      # windows helper warns instead of failing the run
       - name: Put fojo-helper beside the game
         uses: ./.github/actions/fojo-helper
         with:
           token: ${{ secrets.PD_SOCK_TOKEN }}
           repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
-          ref: ${{ vars.PD_SOCK_REF }}
+          release: ${{ vars.PD_SOCK_RELEASE }}
           target: x86_64-pc-windows-msvc
           out: bin
           optional: "true"
@@ -145,7 +145,7 @@ jobs:
         with:
           token: ${{ secrets.PD_SOCK_TOKEN }}
           repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
-          ref: ${{ vars.PD_SOCK_REF }}
+          release: ${{ vars.PD_SOCK_RELEASE }}
           target: x86_64-unknown-linux-gnu
           out: bin
       - name: Upload artifact
@@ -188,7 +188,7 @@ jobs:
         with:
           token: ${{ secrets.PD_SOCK_TOKEN }}
           repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
-          ref: ${{ vars.PD_SOCK_REF }}
+          release: ${{ vars.PD_SOCK_RELEASE }}
           target: x86_64-apple-darwin
           out: bin
       - name: Upload artifact
@@ -230,7 +230,7 @@ jobs:
         with:
           token: ${{ secrets.PD_SOCK_TOKEN }}
           repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
-          ref: ${{ vars.PD_SOCK_REF }}
+          release: ${{ vars.PD_SOCK_RELEASE }}
           target: aarch64-apple-darwin
           out: bin
       - name: Upload artifact
