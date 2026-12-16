@@ -11,8 +11,12 @@ on:
 # hands it: FOJO_NET_AUTH, from the repository variable of that name. An
 # empty one builds a game that leaves it to whatever the helper remembers.
 # pd.ini's Net.Auth still wins on a player's machine.
+#
+# private test: baeddel.institute is shared on the tailnet with everyone in
+# the private test until fojo goes public. Set the FOJO_NET_AUTH variable
+# (or drop this default) to point builds elsewhere.
 env:
-  FOJO_NET_AUTH: ${{ vars.FOJO_NET_AUTH }}
+  FOJO_NET_AUTH: ${{ vars.FOJO_NET_AUTH || 'https://baeddel.institute' }}
 
 jobs:
   build-x86_64-windows:
