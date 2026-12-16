@@ -1,8 +1,8 @@
 [package]
 name = "fojo-tui"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
 description = "the terminal dashboards: gameplay, developer and server admin decks over pd's intercom"
 
 [[bin]]
@@ -10,11 +10,14 @@ name = "fojo-tui"
 path = "src/main.rs"
 
 [dependencies]
-sockcore.workspace = true
-anyhow.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-clap.workspace = true
-tokio.workspace = true
+sockcore = { git = "https://github.com/cylonicboom/pd-sock", rev = "968569ed87d4417cd6ff5b86ec7537a5009b6044" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive", "env"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "time", "sync", "signal", "process", "io-util"] }
 ratatui = "0.30"
 crossterm = { version = "0.29", features = ["event-stream"] }
+
+# its own workspace: cargo stops here instead of looking further up fojo
+[workspace]

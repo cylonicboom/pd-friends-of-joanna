@@ -66,6 +66,7 @@ tools/
   docker/                       # container image definitions
   scripts/psake/                # container-backed psake tasks
   share/                        # ROM/file metadata used by tools
+  pd-tui/                       # fojo-tui, terminal dashboards over the intercom (Rust)
   activate.sh                   # copied/symlinked tool-root activation
   CREDITS.md                    # contributor and derived-work attribution
 ```

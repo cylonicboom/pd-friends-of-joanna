@@ -69,3 +69,4 @@ tools/assemble/runs/
 /prof/
 /crash-lldb.txt
 /profilemove.txt
+/tools/pd-tui/target/
