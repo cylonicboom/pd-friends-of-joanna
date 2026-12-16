@@ -35,6 +35,7 @@ endif()
 set(ROMID "ntsc-final" CACHE STRING "Which ROM to build an executable for: ntsc-final, pal-final or jpn-final")
 set(DPRINT 0 CACHE BOOL "Enable debug print statements")
 set(FOJO_LOG_DEFAULT 0 CACHE BOOL "Write pd.log without --log (pre-release builds); --no-log opts out")
+set(FOJO_NET_AUTH_DEFAULT "" CACHE STRING "Sign-in service (https) pd names when pd.ini leaves Net.Auth empty; empty = whatever fojo-helper remembers")
 option(FORCE_CROSSCOMPILE "Force cross compiling" NO)
 
 # Determine target arch
@@ -182,6 +183,15 @@ add_definitions(
   -DFOJO_LOG_DEFAULT=${FOJO_LOG_DEFAULT}
   -DVERSION=${VERSION}
 )
+
+# a URL pd hands fojo-helper as an argument, so it is held to what pd itself
+# accepts there (netsignin.c signinUrlOk): https and plain characters
+if(FOJO_NET_AUTH_DEFAULT)
+  if(NOT FOJO_NET_AUTH_DEFAULT MATCHES "^https://[A-Za-z0-9:/._~%?=&-]+$")
+    message(FATAL_ERROR "FOJO_NET_AUTH_DEFAULT must be an https address of plain characters, got '${FOJO_NET_AUTH_DEFAULT}'")
+  endif()
+  add_compile_definitions(FOJO_NET_AUTH_DEFAULT="${FOJO_NET_AUTH_DEFAULT}")
+endif()
 
 if(TARGET_IS_64BIT)
   add_definitions(-DPLATFORM_64BIT=1)

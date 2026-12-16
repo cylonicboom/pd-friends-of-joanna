@@ -42,6 +42,12 @@ char g_NetAuthUrl[200] = "";
 char g_NetCaBundle[256] = "";
 char g_NetDirectoryUrl[256] = "";
 
+// the sign-in service this build names when pd.ini leaves Net.Auth empty
+// (CMake FOJO_NET_AUTH_DEFAULT). Empty: whatever the helper remembers
+#ifndef FOJO_NET_AUTH_DEFAULT
+#define FOJO_NET_AUTH_DEFAULT ""
+#endif
+
 static struct netsignin s_signin;
 static char s_run[20];          // this sign-in's label, echoed in the status file
 static char s_statusPath[600];
@@ -61,6 +67,11 @@ PD_CONSTRUCTOR static void netSigninConfigInit(void)
 	configRegisterString("Net.Auth", g_NetAuthUrl, sizeof(g_NetAuthUrl) - 1);
 	configRegisterString("Net.CaBundle", g_NetCaBundle, sizeof(g_NetCaBundle) - 1);
 	configRegisterString("Net.Directory", g_NetDirectoryUrl, sizeof(g_NetDirectoryUrl) - 1);
+}
+
+const char *netAuthUrl(void)
+{
+	return g_NetAuthUrl[0] ? g_NetAuthUrl : FOJO_NET_AUTH_DEFAULT;
 }
 
 const struct netsignin *netSigninGet(void)
@@ -152,6 +163,7 @@ s32 netSigninStart(void)
 	return 0;
 #else
 	char helper[600], dir[560], logpath[600];
+	const char *auth = netAuthUrl();
 	u8 rnd[8];
 
 	signinHelperPath(helper, sizeof(helper));
@@ -161,7 +173,7 @@ s32 netSigninStart(void)
 		signinFail(why);
 		return 0;
 	}
-	if (g_NetAuthUrl[0] && !signinUrlOk(g_NetAuthUrl)) {
+	if (auth[0] && !signinUrlOk(auth)) {
 		signinFail("Net.Auth is not an https address");
 		return 0;
 	}
@@ -188,9 +200,9 @@ s32 netSigninStart(void)
 	argv[n++] = s_statusPath;
 	argv[n++] = "--run";
 	argv[n++] = s_run;
-	if (g_NetAuthUrl[0]) {
+	if (auth[0]) {
 		argv[n++] = "--auth";
-		argv[n++] = g_NetAuthUrl;
+		argv[n++] = (char *)auth;
 	}
 	argv[n] = NULL;
 
@@ -284,7 +296,8 @@ void netSigninShutdown(void)
  * fetched by the helper into the file the browser already reads and watches
  * (net/netservers.h). pd still speaks no HTTP: it starts `fojo-helper servers`
  * and goes back to drawing; the file's own watch picks the new list up.
- * Where to ask is ours alone to say - Net.Directory, or Net.Auth's host -
+ * Where to ask is ours alone to say - Net.Directory, or the sign-in
+ * service's host (Net.Auth, else the build's default) -
  * never something a server sent.
  * ---------------------------------------------------------------------- */
 
@@ -338,12 +351,13 @@ s32 netDirectoryFetch(void)
 	char url[320];
 	if (g_NetDirectoryUrl[0]) {
 		snprintf(url, sizeof(url), "%s", g_NetDirectoryUrl);
-	} else if (g_NetAuthUrl[0]) {
-		size_t n = strlen(g_NetAuthUrl);
-		while (n > 0 && g_NetAuthUrl[n - 1] == '/') {
+	} else if (netAuthUrl()[0]) {
+		const char *auth = netAuthUrl();
+		size_t n = strlen(auth);
+		while (n > 0 && auth[n - 1] == '/') {
 			n--;
 		}
-		snprintf(url, sizeof(url), "%.*s/fojo/discovered.json", (int)n, g_NetAuthUrl);
+		snprintf(url, sizeof(url), "%.*s/fojo/discovered.json", (int)n, auth);
 	} else {
 		return 0; // nowhere named: the file stays whatever it is
 	}
@@ -650,7 +664,8 @@ void netConSignin(const char *arg)
  * A listen host's sign-in check (net/netsignin.h, NETHOSTVERIFY_*): the
  * helper answers the intercom's `join` events the way the sidecar does on a
  * dedicated box. Every argument is pd's own: the helper, the data folder,
- * api.json's path and Net.Auth - nothing from the network.
+ * api.json's path and the sign-in service (netAuthUrl) - nothing from the
+ * network.
  * ---------------------------------------------------------------------- */
 
 #define HOSTVERIFY_SUB_WAIT_MS 15000u // started, never subscribed: it is not working
@@ -703,6 +718,7 @@ s32 netHostVerifyStart(void)
 	return 0;
 #else
 	char helper[600], dir[560], logpath[600], api[FS_MAXPATH + 1];
+	const char *auth = netAuthUrl();
 
 	signinHelperPath(helper, sizeof(helper));
 	if (access(helper, X_OK) != 0) {
@@ -711,7 +727,7 @@ s32 netHostVerifyStart(void)
 		hostVerifyFail(why);
 		return 0;
 	}
-	if (g_NetAuthUrl[0] && !signinUrlOk(g_NetAuthUrl)) {
+	if (auth[0] && !signinUrlOk(auth)) {
 		hostVerifyFail("Net.Auth is not an https address - joins will be turned away");
 		return 0;
 	}
@@ -727,9 +743,9 @@ s32 netHostVerifyStart(void)
 	argv[n++] = "verify";
 	argv[n++] = "--api";
 	argv[n++] = api;
-	if (g_NetAuthUrl[0]) {
+	if (auth[0]) {
 		argv[n++] = "--auth";
-		argv[n++] = g_NetAuthUrl;
+		argv[n++] = (char *)auth;
 	}
 	argv[n] = NULL;
 

@@ -42,10 +42,11 @@ struct netsignin {
 };
 
 extern char g_NetHelperPath[256]; // Net.Helper, default "": fojo-helper beside the game
-extern char g_NetAuthUrl[200];    // Net.Auth, default "": whatever the helper remembers
-extern char g_NetDirectoryUrl[256]; // Net.Directory, default "": <Net.Auth>/fojo/discovered.json
+extern char g_NetAuthUrl[200];    // Net.Auth, default "": the build's default (netAuthUrl), else whatever the helper remembers
+extern char g_NetDirectoryUrl[256]; // Net.Directory, default "": <netAuthUrl()>/fojo/discovered.json
 extern char g_NetCaBundle[256];   // Net.CaBundle, default "": a private CA for a LAN stack (FOJO_CA_BUNDLE for the helper)
 
+const char *netAuthUrl(void);          // the sign-in service pd names: Net.Auth, else the build's FOJO_NET_AUTH_DEFAULT; "" for neither
 s32 netSigninStart(void);              // 1 started (or already going); 0 and the state is FAILED with why
 void netSigninCancel(void);            // stop the helper; back to IDLE
 void netSigninTick(void);              // every frame, online or not: cheap when idle
