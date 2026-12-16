@@ -72,9 +72,9 @@ jobs:
       - name: Put fojo-helper beside the game
         uses: ./.github/actions/fojo-helper
         with:
-          token: ${{ secrets.FOJO_SOCK_TOKEN }}
-          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
-          ref: ${{ vars.FOJO_SOCK_REF }}
+          token: ${{ secrets.PD_SOCK_TOKEN }}
+          repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
+          ref: ${{ vars.PD_SOCK_REF }}
           target: x86_64-pc-windows-msvc
           out: bin
           optional: "true"
@@ -143,9 +143,9 @@ jobs:
       - name: Put fojo-helper beside the game
         uses: ./.github/actions/fojo-helper
         with:
-          token: ${{ secrets.FOJO_SOCK_TOKEN }}
-          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
-          ref: ${{ vars.FOJO_SOCK_REF }}
+          token: ${{ secrets.PD_SOCK_TOKEN }}
+          repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
+          ref: ${{ vars.PD_SOCK_REF }}
           target: x86_64-unknown-linux-gnu
           out: bin
       - name: Upload artifact
@@ -186,9 +186,9 @@ jobs:
       - name: Put fojo-helper beside the game
         uses: ./.github/actions/fojo-helper
         with:
-          token: ${{ secrets.FOJO_SOCK_TOKEN }}
-          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
-          ref: ${{ vars.FOJO_SOCK_REF }}
+          token: ${{ secrets.PD_SOCK_TOKEN }}
+          repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
+          ref: ${{ vars.PD_SOCK_REF }}
           target: x86_64-apple-darwin
           out: bin
       - name: Upload artifact
@@ -228,9 +228,9 @@ jobs:
       - name: Put fojo-helper beside the game
         uses: ./.github/actions/fojo-helper
         with:
-          token: ${{ secrets.FOJO_SOCK_TOKEN }}
-          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
-          ref: ${{ vars.FOJO_SOCK_REF }}
+          token: ${{ secrets.PD_SOCK_TOKEN }}
+          repository: ${{ vars.PD_SOCK_REPO || 'cylonicboom/pd-sock' }}
+          ref: ${{ vars.PD_SOCK_REF }}
           target: aarch64-apple-darwin
           out: bin
       - name: Upload artifact
