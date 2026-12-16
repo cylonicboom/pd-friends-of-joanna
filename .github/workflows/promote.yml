@@ -76,6 +76,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh run download "${{ inputs.run_id }}" -D ci-artifacts
 
+      # the zip upload left every file 0644; the manifest records the exec
+      # bit, so it goes back on before the manifest is written
+      - name: Give the programs back their exec bit
+        run: sh tools/ci/modes.sh ci-artifacts
+
       - name: Check the dossier tool
         run: sh tools/ci/dossier-selftest.sh
 

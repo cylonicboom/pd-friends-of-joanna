@@ -20,6 +20,9 @@ out=$3
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
+# the artifacts came back from a zip with every file 0644
+sh "$(dirname "$0")/modes.sh" "$src"
+
 for dir in "$src"/foj-*; do
 	[ -d "$dir" ] || continue
 	name=$(basename "$dir")                 # foj-x86_64-linux
