@@ -119,6 +119,10 @@ jobs:
           for dir in ci-artifacts/foj-*; do
             [ -d "$dir" ] || continue
             plat=${dir##*/foj-}
+            # bundle.sh does this too, but the manifest has to see it first
+            for bin in "$dir"/pd.*; do
+              if [ -f "$bin" ]; then chmod +x "$bin"; fi
+            done
             id=$(python3 tools/ci/dossier.py manifest "$dir" --label "$tag" --commit "$sha" --platform "$plat")
             if [ -f "$keyfile" ]; then
               python3 tools/ci/dossier.py sign "$dir/manifest.json" --key "$keyfile" -o "$dir/manifest.sig"
