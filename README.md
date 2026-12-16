@@ -5,7 +5,7 @@ the terminal dashboards. one binary, a deck per role:
 | deck | for | what it shows |
 |---|---|---|
 | `gameplay` | a player, next to their client | objectives, inventory, options (not built) |
-| `dev` | catherine, next to her client | gameplay + the knobs: teleport, flip objectives, orders (map pane built) |
+| `dev` | a developer, next to their client | gameplay + the knobs: teleport, flip objectives, orders (map pane built) |
 | `admin` | the dedicated box, in a tmux window | players, standing, diary tail (not built) |
 
 a tab bar across the top switches the view: `1` / `F1` the squad, `2` /
