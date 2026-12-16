@@ -6,18 +6,18 @@
 # the server list and checks joins for a listen host. It is the updater's
 # installer too, so every bundle carries one.
 #
-# fojo-sock is a private repository, so the job needs a token that can read
-# it: the FOJO_SOCK_TOKEN secret (a fine-grained token, contents: read, on
-# that one repository). Without one the step says so and the artifact goes
-# out without a helper. FOJO_SOCK_REPO and FOJO_SOCK_REF (repository
-# variables) pick the repository and the commit; the defaults are
-# cylonicboom/fojo-sock and its default branch.
+# A public fojo-sock needs nothing: the job's own token clones it. A private
+# one needs the FOJO_SOCK_TOKEN secret, a fine-grained token with read access
+# to its contents and nothing else. If the clone fails either way, the step
+# says so and the artifact goes out without a helper. FOJO_SOCK_REPO and
+# FOJO_SOCK_REF (repository variables) pick the repository and the commit;
+# the defaults are cylonicboom/fojo-sock and its default branch.
 name: fojo-helper
 description: build fojo-helper from fojo-sock and copy it into the artifact folder
 
 inputs:
   token:
-    description: a token that can read fojo-sock (secrets.FOJO_SOCK_TOKEN)
+    description: a token that can read a private fojo-sock (secrets.FOJO_SOCK_TOKEN); empty uses the job's own
     required: false
     default: ""
   repository:
@@ -42,25 +42,26 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Say there is no fojo-helper
-      if: inputs.token == ''
-      shell: bash
-      run: |
-        echo "::warning::no FOJO_SOCK_TOKEN secret, so ${{ inputs.target }} goes out without fojo-helper: sign-in, the server list and a host's sign-in check won't work from this build"
-        echo "- ${{ inputs.target }}: **no fojo-helper** (no FOJO_SOCK_TOKEN)" >> "$GITHUB_STEP_SUMMARY"
-
     - name: Checkout fojo-sock
-      if: inputs.token != ''
+      id: clone
+      continue-on-error: true
       uses: actions/checkout@v6
       with:
         repository: ${{ inputs.repository }}
         ref: ${{ inputs.ref }}
-        token: ${{ inputs.token }}
+        token: ${{ inputs.token || github.token }}
         path: fojo-sock
         persist-credentials: false
 
+    - name: Say there is no fojo-helper
+      if: steps.clone.outcome != 'success'
+      shell: bash
+      run: |
+        echo "::warning::couldn't clone ${{ inputs.repository }}, so ${{ inputs.target }} goes out without fojo-helper: sign-in, the server list and a host's sign-in check won't work from this build. If it's private, set the FOJO_SOCK_TOKEN secret"
+        echo "- ${{ inputs.target }}: **no fojo-helper** (couldn't clone ${{ inputs.repository }})" >> "$GITHUB_STEP_SUMMARY"
+
     - name: Build fojo-helper
-      if: inputs.token != ''
+      if: steps.clone.outcome == 'success'
       continue-on-error: ${{ inputs.optional == 'true' }}
       shell: bash
       run: sh "$GITHUB_ACTION_PATH/build.sh" fojo-sock "${{ inputs.target }}" "${{ inputs.out }}" "${{ inputs.optional }}"
