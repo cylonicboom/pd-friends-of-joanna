@@ -1,0 +1,66 @@
+# Build fojo-sock's fojo-helper and put it beside the game in the artifact.
+#
+# The game runs the helper from beside its own executable when pd.ini
+# leaves Net.Helper empty (port/src/net/netsignin.c signinHelperPath):
+# fojo-helper, or fojo-helper.exe on Windows. It signs players in, fetches
+# the server list and checks joins for a listen host. It is the updater's
+# installer too, so every bundle carries one.
+#
+# fojo-sock is a private repository, so the job needs a token that can read
+# it: the FOJO_SOCK_TOKEN secret (a fine-grained token, contents: read, on
+# that one repository). Without one the step says so and the artifact goes
+# out without a helper. FOJO_SOCK_REPO and FOJO_SOCK_REF (repository
+# variables) pick the repository and the commit; the defaults are
+# cylonicboom/fojo-sock and its default branch.
+name: fojo-helper
+description: build fojo-helper from fojo-sock and copy it into the artifact folder
+
+inputs:
+  token:
+    description: a token that can read fojo-sock (secrets.FOJO_SOCK_TOKEN)
+    required: false
+    default: ""
+  repository:
+    description: fojo-sock's owner/name
+    required: false
+    default: cylonicboom/fojo-sock
+  ref:
+    description: fojo-sock commit, branch or tag; empty is its default branch
+    required: false
+    default: ""
+  target:
+    description: the rust target triple to build for
+    required: true
+  out:
+    description: the artifact folder, beside the game's binary
+    required: true
+  optional:
+    description: "true: a failed build warns and the artifact goes out without it"
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Say there is no fojo-helper
+      if: inputs.token == ''
+      shell: bash
+      run: |
+        echo "::warning::no FOJO_SOCK_TOKEN secret, so ${{ inputs.target }} goes out without fojo-helper: sign-in, the server list and a host's sign-in check won't work from this build"
+        echo "- ${{ inputs.target }}: **no fojo-helper** (no FOJO_SOCK_TOKEN)" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Checkout fojo-sock
+      if: inputs.token != ''
+      uses: actions/checkout@v6
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        token: ${{ inputs.token }}
+        path: fojo-sock
+        persist-credentials: false
+
+    - name: Build fojo-helper
+      if: inputs.token != ''
+      continue-on-error: ${{ inputs.optional == 'true' }}
+      shell: bash
+      run: sh "$GITHUB_ACTION_PATH/build.sh" fojo-sock "${{ inputs.target }}" "${{ inputs.out }}" "${{ inputs.optional }}"

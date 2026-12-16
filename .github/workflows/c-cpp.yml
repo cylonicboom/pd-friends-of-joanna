@@ -6,6 +6,14 @@ name: C/C++ CI
 on:
   workflow_dispatch:
 
+# Every desktop build carries fojo-helper beside the game
+# (.github/actions/fojo-helper), and names the sign-in service the game
+# hands it: FOJO_NET_AUTH, from the repository variable of that name. An
+# empty one builds a game that leaves it to whatever the helper remembers.
+# pd.ini's Net.Auth still wins on a player's machine.
+env:
+  FOJO_NET_AUTH: ${{ vars.FOJO_NET_AUTH }}
+
 jobs:
   build-x86_64-windows:
     runs-on: windows-latest
@@ -32,7 +40,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
       - name: Build pd.x86_64.exe
-        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DFOJO_NET_AUTH_DEFAULT="$FOJO_NET_AUTH" . && cmake --build build -j
       - name: Prepare artifact for packaging
         run: |
           mkdir -p bin
@@ -54,6 +62,18 @@ jobs:
           # holds only its tracked files, so this is the sanitized set by construction
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
+      # the game doesn't start the helper on Windows yet (netsignin.c says to
+      # run it by hand), and the helper has only been built for linux and mac,
+      # so a failed windows build warns instead of failing the run
+      - name: Put fojo-helper beside the game
+        uses: ./.github/actions/fojo-helper
+        with:
+          token: ${{ secrets.FOJO_SOCK_TOKEN }}
+          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
+          ref: ${{ vars.FOJO_SOCK_REF }}
+          target: x86_64-pc-windows-msvc
+          out: bin
+          optional: "true"
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -101,7 +121,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
       - name: Build pd.x86_64
-        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 . && cmake --build build -j
+        run: cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DFOJO_NET_AUTH_DEFAULT="$FOJO_NET_AUTH" . && cmake --build build -j
       # the netplay tests that need no ROM (tools/nettest/*_test.c): the wire's
       # slots, the console's world verbs and a captain's rights, against the
       # headers this build just generated. Here and not in build-tools because
@@ -116,6 +136,14 @@ jobs:
           # holds only its tracked files, so this is the sanitized set by construction
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
+      - name: Put fojo-helper beside the game
+        uses: ./.github/actions/fojo-helper
+        with:
+          token: ${{ secrets.FOJO_SOCK_TOKEN }}
+          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
+          ref: ${{ vars.FOJO_SOCK_REF }}
+          target: x86_64-unknown-linux-gnu
+          out: bin
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -139,7 +167,7 @@ jobs:
         uses: actions/checkout@v6
       - name: Build pd.x86_64
         run: |
-          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=x86_64 .
+          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DFOJO_NET_AUTH_DEFAULT="$FOJO_NET_AUTH" -DCMAKE_OSX_ARCHITECTURES=x86_64 .
           cmake --build build --target pd -j4 --clean-first
       - name: Prepare artifact for packaging
         run: |
@@ -150,6 +178,15 @@ jobs:
           # holds only its tracked files, so this is the sanitized set by construction
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
+      # macos-15 is arm64; this one is cross-built
+      - name: Put fojo-helper beside the game
+        uses: ./.github/actions/fojo-helper
+        with:
+          token: ${{ secrets.FOJO_SOCK_TOKEN }}
+          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
+          ref: ${{ vars.FOJO_SOCK_REF }}
+          target: x86_64-apple-darwin
+          out: bin
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -173,7 +210,7 @@ jobs:
         uses: actions/checkout@v6
       - name: Build pd.arm64
         run: |
-          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DCMAKE_OSX_ARCHITECTURES=arm64 .
+          cmake -G"Unix Makefiles" -Bbuild -DFOJO_LOG_DEFAULT=1 -DFOJO_NET_AUTH_DEFAULT="$FOJO_NET_AUTH" -DCMAKE_OSX_ARCHITECTURES=arm64 .
           cmake --build build --target pd -j4 --clean-first
       - name: Prepare artifact for packaging
         run: |
@@ -184,6 +221,14 @@ jobs:
           # holds only its tracked files, so this is the sanitized set by construction
           cp -R basedir/data bin/data
           cp basedir/readme.md basedir/CHANGELOG bin/
+      - name: Put fojo-helper beside the game
+        uses: ./.github/actions/fojo-helper
+        with:
+          token: ${{ secrets.FOJO_SOCK_TOKEN }}
+          repository: ${{ vars.FOJO_SOCK_REPO || 'cylonicboom/fojo-sock' }}
+          ref: ${{ vars.FOJO_SOCK_REF }}
+          target: aarch64-apple-darwin
+          out: bin
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:

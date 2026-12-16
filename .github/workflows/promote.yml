@@ -113,8 +113,8 @@ jobs:
           {
             echo "### Dossier for $tag ($channel)"
             echo
-            echo "| platform | bundle id | files | signature |"
-            echo "|---|---|---|---|"
+            echo "| platform | bundle id | files | signature | fojo-helper |"
+            echo "|---|---|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for dir in ci-artifacts/foj-*; do
             [ -d "$dir" ] || continue
@@ -128,7 +128,13 @@ jobs:
             fi
             python3 tools/ci/dossier.py check "$dir"
             n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["files"]))' "$dir/manifest.json")
-            echo "| $plat | \`$id\` | $n | $signed |" >> "$GITHUB_STEP_SUMMARY"
+            helper=no
+            if [ -f "$dir/fojo-helper" ] || [ -f "$dir/fojo-helper.exe" ]; then helper=yes; fi
+            case "$plat:$helper" in
+              *-windows:no|*-nswitch:no) ;;
+              *:no) echo "::warning::$plat has no fojo-helper beside the game: sign-in and the server list won't work from it" ;;
+            esac
+            echo "| $plat | \`$id\` | $n | $signed | $helper |" >> "$GITHUB_STEP_SUMMARY"
             echo "$plat $id"
           done
           rm -f "$keyfile"
