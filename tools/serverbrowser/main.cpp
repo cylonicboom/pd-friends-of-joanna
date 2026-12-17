@@ -750,6 +750,17 @@ static std::string js(const char *in)
 	return o + "\"";
 }
 
+static std::string hex(const u8 *b, size_t n)
+{
+	static const char d[] = "0123456789abcdef";
+	std::string s;
+	for (size_t i = 0; i < n; i++) {
+		s += d[b[i] >> 4];
+		s += d[b[i] & 15];
+	}
+	return s;
+}
+
 static void printJson(FILE *out)
 {
 	fprintf(out, "{\n  \"schema\": \"fojo-servers/1\",\n  \"file\": %s,\n  \"error\": %s,\n  \"directory\": %s,\n  \"fetch\": %s,\n  \"protocol\": %d,\n  \"pd\": %s,\n  \"signed_in_as\": %s,\n  \"servers\": [",
@@ -782,12 +793,27 @@ static void printJson(FILE *out)
 		}
 		const netbrowseinfo &f = r.info;
 		fprintf(out, " \"mode\": %s, \"stage\": %s, \"difficulty\": %s, \"in_hub\": %s, \"sign_in\": %s, \"captains\": %s, \"elects\": %s,"
-				" \"captain\": %s, \"mods\": %u, \"mods_digest\": \"%08x\", \"seats\": [",
+				" \"captain\": %s, \"mods\": %u, \"mods_digest\": \"%08x\",",
 				js(f.mode == NETBROWSE_MODE_TEAM ? "team" : f.mode == NETBROWSE_MODE_COMBAT ? "combat" : "unknown").c_str(),
 				js(f.stage).c_str(), f.mode == NETBROWSE_MODE_TEAM ? js(diffName(f.difficulty)).c_str() : "null",
 				(f.flags & NETBROWSE_F_INHUB) ? "true" : "false", (f.flags & NETBROWSE_F_SIGNIN) ? "true" : "false",
 				(f.flags & NETBROWSE_F_CAPTAINS) ? "true" : "false", (f.flags & NETBROWSE_F_ELECTS) ? "true" : "false",
 				f.captain[0] ? js(f.captain).c_str() : "null", (unsigned)f.nummods, f.modsdigest);
+		// which build (block version 2); a version 1 server says nothing, so null
+		if (f.hasbuildinfo) {
+			const char *ch = f.channel == NETBROWSE_CHANNEL_STABLE ? "stable" : f.channel == NETBROWSE_CHANNEL_TEST ? "test" : "unpublished";
+			fprintf(out, " \"build\": %s, \"build_label\": %s, \"channel\": \"%s\", \"modset\": \"%s\", \"listed_mods\": [",
+					f.hasbuild ? ("\"" + hex(f.build, sizeof(f.build)) + "\"").c_str() : "null", js(f.buildlabel).c_str(), ch,
+					hex(f.modset, sizeof(f.modset)).c_str());
+			for (int k = 0; k < f.listed && k < NETBROWSE_LISTED; k++) {
+				fprintf(out, "%s{\"name\": %s, \"hash\": \"%s\"}", k ? ", " : "", js(f.mods[k].name).c_str(),
+						hex(f.mods[k].hash, sizeof(f.mods[k].hash)).c_str());
+			}
+			fprintf(out, "],");
+		} else {
+			fprintf(out, " \"build\": null, \"build_label\": null, \"channel\": null, \"modset\": null, \"listed_mods\": null,");
+		}
+		fprintf(out, " \"seats\": [");
 		for (int k = 0; k < f.numseats && k < NETBROWSE_SEATS; k++) {
 			const char *role = f.seatrole[k] == 'b' ? "operative" : f.seatrole[k] == 'a' ? "counter-op" : "co-op";
 			const char *who = f.seattaken[k] == NETBROWSE_SEAT_TAKEN ? "taken" : f.seattaken[k] == NETBROWSE_SEAT_BUDDY ? "buddy" : "open";
