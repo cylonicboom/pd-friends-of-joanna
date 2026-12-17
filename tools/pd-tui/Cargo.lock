@@ -1131,7 +1131,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "listing"
 version = "0.1.0"
-source = "git+https://github.com/cylonicboom/pd-sock?rev=968569ed87d4417cd6ff5b86ec7537a5009b6044#968569ed87d4417cd6ff5b86ec7537a5009b6044"
+source = "git+https://github.com/cylonicboom/pd-sock?rev=fbc007e18cdcffafd8a156be57a3599deedf4707#fbc007e18cdcffafd8a156be57a3599deedf4707"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2115,7 +2115,7 @@ checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
 [[package]]
 name = "sockcore"
 version = "0.1.0"
-source = "git+https://github.com/cylonicboom/pd-sock?rev=968569ed87d4417cd6ff5b86ec7537a5009b6044#968569ed87d4417cd6ff5b86ec7537a5009b6044"
+source = "git+https://github.com/cylonicboom/pd-sock?rev=fbc007e18cdcffafd8a156be57a3599deedf4707#fbc007e18cdcffafd8a156be57a3599deedf4707"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
