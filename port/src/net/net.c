@@ -115,6 +115,36 @@ s32 g_NetJoinLatch = false;
 // the input/identity fields from this snapshot.
 static struct mpplayerconfig g_NetLocalProfileBackup;
 
+// A match or mission put its totals in the local pawn's slot since the last
+// time slot 0 was handed back (netNoteLocalStats); that hand-back saves them.
+static s32 g_NetLocalStatsUnsaved;
+
+// The local profile's lifetime totals (struct mpplayerconfig, kills through
+// newtitle). They travel with the profile like its name: the awards add a
+// match into whatever slot the local pawn sat at, and the file lives in slot 0.
+static void netCopyProfileStats(struct mpplayerconfig *dst, const struct mpplayerconfig *src)
+{
+	dst->kills = src->kills;
+	dst->deaths = src->deaths;
+	dst->gamesplayed = src->gamesplayed;
+	dst->gameswon = src->gameswon;
+	dst->gameslost = src->gameslost;
+	dst->time = src->time;
+	dst->distance = src->distance;
+	dst->accuracy = src->accuracy;
+	dst->damagedealt = src->damagedealt;
+	dst->painreceived = src->painreceived;
+	dst->headshots = src->headshots;
+	dst->ammoused = src->ammoused;
+	dst->accuracymedals = src->accuracymedals;
+	dst->headshotmedals = src->headshotmedals;
+	dst->killmastermedals = src->killmastermedals;
+	dst->survivormedals = src->survivormedals;
+	dst->medals = src->medals;
+	dst->title = src->title;
+	dst->newtitle = src->newtitle;
+}
+
 // Restore the input/identity fields of the local profile into a config slot
 // the local client is binding to. base.team is deliberately untouched (the
 // stage-start manifest / claim flow owns it). Contpads restored too — a co-op
@@ -143,6 +173,10 @@ static void netRestoreLocalProfile(struct mpplayerconfig *cfg)
 	// fojo: a team mission picks the character from the seat's carousel pick;
 	// the local pawn sits at its wire seat, not slot 0, so the pick follows it
 	cfg->teamagentindex = g_NetLocalProfileBackup.teamagentindex;
+	// and its totals: the seat it binds may hold a remote's from an earlier
+	// stage (on a client, slot 0 tallies whoever sat at seat 0), and the
+	// awards add this match onto whatever is there (netNoteLocalStats)
+	netCopyProfileStats(cfg, &g_NetLocalProfileBackup);
 	// slot 0 is where the file lives: give it its save back (a remote in that
 	// seat wore a stand-in, see netPlayersAllocate). Never another seat - two
 	// slots on one file both get saved into it.
@@ -163,7 +197,55 @@ static void netRestoreLocalProfile(struct mpplayerconfig *cfg)
 // mission that slot held a remote's settings (CONTROLMODE_NA, their pick)
 void netRestoreLocalProfileToSlot0(void)
 {
-	netRestoreLocalProfile(&g_PlayerConfigsArray[0]);
+	struct mpplayerconfig *cfg = &g_PlayerConfigsArray[0];
+
+	netRestoreLocalProfile(cfg);
+
+	// a match's totals that went into a seat away from the file (a client in
+	// a team mission) reach the file only now; one that went into slot 0 was
+	// saved at its endscreen, and this saves the same again
+	if (g_NetLocalStatsUnsaved && cfg->fileguid.fileid && cfg->fileguid.deviceserial
+			&& cfg->fileguid.deviceserial != 0xffff) {
+		mpProfileMarkDirty(0);
+	}
+	g_NetLocalStatsUnsaved = 0;
+}
+
+// fojo: the awards (mpCalculateAwards at a Combat Sim match's end,
+// teamCalculateAwards at a team mission's) just added a match to the local
+// pawn's slot. In a team mission a client's pawn sits at its wire seat, not
+// in slot 0 where its file lives, and that seat wears no file: keep the
+// totals with the local profile so the next restore carries them to the file.
+// Only ever the local pawn's slot - a remote's totals never reach our file.
+// The pawn is found the way mainEndStage tells whose endscreen to push (the
+// seat that is not remote): on a client SVC_STAGE_END has already unbound
+// every netclient's player and config by the time the awards run. A dedicated
+// server has no player of its own (a Team Missions one's seat 0 is a ghost).
+void netNoteLocalStats(void)
+{
+	const struct mpplayerconfig *cfg = NULL;
+
+	if (!g_NetMode || g_NetDedicatedMode) {
+		return;
+	}
+
+	for (s32 i = 0; i < PLAYERCOUNT(); i++) {
+		const struct player *pl = g_Vars.players[i];
+		const s32 slot = g_Vars.playerstats[i].mpindex;
+		if (pl && !pl->isremote && slot >= 0 && slot < MAX_PLAYERS) {
+			cfg = &g_PlayerConfigsArray[slot];
+			break;
+		}
+	}
+
+	if (!cfg) {
+		return;
+	}
+
+	netCopyProfileStats(&g_NetLocalProfileBackup, cfg);
+	g_NetLocalStatsUnsaved = 1;
+	sysLogPrintf(LOG_NOTE, "NET: local totals from slot %d: played=%u kills=%u deaths=%u",
+			(s32)(cfg - g_PlayerConfigsArray), cfg->gamesplayed, cfg->kills, cfg->deaths);
 }
 
 // Take the snapshot again from slot 0 while it is still the local player's

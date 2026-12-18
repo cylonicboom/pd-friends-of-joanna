@@ -1759,9 +1759,12 @@ void mainEndStage(void) {
 			}
 
 			setCurrentPlayerNum(prevplayernum);
+			// netplay: a client's pawn sat at its wire seat, away from its file
+			netNoteLocalStats();
 			musicStartMenu();
 		} else if (g_Vars.normmplayerisrunning) {
 			mpEndMatch();
+			netNoteLocalStats();
 		} else {
 			endscreenPrepare();
 			musicStartMenu();

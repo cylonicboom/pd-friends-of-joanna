@@ -854,6 +854,7 @@ void netTeamCutsceneTick(void);                          // host, every frame
 void netTeamReturnToHub(void);
 void netRestoreLocalProfileToSlot0(void);      // net.c: the hub seats the local player in slot 0
 void netSnapshotLocalProfile(void);             // net.c: retake the local snapshot from slot 0 (hub only)
+void netNoteLocalStats(void);                   // net.c: a match's awards just ran; keep the local pawn's totals with the profile
 s32 netLocalSeatAway(void);                     // the local pawn's team seat when it is not slot 0, else -1
 const char *netLocalPlayerName(void);           // the local player's own name, whatever slot 0 wears
 void netGhostTick(void);
