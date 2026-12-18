@@ -357,6 +357,32 @@ def run(rundir):
         ev = "server_start" if p.ishost else "client_start"
         check(results, f"{p.name}: booted", ev in p.diag, f"{ev} line {'present' if ev in p.diag else 'missing'}")
 
+    # EXPECT_REFUSED (c-updater-refuse-unsigned): a client without the opt-in
+    # turns an unsigned server away at SVC_AUTH and never takes a seat. Nothing
+    # else in a run like that is a game to judge.
+    if meta.get("expect_refused"):
+        for c in clients:
+            said = "NET: the server's build: unpublished" in c.log
+            check(results, f"{c.name}: told the server's build", said,
+                  "SVC_AUTH carried it" if said else "no `the server's build` line (an older server or client?)")
+            refused = "NET: refused the server's build" in c.log
+            check(results, f"{c.name}: turned the unsigned server away", refused,
+                  "refused at SVC_AUTH" if refused else "no refusal line in its log")
+            took = [f for _, _, f in c.diag.get("netcl", []) if f.get("local") == "1" and f.get("state") not in (None, "1", "2")]
+            check(results, f"{c.name}: never took a seat", not took,
+                  f"{len(took)} diag line(s) with the local client past CLSTATE_AUTH" if took else "stayed short of the lobby")
+        if host:
+            # the host puts a client in its lobby when it sends SVC_AUTH, before
+            # the client can refuse; what counts is that it left and never played
+            ingame = set()
+            for _, _, f in host.diag.get("netcl", []):
+                if f.get("local") == "0" and f.get("state") == "4":
+                    ingame.add(f.get("id"))
+            left = len(re.findall(r"NET: client \d+ \([^)]*\) disconnected", host.log))
+            check(results, "host: the refused client left without playing", not ingame and left >= len(clients),
+                  f"{left} disconnect(s), {len(ingame)} remote client(s) reached CLSTATE_GAME")
+        return finish(rundir, meta, procs, results)
+
     # 2. connect: every client reached state 4 (CLSTATE_GAME) on the host's table
     if host:
         ids = set()

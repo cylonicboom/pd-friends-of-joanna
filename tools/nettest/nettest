@@ -75,6 +75,8 @@ EXPECT_CAPTAIN=0        # 1 (arena): cl1 is made captain from the host's console
 CLIENT_PROFILE=player   # how a client brings its profile: player (--player, its page out of the pool) or default (the page stays in the pool, named by Game.DefaultProfile, no --player)
 CLIENT_AGENT=""         # a number: each client's profile has picked this operative (TeamAgentIndex in its pd.ini section); the hub must wear it
 EXPECT_STATS=0          # 1: every client's own file must have gained the match (gamesplayed) by the end, and nobody else's name may be on it
+ALLOW_UNPUBLISHED=1     # 1: clients get --allow-unpublished (every build is unsigned until the keys exist); 0: they refuse an unsigned server
+EXPECT_REFUSED=0        # 1 (with ALLOW_UNPUBLISHED=0): every client must turn the server's build away and never take a seat
 PORT=27150
 WATCHDOG=25
 . "$SCEN"
@@ -141,7 +143,8 @@ cat > "$RUN/run.json" <<JSON
 {"scenario":"$SCENARIO","started":$(date +%s),"secs":$RUN_SECS,"sha":"$SHA","clients":$CLIENTS,
  "stageindex":$TEAM_STAGE,"stagenum":"$STAGENUM","roles":$ROLES_JSON,"difficulty":$TEAM_DIFF,
  "host_driver":"$HOST_DRIVER","client_driver":"$CLIENT_DRIVER","xvfb":"$XVFB","bin":"$BIN","host_blind":$HOST_BLIND,"expect_loop":$EXPECT_LOOP,"arena_loop":$ARENA_LOOP,"expect_skipvote":$EXPECT_SKIPVOTE,"expect_loadout":"$EXPECT_LOADOUT","expect_complete":$EXPECT_COMPLETE,"expect_rejoin":$EXPECT_REJOIN,"arena":$([ -n "$ARENA_PLAYLIST" ] && echo 1 || echo 0),"expect_captain":$EXPECT_CAPTAIN,
- "client_profile":"$CLIENT_PROFILE","client_agent":"$CLIENT_AGENT","expect_stats":$EXPECT_STATS}
+ "client_profile":"$CLIENT_PROFILE","client_agent":"$CLIENT_AGENT","expect_stats":$EXPECT_STATS,
+ "allow_unpublished":$ALLOW_UNPUBLISHED,"expect_refused":$EXPECT_REFUSED}
 JSON
 
 launch() { # name display secs driver args...
@@ -222,6 +225,9 @@ launch() { # name display secs driver args...
       done
     fi
     [ -f "$d/player.mpk" ] && player=(--player "$d/player.mpk:$name")
+    # a client refuses an unsigned server unless told otherwise, and every
+    # build is unsigned until the keys exist (c-updater-refuse-unsigned)
+    [ "$name" != host ] && [ "$ALLOW_UNPUBLISHED" = 1 ] && player+=(--allow-unpublished)
     # ${a[@]+...}: an empty array under set -u is an error to the bash 3.2 a Mac ships
     timeout "$secs" ./pd --basedir "$BASEDIR" --savedir "$d/save" --no-sound --lua-ai --no-upnp --no-advertise \
       --log --netdiag "$d/diag.csv" --watchdog "$WATCHDOG" ${player[@]+"${player[@]}"} "$@" > "$d/out.txt" 2>&1

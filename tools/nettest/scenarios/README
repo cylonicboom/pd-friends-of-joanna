@@ -20,3 +20,10 @@ Profiles and stats:
                  default) moves it out and passes it as --player
   CLIENT_AGENT   a client profile's operative pick (TeamAgentIndex)
   EXPECT_STATS   1: each client's own file must hold the match at the end
+
+Unsigned builds:
+
+  ALLOW_UNPUBLISHED  1 (default): clients run with --allow-unpublished,
+                 since every build is unsigned until the keys exist
+  EXPECT_REFUSED 1: every client must refuse the server's build and never
+                 take a seat (only with ALLOW_UNPUBLISHED=0)
