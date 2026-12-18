@@ -79,6 +79,10 @@ static void filemgrGetDefaultProfileListName(struct filelistfile *file, u8 filet
  * device's files of this type, in file list order. -1 matches by name on any
  * device, which is the DefaultProfile / DefaultReality setting's rule.
  */
+// wantdevice for a player looked for by name on every mounted device, the
+// pool's pages asked for first (below) - the direct net boot's DefaultProfile
+#define DEFAULT_FILE_ANY_PROBED -2
+
 static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, u8 filetype, s32 playernum, s8 wantdevice)
 {
 	char wanted[64];
@@ -124,8 +128,11 @@ static s32 filemgrTryLoadDefaultFile(const char *label, const char *configured, 
 	// device, as the DefaultProfile setting's is (`--player :3`, an index,
 	// still counts the game pak's files). The pool's pages sit on the
 	// controller pak channels and nothing probes them in a direct net boot
-	// (below), so ask for them here and give them the same 60 tries.
-	if (wantdevice == SAVEDEVICE_GAMEPAK && filetype == FILETYPE_MPPLAYER && wantindex < 0) {
+	// (below), so ask for them here and give them the same 60 tries. The
+	// same for the DefaultProfile setting in that boot: unprobed, the pool
+	// listed 0 files and the setting was "not found".
+	if (filetype == FILETYPE_MPPLAYER
+			&& ((wantdevice == SAVEDEVICE_GAMEPAK && wantindex < 0) || wantdevice == DEFAULT_FILE_ANY_PROBED)) {
 		bool waiting = false;
 
 		for (s8 device = SAVEDEVICE_CONTROLLERPAK1; device <= SAVEDEVICE_CONTROLLERPAK4; device++) {
@@ -398,6 +405,25 @@ s32 filemgrTryLoadPlayerArg(s32 seat)
 }
 
 /*
+ * One seat's own profile: its --player, else the DefaultProfile setting -
+ * still never another seat's --player (filemgrTryLoadDefaultProfile seats
+ * those too). The direct net boot seats the local player with it; without
+ * the fallback a --host / --connect with no --player came up as "Player 1"
+ * with no file, where a join from the menus keeps the profile.
+ */
+s32 filemgrTryLoadOwnProfile(s32 seat)
+{
+	const char *query;
+	s8 device;
+
+	if (mpkPlayerArg(seat, &device, &query)) {
+		return filemgrTryLoadPlayerArg(seat);
+	}
+
+	return filemgrTryLoadDefaultFile("profile", g_DefaultProfile, FILETYPE_MPPLAYER, seat, DEFAULT_FILE_ANY_PROBED);
+}
+
+/*
  * The seat's file has been reset under it (mpInit), so a default profile
  * already loaded there is gone: let the next try load it again.
  */
@@ -468,6 +494,11 @@ s32 filemgrHasDefaultProfile(s32 playernum)
 }
 
 s32 filemgrTryLoadPlayerArg(s32 seat)
+{
+	return false;
+}
+
+s32 filemgrTryLoadOwnProfile(s32 seat)
 {
 	return false;
 }

@@ -578,12 +578,14 @@ s32 netDedicatedBootTick(void)
 		}
 	}
 
-	// the local player's own profile (--player), in config slot 0 on host and
-	// client alike - netClientReadConfig(g_NetLocalClient, 0) is what goes on
-	// the wire. Never the other slots: on the host they hold the remotes'
-	// names (netPlayersAllocate, netCoopSeatClient), and a profile there
-	// would be saved under them.
-	if (filemgrTryLoadPlayerArg(0) == 2) {
+	// the local player's own profile (--player, else Game.DefaultProfile), in
+	// config slot 0 on host and client alike - netClientReadConfig(
+	// g_NetLocalClient, 0) is what goes on the wire. Never the other slots: on
+	// the host they hold the remotes' names (netPlayersAllocate,
+	// netCoopSeatClient), and a profile there would be saved under them.
+	// A dedicated server is nobody's own machine: only an explicit --player
+	// seats it (a Combat Simulator one gives slot 0 to the first client).
+	if ((g_NetDedicatedMode ? filemgrTryLoadPlayerArg(0) : filemgrTryLoadOwnProfile(0)) == 2) {
 		return false; // its pak is still coming up
 	}
 
