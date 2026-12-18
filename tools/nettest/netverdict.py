@@ -228,6 +228,58 @@ def arena_checks(results, meta, procs, host, clients):
     check(results, "host: a second ready-up started a second match", starts >= 2, f"{starts} start(s)")
 
 
+def profile_checks(results, meta, rundir, clients):
+    """The local player's own profile in netplay. In the hub, config slot 0
+    holds this process's own file and operative pick, at the first sample (a
+    --connect boot, CLIENT_PROFILE=default: c-net-cli-forgets-profile #700)
+    and the last (back from a match). EXPECT_STATS: the client's own file has
+    the match in it at the end, under its own name (c-net-seat-one-keeps-score
+    #701). Reads the `profile` diag line (netteam.c); SKIP on a build without it."""
+    hub = "0x26"
+    agent = str(meta.get("client_agent") or "")
+    for c in clients:
+        stage_at = {t: f.get("stage") for t, _, f in c.diag.get("team", [])}
+        hubp = [f for t, _, f in c.diag.get("profile", []) if stage_at.get(t) == hub]
+        if not hubp:
+            check(results, f"{c.name}: hub wears own profile", False, "no profile line in the hub", skip=True)
+            continue
+        for when, f in (("first", hubp[0]), ("last", hubp[-1])):
+            serial = int(f.get("serial", "0"), 0)
+            fileid = int(f.get("fileid", "0"), 0)
+            ok = f.get("name") == c.name and fileid != 0 and serial not in (0, 0xffff)
+            want = f" agent={f.get('agent')}"
+            if agent:
+                ok = ok and f.get("agent") == agent
+                want += f" (picked {agent})"
+            check(results, f"{c.name}: hub wears own profile ({when})", ok,
+                  f"name={f.get('name')} file={serial:x}-{fileid:x}{want}")
+        if meta.get("expect_stats"):
+            played = int(hubp[-1].get("played", "0"))
+            check(results, f"{c.name}: back in the hub with the match counted", played >= 1,
+                  f"played={played} kills={hubp[-1].get('kills')} deaths={hubp[-1].get('deaths')}")
+
+    if not meta.get("expect_stats"):
+        return
+    import subprocess
+    for c in clients:
+        try:
+            path = open(os.path.join(c.dir, "player.path")).read().strip()
+        except OSError:
+            check(results, f"{c.name}: own file has the match", False, "no player.path (the page was never found)")
+            continue
+        try:
+            out = subprocess.run([meta.get("bin", ""), "--save-dump", path], capture_output=True, text=True, timeout=30).stdout
+        except Exception as e:
+            check(results, f"{c.name}: own file has the match", False, f"--save-dump failed: {e}")
+            continue
+        live = [l for l in out.splitlines() if l.startswith("*") and " mpplayer " in l]
+        names = [m.group(1) for l in live for m in [re.search(r"name='([^']*)'", l)] if m]
+        played = [int(m.group(1)) for l in live for m in [re.search(r"gamesplayed=(\d+)", l)] if m]
+        check(results, f"{c.name}: own file still its own", names == [c.name], f"live player record(s) named {names}")
+        check(results, f"{c.name}: own file has the match", bool(played) and max(played) >= 1,
+              f"gamesplayed={played} in {os.path.basename(path)}")
+
+
 def finish(rundir, meta, procs, results):
     # 8. stability: crashes, stalls, guards, net warnings
     for p in procs.values():
@@ -318,6 +370,8 @@ def run(rundir):
 
     if meta.get("arena"):
         arena_checks(results, meta, procs, host, clients)
+
+    profile_checks(results, meta, rundir, clients)
 
     # the captain deals an item (EXPECT_LOADOUT "0x2e:2", proto 100): the host
     # took the deal, and every machine gave the item to that player alone

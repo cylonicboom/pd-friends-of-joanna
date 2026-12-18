@@ -357,6 +357,22 @@ void netTeamDiagTick(void)
 				lb->mode, lb->rights, netLobbyLocalCaptain(), netLobbyLocalRights(), lb->numclients, readies,
 				(s32)lb->next, lb->numsims, lb->simdiff, lb->nummatches, lb->unlocked);
 	}
+	// slot 0, where the local player's file lives: its name, its file (no
+	// fileid or serial 0xffff = nothing to save into), its operative pick (the
+	// hub's typing scene wears it) and its totals. The harness checks a net
+	// boot came up as its own profile and that a match's stats reached it.
+	{
+		const struct mpplayerconfig *p0 = &g_PlayerConfigsArray[0];
+		char name[sizeof(p0->base.name) + 1];
+		u32 n = 0;
+		for (; n < sizeof(p0->base.name) && p0->base.name[n] && p0->base.name[n] != '\n'; n++) {
+			name[n] = (p0->base.name[n] == ' ' || p0->base.name[n] == ',') ? '_' : p0->base.name[n];
+		}
+		name[n] = '\0';
+		netDiagLogf("profile", "name=%s fileid=0x%x serial=0x%x agent=%d played=%u kills=%u deaths=%u",
+				n ? name : "-", p0->fileguid.fileid, p0->fileguid.deviceserial, p0->teamagentindex,
+				p0->gamesplayed, p0->kills, p0->deaths);
+	}
 	for (s32 i = 0; i < g_NetMaxClients; i++) {
 		struct netclient *cl = &g_NetClients[i];
 		if (cl->state) {

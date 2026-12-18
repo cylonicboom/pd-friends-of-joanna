@@ -12,3 +12,11 @@ A scenario is a shell fragment sourced by nettest. It may set:
   PORT, WATCHDOG
 
 Names are episode-style; the file name is the handle the dashboard shows.
+
+Profiles and stats:
+
+  CLIENT_PROFILE default: a client's page stays in the pool and pd.ini's
+                 Game.DefaultProfile names it (no --player); player (the
+                 default) moves it out and passes it as --player
+  CLIENT_AGENT   a client profile's operative pick (TeamAgentIndex)
+  EXPECT_STATS   1: each client's own file must hold the match at the end
