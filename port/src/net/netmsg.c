@@ -47,6 +47,7 @@
 #include "net/net.h"
 #include "net/netbuf.h"
 #include "net/netmsg.h"
+#include "net/netbuild.h"
 #include "net/netmods.h"
 extern u64 g_RngSeed;  // src/lib/rng_c.c
 extern u64 g_Rng2Seed; // src/game/rng2_c.c
@@ -1387,6 +1388,13 @@ u32 netmsgSvcAuthWrite(struct netbuf *dst, struct netclient *authcl)
 	netbufWriteU8(dst, authcl - g_NetClients);
 	netbufWriteU8(dst, g_NetMaxClients);
 	netbufWriteU32(dst, g_NetTick);
+	// proto 106: which build this server is, so a client can turn away an
+	// unpublished one (c-updater-refuse-unsigned). Self-reported: it catches
+	// a dev server left reachable, not a server that lies.
+	const struct netbuild *b = netBuildLocal();
+	netbufWriteU8(dst, b->channel);
+	netbufWriteU8(dst, b->hasbundle);
+	netbufWriteData(dst, b->bundle, NETBUILD_HASH_LEN);
 	return dst->error;
 }
 
@@ -1400,6 +1408,10 @@ u32 netmsgSvcAuthRead(struct netbuf *src, struct netclient *srccl)
 	const u8 id = netbufReadU8(src);
 	const u8 maxclients = netbufReadU8(src);
 	g_NetTick = netbufReadU32(src);
+	u8 channel = netbufReadU8(src);
+	const u8 hasbundle = netbufReadU8(src);
+	u8 bundle[NETBUILD_HASH_LEN];
+	netbufReadData(src, bundle, sizeof(bundle));
 	// id and maxclients are attacker-controlled. id is used immediately to index
 	// g_NetClients[] and copy a whole netclient into that slot, so it must be a
 	// real combatant slot in [1, NET_MAX_CLIENTS) (0 is the server, NET_MAX_CLIENTS
@@ -1408,6 +1420,25 @@ u32 netmsgSvcAuthRead(struct netbuf *src, struct netclient *srccl)
 			maxclients == 0 || maxclients > NET_MAX_CLIENTS) {
 		sysLogPrintf(LOG_WARNING, "NET: malformed SVC_AUTH from server");
 		return 1;
+	}
+
+	// a client refuses an unpublished server unless told otherwise
+	// (Net.AllowUnpublished / --allow-unpublished; d-updater-unsigned-optin).
+	// A channel this build doesn't know vouches for nothing. Refused here,
+	// before the slot is taken; netStartFrame leaves once the read is done.
+	if (channel > NETBUILD_CHANNEL_TEST) {
+		channel = NETBUILD_CHANNEL_UNPUBLISHED;
+	}
+	{
+		char hex[NETBUILD_HEX_LEN + 1] = "none";
+		if (hasbundle) {
+			netBuildHex(bundle, hex);
+		}
+		sysLogPrintf(LOG_NOTE, "NET: the server's build: %s, bundle %.12s", netBuildChannelName(channel), hex);
+	}
+	if (channel == NETBUILD_CHANNEL_UNPUBLISHED && !netAllowUnpublished()) {
+		netRefuseServerBuild("the server runs an unpublished (unsigned) build; Net.AllowUnpublished or --allow-unpublished lets it in");
+		return 0;
 	}
 
 	sysLogPrintf(LOG_NOTE, "NET: SVC_AUTH from server, our ID is %u", id);

@@ -539,6 +539,35 @@ u32 g_NetHitmarkerExpireTick  = 0;
 char g_NetLastJoinAddr[NET_MAX_ADDR + 1] = "127.0.0.1:27100";
 char g_NetLastDisconnect[NET_CHATLOG_LEN];
 
+// c-updater-refuse-unsigned: a client turns away a server whose build is
+// unpublished (unsigned) unless this is on (pd.ini, default 0) or the run
+// has --allow-unpublished (never written to pd.ini). A server can't set it.
+s32 g_NetAllowUnpublished = 0;
+// SVC_AUTH said no (netmsg.c); netStartFrame leaves once the read is done
+static s32 g_NetRefusedBuild;
+static char g_NetRefusedBuildWhy[NET_CHATLOG_LEN];
+
+s32 netAllowUnpublished(void)
+{
+	return g_NetAllowUnpublished || sysArgCheck("--allow-unpublished");
+}
+
+void netRefuseServerBuild(const char *why)
+{
+	g_NetRefusedBuild = 1;
+	snprintf(g_NetRefusedBuildWhy, sizeof(g_NetRefusedBuildWhy), "%s", why);
+}
+
+static void netClientLeaveRefusedBuild(void)
+{
+	g_NetRefusedBuild = 0;
+	sysLogPrintf(LOG_CHAT, "NET: refused the server's build: %s", g_NetRefusedBuildWhy);
+	netChatLogPush("refused the server's build: unpublished (unsigned)");
+	netDisconnect();
+	// after netDisconnect, which says "disconnected": this is why
+	snprintf(g_NetLastDisconnect, sizeof(g_NetLastDisconnect), "Couldn't join: %s", g_NetRefusedBuildWhy);
+}
+
 u32 g_NetTick = 0;
 u32 g_NetNextSyncId = 1;
 // First syncid that belongs to a RUNTIME-spawned prop (everything below it is
@@ -2378,6 +2407,7 @@ s32 netStartClient(const char *addr)
 	memset(&g_NetServerMods, 0, sizeof(g_NetServerMods));
 	netServerArenasReset();
 	g_NetLastDisconnect[0] = '\0';
+	g_NetRefusedBuild = 0;
 
 	// for now use last client struct
 	g_NetLocalClient = &g_NetClients[NET_MAX_CLIENTS];
@@ -2845,7 +2875,9 @@ static void netClientEvReceive(struct netclient *cl)
 
 	// See netServerEvReceive: stop on cl->in.error too so a truncated trailing
 	// message can't spin this loop forever (SVC_NOP on a non-advancing read).
-	while (!rc && !cl->in.error && netbufReadLeft(&cl->in) > 0) {
+	// and stop after SVC_AUTH turned the build away: the rest of the packet
+	// (SVC_ARENAS, the lobby) is for a client that took its slot
+	while (!rc && !cl->in.error && !g_NetRefusedBuild && netbufReadLeft(&cl->in) > 0) {
 		const u32 rp0 = cl->in.rp;
 		previd = msgid;
 		msgid = netbufReadU8(&cl->in);
@@ -3227,6 +3259,11 @@ void netStartFrame(void)
 				break;
 			default:
 				break;
+		}
+
+		// SVC_AUTH turned the server's build away: leave now, between events
+		if (isClient && g_NetRefusedBuild) {
+			netClientLeaveRefusedBuild();
 		}
 
 		// An event handler may have torn the whole session down — a client-side
@@ -9070,6 +9107,7 @@ PD_CONSTRUCTOR static void netConfigInit(void)
 	configRegisterInt("Chaos.EventPort", &g_ChaosEventPort, 0, 65535);
 
 	configRegisterString("Net.Client.LastJoinAddr", g_NetLastJoinAddr, NET_MAX_ADDR);
+	configRegisterInt("Net.AllowUnpublished", &g_NetAllowUnpublished, 0, 1);
 	// fojo: what the Team Missions lobby window last had (netteam.c). the
 	// roles string is --team-roles' shape, "b,c,a,n"; slot 0 is always b.
 	configRegisterInt("Net.Team.Stage", &g_NetTeamStageIndex, -1, NUM_SOLOSTAGES - 1);

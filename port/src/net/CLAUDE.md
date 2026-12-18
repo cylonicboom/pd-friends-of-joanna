@@ -65,7 +65,7 @@ Two ENet channels:
 
 | ID | Name | Description |
 |---|---|---|
-| 0x02 | SVC_AUTH | Auth response; assigns client ID and player slot |
+| 0x02 | SVC_AUTH | Auth response; assigns client ID and player slot. fojo proto 106: ends with the server's build `{u8 channel, u8 hasbundle, bundle[32]}`; a client refuses an unpublished (unsigned) one unless `Net.AllowUnpublished` / `--allow-unpublished` |
 | 0x03 | SVC_CHAT | Chat message |
 | 0x10 | SVC_STAGE_START | Level started; client begins game |
 | 0x11 | SVC_STAGE_END | Level ended; client returns to lobby |
@@ -187,6 +187,7 @@ The `/spec` console command (camera-only spectate of one chr from the *local pla
 ```
 Net.LerpTicks              # interpolation ticks (default 3)
 Net.Client.LastJoinAddr    # saved last join address
+Net.AllowUnpublished       # 1 = join a server whose build is unpublished (unsigned). Default 0: a client refuses one at SVC_AUTH and leaves with "Couldn't join" (proto 106, c-updater-refuse-unsigned). --allow-unpublished does the same for one run and is never written. A server cannot set it; its label is self-reported
 Net.Client.InRate          # client bandwidth in (bytes/s)
 Net.Client.OutRate         # client bandwidth out (bytes/s)
 Net.Client.UpdateFrames    # client update interval (ticks)
@@ -229,6 +230,9 @@ Game.Egg                   # vanity-egg auto-enable on boot (written as `Egg=` u
 ```
 --host              auto-host on startup
 --connect <addr>    auto-join address on startup
+--allow-unpublished join a server whose build is unpublished (unsigned) this run
+                    (= Net.AllowUnpublished, never written to pd.ini). Every
+                    build is unpublished until the dossier keys exist
 --headless-client <addr>  headless soak/test client: headless runtime (no
                     window/audio/input, like --dedicated) but JOINs <addr> as a
                     combatant instead of hosting. The prop-sync apply + the
