@@ -22,7 +22,7 @@
  * Lines run through netConsoleExecFrom with the API as their origin, so
  * what the intercom may run is Api.Allow's business (netconsole.c), not
  * this file's. Polled once a frame, a bounded number of datagrams per
- * frame, no threads. fojo-sock's sockcore/intercom.rs is the other end;
+ * frame, no threads. fojo-sock's pdseam/intercom.rs is the other end;
  * change the framing in both places or neither.
  */
 

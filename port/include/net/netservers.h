@@ -6,7 +6,7 @@
  *
  * pd never fetches anything. fojo-helper (or a person with a text editor)
  * writes servers.json; pd reads it and the lobby's Servers tab draws it.
- * The shape is fojo-sock's sockcore::servers::ServersFile.
+ * The shape is fojo-sock's listing::servers::ServersFile.
  *
  *   Net.ServersFile   where the file is. default "$S/servers.json" (the
  *                     save dir). point fojo-helper at the same place with
