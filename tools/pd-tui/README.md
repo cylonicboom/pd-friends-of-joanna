@@ -16,7 +16,7 @@ overrides. only the tab on screen polls pd.
 ## how it talks to pd
 
 the intercom, and nothing else. `port/src/net/netapi.c` on the pd side,
-`sockcore`'s `src/intercom.rs` in [pd-sock](https://github.com/cylonicboom/pd-sock)
+`pdseam`'s `src/intercom.rs` in [pd-sock](https://github.com/cylonicboom/pd-sock)
 on this one: console grammar in, JSON out,
 `subscribe` for events, token in `$S/api.json`, loopback only.
 

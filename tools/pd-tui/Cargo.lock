@@ -649,10 +649,10 @@ dependencies = [
  "anyhow",
  "clap",
  "crossterm",
+ "pdseam",
  "ratatui",
  "serde",
  "serde_json",
- "sockcore",
  "tokio",
 ]
 
@@ -1131,7 +1131,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "listing"
 version = "0.1.0"
-source = "git+https://github.com/cylonicboom/pd-sock?rev=fbc007e18cdcffafd8a156be57a3599deedf4707#fbc007e18cdcffafd8a156be57a3599deedf4707"
+source = "git+https://github.com/cylonicboom/pd-sock?rev=00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce#00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1376,6 +1376,22 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "pdseam"
+version = "0.1.0"
+source = "git+https://github.com/cylonicboom/pd-sock?rev=00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce#00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sockcore",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2115,7 +2131,7 @@ checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
 [[package]]
 name = "sockcore"
 version = "0.1.0"
-source = "git+https://github.com/cylonicboom/pd-sock?rev=fbc007e18cdcffafd8a156be57a3599deedf4707#fbc007e18cdcffafd8a156be57a3599deedf4707"
+source = "git+https://github.com/cylonicboom/pd-sock?rev=00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce#00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2127,7 +2143,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "tokio",
  "toml",
  "tracing",
 ]

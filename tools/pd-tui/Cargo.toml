@@ -10,7 +10,7 @@ name = "fojo-tui"
 path = "src/main.rs"
 
 [dependencies]
-sockcore = { git = "https://github.com/cylonicboom/pd-sock", rev = "fbc007e18cdcffafd8a156be57a3599deedf4707" }
+pdseam = { git = "https://github.com/cylonicboom/pd-sock", rev = "00923fc8950c4ecaa2eeaf9ab901c64a8237d1ce" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

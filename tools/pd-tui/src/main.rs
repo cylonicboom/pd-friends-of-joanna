@@ -1,7 +1,7 @@
 //! fojo-tui: the terminal dashboards.
 //!
 //! One binary, a deck per role (`--deck gameplay|dev|admin`). It talks to
-//! pd over the intercom (`api.json`, see sockcore) when given one, and runs
+//! pd over the intercom (`api.json`, see pdseam) when given one, and runs
 //! dry — every line logged, nothing sent — when not, so the map and the
 //! can be worked on with no game behind it.
 //!
@@ -91,7 +91,7 @@ enum Cmd {
 /// runtime. Enough for a dashboard that sends a line when a human clicks.
 struct IntercomSink {
     rt: tokio::runtime::Runtime,
-    ic: sockcore::intercom::Intercom,
+    ic: pdseam::intercom::Intercom,
 }
 
 impl Sink for IntercomSink {
@@ -119,11 +119,11 @@ fn main() -> anyhow::Result<()> {
     let live = cli.api.is_some();
     let sink: Box<dyn Sink> = match &cli.api {
         Some(p) => {
-            let info = sockcore::intercom::ApiInfo::load(p)?;
+            let info = pdseam::intercom::ApiInfo::load(p)?;
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            let ic = rt.block_on(sockcore::intercom::Intercom::connect(&info))?;
+            let ic = rt.block_on(pdseam::intercom::Intercom::connect(&info))?;
             Box::new(IntercomSink { rt, ic })
         }
         None => Box::new(DryRun),
